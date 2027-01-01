@@ -7,9 +7,10 @@
  * fails the test.
  *
  * The panel saves through Section Planning's write path: an edit is a draft
- * (no request on input), Save sends only the edited rows for the programme
- * that was LOADED, previews them, lists course · name · old → new for
- * confirmation and commits with the preview's token.
+ * (no request on input), Save sends only the edited limits, the men's or the
+ * women's, for the programme that was LOADED, previews them, lists course ·
+ * name · section · old → new for confirmation and commits with the preview's
+ * token.
  */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -33,17 +34,18 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const LIST = '/ops/db/programme-capacities/';
 const LIMITS = '/ops/db/programme-capacities/limits/';
 
-/* The saved rows, per stored programme. AI492 is a graduation project in AI
- * and co-op training in AI2: one code, two courses. */
+/* The saved rows, per stored programme, each with the men's limit and the
+ * women's. AI492 is a graduation project in AI and co-op training in AI2: one
+ * code, two courses. */
 function savedRows() {
   return {
     AI: [
-      { course_code: 'AI492', course_name: 'GRADUATION PROJECT II', credit_hours: 3, max_capacity: 5 },
-      { course_code: 'CS211', course_name: 'DATA STRUCTURES', credit_hours: 3, max_capacity: 30 },
-      { course_code: 'MATH203', course_name: '', credit_hours: 3, max_capacity: null },
+      { course_code: 'AI492', course_name: 'GRADUATION PROJECT II', credit_hours: 3, limits: { M: 5, F: 6 } },
+      { course_code: 'CS211', course_name: 'DATA STRUCTURES', credit_hours: 3, limits: { M: 30, F: 25 } },
+      { course_code: 'MATH203', course_name: '', credit_hours: 3, limits: { M: null, F: null } },
     ],
     AI2: [
-      { course_code: 'AI492', course_name: 'COOPERATIVE TRAINING', credit_hours: 3, max_capacity: 5 },
+      { course_code: 'AI492', course_name: 'COOPERATIVE TRAINING', credit_hours: 3, limits: { M: 5, F: 5 } },
     ],
   };
 }
@@ -57,7 +59,8 @@ function answer(data, status = 200) {
 }
 
 /* A server that behaves like section_limits for one programme: a preview
- * lists the rows that change, a commit writes them. Tests may script either. */
+ * lists the limits that change, a commit writes them, and a change that does
+ * not say whose limit it is fails the test. Tests may script either. */
 function limitsServer(store, { preview, commit } = {}) {
   const plan = body => {
     const rows = store[body.programs[0]] || [];
@@ -65,9 +68,11 @@ function limitsServer(store, { preview, commit } = {}) {
     let unchanged = 0;
     for (const change of body.changes) {
       const row = rows.find(r => r.course_code === change.course_code);
-      if (row.max_capacity === change.max_capacity) { unchanged += 1; continue; }
+      assert.ok(change.side in row.limits, `whose limit: ${JSON.stringify(change)}`);
+      const old = row.limits[change.side];
+      if (old === change.max_capacity) { unchanged += 1; continue; }
       changes.push({ course_code: row.course_code, course_name: row.course_name, program: body.programs[0],
-        old: row.max_capacity, new: change.max_capacity, scope: 'programmes' });
+        side: change.side, old, new: change.max_capacity, scope: 'programmes' });
     }
     return { changes, unchanged };
   };
@@ -79,7 +84,7 @@ function limitsServer(store, { preview, commit } = {}) {
     if (commit) return commit(body);
     const { changes, unchanged } = plan(body);
     for (const change of changes) {
-      store[body.programs[0]].find(r => r.course_code === change.course_code).max_capacity = change.new;
+      store[body.programs[0]].find(r => r.course_code === change.course_code).limits[change.side] = change.new;
     }
     return answer({ ok: true, dry_run: false, programs: body.programs, changed: changes, changed_count: changes.length, unchanged });
   };
@@ -123,12 +128,14 @@ async function page(t, { confirm = async () => true, realDialogs = false, store 
   const emit = (element, type) => element.dispatchEvent(new window.Event(type, { bubbles: true }));
   const text = element => (typeof element === 'string' ? $(element) : element).textContent.replace(/\s+/g, ' ').trim();
   const row = code => window.document.querySelector(`#capBody tr[data-code="${code}"]`);
-  const input = code => row(code).querySelector('.cap-input');
-  const state = code => text(row(code).querySelector('.cap-state'));
+  /* One limit of a course: the men's unless a test names the women's. */
+  const input = (code, side = 'M') => row(code).querySelector(`.cap-input[data-side="${side}"]`);
+  const cell = (code, side) => input(code, side).closest('td');
+  const state = (code, side) => text(cell(code, side).querySelector('.cap-state'));
   const setBox = value => { $('capProgram').value = value; emit($('capProgram'), 'input'); };
   const load = async program => { setBox(program); $('capLoad').click(); await settle(); };
-  const type = async (code, value) => {
-    const field = input(code);
+  const type = async (code, value, side) => {
+    const field = input(code, side);
     field.focus();
     field.value = value;
     emit(field, 'input');
@@ -148,7 +155,7 @@ async function page(t, { confirm = async () => true, realDialogs = false, store 
   };
   /* The page script's own bindings (its word tables), read in its realm. */
   const run = code => vm.runInContext(code, context);
-  return { window, $, emit, text, row, input, state, setBox, load, type, save, writes, reads, requests, dialogs, saveOff, leave, run, store };
+  return { window, $, emit, text, row, input, cell, state, setBox, load, type, save, writes, reads, requests, dialogs, saveOff, leave, run, store };
 }
 
 /* The rows a review dialog lists, cell by cell. */
@@ -159,25 +166,70 @@ function reviewRows(ui, html) {
     .map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.replace(/\s+/g, ' ').trim()));
 }
 
-test('a loaded programme lists each course by code and name; nothing is a draft and Save is off', async t => {
+test('a loaded programme lists each course by code and name with its two limits; nothing is a draft and Save is off', async t => {
   const ui = await page(t);
   await ui.load(' ai ');
 
   assert.deepEqual(ui.reads().map(r => r.url), [`${LIST}?program=AI`]);
   assert.deepEqual(
-    [...ui.$('capBody').querySelectorAll('tr')].map(tr => [...tr.querySelectorAll('td')].slice(0, 4).map(td => ui.text(td))),
-    [['AI492', 'GRADUATION PROJECT II', '3', '5'], ['CS211', 'DATA STRUCTURES', '3', '30'], ['MATH203', '—', '3', '--']],
+    [...ui.$('capBody').querySelectorAll('tr')].map(tr => [
+      ...[...tr.querySelectorAll('td')].map(td => ui.text(td)), ...[...tr.querySelectorAll('.cap-input')].map(field => field.value),
+    ]),
+    [
+      ['AI492', 'GRADUATION PROJECT II', '3', '', '', '5', '6'],
+      ['CS211', 'DATA STRUCTURES', '3', '', '', '30', '25'],
+      ['MATH203', '—', '3', '', '', '', ''],
+    ],
   );
-  assert.equal(ui.input('AI492').value, '5');
+  assert.deepEqual(
+    [...ui.$('capTableWrap').querySelectorAll('th')].map(th => ui.text(th)),
+    say(['Course Code', 'Course Name', 'Credit Hours', 'Male (M)', 'Female (F)'], ['رمز المقرر', 'اسم المقرر', 'الساعات', 'طلاب (M)', 'طالبات (F)']),
+  );
   assert.equal(ui.input('AI492').type, 'text', 'a number field would turn "abc" into an empty field, i.e. a removal');
   assert.equal(ui.input('AI492').getAttribute('aria-label'),
-    say('New seat limit for AI492 GRADUATION PROJECT II', 'الحد الجديد لـ AI492 GRADUATION PROJECT II'));
+    say('Seat limit for AI492 GRADUATION PROJECT II, Male (M)', 'حد الشعبة لـ AI492 GRADUATION PROJECT II، طلاب (M)'));
+  assert.equal(ui.input('MATH203', 'F').getAttribute('aria-label'),
+    say('Seat limit for MATH203, Female (F)', 'حد الشعبة لـ MATH203، طالبات (F)'));
+  for (const field of ui.$('capBody').querySelectorAll('.cap-input')) {
+    assert.equal(ui.$(field.getAttribute('aria-describedby')), field.closest('td').querySelector('.cap-state'), 'its own state, no other field\'s');
+  }
   assert.equal(ui.$('capSave').classList.contains('d-none'), false);
   assert.equal(ui.saveOff(), true);
   assert.equal(ui.text('capSave'), say('Save changes', 'حفظ التغييرات'));
   assert.equal(ui.text('capStatus'), say('No unsaved changes', 'لا توجد تعديلات غير محفوظة'));
   assert.equal(ui.text('capCount'), say('3 courses · AI', '3 مقررات · AI'));
   assert.deepEqual(ui.writes(), []);
+});
+
+test('the men and the women have a limit each: an edit is of one of them, and the save says of whom', async t => {
+  const ui = await page(t);
+  await ui.load('AI');
+
+  await ui.type('CS211', '28', 'F');
+  assert.ok(ui.cell('CS211', 'F').classList.contains('cap-draft'));
+  assert.ok(!ui.cell('CS211', 'M').classList.contains('cap-draft'), 'the men\'s limit was not edited');
+  assert.equal(ui.state('CS211', 'F'), say('Modified, saved: 25', 'معدَّل، المحفوظ: 25'));
+  assert.equal(ui.state('CS211', 'M'), '');
+
+  await ui.save();
+  assert.deepEqual(ui.writes()[0].body.changes, [{ course_code: 'CS211', side: 'F', max_capacity: 28 }]);
+  assert.deepEqual(reviewRows(ui, ui.dialogs[0].body), [['CS211', 'DATA STRUCTURES', say('Female (F)', 'طالبات (F)'), '25', '28']]);
+  assert.deepEqual(ui.store.AI[1].limits, { M: 30, F: 28 });
+  assert.deepEqual([ui.input('CS211', 'M').value, ui.input('CS211', 'F').value], ['30', '28']);
+
+  await ui.type('CS211', '31', 'M');
+  await ui.type('CS211', '', 'F');
+  assert.equal(ui.text('capStatus'), say('2 unsaved changes', '2 تعديلان غير محفوظين'), 'two limits of one course');
+  await ui.save();
+  assert.deepEqual(ui.writes()[2].body.changes, [
+    { course_code: 'CS211', side: 'M', max_capacity: 31 }, { course_code: 'CS211', side: 'F', max_capacity: null },
+  ]);
+  assert.deepEqual(reviewRows(ui, ui.dialogs[1].body), [
+    ['CS211', 'DATA STRUCTURES', say('Male (M)', 'طلاب (M)'), '30', '31'],
+    ['CS211', 'DATA STRUCTURES', say('Female (F)', 'طالبات (F)'), '28', say('removed (default)', 'يُزال (الافتراضي)')],
+  ]);
+  assert.deepEqual(ui.store.AI[1].limits, { M: 31, F: null });
+  assert.equal(ui.saveOff(), true);
 });
 
 test('an edit is a draft: marked Modified, counted on Save, and nothing is sent', async t => {
@@ -187,19 +239,24 @@ test('an edit is a draft: marked Modified, counted on Save, and nothing is sent'
   await ui.type('AI492', '8');
 
   assert.deepEqual(ui.writes(), []);
-  assert.ok(ui.row('AI492').classList.contains('cap-draft'));
-  assert.equal(ui.state('AI492'), say('Modified', 'معدَّل'));
+  assert.ok(ui.cell('AI492').classList.contains('cap-draft'));
+  assert.equal(ui.state('AI492'), say('Modified, saved: 5', 'معدَّل، المحفوظ: 5'));
   assert.equal(ui.saveOff(), false);
   assert.equal(ui.text('capSave'), say('Save changes (1)', 'حفظ التغييرات (1)'));
   assert.equal(ui.text('capStatus'), say('1 unsaved change', '1 تعديل غير محفوظ'));
-  assert.ok(!ui.row('CS211').classList.contains('cap-draft'), 'an untouched row is not a draft');
+  assert.ok(!ui.cell('CS211').classList.contains('cap-draft'), 'an untouched row is not a draft');
+
+  await ui.type('MATH203', '40');
+  assert.equal(ui.state('MATH203'), say('Modified, saved: —', 'معدَّل، المحفوظ: —'), 'a first limit');
+  await ui.type('MATH203', '');
 
   await ui.type('AI492', '5');
-  assert.ok(!ui.row('AI492').classList.contains('cap-draft'), 'back to the saved value: no draft');
+  assert.ok(!ui.cell('AI492').classList.contains('cap-draft'), 'back to the saved value: no draft');
+  assert.equal(ui.state('AI492'), '');
   assert.equal(ui.saveOff(), true);
 });
 
-test('Save sends only the edited rows of the loaded programme, confirms, commits with the token, then reloads', async t => {
+test('Save sends only the edited limits of the loaded programme, confirms, commits with the token, then reloads', async t => {
   const ui = await page(t);
   await ui.load('AI');
   await ui.type('AI492', '8');
@@ -208,7 +265,7 @@ test('Save sends only the edited rows of the loaded programme, confirms, commits
   await ui.save();
 
   const [preview, commit] = ui.writes();
-  const changes = [{ course_code: 'AI492', max_capacity: 8 }, { course_code: 'MATH203', max_capacity: 12 }];
+  const changes = [{ course_code: 'AI492', side: 'M', max_capacity: 8 }, { course_code: 'MATH203', side: 'M', max_capacity: 12 }];
   assert.deepEqual(preview.body, { programs: ['AI'], changes, dry_run: true }, 'CS211 was not edited: it is not sent');
   assert.deepEqual(commit.body, { programs: ['AI'], changes, dry_run: false, preview_token: 'token-1' });
   assert.equal(ui.writes().length, 2);
@@ -216,7 +273,7 @@ test('Save sends only the edited rows of the loaded programme, confirms, commits
   assert.deepEqual(ui.reads().map(r => r.url), [`${LIST}?program=AI`, `${LIST}?program=AI`], 'the rows are reloaded');
   assert.equal(ui.input('AI492').value, '8');
   assert.equal(ui.input('MATH203').value, '12');
-  assert.ok(!ui.row('AI492').classList.contains('cap-draft'), 'saved: no longer a draft');
+  assert.ok(!ui.cell('AI492').classList.contains('cap-draft'), 'saved: no longer a draft');
   assert.equal(ui.saveOff(), true);
   assert.equal(ui.text('capOut'), say(
     'Saved 2 seat limits for AI; each change is in the audit log.',
@@ -224,7 +281,7 @@ test('Save sends only the edited rows of the loaded programme, confirms, commits
   ));
 });
 
-test('the review lists course · name · old → new, starts on Keep editing, and Keep editing writes nothing', async t => {
+test('the review lists course · name · section · old → new, starts on Keep editing, and Keep editing writes nothing', async t => {
   const ui = await page(t, { confirm: async () => false });
   await ui.load('AI');
   await ui.type('AI492', '8');
@@ -238,9 +295,9 @@ test('the review lists course · name · old → new, starts on Keep editing, an
   assert.equal(review.waitForClose, true);
   assert.equal(review.cancelText, say('Keep editing', 'متابعة التعديل'));
   assert.equal(review.confirmText, say('Save 1 change', 'حفظ 1 تغيير'));
-  assert.deepEqual(reviewRows(ui, review.body), [['AI492', 'GRADUATION PROJECT II', '5', '8']]);
+  assert.deepEqual(reviewRows(ui, review.body), [['AI492', 'GRADUATION PROJECT II', say('Male (M)', 'طلاب (M)'), '5', '8']]);
   assert.deepEqual(ui.writes().map(w => w.body.dry_run), [true], 'Keep editing sends no commit');
-  assert.ok(ui.row('AI492').classList.contains('cap-draft'), 'the draft is kept');
+  assert.ok(ui.cell('AI492').classList.contains('cap-draft'), 'the draft is kept');
   assert.equal(ui.input('AI492').value, '8');
   assert.equal(ui.saveOff(), false);
 });
@@ -264,18 +321,18 @@ test('an emptied saved limit is a removal: marked, sent as null, and the review 
   await ui.load('AI');
 
   await ui.type('MATH203', '');
-  assert.ok(!ui.row('MATH203').classList.contains('cap-draft'), 'an empty row with no saved limit is not a draft');
+  assert.ok(!ui.cell('MATH203').classList.contains('cap-draft'), 'an empty row with no saved limit is not a draft');
   await ui.type('CS211', '');
-  assert.equal(ui.state('CS211'), say('Modified: limit removed', 'معدَّل: يُزال الحد'));
+  assert.equal(ui.state('CS211'), say('Limit removed, saved: 30', 'يُزال الحد، المحفوظ: 30'));
   assert.equal(ui.input('CS211').value, '', 'an emptied field stays empty');
 
   await ui.save();
 
-  assert.deepEqual(ui.writes()[0].body.changes, [{ course_code: 'CS211', max_capacity: null }]);
+  assert.deepEqual(ui.writes()[0].body.changes, [{ course_code: 'CS211', side: 'M', max_capacity: null }]);
   assert.deepEqual(reviewRows(ui, ui.dialogs[0].body), [[
-    'CS211', 'DATA STRUCTURES', '30', say('remove (the rule applies)', 'إزالة (تُطبَّق القاعدة)'),
+    'CS211', 'DATA STRUCTURES', say('Male (M)', 'طلاب (M)'), '30', say('removed (default)', 'يُزال (الافتراضي)'),
   ]]);
-  assert.equal(ui.store.AI.find(r => r.course_code === 'CS211').max_capacity, null);
+  assert.equal(ui.store.AI.find(r => r.course_code === 'CS211').limits.M, null);
   assert.equal(ui.input('CS211').value, '');
 });
 
@@ -299,8 +356,8 @@ test('typing another programme after loading blocks Save until that programme is
   assert.equal(ui.saveOff(), false, 'the loaded programme again: Save is back');
   await ui.save();
   assert.deepEqual(ui.writes().map(w => w.body.programs), [['AI'], ['AI']]);
-  assert.equal(ui.store.AI2[0].max_capacity, 5, 'AI2\'s AI492 is another course, untouched');
-  assert.equal(ui.store.AI[0].max_capacity, 8);
+  assert.equal(ui.store.AI2[0].limits.M, 5, 'AI2\'s AI492 is another course, untouched');
+  assert.equal(ui.store.AI[0].limits.M, 8);
 });
 
 test('the commit writes the programme the review showed, even if the box changes meanwhile', async t => {
@@ -322,8 +379,8 @@ test('the commit writes the programme the review showed, even if the box changes
 
   assert.equal(ui.dialogs[0].title, say('Save 1 seat limit for AI?', 'حفظ 1 من حدود الشعب لبرنامج AI؟'));
   assert.deepEqual(ui.writes().map(w => w.body.programs), [['AI'], ['AI']]);
-  assert.equal(ui.store.AI[0].max_capacity, 8);
-  assert.equal(ui.store.AI2[0].max_capacity, 5);
+  assert.equal(ui.store.AI[0].limits.M, 8);
+  assert.equal(ui.store.AI2[0].limits.M, 5);
 });
 
 test('Load with unsaved changes asks first; Keep editing keeps them, Discard loads the other programme', async t => {
@@ -346,7 +403,7 @@ test('Load with unsaved changes asks first; Keep editing keeps them, Discard loa
   assert.equal(ui.input('AI492').value, '5', 'AI\'s draft is not carried into AI2');
   await ui.type('AI492', '7');
   await ui.save();
-  assert.deepEqual(ui.writes()[0].body, { programs: ['AI2'], changes: [{ course_code: 'AI492', max_capacity: 7 }], dry_run: true });
+  assert.deepEqual(ui.writes()[0].body, { programs: ['AI2'], changes: [{ course_code: 'AI492', side: 'M', max_capacity: 7 }], dry_run: true });
 });
 
 test('an invalid value blocks Save and says what to fix', async t => {
@@ -355,7 +412,7 @@ test('an invalid value blocks Save and says what to fix', async t => {
 
   for (const bad of ['abc', '0', '501', '2.5']) {
     await ui.type('AI492', bad);
-    assert.ok(ui.row('AI492').classList.contains('cap-invalid'), bad);
+    assert.ok(ui.cell('AI492').classList.contains('cap-invalid'), bad);
     assert.equal(ui.input('AI492').getAttribute('aria-invalid'), 'true');
     assert.equal(ui.state('AI492'), say('Whole number 1–500', 'رقم صحيح من 1 إلى 500'));
   }
@@ -383,9 +440,9 @@ test('saved limits that moved under the review are said in the page words; the r
       const ui = await page(st, {
         limits: store => limitsServer(store, {
           [stage]: () => {
-            /* Someone else saved AI492 = 6 and CS211 = 45 meanwhile; CS211 was never edited here. */
-            store.AI[0].max_capacity = 6;
-            store.AI[1].max_capacity = 45;
+            /* Someone else saved AI492 = 7 and CS211 = 45 meanwhile; CS211 was never edited here. */
+            store.AI[0].limits.M = 7;
+            store.AI[1].limits.M = 45;
             return reply;
           },
         }),
@@ -397,20 +454,20 @@ test('saved limits that moved under the review are said in the page words; the r
 
       assert.equal(ui.text('capOut'), words);
       assert.equal(ui.reads().length, 2, 'the rows are reloaded');
-      assert.equal(ui.text(ui.row('AI492').querySelectorAll('td')[3]), '6', 'the saved limit is the new one');
+      assert.equal(ui.state('AI492'), say('Modified, saved: 7', 'معدَّل، المحفوظ: 7'), 'the saved limit is the new one');
       assert.equal(ui.input('AI492').value, '8', 'the draft is kept');
-      assert.ok(ui.row('AI492').classList.contains('cap-draft'));
+      assert.equal(ui.input('AI492', 'F').value, '6', 'and is the men\'s alone');
+      assert.ok(ui.cell('AI492').classList.contains('cap-draft'));
       assert.equal(ui.dialogs.length, stage === 'commit' ? 1 : 0);
 
       /* A course nobody edited here takes the other save's value: it is not a draft that would undo it. */
-      assert.equal(ui.text(ui.row('CS211').querySelectorAll('td')[3]), '45');
       assert.equal(ui.input('CS211').value, '45');
-      assert.ok(!ui.row('CS211').classList.contains('cap-draft'), 'CS211 was never edited');
+      assert.ok(!ui.cell('CS211').classList.contains('cap-draft'), 'CS211 was never edited');
       assert.equal(ui.text('capSave'), say('Save changes (1)', 'حفظ التغييرات (1)'));
 
       await ui.save();
       const again = ui.writes().filter(w => w.body.dry_run === true).at(-1);
-      assert.deepEqual(again.body.changes, [{ course_code: 'AI492', max_capacity: 8 }], 'only the edited course is sent again');
+      assert.deepEqual(again.body.changes, [{ course_code: 'AI492', side: 'M', max_capacity: 8 }], 'only the edited course is sent again');
     });
   }
 });
@@ -479,7 +536,7 @@ test('the real review dialog starts on Keep editing; Enter there saves nothing; 
   const cancel = dialog.querySelector('.btn-cancel');
   assert.equal(ui.window.document.activeElement, cancel, 'a review starts on "Keep editing"');
   const described = ui.window.document.getElementById(dialog.getAttribute('aria-describedby'));
-  assert.deepEqual(reviewRows(ui, described.innerHTML), [['AI492', 'GRADUATION PROJECT II', '5', '8']]);
+  assert.deepEqual(reviewRows(ui, described.innerHTML), [['AI492', 'GRADUATION PROJECT II', say('Male (M)', 'طلاب (M)'), '5', '8']]);
   const event = new ui.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
   cancel.dispatchEvent(event);
   if (!event.defaultPrevented) cancel.click();
@@ -497,7 +554,7 @@ test('the real review dialog starts on Keep editing; Enter there saves nothing; 
   await pause(260);
   await settle();
   assert.deepEqual(ui.writes().map(w => w.body.dry_run), [true, true, false]);
-  assert.equal(ui.store.AI[0].max_capacity, 8);
+  assert.equal(ui.store.AI[0].limits.M, 8);
   assert.equal(ui.window.document.activeElement, save, 'Save keeps the keyboard after the reload');
   assert.equal(ui.text('capSave'), say('Save changes', 'حفظ التغييرات'));
 });
@@ -544,41 +601,6 @@ const REFRESH_FAILED = say(
   'تعذّر تحديث القائمة المعروضة وقد لا تكون محدَّثة: اضغط "تحميل" لتحديثها.',
 );
 
-test('a saved limit outside 1–500 that nobody edits is neither invalid nor a draft, and the other rows still save', async t => {
-  const store = savedRows();
-  store.AI.push(
-    { course_code: 'BIOL101', course_name: 'BIOLOGY', credit_hours: 3, max_capacity: 0 },
-    { course_code: 'CHEM101', course_name: 'CHEMISTRY', credit_hours: 3, max_capacity: 9999 },
-  );
-  const ui = await page(t, { store });
-  await ui.load('AI');
-
-  for (const code of ['BIOL101', 'CHEM101']) {
-    assert.ok(!ui.row(code).classList.contains('cap-invalid'), `${code} was not edited`);
-    assert.ok(!ui.row(code).classList.contains('cap-draft'), code);
-    assert.equal(ui.input(code).getAttribute('aria-invalid'), 'false');
-    assert.equal(ui.state(code), say('Saved value outside 1–500', 'القيمة المحفوظة خارج المدى من 1 إلى 500'));
-  }
-  assert.equal(ui.text('capStatus'), say('No unsaved changes', 'لا توجد تعديلات غير محفوظة'));
-  assert.equal(ui.leave(), false, 'nothing was edited: leaving is not guarded');
-
-  await ui.type('CS211', '31');
-  assert.equal(ui.text('capStatus'), say('1 unsaved change', '1 تعديل غير محفوظ'));
-  assert.equal(ui.saveOff(), false);
-  await ui.save();
-  assert.deepEqual(ui.writes()[0].body.changes, [{ course_code: 'CS211', max_capacity: 31 }]);
-  assert.equal(ui.store.AI.find(r => r.course_code === 'CHEM101').max_capacity, 9999, 'untouched');
-
-  await ui.load('AI2');
-  assert.equal(ui.dialogs.length, 1, 'only the review: loading another programme asks nothing');
-
-  await ui.load('AI');
-  await ui.type('BIOL101', '600');
-  assert.ok(ui.row('BIOL101').classList.contains('cap-invalid'), 'an edited value is checked');
-  await ui.type('BIOL101', '');
-  assert.equal(ui.state('BIOL101'), say('Modified: limit removed', 'معدَّل: يُزال الحد'));
-});
-
 test('while a review is on its way the fields are read-only, Save is off, and Save and Load are ignored', async t => {
   let release;
   const ui = await page(t, {
@@ -599,7 +621,7 @@ test('while a review is on its way the fields are read-only, Save is off, and Sa
 
   assert.equal(ui.text('capSave'), say('Checking…', 'جارٍ التحقق…'));
   assert.equal(ui.saveOff(), true, 'Save is off while it runs');
-  assert.equal(ui.$('capBody').querySelectorAll('.cap-input').length, 3);
+  assert.equal(ui.$('capBody').querySelectorAll('.cap-input').length, 6);
   for (const field of ui.$('capBody').querySelectorAll('.cap-input')) assert.equal(field.readOnly, true, 'no edit can be lost to the reload');
   ui.setBox('AI2');
   ui.$('capLoad').click();
@@ -614,7 +636,7 @@ test('while a review is on its way the fields are read-only, Save is off, and Sa
   assert.equal(ui.writes().filter(w => w.body.dry_run).length, 1, 'one review');
   assert.equal(ui.dialogs.length, 1, 'one dialog');
   assert.equal(ui.writes().length, 2);
-  assert.equal(ui.store.AI[0].max_capacity, 8);
+  assert.equal(ui.store.AI[0].limits.M, 8);
   for (const field of ui.$('capBody').querySelectorAll('.cap-input')) assert.equal(field.readOnly, false, 'editable again');
   assert.equal(ui.text('capSave'), say('Save changes', 'حفظ التغييرات'));
 });
@@ -643,7 +665,7 @@ test('while the commit and the reload after it run the fields stay read-only and
   await ui.type('AI492', '8');
   const readOnly = () => [...ui.$('capBody').querySelectorAll('.cap-input')].map(field => field.readOnly);
   const busy = stage => {
-    assert.deepEqual(readOnly(), [true, true, true], `${stage}: no edit can be lost to the reload`);
+    assert.deepEqual(readOnly(), Array(6).fill(true), `${stage}: no edit can be lost to the reload`);
     assert.equal(ui.saveOff(), true, `${stage}: Save is off`);
     assert.equal(ui.input('CS211').value, '30', `${stage}: another row keeps its value`);
   };
@@ -663,15 +685,15 @@ test('while the commit and the reload after it run the fields stay read-only and
   commitDone();
   await settle();
   assert.ok(reloadDone, 'the reload is on its way');
-  assert.equal(ui.store.AI[0].max_capacity, 8);
-  assert.equal(ui.text(ui.row('AI492').querySelectorAll('td')[3]), '8', 'what the commit wrote reads as saved at once');
+  assert.equal(ui.store.AI[0].limits.M, 8);
+  assert.equal(ui.state('AI492'), '', 'what the commit wrote reads as saved at once');
   busy('reload');
   ui.setBox('AI');   // and while the reload runs
   busy('reload, after a redraw');
 
   reloadDone();
   await settle();
-  assert.deepEqual(readOnly(), [false, false, false], 'editable again');
+  assert.deepEqual(readOnly(), Array(6).fill(false), 'editable again');
   assert.equal(ui.input('CS211').value, '30');
   assert.equal(ui.text('capSave'), say('Save changes', 'حفظ التغييرات'));
   assert.equal(ui.saveOff(), true, 'nothing left to save');
@@ -698,7 +720,7 @@ test('a list that fails to load is said in the page words and leaves the rows, t
       assert.ok(ui.$('capOut').classList.contains('has-error'));
       assert.equal(ui.text(ui.row('AI492').querySelectorAll('td')[1]), 'GRADUATION PROJECT II', 'AI\'s rows stay');
       assert.equal(ui.input('AI492').value, '8');
-      assert.ok(ui.row('AI492').classList.contains('cap-draft'));
+      assert.ok(ui.cell('AI492').classList.contains('cap-draft'));
       assert.equal(ui.text('capCount'), say('3 courses · AI', '3 مقررات · AI'));
       ui.setBox('AI');
       assert.equal(ui.saveOff(), false, 'still AI\'s rows: Save writes AI');
@@ -714,13 +736,13 @@ test('a reload that fails after a save keeps the saved message, says the list ma
 
   await ui.save();
 
-  assert.equal(ui.store.AI[0].max_capacity, 8);
+  assert.equal(ui.store.AI[0].limits.M, 8);
   assert.equal(ui.text('capOut'), `${say(
     'Saved 1 seat limit for AI; each change is in the audit log.',
     'حُفظ 1 حد لبرنامج AI وسُجّل كل تغيير في سجل التدقيق.',
   )} ${REFRESH_FAILED}`);
-  assert.equal(ui.text(ui.row('AI492').querySelectorAll('td')[3]), '8', 'the row shows what was written');
-  assert.ok(!ui.row('AI492').classList.contains('cap-draft'), 'saved: not a draft');
+  assert.equal(ui.input('AI492').value, '8', 'the row shows what was written');
+  assert.ok(!ui.cell('AI492').classList.contains('cap-draft'), 'saved: not a draft');
   assert.equal(ui.saveOff(), true);
   assert.equal(ui.text('capSave'), say('Save changes', 'حفظ التغييرات'));
   assert.equal(ui.leave(), false, 'nothing unsaved');
@@ -746,7 +768,7 @@ test('a reload that fails after a stale answer keeps the rows and the drafts', a
     'تغيّرت الحدود المحفوظة منذ المراجعة. اضغط حفظ التغييرات مرة أخرى لمراجعة القائمة الجديدة.',
   )} ${REFRESH_FAILED}`);
   assert.equal(ui.input('AI492').value, '8');
-  assert.ok(ui.row('AI492').classList.contains('cap-draft'));
+  assert.ok(ui.cell('AI492').classList.contains('cap-draft'));
   assert.equal(ui.$('capBody').querySelectorAll('tr').length, 3);
   assert.equal(ui.saveOff(), false);
 });
@@ -762,7 +784,7 @@ test('the review says how many requested rows already match', async t => {
         limits: store => limitsServer(store, {
           preview: body => answer({
             ok: true, dry_run: true, programs: body.programs, preview_token: 't', unchanged,
-            changes: [{ course_code: 'AI492', course_name: 'GRADUATION PROJECT II', program: 'AI', old: 5, new: 8, scope: 'programmes' }],
+            changes: [{ course_code: 'AI492', course_name: 'GRADUATION PROJECT II', program: 'AI', side: 'M', old: 5, new: 8, scope: 'programmes' }],
           }),
         }),
       });

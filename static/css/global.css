@@ -9423,11 +9423,11 @@ html[data-theme="dark"] .trace-btn-copy { color: var(--t3) !important; }
        (tokens only, so dark mode follows). Save stays focusable when it
        cannot run (aria-disabled); the status line under it says why. */
     #capBody .cap-input { max-width: 110px; }
-    #capBody tr.cap-draft td { background: color-mix(in srgb, var(--warning) 8%, transparent); }
-    #capBody tr.cap-draft .cap-input { border-color: var(--warning); }
-    #capBody tr.cap-invalid .cap-input { border-color: var(--danger); }
+    #capBody td.cap-draft { background: color-mix(in srgb, var(--warning) 8%, transparent); }
+    #capBody td.cap-draft .cap-input { border-color: var(--warning); }
+    #capBody td.cap-invalid .cap-input { border-color: var(--danger); }
     .cap-state { display: block; font-size: var(--text-micro); font-weight: 700; color: var(--sev-warning); }
-    #capBody tr.cap-invalid .cap-state { color: var(--danger); }
+    #capBody td.cap-invalid .cap-state { color: var(--danger); }
     #capSave[aria-disabled="true"] { opacity: .5; cursor: default; }
 
     /* Current section snapshot: preview-first destructive workflow */
@@ -10294,7 +10294,7 @@ html[data-theme="dark"] .btn-export {
     .sp-adv-src bdi { white-space: normal; }
     /* A resolved elective names the slot it fills */
     .sp-slot { font-size: var(--text-xs); color: var(--t3); white-space: nowrap; }
-    .sp-adv-table tr.sp-adv-sub td { font-size: var(--text-xs); padding-inline-start: 24px; color: var(--t2); border-bottom-style: dashed; }
+    .sp-adv-table tr.sp-adv-sub td:first-child { padding-inline-start: 24px; }
 
     /* Multi-program headings */
     .sp-prog-heading { font-size: var(--text-md); font-weight: 700; color: var(--navy); padding: 10px 0 6px; margin-top: 18px; border-bottom: 2px solid var(--teal); display: flex; align-items: baseline; gap: 8px; }

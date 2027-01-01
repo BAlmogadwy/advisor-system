@@ -18,7 +18,7 @@ from django.test import Client
 from django.urls import NoReverseMatch, reverse
 
 from core.authz import _rate_buckets
-from core.models import AuditLog, ProgrammeRequirement
+from core.models import AuditLog, ElectiveCourse, ProgrammeRequirement
 from core.services import audit as audit_service
 from core.services.rbac import (
     ROLE_ADVISOR,
@@ -138,6 +138,48 @@ def test_the_list_names_each_course_with_both_limits_and_answers_the_stored_prog
             "limits": {"M": 30, "F": 24},
         },
     ]
+
+
+def test_an_elective_with_a_limit_of_its_own_is_listed_after_the_plan(
+    client: Client, programmes
+) -> None:
+    """The plan names only the slot, and a limit nobody sees is a limit nobody can take back."""
+    for program in ("AI", "AI2"):
+        ProgrammeRequirement.objects.create(
+            program=program, course_code="AI1", course_name="ELECTIVE 1", type="Program Elective"
+        )
+    for programme, code, name in (
+        ("AI", "AI463", "VISION"),
+        ("AI", "AI461", "DATA MINING"),
+        ("AI2", "AI461", "MINING OF DATA"),
+        ("DS", "DS471", "BIG DATA"),
+    ):
+        ElectiveCourse.objects.create(programme=programme, course_code=code, course_name=name)
+    save_limit("AI", "AI463", 20, sides="F")
+    save_limit("AI2", "AI461", 22)
+    save_limit("AI2", "AI463", 24)
+    save_limit("AI", "DS471", 30)
+    _admin(client)
+
+    def listed(program: str) -> list[dict]:
+        return client.get(LIST_URL, {"program": program}).json()["rows"]
+
+    of_ai = listed("AI")
+    assert [row["course_code"] for row in of_ai] == ["AI1", "AI492", "CS211", "AI463"], (
+        "not AI461, of which AI says nothing, and not DS471, which AI does not offer"
+    )
+    assert of_ai[-1] == {
+        "course_code": "AI463",
+        "course_name": "VISION",
+        "credit_hours": 3,
+        "limits": {"M": None, "F": 20},
+    }
+    assert [
+        (row["course_code"], row["course_name"], row["limits"]) for row in listed("AI2")[2:]
+    ] == [
+        ("AI461", "MINING OF DATA", {"M": 22, "F": 22}),
+        ("AI463", "VISION", {"M": 24, "F": 24}),
+    ], "its own catalogue first, then the one of the version before it, and each course once"
 
 
 def test_an_unknown_programme_lists_nothing(client: Client, programmes) -> None:

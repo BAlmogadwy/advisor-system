@@ -530,10 +530,16 @@ test('a list that fails before any row is shown says so in the table too', async
   assert.equal(ui.text('spMeetBody'), say('Unknown programme: XYZ', 'برنامج غير معروف: XYZ'));
 });
 
-for (const status of [401, 403]) {
-  test(`a list refused with ${status} says the user is not allowed, not to try again`, async t => {
-    const ui = await page(t, { listing: () => answer({ error: 'Insufficient role' }, status) });
-    const words = say('You are not allowed to see or save weekly meetings.', 'لا تملك صلاحية عرض اللقاءات الأسبوعية أو حفظها.');
+/* What a person's roles cover the server says itself, in the page's language. */
+const OUTSIDE = { ok: false, code: 'OUTSIDE_AREA', error: say('Your role is for the men of AI.', 'دورك لطلاب AI فقط.') };
+
+for (const [status, data, words] of [
+  [401, { error: 'Insufficient role' }, say('You are not allowed to see or save weekly meetings.', 'لا تملك صلاحية عرض اللقاءات الأسبوعية أو حفظها.')],
+  [403, { error: 'Insufficient role' }, say('You are not allowed to see or save weekly meetings.', 'لا تملك صلاحية عرض اللقاءات الأسبوعية أو حفظها.')],
+  [403, OUTSIDE, OUTSIDE.error],
+]) {
+  test(`a list refused with ${data.code || status} says the user is not allowed, not to try again`, async t => {
+    const ui = await page(t, { listing: () => answer(data, status) });
     assert.equal(ui.text('spMeetBody'), words);
     assert.equal(ui.text('spStatus'), words);
     assert.equal(ui.saveOff(), true);
@@ -714,6 +720,7 @@ for (const [where, status, data, words, reload] of [
   ['preview', 400, { ok: false, code: 'course_not_in_programmes', course_key: STAT, course_code: 'STAT103', error: 'x' }, ['STAT103 is not taught by the programmes on screen.', `${isle('STAT103')} لا يُدرَّس في البرامج المعروضة.`], false],
   ['preview', 400, { ok: false, code: 'invalid_pattern', course_key: STAT, error: 'x' }, ['The weekly meetings chosen for STAT103 are not a valid choice.', `اختيار اللقاءات الأسبوعية لـ ${isle('STAT103')} غير صالح.`], false],
   ['preview', 403, { error: 'Insufficient role' }, ['You are not allowed to save weekly meetings.', 'لا تملك صلاحية حفظ اللقاءات الأسبوعية.'], false],
+  ['preview', 403, OUTSIDE, [OUTSIDE.error, OUTSIDE.error], false],
   ['preview', 429, { error: 'Rate limit exceeded.' }, ['Too many requests. Wait a moment and try again.', 'طلبات كثيرة. انتظر قليلاً ثم حاول.'], false],
 ]) {
   test(`a ${where} refused with ${data.code || status} is said in the page's words and keeps the typed draft`, async t => {

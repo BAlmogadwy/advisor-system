@@ -153,6 +153,32 @@ def saved_limits(
     return {key: limit for key, limit in held.items() if key[0] in taught.get(key[1], ())}
 
 
+def limits_of_programme(programme: str) -> list[dict[str, Any]]:
+    """The courses of one programme and what it says of each, for its men and for its women.
+
+    The courses of its study plan, and after them the electives that have a limit of their own:
+    the plan names only their slots, so a list of the plan alone would hide those limits.
+    """
+    fields = ("course_code", "course_name", "credit_hours")
+    plan = ProgrammeRequirement.objects.filter(program=programme).order_by("course_code")
+    rows: list[dict[str, Any]] = list(plan.values(*fields))
+    planned = {normalize_code(row["course_code"]) for row in rows}
+    held = SectionLimit.objects.filter(programme=programme).values_list("course_code", flat=True)
+    left = {code for code, names in teaches(set(held) - planned).items() if programme in names}
+    catalogue = list(ElectiveCourse.objects.order_by("course_code").values("programme", *fields))
+    for owner in programme_variants(programme):
+        for entry in catalogue:
+            code = normalize_code(entry["course_code"])
+            if code in left and normalize_code(entry["programme"]) == owner:
+                left.remove(code)
+                rows.append({field: entry[field] for field in fields})
+    codes = [normalize_code(row["course_code"]) for row in rows]
+    limits = {side: saved_limits([programme], codes, sides=(side,)) for side in SIDES}
+    for row, code in zip(rows, codes, strict=True):
+        row["limits"] = {side: limits[side].get((programme, code)) for side in SIDES}
+    return rows
+
+
 def teaches(codes: Iterable[str]) -> dict[str, dict[str, str]]:
     """Course code -> the programmes that teach it, each with its own name for the course.
 

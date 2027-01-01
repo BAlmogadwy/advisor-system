@@ -18,6 +18,7 @@ const T = {
   term:        IS_AR ? 'ف' : 'T',
   /* The section a plan is for: a Room's and a student's section are M or F. */
   sections:    { M: IS_AR ? 'طلاب' : 'Male', F: IS_AR ? 'طالبات' : 'Female' },
+  forSection:  { M: IS_AR ? 'للطلاب (M)' : 'for men (M)', F: IS_AR ? 'للطالبات (F)' : 'for women (F)' },
   chooseSection: IS_AR ? 'اختر شطر الطلاب (M) أو الطالبات (F).' : 'Choose Male (M) or Female (F).',
   badSection:  IS_AR ? 'الشطر غير صالح: اختر شطر الطلاب (M) أو الطالبات (F).' : 'That section is not valid: choose Male (M) or Female (F).',
   /* A resolved elective fills a slot: "AI463 ← AI1". In a right-to-left line
@@ -40,8 +41,9 @@ const T = {
   dropped: (n, parts) => IS_AR
     ? `${n} طلب لخانة اختيارية لم يصبح مقرراً وليس في الخطة: ${parts}.`
     : `${n} elective-slot request${n === 1 ? '' : 's'} became no course and ${n === 1 ? 'is' : 'are'} not in the plan: ${parts}.`,
-  slotUses:    IS_AR ? 'بحد هذه الخانة' : "uses this slot's limit",
-  slotNone:    status => IS_AR ? `لا مقرر لهذا الفصل (${status})` : `no course this term (${status})`,
+  /* A slot with no elective to plan this term. */
+  slotEmpty:   IS_AR ? 'لم يُختر مقرر' : 'No course chosen',
+  slotInvalid: IS_AR ? 'لا يمكن استخدام المقررات المختارة' : 'The chosen courses cannot be used',
 };
 
 /* Counts in words: the noun agrees with its number, through the CLDR plural
@@ -86,6 +88,13 @@ function leftStudentsText(n) {
   return `${countText(n, 'student')} ${left} الجامعة، ${them} خارج هذه الخطة.`;
 }
 
+/* "← AI1": the elective slots a course fills, said alike in the list of limits
+ * and in the results. */
+function fillsHtml(slots) {
+  const named = slots.join(', ');
+  return named && safeHtml` <span class="sp-slot" title="${T.fillsTitle(named)}">${T.fills} <bdi>${named}</bdi></span>`;
+}
+
 /* A disclosure chevron: CSS points it along the reading direction when
  * closed (right in English, left in Arabic) and down when open. */
 const CHEVRON = '<svg class="sp-chev" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -113,27 +122,32 @@ $('spToggleCaps').onclick = () => {
 const ltrIsland = code => String.fromCharCode(0x2068) + code + String.fromCharCode(0x2069);
 
 /* ── Per-course seat limits ──
- * A limit belongs to a programme. Editing a row makes a DRAFT: it is used as a
- * what-if on Generate, marked "Modified", and never written until the user
- * presses Save, reviews the exact rows (course · programme · old → new) and
- * confirms. Discard drops drafts only; removing a saved limit is its own
- * confirmed action. Nothing here writes on input, change or blur.
+ * A limit belongs to a programme and to one section, its men or its women.
+ * Editing a row makes a DRAFT: it is used as a what-if on Generate, marked
+ * "Modified", and never written until the user presses Save, reviews the exact
+ * rows (course · programme · old → new) and confirms. Discard drops drafts
+ * only; removing a saved limit is its own confirmed action. Nothing here
+ * writes on input, change or blur.
  *
- * Drafts live in `_drafts`, by course, apart from the rows: a programme change
- * that hides a course keeps its draft, and the course gets it back when shown.
- * The rows on screen belong to `_advProgram`, which changes only once the new
- * programme's rows are rendered; while a list is loading, or after it failed,
- * nothing can be saved, so a save always names the programmes whose rows are
- * on screen. */
+ * Drafts live in `_drafts`, by section and course, apart from the rows: what is
+ * typed for the men stays theirs while the women's list is on screen, and a
+ * course that a programme change hides gets its draft back when shown. The
+ * rows on screen belong to `_advProgram` and `_advSide`, which change only once
+ * the new rows are rendered; while a list is loading, or after it failed,
+ * nothing can be saved, so a save always names the programmes and the section
+ * whose rows are on screen. */
 const LIMIT_MIN = 1, LIMIT_MAX = 500;
 const LIMITS_URL = '/ops/section-planning/limits/';
 let _advCourses = [];     // cached course list from server
 let _advLoaded = false;   // rendered at least once?
 let _advProgram = '';     // the programme(s) whose rows are on screen
+let _advSide = '';        // the section whose limits they show, 'M' or 'F' ('' none yet)
 let _advSeq = 0;          // the newest course-list request; older answers are dropped
-let _advState = 'idle';   // 'idle' | 'loading' | 'ready' | 'failed'
+let _advState = 'idle';   // 'idle' | 'none' (no section chosen) | 'loading' | 'ready' | 'failed'
+let _advFailWords = '';   // why the list failed
 let _limitBusy = false;   // a review or save in flight: one at a time
-const _drafts = new Map(); // course code -> { raw, all, typed, value }
+const _drafts = new Map(); // "M CS211" -> { side, code, raw, all, typed, value }
+const draftKey = ({ side, code }) => `${side} ${code}`;
 let _scopeCleared = [];    // rows whose "All programmes" a reload cleared: the limit shown changed
 
 const TL = {
@@ -143,13 +157,14 @@ const TL = {
   lowest:       IS_AR ? 'أدنى حد معلن' : 'lowest declared',
   allProgs:     IS_AR ? 'كل البرامج' : 'All programmes',
   allAria:      code => IS_AR ? `تطبيق حد ${code} على كل البرامج التي تدرّسه` : `Apply the ${code} limit to every programme that teaches it`,
-  limitAria:    code => IS_AR ? `الحد الأقصى لشعبة ${code}` : `Seat limit for ${code}`,
+  limitAria:    (code, side) => IS_AR ? `الحد الأقصى لشعبة ${code} ${T.forSection[side]}` : `Seat limit of ${code} ${T.forSection[side]}`,
   remove:       IS_AR ? 'إزالة' : 'Remove',
-  removeAria:   code => IS_AR ? `إزالة الحد المحفوظ لـ ${code}` : `Remove the saved limit for ${code}`,
+  removeAria:   (code, side) => IS_AR ? `إزالة الحد المحفوظ لـ ${code} ${T.forSection[side]}` : `Remove the saved limit of ${code} ${T.forSection[side]}`,
   drafts:       n => IS_AR ? `${n} تعديل غير محفوظ` : `${n} unsaved change${n === 1 ? '' : 's'}`,
   whatIfs:      n => IS_AR ? `${n} تعديل للحساب فقط — اختر برنامجاً لحفظه` : `${n} what-if change${n === 1 ? '' : 's'} for Generate — choose a programme to save`,
   toFix:        n => IS_AR ? `${n} قيمة تحتاج تصحيحاً قبل الحفظ` : `${n} value${n === 1 ? '' : 's'} to fix before saving`,
   hidden:       n => IS_AR ? `${n} تعديل غير محفوظ لمقررات غير معروضة` : `${n} unsaved change${n === 1 ? '' : 's'} for courses not on screen`,
+  otherSide:    (n, side) => IS_AR ? `${n} تعديل غير محفوظ ${T.forSection[side]}` : `${n} unsaved change${n === 1 ? '' : 's'} ${T.forSection[side]}`,
   scopeCleared: codes => IS_AR
     ? `${codes.map(ltrIsland).join('، ')}: ${codes.length === 1 ? 'تغيّر الحد المعروض' : 'تغيّرت الحدود المعروضة'} فأُلغي تحديد «كل البرامج»؛ حدّده مرة أخرى لتطبيق الحد المعروض الآن`
     : `${codes.join(', ')}: the limit${codes.length === 1 ? '' : 's'} shown changed, so All programmes was cleared; tick it again to apply the limit shown now`,
@@ -159,10 +174,10 @@ const TL = {
   listLoading:  IS_AR ? 'جارٍ تحميل قائمة المقررات…' : 'The course list is loading…',
   listFailed:   IS_AR ? 'لم تُحمَّل قائمة المقررات، فلا يمكن الحفظ. غيّر البرنامج أو حاول مرة أخرى.' : "The course list didn't load, so nothing can be saved. Change the programme or try again.",
   nothing:      IS_AR ? 'لا شيء يتغيّر: الحدود المحفوظة مطابقة.' : 'Nothing to change: the saved limits already match.',
-  saveTitle:    n => IS_AR ? `حفظ ${n} من حدود الشعب؟` : `Save ${n} seat limit${n === 1 ? '' : 's'}?`,
-  removeTitle:  code => IS_AR ? `إزالة الحد المحفوظ لـ ${code}؟` : `Remove the saved limit for ${code}?`,
+  saveTitle:    (n, side) => IS_AR ? `حفظ ${n} من حدود الشعب ${T.forSection[side]}؟` : `Save ${n} seat limit${n === 1 ? '' : 's'} ${T.forSection[side]}?`,
+  removeTitle:  (code, side) => `${TL.removeAria(code, side)}${IS_AR ? '؟' : '?'}`,
   saveIntro:    IS_AR ? 'ستُحفظ هذه الحدود للبرامج المذكورة فقط، ويُسجَّل كل تغيير في سجل التدقيق.' : 'Only the rows below change, for the programmes named. Each change is recorded in the audit log.',
-  removeIntro:  IS_AR ? 'بعد الإزالة تُطبَّق القاعدة العامة على هذا المقرر.' : 'After removal the general rule applies to this course.',
+  removeIntro:  IS_AR ? 'بعد الإزالة يُطبَّق الحد الافتراضي على هذا المقرر.' : 'After removal the default applies to this course.',
   unchanged:    n => IS_AR ? `${n} صف مطابق أصلاً ولن يتغيّر.` : `${n} row${n === 1 ? ' already matches' : 's already match'} and will not change.`,
   thCourse:     IS_AR ? 'المقرر' : 'Course',
   thProgram:    IS_AR ? 'البرنامج' : 'Programme',
@@ -171,20 +186,23 @@ const TL = {
   thScope:      IS_AR ? 'النطاق' : 'Scope',
   scopeProgs:   IS_AR ? 'البرامج المعروضة' : 'Programmes on screen',
   scopeAll:     IS_AR ? 'كل البرامج' : 'All programmes',
-  none:         IS_AR ? '— (القاعدة)' : '— (rule)',
-  removed:      IS_AR ? 'يُزال (القاعدة)' : 'removed (rule)',
+  none:         IS_AR ? '— (الافتراضي)' : '— (default)',
+  removed:      IS_AR ? 'يُزال (الافتراضي)' : 'removed (default)',
   confirmSave:  n => IS_AR ? `حفظ ${n} تغيير` : `Save ${n} change${n === 1 ? '' : 's'}`,
   confirmRemove: IS_AR ? 'إزالة الحد' : 'Remove limit',
   keepEditing:  IS_AR ? 'متابعة التعديل' : 'Keep editing',
   checking:     IS_AR ? 'جارٍ التحقق…' : 'Checking…',
   saving:       IS_AR ? 'جارٍ الحفظ...' : 'Saving...',
   saveBtn:      IS_AR ? 'حفظ الحدود…' : 'Save limits…',
-  saved:        n => IS_AR ? `حُفظ ${n} حد وسُجّل في سجل التدقيق.` : `Saved ${n} seat limit${n === 1 ? '' : 's'}; each change is in the audit log.`,
+  saved:        (n, side) => IS_AR ? `حُفظ ${n} حد ${T.forSection[side]} وسُجّل في سجل التدقيق.` : `Saved ${n} seat limit${n === 1 ? '' : 's'} ${T.forSection[side]}; each change is in the audit log.`,
   leave:        IS_AR ? 'لديك حدود غير محفوظة.' : 'You have unsaved seat limits.',
 };
 
-/* Server refusals carry a stable code; the words are the page's. */
+/* Server refusals carry a stable code; the words are the page's. Only what a
+ * person's roles cover the server says itself, in the page's language: it names
+ * the programmes and the section they hold. */
 const TOO_MANY = () => IS_AR ? 'طلبات كثيرة. انتظر قليلاً ثم حاول.' : 'Too many requests. Wait a moment and try again.';
+const outsideArea = data => (data && data.code === 'OUTSIDE_AREA' && data.error) || '';
 const LIMIT_ERRORS = {
   invalid_json:             () => IS_AR ? 'تعذّر قراءة الطلب.' : 'The request could not be read.',
   programs_required:        () => TL.needProgram,
@@ -195,6 +213,7 @@ const LIMIT_ERRORS = {
   duplicate_course:         d => IS_AR ? `${d.course_code || ''} مكرر في الحفظ نفسه.` : `${d.course_code || ''} appears twice in one save.`,
   invalid_limit:            d => IS_AR ? `حد ${d.course_code || ''} يجب أن يكون رقماً صحيحاً من ${LIMIT_MIN} إلى ${LIMIT_MAX}.` : `The limit for ${d.course_code || ''} must be a whole number from ${LIMIT_MIN} to ${LIMIT_MAX}.`,
   invalid_scope:            d => IS_AR ? `نطاق ${d.course_code || ''} غير صالح.` : `The scope for ${d.course_code || ''} is not valid.`,
+  side_required:            () => T.chooseSection,
   course_not_in_programmes: d => IS_AR ? `${d.course_code || ''} لا يُدرَّس في البرامج المعروضة.` : `${d.course_code || ''} is not taught by the programmes on screen.`,
   preview_stale:            () => IS_AR ? 'تغيّرت الحدود المحفوظة منذ المراجعة. اضغط حفظ مرة أخرى لمراجعة القائمة الجديدة.' : 'The saved limits changed since you reviewed them. Press Save again to review the new list.',
   limit_changed:            () => IS_AR ? 'تغيّر حد أثناء الحفظ فلم يُحفظ شيء. اضغط حفظ مرة أخرى.' : 'A limit changed while saving, so nothing was saved. Press Save again.',
@@ -203,6 +222,7 @@ const LIMIT_ERRORS = {
 /* The saved limits moved under the page: reload them before the next review. */
 const STALE_LIMIT_CODES = new Set(['preview_stale', 'limit_changed']);
 function limitError(data, status) {
+  if (outsideArea(data)) return outsideArea(data);
   const make = data && LIMIT_ERRORS[data.code];
   if (make) return make(data);
   if (status === 429) return TOO_MANY();
@@ -223,6 +243,7 @@ const REQUEST_ERRORS = {
 /* Refusals about the section are said at the Section control, not the status line. */
 const SECTION_ERRORS = new Set(['section_required', 'section_invalid']);
 function requestError(data, status) {
+  if (outsideArea(data)) return outsideArea(data);
   const make = data && REQUEST_ERRORS[data.code];
   if (make) return make(data);
   if (status === 429) return TOO_MANY();
@@ -236,8 +257,8 @@ $('spToggleAdv').onclick = () => {
   panel.classList.toggle('d-none');
   $('spToggleAdv').setAttribute('aria-expanded', isHidden ? 'true' : 'false');
   if (isHidden) {
-    const prog = askedProgrammes();
-    if (!_advLoaded || prog !== _advProgram || _advState === 'failed') loadAdvancedCourses();
+    const stale = askedProgrammes() !== _advProgram || chosenSection() !== _advSide;
+    if (!_advLoaded || stale || _advState === 'failed') loadAdvancedCourses();
   }
 };
 
@@ -271,76 +292,110 @@ function savedLimitOf(course) {
   return { value: null, mixed: true, any: true, lowest: false };
 }
 
+/* What each programme on screen saved, or each department counts with, where
+ * that is not one number: "AI 30 · AI2 —". */
+function limitsApart(course) {
+  if (course.limit_scope === 'by_department') return Object.entries(course.department_limits || {});
+  const limits = course.programme_limits || {};
+  return (course.programmes || []).map(prog => [prog, limits[prog] ?? '—']);
+}
+
 async function loadAdvancedCourses() {
   const seq = ++_advSeq;
+  const side = chosenSection();
+  if (!side) {
+    /* Men and women have limits of their own: with no section there are none to show. */
+    _advState = 'none';
+    $('spAdvBody').innerHTML = advEmptyRow(T.chooseSection);
+    updateAdvState();
+    return;
+  }
   const local4  = parseInt($('spCapLocal4').value, 10) || 25;
   const localO  = parseInt($('spCapLocalOther').value, 10) || 40;
   const ext     = parseInt($('spCapExternal').value, 10) || 50;
   const prog    = askedProgrammes();
-  let url = `/ops/section-planning/courses/?max_local_4cr=${local4}&max_local_other=${localO}&max_external=${ext}`;
+  let url = `/ops/section-planning/courses/?section=${side}&max_local_4cr=${local4}&max_local_other=${localO}&max_external=${ext}`;
   if (prog) url += `&program=${encodeURIComponent(prog)}`;
+  /* The term decides which courses the elective slots stand for. */
   const year = parseInt($('spYear').value, 10), term = parseInt($('spSemester').value, 10);
-  if (year && term) url += `&year=${year}&semester=${term}&section=${chosenSection()}`;
+  if (year && term) url += `&year=${year}&semester=${term}`;
   _advState = 'loading';
   updateAdvState();
-  const failed = () => {
+  const failed = data => {
     _advState = 'failed';
-    showStatus(TL.listFailed, 'err');
+    _advFailWords = outsideArea(data) || TL.listFailed;
+    showStatus(_advFailWords, 'err');
     updateAdvState();
   };
   try {
     const res = await fetch(url, { headers: { 'X-CSRFToken': CSRF } });
     const data = await res.json().catch(() => ({}));
     if (seq !== _advSeq) return;   // a newer request owns the panel
-    if (!res.ok || !data.ok) { failed(); return; }
+    if (!res.ok || !data.ok) { failed(data); return; }
     _advCourses = data.courses || [];
     _advProgram = prog;
+    _advSide = side;
     _advLoaded = true;
     _advState = 'ready';
     renderAdvancedTable(_advCourses);
     $('spAdvCount').textContent = countText(_advCourses.length, 'course');
   } catch (err) {
-    if (seq === _advSeq) failed();
+    if (seq === _advSeq) failed(null);
   }
+}
+
+function advEmptyRow(words) {
+  return safeHtml`<tr><td colspan="8" class="empty-note text-center">${words}</td></tr>`;
+}
+
+/* Under a slot that has no elective to plan this term: why. Said once when every
+ * programme on screen has it so, per programme otherwise. */
+function slotStateHtml(course) {
+  const entries = course.slot_electives || [];
+  const words = entry => (entry.status === 'not_published' ? T.slotEmpty : T.slotInvalid);
+  const empty = entries.filter(entry => entry.status !== 'ready');
+  const alike = empty.length === entries.length && new Set(empty.map(words)).size === 1;
+  const lines = alike ? [['', words(empty[0])]] : empty.map(entry => [entry.program, words(entry)]);
+  return lines.map(([prog, text]) => safeHtml`<div class="sp-cell-sub">${prog && safeHtml`<bdi>${prog}</bdi>: `}${text}</div>`);
+}
+
+/* One course. An elective that is mapped to a slot this term is a course like any
+ * other, right after its slot and with a limit of its own ("AI463 ← AI1"); without
+ * one its slot's limit is its default. */
+function advRowHtml(c) {
+  const saved = savedLimitOf(c);
+  const slots = [...new Set((c.fills || []).map(its => its.slot))];
+  const under = saved.mixed
+    ? safeHtml`<bdi>${limitsApart(c).map(([name, limit]) => `${name}\u00a0${limit}`).join(' · ')}</bdi>`
+    : saved.lowest && TL.lowest;
+  return safeHtml`<tr class="${slots.length ? 'sp-adv-sub' : ''}" data-code="${c.course_code}" data-side="${_advSide}" data-slots="${slots.join(' ')}" data-saved="${saved.value}" data-mixed="${saved.mixed ? '1' : ''}">
+    <td><span class="cr-id">${c.course_code}</span>${fillsHtml(slots)}${slotStateHtml(c)}</td>
+    <td>${c.department}</td>
+    <td class="text-center">${c.credit_hours}</td>
+    <td class="text-center">${c.is_external && '✓'}</td>
+    <td class="adv-default text-center">${c.default_max}</td>
+    <td class="text-center"><input type="text" inputmode="numeric"
+        class="form-control form-control-compact adv-input"
+        value="${saved.value}"
+        placeholder="${saved.mixed ? TL.mixed : c.default_max}"
+        aria-label="${TL.limitAria(c.course_code, _advSide)}">${under && safeHtml`<span class="sp-cell-sub sp-adv-src">${under}</span>`}
+      <span class="sp-adv-state" aria-live="polite"></span></td>
+    <td class="text-center"${EVERY_PROGRAMME ? '' : ' hidden'}><label class="sp-adv-all"><input type="checkbox" class="adv-all"
+        aria-label="${TL.allAria(c.course_code)}"><span aria-hidden="true">${TL.allProgs}</span></label></td>
+    <td class="text-center">${saved.any && CAN_EDIT && safeHtml`<button type="button" class="sp-adv-reset adv-remove" aria-label="${TL.removeAria(c.course_code, _advSide)}">${TL.remove}</button>`}</td>
+  </tr>`;
 }
 
 function renderAdvancedTable(courses) {
   const tbody = $('spAdvBody');
   _scopeCleared = [];
+  $('spAdvSide').textContent = `(${_advSide})`;
   if (!courses.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="empty-note text-center" style="padding:20px">${
-      IS_AR ? 'لا توجد مقررات — أدخل البرنامج أولاً.' : 'No courses found — enter a Program first.'}</td></tr>`;
+    tbody.innerHTML = advEmptyRow(IS_AR ? 'لا توجد مقررات — أدخل البرنامج أولاً.' : 'No courses found — enter a Program first.');
     updateAdvState();
     return;
   }
-  tbody.innerHTML = courses.map(c => {
-    const saved = savedLimitOf(c);
-    const code = esc(c.course_code);
-    const dispVal = saved.value != null ? saved.value : '';
-    const placeholder = saved.mixed ? TL.mixed : c.default_max;
-    const own = Object.entries(c.department_limits || {}).map(([name, limit]) => `${name}\u00a0${limit}`).join(' · ');
-    return `<tr data-code="${code}" data-saved="${saved.value ?? ''}" data-mixed="${saved.mixed ? '1' : ''}">
-    <td><span class="cr-id">${code}</span></td>
-    <td>${esc(c.department)}</td>
-    <td class="text-center">${esc(c.credit_hours)}</td>
-    <td class="text-center">${c.is_external ? '✓' : ''}</td>
-    <td class="adv-default text-center">${esc(c.default_max)}</td>
-    <td class="text-center"><input type="text" inputmode="numeric"
-        class="form-control form-control-compact adv-input"
-        value="${esc(dispVal)}"
-        placeholder="${esc(placeholder)}"
-        aria-label="${esc(TL.limitAria(c.course_code))}"
-        data-code="${code}" data-default="${esc(c.default_max)}">${own
-          ? `<span class="sp-cell-sub sp-adv-src"><bdi>${esc(own)}</bdi></span>`
-          : saved.lowest ? `<span class="sp-cell-sub sp-adv-src">${esc(TL.lowest)}</span>` : ''}
-      <span class="sp-adv-state" aria-live="polite"></span></td>
-    <td class="text-center"${EVERY_PROGRAMME ? '' : ' hidden'}><label class="sp-adv-all"><input type="checkbox" class="adv-all"
-        aria-label="${esc(TL.allAria(c.course_code))}"><span aria-hidden="true">${esc(TL.allProgs)}</span></label></td>
-    <td class="text-center">${saved.any && CAN_EDIT
-      ? `<button type="button" class="sp-adv-reset adv-remove" aria-label="${esc(TL.removeAria(c.course_code))}">${esc(TL.remove)}</button>`
-      : ''}</td>
-  </tr>${slotElectiveRows(c)}`;
-  }).join('');
+  tbody.innerHTML = safeHtml`${courses.map(advRowHtml)}`;
   /* Drafts only: inputs mark the row, nothing is sent until Save. A reload
    * (after a refused save, or another programme) gives a draft back its
    * value only if the user typed it. A row changed only in scope ("All
@@ -352,7 +407,7 @@ function renderAdvancedTable(courses) {
   tbody.querySelectorAll('tr[data-code]').forEach(tr => {
     const inp = tr.querySelector('.adv-input');
     const all = tr.querySelector('.adv-all');
-    const prior = _drafts.get(tr.dataset.code);
+    const prior = _drafts.get(draftKey(tr.dataset));
     if (prior?.typed) {
       inp.value = prior.raw;
       all.checked = prior.all;
@@ -379,19 +434,6 @@ function renderAdvancedTable(courses) {
   updateAdvState();
 }
 
-/* Under an elective slot, the courses it resolves to this term ("AI463 ← AI1"). */
-function slotElectiveRows(course) {
-  return (course.slot_electives || []).map(entry => {
-    const prog = (course.programmes || []).length > 1 ? ` <span class="sp-pill sp-pill-ext">${esc(entry.program)}</span>` : '';
-    const text = entry.status === 'ready' && entry.courses.length
-      ? entry.courses.map(code => `<bdi class="cr-id">${esc(code)}</bdi> ${T.fills} <bdi>${esc(course.course_code)}</bdi>`).join(' · ')
-        + ` <span class="text-t3">${esc(T.slotUses)}</span>`
-      : `<span class="text-t3">${esc(T.slotNone(entry.status))}</span>`;
-    return `<tr class="sp-adv-sub" data-slot-of="${esc(course.course_code)}" data-electives="${esc((entry.courses || []).join(' '))}">
-      <td colspan="8">${text}${prog}</td></tr>`;
-  }).join('');
-}
-
 /* What one row asks for, read from its fields. */
 function draftOf(tr) {
   const inp = tr.querySelector('.adv-input');
@@ -399,7 +441,8 @@ function draftOf(tr) {
   const raw = latinDigits(inp.value.trim());
   const saved = tr.dataset.saved === '' ? null : Number(tr.dataset.saved);
   const mixed = tr.dataset.mixed === '1';
-  const base = { code: tr.dataset.code, raw: inp.value, all, value: null, invalid: false, changed: false, draft: false };
+  const { code, side } = tr.dataset;
+  const base = { code, side, raw: inp.value, all, value: null, invalid: false, changed: false, draft: false };
   if (!raw) return base;
   const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
   if (!Number.isInteger(value) || value < LIMIT_MIN || value > LIMIT_MAX) return { ...base, invalid: true };
@@ -412,18 +455,20 @@ function draftOf(tr) {
  * the saved limit the row was pre-filled with. `value`: the limit the row
  * showed, which an untyped ("All programmes" only) draft applies. */
 function rememberDraft(tr) {
-  const d = draftOf(tr);
-  if (d.draft || d.invalid) _drafts.set(d.code, { raw: d.raw, all: d.all, typed: d.changed || d.invalid, value: d.value });
-  else _drafts.delete(d.code);
+  const { side, code, raw, all, value, changed, invalid, draft } = draftOf(tr);
+  if (draft || invalid) _drafts.set(draftKey({ side, code }), { side, code, raw, all, typed: changed || invalid, value });
+  else _drafts.delete(draftKey({ side, code }));
 }
 
 function advRows() { return [...$('spAdvBody').querySelectorAll('tr[data-code]')]; }
 function advRow(code) { return advRows().find(tr => tr.dataset.code === code) || null; }
 function currentDrafts() { return advRows().map(draftOf).filter(d => d.draft && !d.invalid); }
 function invalidDrafts() { return advRows().map(draftOf).filter(d => d.invalid); }
-function hiddenDraftCount() {
-  const shown = new Set(advRows().map(tr => tr.dataset.code));
-  return [..._drafts.keys()].filter(code => !shown.has(code)).length;
+/* The drafts with no row on screen: of courses the programmes on screen do not
+ * have, and of the other section. */
+function hiddenDrafts() {
+  const shown = new Set(advRows().map(tr => draftKey(tr.dataset)));
+  return [..._drafts.values()].filter(d => !shown.has(draftKey(d)));
 }
 
 function refreshAdvRow(tr) {
@@ -437,8 +482,9 @@ function refreshAdvRow(tr) {
 
 /* Why Save cannot run now ('' when it can, given drafts). */
 function saveBlockReason(invalid) {
+  if (_advState === 'none') return T.chooseSection;
   if (_advState === 'loading') return TL.listLoading;
-  if (_advState === 'failed') return TL.listFailed;
+  if (_advState === 'failed') return _advFailWords;
   if (!advPrograms().length) return TL.needProgram;
   if (invalid.length) return TL.fixInvalid;
   return '';
@@ -449,10 +495,12 @@ function saveBlockReason(invalid) {
 function updateAdvState() {
   const drafts = currentDrafts();
   const invalid = invalidDrafts();
-  const hidden = hiddenDraftCount();
+  const hidden = hiddenDrafts();
+  const here = hidden.filter(d => d.side === _advSide).length;
+  const elsewhere = hidden.length - here;
   const scoped = advPrograms().length > 0;
   const badge = $('spAdvBadge');
-  const pending = drafts.length + hidden;
+  const pending = drafts.length + hidden.length;
   if (pending > 0) {
     badge.textContent = pending;
     badge.classList.remove('d-none');
@@ -463,28 +511,32 @@ function updateAdvState() {
   const parts = [];
   if (drafts.length) parts.push(scoped || _advState !== 'ready' ? TL.drafts(drafts.length) : TL.whatIfs(drafts.length));
   if (invalid.length) parts.push(TL.toFix(invalid.length));
-  if (hidden) parts.push(TL.hidden(hidden));
+  if (here) parts.push(TL.hidden(here));
+  if (elsewhere) parts.push(TL.otherSide(elsewhere, _advSide === 'M' ? 'F' : 'M'));
   if (_scopeCleared.length) parts.push(TL.scopeCleared(_scopeCleared));
-  if (drafts.length && (reason === TL.listLoading || reason === TL.listFailed)) parts.push(reason);
+  if (drafts.length && (_advState === 'loading' || _advState === 'failed')) parts.push(reason);
   $('spAdvDrafts').textContent = parts.length ? parts.join(' · ') : TL.noDrafts;
   const btn = $('spAdvSaveDb');
   btn.setAttribute('aria-disabled', _limitBusy || reason || !drafts.length ? 'true' : 'false');
   btn.title = reason;
-  $('spAdvReset').disabled = _limitBusy || (!drafts.length && !invalid.length && !hidden);
+  $('spAdvReset').disabled = _limitBusy || (!drafts.length && !invalid.length && !hidden.length);
 }
 
-/* What-if for Generate: only values the user CHANGED, never pre-filled saved ones. */
-function collectOverrides() {
+/* What-if for Generate: only values the user CHANGED, never pre-filled saved ones,
+ * and only those of the section the plan is for. They are read from the drafts:
+ * while that section's list is loading, the rows on screen are the other one's. */
+function collectOverrides(side) {
   const overrides = {};
-  currentDrafts().filter(d => d.changed).forEach(d => { overrides[d.code] = d.value; });
+  _drafts.forEach(d => { if (d.side === side && d.typed && d.value != null) overrides[d.code] = d.value; });
   return overrides;
 }
 
 /* Search filter for advanced table */
 $('spAdvSearch').addEventListener('input', function() {
   const q = this.value.trim().toUpperCase();
-  $('spAdvBody').querySelectorAll('tr[data-code], tr[data-slot-of]').forEach(tr => {
-    const code = [tr.dataset.code, tr.dataset.slotOf, tr.dataset.electives].filter(Boolean).join(' ');
+  advRows().forEach(tr => {
+    /* A slot is found with the electives that fill it. */
+    const code = `${tr.dataset.code} ${tr.dataset.slots}`;
     tr.style.display = (!q || code.toUpperCase().includes(q)) ? '' : 'none';
   });
 });
@@ -535,7 +587,7 @@ function limitTableHtml(changes) {
       <tbody>${rows}</tbody></table>`;
 }
 
-/* Preview, confirm, commit. Says what happened:
+/* Preview, confirm, commit, for the section on screen. Says what happened:
  *   saved  – the server's answer to the commit
  *   noop   – the preview changed nothing (the saved limits already match)
  *   reload – the saved limits on screen may be out of date: reload them */
@@ -594,14 +646,15 @@ $('spAdvSaveDb').onclick = async () => {
   updateAdvState();
   let outcome = {};
   try {
-    const changes = drafts.map(d => ({ course_code: d.code, max_capacity: d.value, all_programmes: d.all }));
+    const side = _advSide;
+    const changes = drafts.map(d => ({ course_code: d.code, side: d.side, max_capacity: d.value, all_programmes: d.all }));
     outcome = await reviewAndSave(changes, {
-      title: TL.saveTitle, intro: TL.saveIntro, confirmText: TL.confirmSave,
+      title: n => TL.saveTitle(n, side), intro: TL.saveIntro, confirmText: TL.confirmSave,
       onCommit: () => { btn.textContent = TL.saving; },
     });
-    if (outcome.saved) showStatus(TL.saved(outcome.saved.changed_count), 'ok');
+    if (outcome.saved) showStatus(TL.saved(outcome.saved.changed_count, side), 'ok');
     /* Saved, or nothing to save: those drafts are done with. */
-    if (outcome.saved || outcome.noop) changes.forEach(c => _drafts.delete(c.course_code));
+    if (outcome.saved || outcome.noop) drafts.forEach(d => _drafts.delete(draftKey(d)));
     if (outcome.reload) await loadAdvancedCourses();
   } catch (e) {
     showStatus(T.reqFailed + ': ' + e.message, 'err');
@@ -619,19 +672,19 @@ async function removeSavedLimit(tr) {
   if (_limitBusy) return;
   const reason = saveBlockReason([]);
   if (reason) { showStatus(reason, 'warn'); return; }
-  const code = tr.dataset.code;
+  const { code, side } = tr.dataset;
   const all = Boolean(tr.querySelector('.adv-all')?.checked);
   _limitBusy = true;
   updateAdvState();
   let outcome = {};
   try {
     outcome = await reviewAndSave(
-      [{ course_code: code, max_capacity: null, all_programmes: all }],
-      { title: () => TL.removeTitle(code), intro: TL.removeIntro, confirmText: () => TL.confirmRemove },
+      [{ course_code: code, side, max_capacity: null, all_programmes: all }],
+      { title: () => TL.removeTitle(code, side), intro: TL.removeIntro, confirmText: () => TL.confirmRemove },
     );
     if (outcome.saved) {
-      showStatus(TL.saved(outcome.saved.changed_count), 'ok');
-      _drafts.delete(code);
+      showStatus(TL.saved(outcome.saved.changed_count, side), 'ok');
+      _drafts.delete(draftKey({ side, code }));
     }
     if (outcome.reload) await loadAdvancedCourses();
   } catch (e) {
@@ -645,14 +698,15 @@ async function removeSavedLimit(tr) {
 
 window.addEventListener('beforeunload', e => {
   /* What-ifs with no programme on screen cannot be saved: nothing to lose. */
-  const unsaved = (advPrograms().length ? currentDrafts().length : 0) + hiddenDraftCount();
+  const unsaved = (advPrograms().length ? currentDrafts().length : 0) + hiddenDrafts().length;
   if (!unsaved) return;
   e.preventDefault();
   e.returnValue = TL.leave;
 });
 
-/* Reload defaults when global capacity settings change (drafts are kept) */
-['spCapLocal4', 'spCapLocalOther', 'spCapExternal'].forEach(id => {
+/* Reload when the general limits change, or the term, which has electives of its
+ * own (drafts are kept) */
+['spCapLocal4', 'spCapLocalOther', 'spCapExternal', 'spYear', 'spSemester'].forEach(id => {
   $(id).addEventListener('change', () => {
     if (_advState !== 'idle') loadAdvancedCourses();
   });
@@ -774,6 +828,7 @@ const MEET_ERRORS = {
 /* The saved values moved under the page: reload them before the next review. */
 const STALE_MEET_CODES = new Set(['preview_stale', 'row_changed']);
 function meetError(data, status) {
+  if (outsideArea(data)) return outsideArea(data);
   const make = data && MEET_ERRORS[data.code];
   if (make) return make(data);
   if (status === 429) return TOO_MANY();
@@ -845,7 +900,7 @@ async function loadMeetingPatterns() {
   const failed = (data, status) => {
     _meetState = 'failed';
     /* Refused for the user's role: trying again cannot help, so say why. */
-    _meetFailWords = status === 401 || status === 403 ? TM.listNotAllowed : '';
+    _meetFailWords = outsideArea(data) || (status === 401 || status === 403 ? TM.listNotAllowed : '');
     const words = _meetFailWords || (data && MEET_ERRORS[data.code] ? meetError(data) : TM.listFailed);
     if (!meetRows().length) $('spMeetBody').innerHTML = meetEmptyRow(words);
     showStatus(words, 'err');
@@ -1160,8 +1215,8 @@ $('spProgram').addEventListener('change', () => {
  * Native radios in the scope form. Nothing is chosen on a first visit; the
  * last choice is remembered in this browser (a preference: Reset keeps it).
  * Storage is a convenience only: the page works when it is missing or throws.
- * Men and women can have other electives, so the courses are read again with
- * it (drafts are kept). */
+ * Men and women have seat limits of their own and can have other electives, so
+ * the courses are read again with it (drafts are kept). */
 const SECTION_KEY = 'sectionPlanning.section';
 const sectionRadios = () => [...document.querySelectorAll('#spSectionGroup input[name="spSection"]')];
 function chosenSection() {
@@ -1194,11 +1249,12 @@ function showSectionMessage(text) {
 
 /* ── Collect payload ── */
 function getPayload() {
-  const overrides = collectOverrides();
+  const section = chosenSection();
+  const overrides = collectOverrides(section);
   const payload = {
     year:            parseInt($('spYear').value, 10) || 0,
     semester:        parseInt($('spSemester').value, 10) || 0,
-    section:         chosenSection(),
+    section,
     program:         askedProgrammes(),
     max_local_4cr:   parseInt($('spCapLocal4').value, 10) || 25,
     max_local_other: parseInt($('spCapLocalOther').value, 10) || 40,
@@ -1347,10 +1403,9 @@ function buildPlanRows(plan) {
     } else if (row.status === 'underfilled') {
       statusHtml = `<span class="sp-pill sp-pill-under">${T.underfilled}</span>`;
     }
-    const slots = (row.slots || []).join(', ');
-    const slotTag = slots
-      ? ` <span class="sp-slot" title="${esc(T.fillsTitle(slots))}">${T.fills} <bdi>${esc(slots)}</bdi></span>` : '';
-    const source = T.source[row.limit_source] ? T.source[row.limit_source](slots) : '';
+    const slots = row.slots || [];
+    const slotTag = fillsHtml(slots);
+    const source = T.source[row.limit_source] ? T.source[row.limit_source](slots.join(', ')) : '';
     const extBadge = row.is_external ? ` <span class="sp-pill sp-pill-ext">EXT</span>` : '';
     const programs = Array.isArray(row.programs) ? row.programs.filter(Boolean) : [];
     const programTags = programs.length

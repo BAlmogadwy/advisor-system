@@ -13,7 +13,9 @@
  *
  * A plan is for ONE section, Male (M) or Female (F): Generate asks nothing
  * of the server until one is chosen, the result says which it is for, and
- * nothing on the page shows M, F or a Total of the two.
+ * nothing on the page shows M, F or a Total of the two. The seat limits are
+ * that section's too: what is typed for the men is never shown, used or saved
+ * for the women.
  */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -44,22 +46,29 @@ const EXPORT = '/ops/section-planning/export/';
 const ROSTERS = '/ops/section-planning/export-rosters/';
 const SECTION_KEY = 'sectionPlanning.section';
 
-/* As the server answers: with programmes, each one's saved limit; with none,
- * the lowest limit any programme declares (what Generate applies), read-only. */
-function coursesFor(program) {
-  const programmes = program ? program.split(',') : [];
-  const limits = saved => (program ? saved : {});
-  const unscoped = program ? {} : { limit_scope: 'lowest_declared' };
+/* What AI saved for its men and for its women. */
+const SAVED = { M: { AI491: 5, CS211: 30, AI1: 30 }, F: { AI491: 8, CS211: 35, AI1: 25 } };
+
+/* As the server answers for one section: with programmes, each one's saved
+ * limit; with none, the lowest limit any programme declares (what Generate
+ * applies), read-only. AI1 is an elective slot, and AI463 fills it this term. */
+function coursesFor(program, section = 'M') {
+  const programmes = program ? program.split(',').map(code => code.trim()) : [];
+  const row = (course_code, extra) => {
+    const saved = SAVED[section][course_code];
+    return {
+      course_code, department: course_code.replace(/\d.*/, ''), credit_hours: 3, is_external: false, default_max: 40,
+      programmes, programme_limits: program && saved ? { AI: saved } : {}, slot_electives: [], fills: [],
+      ...(program ? {} : { limit_scope: 'lowest_declared', programme_max: saved ?? null }), ...extra,
+    };
+  };
+  const elective = row('AI463', { default_max: SAVED[section].AI1, fills: [{ program: 'AI', slot: 'AI1' }] });
   return [
-    { course_code: 'AI491', department: 'AI', credit_hours: 2, is_external: false, default_max: 40,
-      programme_max: 5, programmes, programme_limits: limits({ AI: 5 }), ...unscoped },
-    { course_code: 'CS211', department: 'CS', credit_hours: 3, is_external: false, default_max: 40,
-      programme_max: 30, programmes, programme_limits: limits({ AI: 30 }), ...unscoped },
-    { course_code: 'MATH203', department: 'MATH', credit_hours: 3, is_external: true, default_max: 50,
-      programme_max: null, programmes, programme_limits: {}, ...unscoped },
-    { course_code: 'AI1', department: 'AI', credit_hours: 3, is_external: false, default_max: 40,
-      programme_max: 30, programmes, programme_limits: limits({ AI: 30 }), ...unscoped,
-      slot_electives: program ? [{ program: 'AI', status: 'ready', courses: ['AI463'] }] : [] },
+    row('AI491', { credit_hours: 2 }),
+    row('CS211'),
+    row('MATH203', { is_external: true, default_max: 50 }),
+    row('AI1', { slot_electives: program ? [{ program: 'AI', status: 'ready', courses: ['AI463'] }] : [] }),
+    ...(program ? [elective] : []),
   ];
 }
 
@@ -99,7 +108,7 @@ function limitsServer({ preview, commit } = {}) {
       return preview ? preview(body) : answer({
         ok: true, dry_run: true, programs: body.programs, unchanged: 0, preview_token: 'token-1',
         changes: body.changes.map(change => ({
-          course_code: change.course_code, program: body.programs[0], old: 5, new: change.max_capacity,
+          course_code: change.course_code, program: body.programs[0], side: change.side, old: 5, new: change.max_capacity,
           scope: change.all_programmes ? 'all_programmes' : 'programmes',
         })),
       });
@@ -112,7 +121,7 @@ function limitsServer({ preview, commit } = {}) {
  * `stored`: what this browser remembered from an earlier visit.
  * `storage`: 'throws' when reading localStorage itself throws (blocked site
  * data), 'fails' when its reads and writes throw. */
-async function page(t, { program = 'AI', section = 'M', stored = null, storage = 'ok', limits = limitsServer(), confirm = async () => true, generate = body => answer(generated(undefined, body.section)), exportFile = () => fileAnswer(''), rosterFile = () => fileAnswer(''), localDepartments = null, courses = prog => answer({ ok: true, courses: coursesFor(prog) }), realDialogs = false } = {}) {
+async function page(t, { program = 'AI', section = 'M', stored = null, storage = 'ok', limits = limitsServer(), confirm = async () => true, generate = body => answer(generated(undefined, body.section)), exportFile = () => fileAnswer(''), rosterFile = () => fileAnswer(''), localDepartments = null, courses = (prog, side) => answer({ ok: true, courses: coursesFor(prog, side) }), realDialogs = false } = {}) {
   const errors = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', error => errors.push(error));
@@ -127,11 +136,14 @@ async function page(t, { program = 'AI', section = 'M', stored = null, storage =
   window.fetch = async (url, options = {}) => {
     const method = options.method || 'GET';
     const body = options.body ? JSON.parse(options.body) : null;
-    requests.push({ url, method, body });
-    if (method === 'GET' && url.startsWith(COURSES)) {
-      return courses(new URL(url, 'http://planning.test').searchParams.get('program') || '');
+    const asked = new URL(url, 'http://planning.test').searchParams;
+    requests.push({ url, method, body, asked });
+    /* The server refuses a list, and a limit, that does not say whose it is. */
+    const named = side => ['M', 'F'].includes(side);
+    if (method === 'GET' && url.startsWith(COURSES) && named(asked.get('section'))) {
+      return courses(asked.get('program') || '', asked.get('section'));
     }
-    if (method === 'POST' && url === LIMITS) return limits(body);
+    if (method === 'POST' && url === LIMITS && body.changes.every(change => named(change.side))) return limits(body);
     if (method === 'POST' && url === GENERATE) return generate(body);
     if (method === 'POST' && url === EXPORT) return exportFile(body);
     if (method === 'POST' && url === ROSTERS) return rosterFile(body);
@@ -188,14 +200,15 @@ async function page(t, { program = 'AI', section = 'M', stored = null, storage =
     return event;
   };
   const setProgram = async value => { $('spProgram').value = value; emit($('spProgram'), 'change'); await settle(); };
+  const choose = async code => { $(`spSection${code}`).click(); await settle(); };
+  const lists = () => requests.filter(request => request.url.startsWith(COURSES)).map(request => request.asked);
   const generates = () => requests.filter(request => request.url === GENERATE);
-  return { window, $, emit, row, input, type, requests, writes, dialogs, toasts, text, saveOff, key, setProgram, generates, downloads };
+  return { window, $, emit, row, input, type, requests, writes, dialogs, toasts, text, saveOff, key, setProgram, choose, lists, generates, downloads };
 }
 
 test('editing a limit and leaving the field writes nothing; the row is a draft', async t => {
   const ui = await page(t);
   assert.equal(ui.input('AI491').value, '5', 'the saved limit is shown');
-  assert.equal(ui.input('AI491').getAttribute('aria-label'), say('Seat limit for AI491', 'الحد الأقصى لشعبة AI491'));
 
   await ui.type('AI491', '6');
 
@@ -268,9 +281,9 @@ test('Save previews, confirms course · programme · old → new, then commits w
       preview: body => answer({
         ok: true, dry_run: true, programs: body.programs, unchanged: 1, preview_token: 'token-7',
         changes: [
-          { course_code: 'AI491', program: 'AI', old: 5, new: 6, scope: 'programmes' },
-          { course_code: 'CS211', program: 'AI', old: 30, new: 28, scope: 'all_programmes' },
-          { course_code: 'CS211', program: 'DS', old: null, new: 28, scope: 'all_programmes' },
+          { course_code: 'AI491', program: 'AI', side: 'M', old: 5, new: 6, scope: 'programmes' },
+          { course_code: 'CS211', program: 'AI', side: 'M', old: 30, new: 28, scope: 'all_programmes' },
+          { course_code: 'CS211', program: 'DS', side: 'M', old: null, new: 28, scope: 'all_programmes' },
         ],
       }),
       commit: body => answer({ ok: true, dry_run: false, programs: body.programs, changed: [], changed_count: 3, unchanged: 1 }),
@@ -289,8 +302,8 @@ test('Save previews, confirms course · programme · old → new, then commits w
   assert.deepEqual(posts[0].body, {
     programs: ['AI'],
     changes: [
-      { course_code: 'AI491', max_capacity: 6, all_programmes: false },
-      { course_code: 'CS211', max_capacity: 28, all_programmes: true },
+      { course_code: 'AI491', side: 'M', max_capacity: 6, all_programmes: false },
+      { course_code: 'CS211', side: 'M', max_capacity: 28, all_programmes: true },
     ],
     dry_run: true,
   });
@@ -303,11 +316,11 @@ test('Save previews, confirms course · programme · old → new, then commits w
   assert.deepEqual(rows, [
     ['AI491', 'AI', '5', '6', say('Programmes on screen', 'البرامج المعروضة')],
     ['CS211', 'AI', '30', '28', say('All programmes', 'كل البرامج')],
-    ['CS211', 'DS', say('— (rule)', '— (القاعدة)'), '28', say('All programmes', 'كل البرامج')],
+    ['CS211', 'DS', say('— (default)', '— (الافتراضي)'), '28', say('All programmes', 'كل البرامج')],
   ]);
   assert.match(ui.dialogs[0].body, AR ? /1 صف مطابق/ : /1 row already matches/);
-  assert.equal(ui.dialogs[0].title, say('Save 3 seat limits?', 'حفظ 3 من حدود الشعب؟'));
-  assert.equal(ui.text('spStatus'), say('Saved 3 seat limits; each change is in the audit log.', 'حُفظ 3 حد وسُجّل في سجل التدقيق.'));
+  assert.equal(ui.dialogs[0].title, say('Save 3 seat limits for men (M)?', 'حفظ 3 من حدود الشعب للطلاب (M)؟'));
+  assert.equal(ui.text('spStatus'), say('Saved 3 seat limits for men (M); each change is in the audit log.', 'حُفظ 3 حد للطلاب (M) وسُجّل في سجل التدقيق.'));
   // The panel is reloaded from the server: the drafts are gone.
   assert.equal(ui.requests.filter(r => r.method === 'GET').length, 2);
   assert.ok(ui.$('spAdvBadge').classList.contains('d-none'));
@@ -366,7 +379,7 @@ test('Arabic-Indic digits are read as the number they show', async t => {
   ui.$('spAdvSaveDb').click();
   await settle();
 
-  assert.deepEqual(ui.writes()[0].body.changes, [{ course_code: 'AI491', max_capacity: 30, all_programmes: false }]);
+  assert.deepEqual(ui.writes()[0].body.changes, [{ course_code: 'AI491', side: 'M', max_capacity: 30, all_programmes: false }]);
 });
 
 test('removing a saved limit is its own confirmed action and keeps other drafts', async t => {
@@ -377,14 +390,17 @@ test('removing a saved limit is its own confirmed action and keeps other drafts'
   ui.row('AI491').querySelector('.adv-remove').click();
   await settle();
   assert.deepEqual(ui.writes().map(w => w.body.dry_run), [true], 'cancelled: no commit');
-  assert.deepEqual(ui.writes()[0].body.changes, [{ course_code: 'AI491', max_capacity: null, all_programmes: false }]);
-  assert.equal(ui.dialogs[0].title, say('Remove the saved limit for AI491?', 'إزالة الحد المحفوظ لـ AI491؟'));
+  assert.deepEqual(ui.writes()[0].body.changes, [{ course_code: 'AI491', side: 'M', max_capacity: null, all_programmes: false }]);
+  assert.equal(ui.dialogs[0].title, say('Remove the saved limit of AI491 for men (M)?', 'إزالة الحد المحفوظ لـ AI491 للطلاب (M)؟'));
+  const shown = new JSDOM(ui.dialogs[0].body).window.document;
+  assert.equal(shown.querySelector('p').textContent, say('After removal the default applies to this course.', 'بعد الإزالة يُطبَّق الحد الافتراضي على هذا المقرر.'));
+  assert.equal(shown.querySelector('td strong').textContent, say('removed (default)', 'يُزال (الافتراضي)'));
 
   ui.row('AI491').querySelector('.adv-remove').click();
   await settle();
   const commit = ui.writes().at(-1).body;
   assert.equal(commit.dry_run, false);
-  assert.deepEqual(commit.changes, [{ course_code: 'AI491', max_capacity: null, all_programmes: false }]);
+  assert.deepEqual(commit.changes, [{ course_code: 'AI491', side: 'M', max_capacity: null, all_programmes: false }]);
   // The reload keeps the other row's draft.
   assert.equal(ui.input('CS211').value, '33');
   assert.ok(ui.row('CS211').classList.contains('sp-adv-draft'));
@@ -680,42 +696,193 @@ test('with every student\'s section recorded there is no note', async t => {
   assert.ok(ui.$('spNoSectionNote').classList.contains('d-none'));
   assert.equal(ui.text('spNoSectionNote'), '');
 });
-/* ── A resolved elective is planned under its slot ── */
+/* ── A mapped elective is a course like any other ── */
 
-test('the panel shows the elective a slot resolves to, under the slot', async t => {
+const text = element => element.textContent.replace(/\s+/g, ' ').trim();
+const shownCodes = ui => [...ui.window.document.querySelectorAll('#spAdvBody tr[data-code]')]
+  .filter(tr => tr.style.display !== 'none').map(tr => tr.dataset.code);
+
+test('a mapped elective has a row of its own after its slot: the slot\'s limit is its default, and it can have one itself', async t => {
   const ui = await page(t);
-  const get = ui.requests.find(r => r.method === 'GET');
-  const params = new URL(get.url, 'http://planning.test').searchParams;
-  assert.equal(params.get('year'), ui.$('spYear').value);
-  assert.equal(params.get('semester'), ui.$('spSemester').value);
+  assert.deepEqual(shownCodes(ui), ['AI491', 'CS211', 'MATH203', 'AI1', 'AI463']);
+  const name = ui.row('AI463').cells[0];
+  assert.equal(text(name), say('AI463 ← AI1', 'AI463 → AI1'));
+  assert.equal(name.querySelector('.sp-slot').title, say('Fills elective slot AI1', 'يملأ الخانة الاختيارية AI1'));
+  assert.equal(text(ui.row('AI1').cells[0]), 'AI1', 'a slot with a course says nothing more');
+  assert.equal(ui.row('AI463').querySelector('.adv-default').textContent, '30');
+  assert.deepEqual([ui.input('AI463').value, ui.input('AI463').placeholder], ['', '30']);
 
-  const sub = ui.window.document.querySelector('#spAdvBody tr.sp-adv-sub[data-slot-of="AI1"]');
-  assert.ok(sub, 'a sub-row under AI1');
-  assert.equal(sub.previousElementSibling.dataset.code, 'AI1');
-  assert.equal(sub.textContent.replace(/\s+/g, ' ').trim(), say(
-    "AI463 ← AI1 uses this slot's limit",
-    'AI463 → AI1 بحد هذه الخانة',
-  ));
-  assert.equal(ui.window.document.querySelectorAll('#spAdvBody tr[data-code]').length, 4, 'the sub-row is no draft row');
-
-  ui.$('spAdvSearch').value = 'ai463';
-  ui.emit(ui.$('spAdvSearch'), 'input');
-  assert.equal(sub.style.display, '');
-  assert.equal(ui.row('AI491').style.display, 'none');
+  await ui.type('AI463', '20');
+  ui.$('spGenerate').click();
+  await settle();
+  assert.deepEqual(ui.generates()[0].body.course_overrides, { AI463: 20 });
+  ui.$('spAdvSaveDb').click();
+  await settle();
+  assert.deepEqual(ui.writes().at(-1).body.changes, [{ course_code: 'AI463', side: 'M', max_capacity: 20, all_programmes: false }]);
 });
 
-test('the courses are those of the chosen section: men and women can have other electives', async t => {
+test('Search finds a slot with its electives, and an elective by its own code', async t => {
   const ui = await page(t);
-  const asked = () => ui.requests.filter(r => r.method === 'GET').map(r => new URL(r.url, 'http://planning.test').searchParams.get('section'));
-  assert.deepEqual(asked(), ['M'], 'once, when the list is opened');
-  await ui.type('AI491', '6');
-  ui.$('spSectionF').click();
-  await settle();
-  assert.deepEqual(asked(), ['M', 'F']);
-  assert.equal(ui.input('AI491').value, '6', 'what was typed stays');
+  const search = word => {
+    ui.$('spAdvSearch').value = word;
+    ui.emit(ui.$('spAdvSearch'), 'input');
+    return shownCodes(ui);
+  };
+  assert.deepEqual(search('ai1'), ['AI1', 'AI463']);
+  assert.deepEqual(search('ai463'), ['AI463']);
+  assert.equal(search('').length, 5);
+});
 
-  const none = await page(t, { section: null });
-  assert.equal(new URL(none.requests[0].url, 'http://planning.test').searchParams.get('section'), '');
+const ready = program => ({ program, status: 'ready', courses: ['AI463'] });
+const none = program => ({ program, status: 'not_published', courses: [] });
+const bad = program => ({ program, status: 'invalid_mapping', courses: [] });
+const EMPTY = say('No course chosen', 'لم يُختر مقرر');
+const USELESS = say('The chosen courses cannot be used', 'لا يمكن استخدام المقررات المختارة');
+
+for (const [name, slot_electives, lines] of [
+  ['one programme', [none('AI')], [EMPTY]],
+  ['every programme alike', [none('AI'), none('AI2')], [EMPTY]],
+  ['courses nobody can take', [bad('AI')], [USELESS]],
+  ['one of two', [ready('AI'), none('AI2')], [`AI2: ${EMPTY}`]],
+  ['two, each for its own reason', [none('AI'), bad('AI2')], [`AI: ${EMPTY}`, `AI2: ${USELESS}`]],
+  ['a term that is not typed yet', [], []],
+]) {
+  test(`a slot says that it has no elective to plan (${name})`, async t => {
+    const ui = await page(t, { courses: prog => answer({ ok: true, courses: coursesFor(prog).map(c => (c.course_code === 'AI1' ? { ...c, slot_electives } : c)) }) });
+    assert.deepEqual([...ui.row('AI1').querySelectorAll('.sp-cell-sub')].map(text), lines);
+  });
+}
+
+test('another year or semester has electives of its own: the list is read again, and drafts stay', async t => {
+  const ui = await page(t);
+  const term = () => ui.lists().map(asked => [asked.get('year'), asked.get('semester')]);
+  const [year, semester] = [ui.$('spYear').value, ui.$('spSemester').value];
+  assert.deepEqual(term(), [[year, semester]]);
+  await ui.type('AI491', '6');
+
+  ui.$('spSemester').value = '3';
+  ui.emit(ui.$('spSemester'), 'change');
+  await settle();
+  ui.$('spYear').value = '1449';
+  ui.emit(ui.$('spYear'), 'change');
+  await settle();
+  assert.deepEqual(term().slice(1), [[year, '3'], ['1449', '3']]);
+  assert.equal(ui.input('AI491').value, '6');
+});
+
+/* ── Men and women have limits of their own ── */
+
+test('the list shows the limits of the chosen section, and says whose they are', async t => {
+  const ui = await page(t);
+  const shown = () => [ui.text('spAdvSide'), ...['AI491', 'CS211', 'AI463'].map(code => ui.input(code).value || ui.input(code).placeholder)];
+  assert.deepEqual(shown(), ['(M)', '5', '30', '30']);
+  assert.equal(ui.input('AI491').getAttribute('aria-label'), say('Seat limit of AI491 for men (M)', 'الحد الأقصى لشعبة AI491 للطلاب (M)'));
+
+  await ui.choose('F');
+
+  assert.deepEqual(shown(), ['(F)', '8', '35', '25']);
+  assert.equal(ui.input('AI491').getAttribute('aria-label'), say('Seat limit of AI491 for women (F)', 'الحد الأقصى لشعبة AI491 للطالبات (F)'));
+  assert.deepEqual(ui.lists().map(asked => asked.get('section')), ['M', 'F']);
+});
+
+test('what is typed for the men is never shown, used or saved for the women', async t => {
+  const ui = await page(t);
+  await ui.type('AI491', '6');
+  await ui.choose('F');
+
+  assert.equal(ui.input('AI491').value, '8', 'the limit the women have');
+  assert.ok(!ui.row('AI491').classList.contains('sp-adv-draft'));
+  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change for men (M)', '1 تعديل غير محفوظ للطلاب (M)'));
+  assert.equal(ui.text('spAdvBadge'), '1', 'it is still to be saved');
+  assert.equal(ui.saveOff(), true, 'the women have nothing to save');
+  ui.$('spGenerate').click();
+  await settle();
+  assert.equal('course_overrides' in ui.generates()[0].body, false);
+
+  await ui.type('CS211', '33');
+  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change · 1 unsaved change for men (M)', '1 تعديل غير محفوظ · 1 تعديل غير محفوظ للطلاب (M)'));
+  ui.$('spGenerate').click();
+  await settle();
+  assert.deepEqual(ui.generates()[1].body.course_overrides, { CS211: 33 });
+  ui.$('spAdvSaveDb').click();
+  await settle();
+  assert.deepEqual(ui.writes().at(-1).body.changes, [{ course_code: 'CS211', side: 'F', max_capacity: 33, all_programmes: false }]);
+  assert.equal(ui.dialogs[0].title, say('Save 1 seat limit for women (F)?', 'حفظ 1 من حدود الشعب للطالبات (F)؟'));
+
+  await ui.choose('M');
+  assert.deepEqual([ui.input('AI491').value, ui.input('CS211').value], ['6', '30'], 'the men\'s own draft and limit');
+  assert.equal(ui.text('spAdvDrafts'), say('1 unsaved change', '1 تعديل غير محفوظ'), 'the women\'s is saved');
+});
+
+test('Discard drops the drafts of both', async t => {
+  const ui = await page(t);
+  await ui.type('AI491', '6');
+  await ui.choose('F');
+  assert.equal(ui.$('spAdvReset').disabled, false);
+  ui.$('spAdvReset').click();
+  await ui.choose('M');
+  assert.equal(ui.input('AI491').value, '5');
+  assert.deepEqual(ui.writes(), []);
+});
+
+test('while the other section\'s list is on its way, Generate takes that section\'s drafts and Save takes none', async t => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let slow = false;
+  const ui = await page(t, { courses: async (prog, side) => { if (slow) await gate; return answer({ ok: true, courses: coursesFor(prog, side) }); } });
+  await ui.choose('F');
+  await ui.type('CS211', '33');
+  await ui.choose('M');
+  await ui.type('AI491', '6');
+
+  slow = true;
+  await ui.choose('F');
+  assert.deepEqual([ui.text('spAdvSide'), ui.input('AI491').value], ['(M)', '6'], 'the rows on screen are still the men\'s, and say so');
+  ui.$('spGenerate').click();
+  await settle();
+  const { section, course_overrides } = ui.generates()[0].body;
+  assert.deepEqual([section, course_overrides], ['F', { CS211: 33 }]);
+  ui.$('spAdvSaveDb').click();
+  await settle();
+  assert.equal(ui.writes().filter(r => r.url === LIMITS).length, 0);
+
+  release();
+  await settle();
+  assert.deepEqual([ui.text('spAdvSide'), ui.input('CS211').value], ['(F)', '33']);
+});
+
+test('with no section chosen there are no limits to show: the list asks for one, the server is not asked', async t => {
+  const ui = await page(t, { section: null });
+  assert.equal(ui.text('spAdvBody'), choose);
+  ui.$('spAdvSaveDb').click();
+  await settle();
+  assert.equal(ui.text('spStatus'), choose);
+  assert.deepEqual(ui.requests, []);
+
+  await ui.choose('F');
+  assert.equal(ui.input('AI491').value, '8');
+});
+
+/* What a person's roles cover the server says itself, in the page's language. */
+const OUTSIDE = [{ ok: false, code: 'OUTSIDE_AREA', error: say('Your role is for the men of AI.', 'دورك لطلاب AI فقط.') }, 403];
+
+test('a refusal over rights is said in the server\'s words: the list, a save and a plan', async t => {
+  const ui = await page(t, {
+    courses: (prog, side) => (side === 'F' ? answer(...OUTSIDE) : answer({ ok: true, courses: coursesFor(prog, side) })),
+    limits: limitsServer({ preview: () => answer(...OUTSIDE) }),
+    generate: () => answer(...OUTSIDE),
+  });
+  const said = () => { const words = ui.text('spStatus'); ui.$('spStatus').textContent = ''; return words; };
+  await ui.type('AI491', '6');
+  ui.$('spAdvSaveDb').click();
+  await settle();
+  assert.equal(said(), OUTSIDE[0].error, 'save');
+  ui.$('spGenerate').click();
+  await settle();
+  assert.equal(said(), OUTSIDE[0].error, 'plan');
+  await ui.choose('F');
+  assert.equal(said(), OUTSIDE[0].error, 'list');
+  assert.equal(ui.$('spAdvSaveDb').title, OUTSIDE[0].error, 'and why nothing can be saved');
 });
 
 test('a resolved elective names its slot and where its limit comes from', async t => {
@@ -855,19 +1022,21 @@ for (const typed of ['AI,DS', 'AI, DS']) {
     const ui = await page(t, { program: typed });
     assert.equal(ui.input('AI491').value, '', 'AI saved 5, DS nothing: no single value');
     assert.equal(ui.input('AI491').placeholder, say('mixed', 'مختلف'));
+    assert.equal(ui.row('AI491').querySelector('.sp-adv-src').innerHTML, '<bdi>AI&nbsp;5 · DS&nbsp;—</bdi>', 'what each has');
+    assert.equal(ui.row('MATH203').querySelector('.sp-adv-src'), null, 'nobody saved one');
     assert.ok(!ui.row('AI491').classList.contains('sp-adv-draft'));
 
     await ui.type('AI491', '7');
     ui.$('spAdvSaveDb').click();
     await settle();
     assert.deepEqual(ui.writes()[0].body.programs, ['AI', 'DS']);
-    assert.deepEqual(ui.writes()[0].body.changes, [{ course_code: 'AI491', max_capacity: 7, all_programmes: false }]);
+    assert.deepEqual(ui.writes()[0].body.changes, [{ course_code: 'AI491', side: 'M', max_capacity: 7, all_programmes: false }]);
 
     ui.row('CS211').querySelector('.adv-remove').click();
     await settle();
     const removal = ui.writes().filter(w => w.body.changes[0].course_code === 'CS211');
     assert.deepEqual(removal[0].body.programs, ['AI', 'DS']);
-    assert.deepEqual(removal[0].body.changes, [{ course_code: 'CS211', max_capacity: null, all_programmes: false }]);
+    assert.deepEqual(removal[0].body.changes, [{ course_code: 'CS211', side: 'M', max_capacity: null, all_programmes: false }]);
   });
 }
 
@@ -982,7 +1151,7 @@ test('a reload after a refused save keeps what the user typed, never turns back 
   ui.$('spAdvSaveDb').click();
   await settle();
   assert.deepEqual(ui.writes()[2].body.changes, [
-    { course_code: 'MATH203', max_capacity: 45, all_programmes: false },
+    { course_code: 'MATH203', side: 'M', max_capacity: 45, all_programmes: false },
   ], 'the next save never writes 30 over the other user\'s 25, nor 25 everywhere unasked');
 });
 
@@ -1079,7 +1248,7 @@ test('an older list answering late does not replace the newer programme\'s rows'
   answerCs(answer({ ok: true, courses: [coursesFor('CS')[0]] }));
   await settle();
 
-  assert.equal(ui.window.document.querySelectorAll('#spAdvBody tr[data-code]').length, 4, 'DS\'s rows stay');
+  assert.equal(ui.window.document.querySelectorAll('#spAdvBody tr[data-code]').length, 5, 'DS\'s rows stay');
   await ui.type('CS211', '31');
   ui.$('spAdvSaveDb').click();
   await settle();
@@ -1295,7 +1464,7 @@ test('every field has an accessible name in the page\'s language', async t => {
   assert.equal(ui.$('spAdvSearch').getAttribute('aria-label'), say('Search courses', 'بحث عن مقرر'));
   for (const tr of ui.window.document.querySelectorAll('#spAdvBody tr[data-code]')) {
     const code = tr.dataset.code;
-    assert.equal(tr.querySelector('.adv-input').getAttribute('aria-label'), say(`Seat limit for ${code}`, `الحد الأقصى لشعبة ${code}`));
+    assert.equal(tr.querySelector('.adv-input').getAttribute('aria-label'), say(`Seat limit of ${code} for men (M)`, `الحد الأقصى لشعبة ${code} للطلاب (M)`));
     assert.match(tr.querySelector('.adv-all').getAttribute('aria-label'), new RegExp(code));
   }
 });

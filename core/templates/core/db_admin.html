@@ -644,7 +644,7 @@
             <div class="dba-panel-icon icon-safe"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span></div>
             <div>
               <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}سعة البرامج{% else %}Programme Capacities{% endif %}</div>
-              <div class="dba-panel-subtitle">{% if LANGUAGE_CODE == 'ar' %}حد الشعبة (<code>max_capacity</code>) لكل مقرر في برنامج واحد. التعديلات مسودات حتى الحفظ، ويعرض الحفظ التغييرات بدقة قبل كتابتها، ويُسجَّل كل تغيير في سجل التدقيق.{% else %}The seat limit (<code>max_capacity</code>) of each course in one programme. Edits are drafts until you save; a save shows the exact changes before writing them, and each change is recorded in the audit log.{% endif %}</div>
+              <div class="dba-panel-subtitle">{% if LANGUAGE_CODE == 'ar' %}حد الشعبة لكل مقرر في برنامج واحد، للطلاب وللطالبات. التعديلات مسودات حتى الحفظ، ويعرض الحفظ التغييرات بدقة قبل كتابتها، ويُسجَّل كل تغيير في سجل التدقيق.{% else %}The seat limit of each course in one programme, for men and for women. Edits are drafts until you save; a save shows the exact changes before writing them, and each change is recorded in the audit log.{% endif %}</div>
             </div>
           </div>
 
@@ -673,8 +673,8 @@
                     <th>{% if LANGUAGE_CODE == 'ar' %}رمز المقرر{% else %}Course Code{% endif %}</th>
                     <th>{% if LANGUAGE_CODE == 'ar' %}اسم المقرر{% else %}Course Name{% endif %}</th>
                     <th>{% if LANGUAGE_CODE == 'ar' %}الساعات{% else %}Credit Hours{% endif %}</th>
-                    <th>{% if LANGUAGE_CODE == 'ar' %}الحد المحفوظ{% else %}Saved Limit{% endif %}</th>
-                    <th style="width:160px">{% if LANGUAGE_CODE == 'ar' %}الحد الجديد{% else %}New Limit{% endif %}</th>
+                    <th style="width:160px">{% if LANGUAGE_CODE == 'ar' %}طلاب (M){% else %}Male (M){% endif %}</th>
+                    <th style="width:160px">{% if LANGUAGE_CODE == 'ar' %}طالبات (F){% else %}Female (F){% endif %}</th>
                   </tr>
                 </thead>
                 <tbody id="capBody"></tbody>
@@ -693,5 +693,5 @@
 <script>
   const LANGUAGE_CODE = "{{ LANGUAGE_CODE|default:'en' }}";
 </script>
-<script src="{% static 'js/page-db-admin.js' %}?v=12"></script>
+<script src="{% static 'js/page-db-admin.js' %}?v=13"></script>
 {% endblock %}

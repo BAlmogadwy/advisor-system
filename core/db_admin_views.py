@@ -47,8 +47,8 @@ from core.services.section_limits import (
     SOURCE_DB_ADMIN,
     LimitSaveContext,
     known_programmes,
+    limits_of_programme,
     save_limits,
-    saved_limits,
 )
 from core.services.section_programmes import normalize_section_program
 from core.services.student_helpers import is_elective_slot, normalize_code
@@ -679,7 +679,7 @@ def db_delete_external_courses_view(request: HttpRequest) -> JsonResponse:
 @role_required(ROLE_SUPER_ADMIN)
 @require_GET
 def db_programme_capacities_view(request: HttpRequest) -> JsonResponse:
-    """A programme's requirement rows and their saved seat limits, for men and for women.
+    """The courses of a programme and their saved seat limits, for men and for women.
 
     Read-only. ``program`` is matched as ``section_limits`` matches it (case and spaces
     aside) and answered in its stored spelling: the panel saves for exactly the
@@ -690,17 +690,7 @@ def db_programme_capacities_view(request: HttpRequest) -> JsonResponse:
     if not raw:
         return JsonResponse({"error": "program is required"}, status=400)
     program = known_programmes().get(normalize_code(raw), "")
-    rows = list(
-        ProgrammeRequirement.objects.filter(program=program)
-        .values("course_code", "course_name", "credit_hours")
-        .order_by("course_code")
-        if program
-        else []
-    )
-    codes = [normalize_code(row["course_code"]) for row in rows]
-    limits = {side: saved_limits([program], codes, sides=(side,)) for side in SIDES}
-    for row, code in zip(rows, codes, strict=True):
-        row["limits"] = {side: limits[side].get((program, code)) for side in SIDES}
+    rows = limits_of_programme(program) if program else []
     return JsonResponse({"ok": True, "program": program or normalize_code(raw), "rows": rows})
 
 
