@@ -12,8 +12,16 @@ const IS_AR = LANGUAGE_CODE === 'ar';
 /* What both workspace pages say the same way (timetable-said.js). */
 const {
   ltrIsolate, boardName, withBoardNames, saidName, secondsSaid, creditsSaid, repairCount,
-  repairModeLabel, repairSaid, repairState, repairCode, repairHtml, refusalSaid, RESULT_WORDS,
+  repairModeLabel, repairSaid: saidAsSent, repairState, repairCode, repairHtml, refusalSaid, RESULT_WORDS,
 } = window.TimetableSaid;
+/* In English what the server sends is shown as it is, but a code of its own
+   (scenario_course_demand) is written as words. */
+const SERVER_CODE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
+const codeInWords = code => code.replace(/_/g, ' ').replace(/\bscenario\b/, 'timetable');
+const repairSaid = (said, english = said) => {
+  const words = saidAsSent(said, english);
+  return !IS_AR && SERVER_CODE.test(words) ? codeInWords(words) : words;
+};
 const CSRF = document.querySelector('[name=csrfmiddlewaretoken]')?.value || djCsrfToken;
 const $ = id => document.getElementById(id);
 /* A drawing of icons.js (the page's own tests run without them). */
@@ -7729,7 +7737,7 @@ function repairSolverStrategyCountsHtml(summary) {
   return safeHtml`<div class="tws-repair-reasons">${rows}</div>`;
 }
 
-const SOLVER_STATUS = { optimal: 'Optimal', feasible: 'Feasible', infeasible: 'Not feasible', not_solved: 'Not solved', not_run: 'Not run' };
+const SOLVER_STATUS = { optimal: 'Optimal', feasible: 'Feasible', infeasible: 'Not feasible', not_solved: 'Not solved', not_run: 'Not run', unknown: 'Unknown' };
 const solverStatusSaid = status => (!IS_AR && SOLVER_STATUS[status]) || repairSaid(status);
 
 function repairStatusBadge(candidate, approvalStatus) {
@@ -7940,7 +7948,7 @@ function repairBlockedDemandHtml(summary, opts = {}) {
   const active = Number(demand.active_request_count || 0);
   const chips = [
     repairChip(REPAIR_WORDS.activeRequests(active), active ? 'good' : 'muted'),
-    repairChip(repairCode(demand.target_course_key || '')),
+    repairChip(codeOfKey(demand.target_course_key)),
   ];
   if (demand.explicit_request_count || demand.explicit_student_count) {
     chips.push(repairChip(REPAIR_WORDS.explicitRequests(Number(demand.explicit_request_count || demand.explicit_student_count || 0))));

@@ -196,3 +196,17 @@ test('a time on the board holds the best of its options, whatever their order; t
     for (const words of named) assert.ok(questions[0].includes(words), questions[0]);
   }
 });
+
+test('the details of an option are in words: no key of a course, no code of the server', () => {
+  const w = load('\n;window.said = repairSaid;');
+  const demand = { version: 1, active_request_count: 1, target_course_key: 'GS104::ETHICS', rows: [
+    { student_id: 5, course_key: 'GS104::ETHICS', source: 'scenario_course_demand', reason: 'scenario_request_rows_target_course' },
+  ] };
+  const html = String(w.repairBlockedDemandHtml({ blocked_demand: demand }, { limit: 3 }));
+  assert.match(html, />GS104<\/span>/);
+  assert.match(html, /5 - GS104 - timetable course demand</);
+  assert.match(html, /<em>timetable request rows target course<\/em>/);
+  assert.match(String(w.repairStatusBadge({ solver_status: 'unknown' }, '')), />Unknown</);
+  // A sentence stays as the server wrote it.
+  assert.equal(w.said('Recovers 2 students (scenario_x)'), 'Recovers 2 students (scenario_x)');
+});
