@@ -357,7 +357,8 @@
     box.append(top);
     const name = options.nameOf[code] ? readable(options.nameOf[code]) : '';
     if (name) {
-      const said = el('span', lines ? 'pg-name visually-hidden' : 'pg-name', name);
+      // Beside "+2" stands the name of the first; the bar of the chosen one names them all.
+      const said = el('span', lines ? 'pg-name visually-hidden' : 'pg-name', more ? name.split(' / ')[0] : name);
       said.dir = 'auto';
       // The browser parts a long word by the rules of its language.
       said.lang = /[\u0600-\u06ff]/.test(name) ? 'ar' : 'en';
