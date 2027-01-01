@@ -32,11 +32,8 @@ const T = {
     draft:     () => IS_AR ? 'مسودة' : 'draft',
   },
   dropReason: {
-    not_published:      IS_AR ? 'غير منشورة لهذا الفصل' : 'not published for this term',
-    invalid_mapping:    IS_AR ? 'ربطها غير صالح' : 'its mapping is invalid',
     no_eligible_course: IS_AR ? 'لا مقرر مؤهَّل له الطالب' : 'no course the student is eligible for',
     courses_exhausted:  IS_AR ? 'مقرراتها تملأ خانات الطالب الأخرى' : "its courses already fill the student's other slots",
-    no_term_scope:      IS_AR ? 'بلا فصل لتحديدها' : 'no term to resolve it in',
   },
   dropped: (n, parts) => IS_AR
     ? `${n} طلب لخانة اختيارية لم يصبح مقرراً وليس في الخطة: ${parts}.`
@@ -44,6 +41,8 @@ const T = {
   /* A slot with no elective to plan this term. */
   slotEmpty:   IS_AR ? 'لم يُختر مقرر' : 'No course chosen',
   slotInvalid: IS_AR ? 'لا يمكن استخدام المقررات المختارة' : 'The chosen courses cannot be used',
+  /* A project, training or a 101 course: somebody opens its sections, no timetable has it. */
+  offTimetable: IS_AR ? 'خارج الجدول' : 'Not on the timetable',
 };
 
 /* Counts in words: the noun agrees with its number, through the CLDR plural
@@ -1397,6 +1396,15 @@ function maxHtml(row) {
   return most > row.max_per_section ? safeHtml`<bdi>${row.max_per_section}–${most}</bdi>` : row.max_per_section;
 }
 
+/* What a row is when it is no course with classes, and else how full its sections are. */
+function statusHtml(row) {
+  const [look, words] = row.off_timetable ? ['ext', T.offTimetable]
+    : row.no_course ? ['warn', row.no_course === 'invalid_mapping' ? T.slotInvalid : T.slotEmpty]
+    : row.status === 'full' ? ['full', T.full]
+    : row.status === 'underfilled' ? ['under', T.underfilled] : [];
+  return words && safeHtml`<span class="sp-pill sp-pill-${look}">${words}</span>`;
+}
+
 /* ── Build table rows HTML from a plan array ── */
 function buildPlanRows(plan) {
   if (!plan.length) {
@@ -1406,12 +1414,6 @@ function buildPlanRows(plan) {
     const fillCls = row.fill_percent >= 80 ? 'sp-fill-hi'
                   : row.fill_percent >= 40 ? 'sp-fill-md'
                   : 'sp-fill-lo';
-    let statusHtml = '';
-    if (row.status === 'full') {
-      statusHtml = `<span class="sp-pill sp-pill-full">${T.full}</span>`;
-    } else if (row.status === 'underfilled') {
-      statusHtml = `<span class="sp-pill sp-pill-under">${T.underfilled}</span>`;
-    }
     const slots = row.slots || [];
     const slotTag = fillsHtml(slots);
     const source = T.source[row.limit_source] ? T.source[row.limit_source](slots.join(', ')) : '';
@@ -1435,7 +1437,7 @@ function buildPlanRows(plan) {
           <div class="sp-fill-wrap"><div class="sp-fill ${fillCls}" style="width:${row.fill_percent}%"></div></div>
           <span class="fs-sm text-t3" style="min-width:30px">${row.fill_percent}%</span>
         </div>`, 'sp-fill-cell'],
-      [statusHtml],
+      [statusHtml(row) || ''],
     ];
     /* No whitespace inside a cell's tags: an empty status cell is :empty. */
     const tds = cells.map(([html, cls], i) =>
@@ -1448,7 +1450,8 @@ function buildPlanRows(plan) {
  * the server's list of our departments (ours; then the service departments,
  * whose sections are requested from them), with the section's sections.
  * The total row adds the departments up; the server's summary is the same
- * plan, so it equals the result's KPIs. ── */
+ * plan, so it equals the result's KPIs. What is not on the timetable comes
+ * after the total, which leaves it out. ── */
 const TS = {
   dept:       IS_AR ? 'القسم' : 'Department',
   courses:    IS_AR ? 'المقررات' : 'Courses',
@@ -1471,27 +1474,29 @@ function sumDepartments(depts) {
 }
 
 function sumCells(d) {
-  return SUM_COLS.map(key => `<td data-col="${key}"><bdi>${Number(d[key]) || 0}</bdi></td>`).join('');
+  return SUM_COLS.map(key => safeHtml`<td data-col="${key}"><bdi>${Number(d[key]) || 0}</bdi></td>`);
+}
+/* A group of departments; `adds` names the row that adds them up, when it has one. */
+function sumGroup(key, label, rows, adds) {
+  return safeHtml`<tbody data-group="${key}">
+      <tr class="sp-sum-group"><th scope="rowgroup" colspan="${SUM_COLS.length + 1}">${label}</th></tr>
+      ${rows.map(d => safeHtml`<tr data-dept="${d.department}"><th scope="row"><bdi>${d.department}</bdi></th>${sumCells(d)}</tr>`)}
+      ${adds && safeHtml`<tr class="sp-sum-sub" data-subtotal="${key}"><th scope="row">${adds}</th>${sumCells(sumDepartments(rows))}</tr>`}
+    </tbody>`;
 }
 
 function buildDeptSummaryHtml(summary) {
-  const depts = (summary && summary.departments) || [];
-  if (!depts.length) return '';
+  const { departments: depts = [], off_timetable: { departments: off = [] } = {} } = summary || {};
+  if (!depts.length && !off.length) return '';
   const groups = [
     ['ours', TS.ours, depts.filter(d => LOCAL_DEPTS.has(d.department))],
     ['service', TS.service, depts.filter(d => !LOCAL_DEPTS.has(d.department))],
   ].filter(([, , rows]) => rows.length);
-  const body = groups.map(([key, label, rows]) => `<tbody data-group="${key}">
-      <tr class="sp-sum-group"><th scope="rowgroup" colspan="${SUM_COLS.length + 1}">${esc(label)}</th></tr>
-      ${rows.map(d => `<tr data-dept="${esc(d.department)}"><th scope="row"><bdi>${esc(d.department)}</bdi></th>${sumCells(d)}</tr>`).join('')}
-      ${groups.length > 1 ? `<tr class="sp-sum-sub" data-subtotal="${key}"><th scope="row">${esc(TS.subtotal)}</th>${sumCells(sumDepartments(rows))}</tr>` : ''}
-    </tbody>`).join('');
-  const head = [TS.dept, TS.sections, TS.courses, TS.seats]
-    .map(text => `<th scope="col">${esc(text)}</th>`).join('')
-    + `<th scope="col" title="${esc(TS.hoursTitle)}">${esc(TS.hours)}</th>`;
-  return `<table class="sp-sum-table">
-      <thead><tr>${head}</tr></thead>${body}
-      <tfoot><tr data-sum-total><th scope="row">${esc(TS.total)}</th>${sumCells(sumDepartments(depts))}</tr></tfoot>
+  return safeHtml`<table class="sp-sum-table">
+      <thead><tr>${[TS.dept, TS.sections, TS.courses, TS.seats].map(text => safeHtml`<th scope="col">${text}</th>`)}<th scope="col" title="${TS.hoursTitle}">${TS.hours}</th></tr></thead>
+      ${groups.map(([key, label, rows]) => sumGroup(key, label, rows, groups.length > 1 && TS.subtotal))}
+      <tbody><tr class="sp-sum-total" data-sum-total><th scope="row">${TS.total}</th>${sumCells(sumDepartments(depts))}</tr></tbody>
+      ${off.length > 0 && sumGroup('off', T.offTimetable, off, off.length > 1 && TS.total)}
     </table>`;
 }
 
@@ -1516,6 +1521,9 @@ function renderKpis(data, summary) {
   $('spKpiStudents').textContent = String(data.student_count ?? 0);
   $('spKpiCourses').textContent = String(s.total_courses || 0);
   $('spKpiSections').textContent = String(s.total_sections || 0);
+  const off = (s.off_timetable || {}).total_sections || 0;
+  $('spKpiOff').textContent = String(off);
+  $('spKpiOffTile').classList.toggle('d-none', !off);
   $('spKpiFill').textContent = (s.avg_fill_percent || 0) + '%';
   renderDroppedSlots(data.electives);
   const missing = Number(data.no_section) || 0;

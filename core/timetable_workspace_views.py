@@ -131,6 +131,7 @@ from core.services.section_home_report import (
     departments_of,
 )
 from core.services.section_move_optimisation import section_move_optimisation_engine
+from core.services.section_planning import what_if_limits
 from core.services.section_programme_preference import allowed_programmes, normalise_programme
 from core.services.section_programmes import (
     filter_sections_for_delivery_board,
@@ -1018,7 +1019,7 @@ def tw_generate_workspace_view(request: HttpRequest) -> JsonResponse:
     max_local_4cr = int(payload.get("max_local_4cr", 25))
     max_local_other = int(payload.get("max_local_other", 40))
     max_external = int(payload.get("max_external", 50))
-    course_overrides = payload.get("course_overrides") or None
+    course_overrides = what_if_limits(payload.get("course_overrides"))
     # Which placement engine fills the scaffold. Both build the SAME scenario
     # scaffold first — same students, same boards, same section budgets — so the
     # two differ in exactly one respect: where the classes go.

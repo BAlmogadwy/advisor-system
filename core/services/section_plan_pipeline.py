@@ -2,6 +2,13 @@
 core/services/section_plan_pipeline.py
 The one pipeline behind Section Planning's Generate and Export.
 
+The sections are the ones Generate makes: it reads the same courses for each student
+(``reporting.resolve_elective_recommendations``, ``section_planning.course_facts``) and
+sizes them with the same function (``section_planning.size_courses``). So an elective slot
+without a course has a row under its own name (``no_course`` says why). Courses that never
+stand on a timetable (projects, training, the 101 courses) keep their row too, because
+somebody opens their sections; the row says ``off_timetable`` and they are added up apart.
+
 The department plans ONE section (campus) at a time: the male section (``M``)
 or the female section (``F``), never both together. Demand is per student
 (``reporting.build_planning_demand``) of the chosen section only, so a student
@@ -14,8 +21,7 @@ draft, then the lowest limit a programme in scope declares
 (``lowest_declared_capacities``) or, for a resolved elective without a limit of
 its own, its slot's (``slot_declared_limits`` + ``fold_slot_limits``), then the
 25/40/50 rules. A limit belongs to a programme and a section: men and women
-have limits of their own (``section_limits``). The timetable builder sizes a
-section's scenario with the same functions.
+have limits of their own (``section_limits``).
 
 Programmes of several departments planned together (``TIMETABLE_DEPARTMENT_SECTIONS``):
 each department opens the sections of its own students, as the builder does
@@ -26,11 +32,10 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
-from core.models import ProgrammeRequirement
-from core.services.course_identity import planner_course_key
+from core.services.elective_slots import NO_COURSE_FOR_STUDENT
 from core.services.reporting import (
     PLANNING_SECTIONS,
     PlanningDemand,
@@ -39,7 +44,6 @@ from core.services.reporting import (
 )
 from core.services.section_home_plan import (
     PlannedStudent,
-    Sizes,
     count_by_department,
     departments_apart,
     own_terms,
@@ -47,33 +51,24 @@ from core.services.section_home_plan import (
 )
 from core.services.section_home_report import short_name
 from core.services.section_planning import (
+    Sizes,
     compute_plan_summary,
-    compute_section_plan,
-    fold_slot_limits,
-    lowest_declared_capacities,
+    course_facts,
     programmes_with_students,
-    slot_declared_limits,
+    size_courses,
 )
-from core.services.student_helpers import normalize_code
 from core.services.timetable_course_exclusion import is_generate_excluded_course
 
 __all__ = [
+    "OFF_TIMETABLE",
     "PLANNING_SECTIONS",
-    "SizingRules",
     "not_planned_note",
     "plan_all_programmes",
     "plan_programme",
     "plan_programmes",
     "size_demand",
+    "standing_text",
 ]
-
-
-@dataclass(frozen=True)
-class SizingRules:
-    max_local_4cr: int
-    max_local_other: int
-    max_external: int
-    course_overrides: Mapping[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -81,57 +76,36 @@ class _Aggregates:
     """Seat demand keyed by planner course identity."""
 
     demand: Counter[str]
-    metadata: dict[str, dict[str, object]]
+    metadata: dict[str, dict[str, Any]]
     programs_of: dict[str, set[str]]
     #: course identity -> the students counted in it, in the order they were counted.
     students_of: dict[str, list[int]]
     #: student -> their courses, each its code and its identity.
     courses_of: dict[int, list[tuple[str, str]]]
 
-
-def _department(code: str) -> str:
-    return "".join(ch for ch in code if ch.isalpha())
-
-
-def _requirement_metadata(programs: Iterable[str]) -> dict[tuple[str, str], dict[str, object]]:
-    """(programme, course code) -> the plan's own name, credits and department."""
-    programs = sorted({p for p in programs if p})
-    meta: dict[tuple[str, str], dict[str, object]] = {}
-    if not programs:
-        return meta
-    for row in ProgrammeRequirement.objects.filter(program__in=programs).values(
-        "program", "course_code", "course_name", "credit_hours"
-    ):
-        code = normalize_code(row["course_code"])
-        if not code:
-            continue
-        meta[(str(row["program"]), code)] = {
-            "course_code": code,
-            "course_name": str(row.get("course_name") or "").strip(),
-            "credit_hours": row.get("credit_hours") or 3,
-            "department": _department(code),
+    def off_timetable(self) -> set[str]:
+        """The courses, by identity, that Generate leaves out of every timetable."""
+        return {
+            key
+            for key, facts in self.metadata.items()
+            if is_generate_excluded_course(facts["course_code"], facts["course_name"])
         }
-    return meta
 
 
 def _aggregate(students: Iterable[StudentDemand]) -> _Aggregates:
     students = list(students)
-    requirement_meta = _requirement_metadata(s.program for s in students)
+    facts = course_facts((s.program, code) for s in students for code in s.courses)
     demand: Counter[str] = Counter()
-    metadata: dict[str, dict[str, object]] = {}
+    metadata: dict[str, dict[str, Any]] = {}
     programs_of: dict[str, set[str]] = defaultdict(set)
     students_of: dict[str, list[int]] = defaultdict(list)
     courses_of: dict[int, list[tuple[str, str]]] = {}
     for student in students:
         own = courses_of[student.student_id] = []
         for code in student.courses:
-            meta = dict(requirement_meta.get((student.program, code), {}))
-            if not meta:
-                # Not in the student's plan (a resolved elective, for one): the
-                # catalogue supplies name and credits inside compute_section_plan.
-                meta = {"course_code": code, "department": _department(code)}
-            key = planner_course_key(code, meta.get("course_name"))
-            metadata.setdefault(key, meta)
+            its = facts[student.program, code]
+            key = its["course_key"]
+            metadata.setdefault(key, its)
             demand[key] += 1
             students_of[key].append(student.student_id)
             own.append((code, key))
@@ -144,32 +118,24 @@ def _by_department(
     rows: list[dict[str, Any]],
     demands: list[PlanningDemand],
     aggregates: _Aggregates,
-    rules: SizingRules,
+    sizes: Sizes,
     *,
     programs: Iterable[str],
     section: str,
 ) -> list[dict[str, Any]]:
     """The rows with the sections each department opens for its own students.
 
-    As the timetable builder counts them, so for the students it counts: it opens no
-    section of a graduation project or a training, and those rows stay as they are. The
-    same rows when the programmes are of one department, or nobody counts them apart.
-
-    One thing can still differ. For an elective slot with nothing published the builder
-    plans the slot by its own name, and this page leaves it out and says so. That can make
-    another student regular, so of two departments with like needs the other one may open
-    the last section. How many sections a course has is the same.
+    As the timetable builder counts them, so for the courses on a timetable: the rows of a
+    graduation project or a training stay as they are. The same rows when the programmes are
+    of one department, or nobody counts them apart.
     """
     students = {s.student_id: s.program for d in demands for s in d.students}
     homes = departments_apart(sorted({*programs, *students.values()}))
     if not homes:
         return rows
+    off = aggregates.off_timetable()
     planned = {
-        sid: [
-            (code, key)
-            for code, key in courses
-            if not is_generate_excluded_course(code, aggregates.metadata[key].get("course_name"))
-        ]
+        sid: [(code, key) for code, key in courses if key not in off]
         for sid, courses in aggregates.courses_of.items()
     }
     terms = own_terms(
@@ -184,9 +150,7 @@ def _by_department(
         ],
         aggregates.metadata,
         [pick for d in demands for pick in d.elective_picks],
-        Sizes(
-            rules.max_local_4cr, rules.max_local_other, rules.max_external, rules.course_overrides
-        ),
+        sizes,
         gender=section,
     )
     programmes_of = defaultdict(list)
@@ -200,10 +164,15 @@ def _by_department(
 
 
 def _dropped_report(dropped: Iterable[tuple[str, str, str, int]]) -> dict[str, Any]:
-    """Slot demand that became no course: stated, never silently lost."""
+    """Students whom none of a slot's courses suits: stated, never silently lost.
+
+    A slot without a course that could suit anybody has a row of its own in the plan, and
+    says it there (``no_course``).
+    """
     merged: Counter[tuple[str, str, str]] = Counter()
     for prog, slot, reason, n in dropped:
-        merged[(prog, slot, reason)] += int(n)
+        if reason in NO_COURSE_FOR_STUDENT:
+            merged[(prog, slot, reason)] += int(n)
     rows = [
         {"program": prog, "slot": slot, "reason": reason, "students": n}
         for (prog, slot, reason), n in sorted(merged.items())
@@ -234,15 +203,34 @@ def not_planned_note(result: Mapping[str, Any]) -> str:
     return " ".join(notes)
 
 
+#: How both workbooks mark a course that never stands on a timetable.
+OFF_TIMETABLE = "Not on the timetable"
+#: And an elective slot that stands in the plan itself, by why it does.
+_NO_COURSE_TEXT = {
+    "invalid_mapping": "The chosen courses cannot be used",
+}
+
+
+def standing_text(row: Mapping[str, Any]) -> str:
+    """What a row of the plan is when it is no course with classes; "" for one that is."""
+    if row.get("off_timetable"):
+        return OFF_TIMETABLE
+    reason = row.get("no_course")
+    return _NO_COURSE_TEXT.get(str(reason), "No course chosen") if reason else ""
+
+
 def size_demand(
     demands: Iterable[PlanningDemand],
     *,
     capacity_programs: Iterable[str],
-    rules: SizingRules,
+    rules: Sizes,
     with_programs: bool = False,
     with_rosters: bool = False,
 ) -> dict[str, Any]:
     """Size one scope of ONE section: a row per course, the summary its KPIs total.
+
+    ``no_course`` in a row is the reason why an elective slot stands there itself: nothing
+    valid is published for it (``resolve_elective_recommendations``). It is "" for a course.
 
     ``with_rosters`` adds ``student_ids`` to every row: the students whose
     recommendations made that course's demand, each once. It is off by default
@@ -255,42 +243,39 @@ def size_demand(
         raise ValueError(f"a plan is for one section, not {sorted(sections)}")
     (section,) = sections
     aggregates = _aggregate(s for d in demands for s in d.students)
-    capacities = lowest_declared_capacities(
-        capacity_programs, aggregates.metadata, sides=(section,)
-    )
-    overrides = {normalize_code(k): int(v) for k, v in (rules.course_overrides or {}).items()}
-
-    # Where each course's limit comes from; a resolved elective's slot can
-    # lower it (the lowest declaration wins, as across programmes). The same
-    # two functions size the timetable builder's scenario.
-    slots = slot_declared_limits(
-        (p for d in demands for p in d.elective_picks), overrides, sides=(section,)
-    )
-    sources = fold_slot_limits(capacities, aggregates.metadata, slots, overrides)
-
-    rows = compute_section_plan(
+    sized = size_courses(
         aggregates.demand,
-        max_local_4cr=rules.max_local_4cr,
-        max_local_other=rules.max_local_other,
-        max_external=rules.max_external,
-        course_overrides=overrides,
-        programme_capacities=capacities,
-        course_metadata=aggregates.metadata,
+        aggregates.metadata,
+        [pick for d in demands for pick in d.elective_picks],
+        rules,
+        programs=capacity_programs,
+        sides=(section,),
     )
     rows = _by_department(
-        rows, demands, aggregates, rules, programs=capacity_programs, section=section
+        sized.rows, demands, aggregates, rules, programs=capacity_programs, section=section
     )
     rows.sort(key=lambda r: (r["department"], r["course_code"], r["course_name"]))
+    off_timetable = aggregates.off_timetable()
+    # A slot that no published course suits has no row, whatever it is dropped for.
+    dropped_for = {
+        (prog, slot): reason for d in demands for prog, slot, reason, _n in d.dropped_slots
+    }
     for row in rows:
-        row["limit_source"] = sources.get(row["course_key"], "rule")
+        key, code = row["course_key"], row["course_code"]
+        row["limit_source"] = sized.sources.get(key, "rule")
         if "departments" in row and row["limit_source"] != "draft":
             row["limit_source"] = "department"  # each its own, said with its sections
-        slot = slots.get(row["course_code"])
+        slot = sized.slots.get(code)
         row["slots"] = sorted(slot["slots"]) if slot else []
+        programs_of = sorted(aggregates.programs_of.get(key, set()))
+        row["off_timetable"] = key in off_timetable
+        row["no_course"] = next(
+            (dropped_for[prog, code] for prog in programs_of if (prog, code) in dropped_for), ""
+        )
         if with_programs:
-            row["programs"] = sorted(aggregates.programs_of.get(row["course_key"], set()))
+            row["programs"] = programs_of
         if with_rosters:
-            row["student_ids"] = _distinct(aggregates.students_of.get(row["course_key"], ()))
+            row["student_ids"] = _distinct(aggregates.students_of.get(key, ()))
     return {
         "section": section,
         "student_count": sum(len(d.students) for d in demands),
@@ -306,7 +291,7 @@ def plan_programme(
     year: int,
     semester: int,
     program: str,
-    rules: SizingRules,
+    rules: Sizes,
     *,
     section: str,
     with_rosters: bool = False,
@@ -322,7 +307,7 @@ def plan_programmes(
     year: int,
     semester: int,
     programs: list[str],
-    rules: SizingRules,
+    rules: Sizes,
     *,
     section: str,
     with_rosters: bool = False,
@@ -366,7 +351,7 @@ def plan_programmes(
 def plan_all_programmes(
     year: int,
     semester: int,
-    rules: SizingRules,
+    rules: Sizes,
     *,
     section: str,
     with_rosters: bool = False,
