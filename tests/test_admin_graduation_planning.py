@@ -6,6 +6,7 @@ from copy import deepcopy
 from unittest.mock import Mock
 
 import pytest
+from bs4 import BeautifulSoup
 from django.contrib.auth.models import Group, User
 from django.test import Client
 from django.urls import reverse
@@ -118,6 +119,7 @@ def _scenario_report(*codes: str) -> dict:
         *added,
     ]
     scenario["planning_baseline_credits"] = 3 + 3 * len(added)
+    scenario["estimated_terms_including_planning_baseline"] = 2
     scenario["what_if"] = {
         "mode": "must_have_current_term",
         "valid": True,
@@ -342,8 +344,16 @@ def test_admin_must_have_scenario_is_applied_and_preserved_in_navigation(student
     body = response.content.decode()
     preserved = "must_have=CS301&amp;must_have=CS302&amp;allow_same_term_prerequisites=1"
     assert preserved in body
-    assert "Hypothetical scenario applied" in body
-    assert "3 → 2 terms" in body
+    table = BeautifulSoup(body, "html.parser").select_one("#agResult table")
+    assert table["data-effect"] == "better"
+    rows = [[cell.get_text(strip=True) for cell in row.select("th, td")] for row in table("tr")]
+    assert rows == [
+        ["", "Now", "With these"],
+        ["Graduation", "Term 1, 1449", "Term 1, 1449"],
+        ["Terms", "3", "2"],
+        ["Term 2, 1448", "3 hours", "9 hours"],
+        ["Busiest term", "6 hours", "9 hours"],
+    ]
     assert 'data-course-code="CS301"' in body
     build.assert_called_once()
 
@@ -369,8 +379,9 @@ def test_admin_scenario_rejects_courses_outside_the_student_plan_and_keeps_basel
     assert response.context["graduation_scenario_errors"] == [
         {"kind": "MUST_HAVE_COURSE_NOT_IN_PLAN", "course_code": "NOTINPLAN"}
     ]
-    assert "the factual baseline forecast remains visible" in response.content.decode()
-    assert 'class="ap-grad-term-table"' in response.content.decode()
+    assert "The forecast shown is the one without these courses." in response.content.decode()
+    assert 'class="ag-terms"' in response.content.decode()
+    assert 'id="agResult"' not in response.content.decode()
     assert "advisor-grad-export" not in response.content.decode()
     scenario_builder.assert_not_called()
     presentation.assert_called_once()
@@ -394,7 +405,7 @@ def test_admin_scenario_rejects_delimiter_only_course_input(student, monkeypatch
     assert response.context["graduation_can_export"] is False
     assert response.context["graduation_scenario_errors"] == [{"kind": "NO_MUST_HAVE_COURSES"}]
     assert "Add at least one course code" in response.content.decode()
-    assert 'class="ap-grad-term-table"' in response.content.decode()
+    assert 'class="ag-terms"' in response.content.decode()
     assert "advisor-grad-export" not in response.content.decode()
     scenario_builder.assert_not_called()
     presentation.assert_called_once()
@@ -440,6 +451,7 @@ def test_invalid_engine_scenario_never_replaces_or_hides_the_base_forecast(stude
     assert response.status_code == 400
     assert response.context["grad"] == report
     assert response.context["graduation_scenario_valid"] is False
+    assert response.context["graduation_beside"] is None, "a try that is not valid has no result"
     assert "CS201" in response.content.decode()
     assert "CS101" in response.content.decode()
     assert "immediately following main term" in response.content.decode()
@@ -545,5 +557,5 @@ def test_advisor_workspace_ignores_admin_override_parameters(student, monkeypatc
     assert response.status_code == 200
     assert response.context["graduation_admin_mode"] is False
     assert response.context["graduation_can_export"] is True
-    assert "Must-have starting-term simulation" not in response.content.decode()
+    assert "adminGradScenarioForm" not in response.content.decode()
     scenario_builder.assert_not_called()

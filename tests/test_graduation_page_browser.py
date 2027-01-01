@@ -65,6 +65,7 @@ PLACES = r"""(own) => {
 BARS = r"""(bars) => bars.map((bar) => {
   const line = bar.getBoundingClientRect(), adds = bar.querySelector('.sgr-adds').getBoundingClientRect();
   const rtl = getComputedStyle(bar).direction === 'rtl';
+  if (!adds.width) return null;  // where nothing is drawn: each browser has an answer of its own
   const from = rtl ? line.right - adds.right : adds.left - line.left;
   return [from, from + adds.width].map((at) => Math.round(at / line.width * 100));
 })"""
@@ -180,7 +181,7 @@ class GraduationPageTests(_Browsers):
             expect(marks).to_have_text(["Leave out", "Add", "Add"])
             # Both answers stay in sight, and the arrows go from one to the other.
             expect(page.locator(".sgr-when")).to_have_text(["Term 1, 1450", "Term 2, 1449"])
-            page.keyboard.press("ArrowUp")
+            page.get_by_role("radio", name="With the recommended courses").press("ArrowUp")
             expect(page.locator(OWN).last).to_be_visible()
             expect(page.locator(RECOMMENDED).last).to_be_hidden()
 
@@ -220,7 +221,12 @@ class GraduationPageTests(_Browsers):
         self._student()
         with live_server_paused(self.server_thread):
             terms = case.graduation_page.page(case.SID, "en")["answers"][0]["terms"]
-        said = [[round(one[at] / one["total"] * 100) for at in ("before", "done")] for one in terms]
+        said = [
+            [round(one[at] / one["total"] * 100) for at in ("before", "done")]
+            if one["done"] > one["before"]
+            else None
+            for one in terms
+        ]
         self.assertEqual(said[-1][1], 100)
         self.assertGreater(said[0][1], said[0][0])
         for language in ("en", "ar"):

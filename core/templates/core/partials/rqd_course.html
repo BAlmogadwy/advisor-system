@@ -1,0 +1,82 @@
+{% load icons %}{% comment %}
+  One course that students ask for, in the panel beside the others or as the whole page: its
+  sections with who wants in and out, who finds no seat in it, and who asks. Takes: one, from
+  timetable_request_demand_page; can_move, whether "Move students" can help there; and t.
+{% endcomment %}
+<div class="beside-part rqd-one" data-beside-part>
+  <div class="side-sec">
+    <h2 class="beside-name" id="rqdCourseName"><bdi dir="ltr">{{ one.code }}</bdi> {{ one.name }}</h2>
+    <p>{{ one.say }}</p>
+    {% if one.adding or one.changing %}<ul class="rqd-key" role="list">{% if one.adding %}<li data-k="add">{{ t.key_add }} <b>{{ one.adding }}</b></li>{% endif %}{% if one.changing %}<li data-k="chg">{{ t.key_change }} <b>{{ one.changing }}</b></li>{% endif %}</ul>{% endif %}
+  </div>
+  {% if one.sections or one.only_left or one.swaps %}
+  <section class="side-sec" aria-labelledby="rqdSections">
+    <h3 class="side-h"><span id="rqdSections">{{ t.sections }}</span>{% if one.sections %}<span class="n">{{ one.sections|length }}</span>{% info "rqdSectionsAbout" %}{{ t.sections_mean }}{% endinfo %}{% endif %}</h3>
+    {% if one.sections %}
+    <table class="rqd-sec" aria-labelledby="rqdSections">
+      <thead>
+        <tr>
+          <th scope="col">{{ t.col_section }}</th>
+          <th scope="col">{{ t.col_taken }}</th>
+          <th scope="col">{{ t.col_in }}</th>
+          <th scope="col">{{ t.col_out }}</th>
+          <th scope="col">{{ t.col_less }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in one.sections %}
+        <tr>
+          <th scope="row"><bdi dir="ltr">{{ row.label }}</bdi>{% if row.times %}<small>{{ row.times }}</small>{% endif %}{% if not row.offered %}<small class="rqd-away">{{ t.not_offered }}</small>{% endif %}</th>
+          <td>{% if row.taken is None %}–{% else %}<bdi dir="ltr">{{ row.taken }}<span>/{{ row.limit }}</span></bdi>{% endif %}</td>
+          <td><b>{{ row.entering }}</b></td>
+          <td>{% include "core/partials/rqd_n.html" with n=row.leaving %}</td>
+          <td>{% include "core/partials/rqd_n.html" with n=row.short short=1 %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    {% if one.only_left %}<p class="rqd-quiet">{{ one.only_left }}</p>{% endif %}
+    {% if one.swaps %}<ul class="rqd-swaps" id="rqdSwaps" role="list">{% for swap in one.swaps %}<li>{% icon "swap" 14 %}<span>{{ swap }}</span></li>{% endfor %}</ul>{% endif %}
+  </section>
+  {% endif %}
+  {% if one.seatless or one.served %}
+  <section class="side-sec" aria-labelledby="rqdSeatless">
+    <h3 class="side-h"><span id="rqdSeatless">{{ t.seatless }}</span>{% if one.needing %}<span class="n">{{ one.needing }}</span>{% endif %}</h3>
+    {% if one.seatless %}
+    <table class="rqd-sec" aria-labelledby="rqdSeatless">
+      <thead>
+        <tr>
+          <th scope="col">{{ t.col_programme }}</th>
+          <th scope="col">{{ t.col_number }}</th>
+          <th scope="col">{{ t.col_final }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in one.seatless %}
+        <tr>
+          <th scope="row">{{ row.name }}<small>{{ row.meets }}</small></th>
+          <td><b>{{ row.students }}</b></td>
+          <td>{% include "core/partials/rqd_n.html" with n=row.final %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    {% if one.served %}<p class="rqd-quiet" id="rqdServed">{{ one.served }}</p>{% endif %}
+  </section>
+  {% endif %}
+  {% if one.who %}
+  <section class="side-sec" aria-labelledby="rqdWho">
+    <h3 class="side-h" id="rqdWho">{{ t.who }}</h3>
+    <ul class="rqd-bars" role="list">{% for row in one.who %}<li{% if row.ours %} data-ours{% endif %}><span><bdi>{{ row.name }}</bdi></span>{% include "core/partials/bar_of.html" with share=row.width %}<b>{{ row.n }}</b></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+  <p class="rqd-quiet rqd-seats">{{ one.seats }}</p>
+  {% if one.open or can_move %}
+  <div class="beside-foot">
+    {% if one.open %}<a class="btn btn-outline-secondary" id="rqdOpen" href="{{ one.open.url }}"><span>{{ one.open.text }}<span class="visually-hidden"> {{ one.open.course }}</span></span></a>{% endif %}
+    {% if can_move %}<a class="btn btn-outline-secondary" href="{% url 'section_moves' %}?q={{ one.code|urlencode }}"><span>{{ t.move_students }}</span></a>{% endif %}
+  </div>
+  {% endif %}
+</div>

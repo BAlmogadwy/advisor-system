@@ -12,10 +12,10 @@ from core.authz import role_required
 from core.management.commands.seed_advisors import Command as SeedAdvisorsCommand
 from core.management.commands.seed_advisors import StalePreviewError
 from core.models import AcademicAdvisor, Person
-from core.services import people_names
+from core.services import advisor_students, people_names
 from core.services.access import guards
 from core.services.access.catalogue import STUDENTS_VIEW
-from core.services.access.refusals import in_language
+from core.services.access.refusals import in_language, is_arabic
 from core.services.access.resolver import enabled
 from core.services.advisors import (
     EMPTY_CASELOAD,
@@ -190,18 +190,17 @@ def students_by_advisor_view(request: HttpRequest) -> JsonResponse:
     if scope_error:
         return JsonResponse({"error": scope_error}, status=403)
 
-    return JsonResponse(
-        list_students_by_advisor(
-            advisor_id,
-            search=search,
-            focus=focus,
-            program_filter=program_filter,
-            forced_advisor_id=forced_advisor_id,
-            allowed_departments=allowed_departments,
-            page=page,
-            page_size=page_size,
-        )
+    answer = list_students_by_advisor(
+        advisor_id,
+        search=search,
+        focus=focus,
+        program_filter=program_filter,
+        forced_advisor_id=forced_advisor_id,
+        allowed_departments=allowed_departments,
+        page=page,
+        page_size=page_size,
     )
+    return JsonResponse(advisor_students.complete(answer, request.user, arabic=is_arabic(request)))
 
 
 #: The preview fingerprint the page sends back: seed_advisors' SHA-256 hex digest.

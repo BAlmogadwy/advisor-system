@@ -89,9 +89,11 @@
     if (phone && phone.matches) {
       // The stylesheet makes the toolbar the containing block and the menu a
       // sheet across it; lift the sheet to sit just under its own buttons.
+      // A menu fixed to the window has its place from the stylesheet alone:
+      // Firefox would name the page as what it stands in.
       menu.style.removeProperty('left');
       menu.style.removeProperty('right');
-      const bar = menu.offsetParent;
+      const bar = getComputedStyle(menu).position === 'fixed' ? null : menu.offsetParent;
       if (bar && bar !== anchor) set('top', `${buttons.bottom - bar.getBoundingClientRect().top - bar.clientTop}px`);
       return;
     }

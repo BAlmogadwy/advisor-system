@@ -42,6 +42,9 @@ OTHER_ADVISER_ID = "A88"
 class PortfolioBrowserTests(StaticLiveServerTestCase):
     """One browser for the class, one fresh page per test."""
 
+    #: How many students there are, on the tab of them all.
+    EVERYBODY = '#apFilters [data-focus="all"] .ux-tab-count'
+
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()
@@ -240,7 +243,7 @@ class PortfolioBrowserTests(StaticLiveServerTestCase):
         )
         self._open(page)
         page.wait_for_selector("#apTable tbody tr[data-sid]", timeout=15_000)
-        button = page.locator('button[onclick^="copyFilteredIds"]')
+        button = page.locator("#apCopyIds")
         before = button.inner_html()
         assert "<svg" in before, "the copy icon is not there to begin with"
 
@@ -329,13 +332,9 @@ class PortfolioDeadEndTests(PortfolioBrowserTests):
         page.wait_for_selector("#apTable tbody tr[data-sid]", timeout=15_000)
         assert page.is_visible("#apProgramFilter"), "the program filter went with the picker"
 
-    def test_program_selector_and_pills_filter_exact_curricula(self) -> None:
-        """AI/AI2 and DS/DS2 are different plans, and the visible pills are controls.
-
-        The old free-text path did exact matching correctly, but the program pills
-        were inert spans and the field offered no valid choices. A user clicking
-        AI2 saw all 210 students and reasonably concluded that filtering was dead.
-        """
+    def test_the_program_filters_exact_curricula_and_says_how_many_are_in_each(self) -> None:
+        """AI/AI2 and DS/DS2 are different plans. The field offers those of this roster, each with
+        its number of students."""
         self._students()
         Student.objects.filter(student_id=990002).update(program="AI2")
         Student.objects.filter(student_id=990003).update(program="DS")
@@ -359,32 +358,29 @@ class PortfolioDeadEndTests(PortfolioBrowserTests):
             "#apProgramFilter option", "options => options.map(option => option.value)"
         )
         assert set(options) == {"", "AI", "AI2", "DS", "DS2"}, options
+        said = page.eval_on_selector_all("#apProgramFilter option", "all => all.map(o => o.text)")
+        assert sorted(said) == ["AI (1)", "AI2 (1)", "All", "DS (1)", "DS2 (1)"], said
 
         page.select_option("#apProgramFilter", "DS2")
         page.wait_for_function(
             "() => document.querySelectorAll('#apTable tbody tr[data-sid]').length === 1"
         )
         assert self._rows(page) == ["990005"]
-        assert page.inner_text("#mStudents").strip() == "1"
-        assert page.inner_text('[data-focus="all"] .fb-dd-count').strip() == "1"
+        assert page.inner_text(self.EVERYBODY) == "1"
         assert "program_filter=DS2" in (page.get_attribute("#apCsvLink", "href") or "")
 
         page.select_option("#apProgramFilter", "DS")
         assert self._rows(page) == ["990003"], "DS must not include DS2"
 
-        page.click('.ap-prog-pill[data-program="AI"]')
-        page.wait_for_function("() => document.querySelector('#apProgramFilter').value === 'AI'")
+        page.select_option("#apProgramFilter", "AI")
         assert self._rows(page) == ["990001"], "AI must not include AI2"
-        assert page.get_attribute('.ap-prog-pill[data-program="AI"]', "aria-pressed") == "true"
 
-        page.click('.ap-prog-pill[data-program="AI2"]')
-        page.wait_for_function("() => document.querySelector('#apProgramFilter').value === 'AI2'")
+        page.select_option("#apProgramFilter", "AI2")
         assert self._rows(page) == ["990002"], "AI2 must not include AI"
 
-        page.click('.ap-prog-pill[data-program="AI2"]')
-        page.wait_for_function("() => document.querySelector('#apProgramFilter').value === ''")
+        page.select_option("#apProgramFilter", "")
         assert set(self._rows(page)) == {"990001", "990002", "990003", "990005"}
-        assert page.inner_text("#mStudents").strip() == "4"
+        assert page.inner_text(self.EVERYBODY) == "4"
 
     def test_clearing_portfolio_ignores_an_older_in_flight_roster(self) -> None:
         """A late response must not repopulate a portfolio the user already cleared."""
@@ -484,15 +480,14 @@ class PortfolioDeadEndTests(PortfolioBrowserTests):
     def test_the_totals_agree_with_each_other(self):
         """It read "50 students" beside an attention count of 60 — the page
         contradicting itself, because one number came from the slice and the other
-        from the server's summary over the whole set. The count is said once now,
-        in the Students tile (the header chip that repeated it is gone)."""
+        from the server's summary over the whole set. The count is said once, on
+        the tab of them all."""
         self._many(60)
         page = self._page()
         self._open(page)
         page.wait_for_selector("#apTable tbody tr[data-sid]", timeout=20_000)
 
-        students = page.inner_text("#mStudents")
-        assert students.strip() == "60", students
+        assert page.inner_text(self.EVERYBODY) == "60"
         assert "50" not in page.inner_text("#apShowing").split("of")[-1], page.inner_text(
             "#apShowing"
         )
@@ -561,7 +556,7 @@ class PortfolioDeadEndTests(PortfolioBrowserTests):
         loaded = page.evaluate("() => allStudents.length")
         assert loaded == 500, loaded
 
-        assert page.inner_text("#mStudents").strip() == "505", page.inner_text("#mStudents")
+        assert page.inner_text(self.EVERYBODY) == "505"
         assert page.is_visible("#apTruncatedNote"), "a truncated roster said nothing about it"
         note = page.inner_text("#apTruncatedNote")
         assert "500" in note and "505" in note, note
@@ -573,6 +568,6 @@ class PortfolioDeadEndTests(PortfolioBrowserTests):
         assert page.get_attribute("#apCsvLink", "href") not in (None, "#")
 
         page.select_option("#apProgramFilter", "AI")
-        assert page.inner_text("#mStudents").strip() == "505", (
+        assert page.inner_text(self.EVERYBODY) == "505", (
             "program metrics must use the full server summary, not the 500-row browser prefix"
         )

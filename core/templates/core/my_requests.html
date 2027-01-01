@@ -16,6 +16,8 @@
 
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-my-requests.css' %}?v=1">
 <link rel="stylesheet" href="{% static 'css/page-feedback.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'css/course-sections.css' %}?v=3">
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=6">
 {% include "core/partials/week_files.html" %}{% endblock %}
 
 {% block page_back %}{% if asks and asks.opened %}<a class="ph-back asks-back" href="{% url 'student_requests' %}" id="asksBack">{% icon "chevron-back" 18 %}<span class="visually-hidden">{{ asks.title }}</span></a>{% endif %}{% endblock %}
@@ -52,7 +54,7 @@
       <h2 class="side-h"><span id="ttrNeedsTitle">{{ asks.needs.title }}</span>{% info "ttrNeedsAbout" %}{{ asks.needs.intro }}{% endinfo %}</h2>
       <ul role="list">
         {% for row in asks.needs.rows %}
-        <li><h3><a href="{{ row.url }}"><bdi dir="ltr">{{ row.code }}</bdi>{% if row.name %} <bdi>{{ row.name }}</bdi>{% endif %}</a></h3>{% if row.now %}<p class="asks-now">{{ row.now }}</p>{% endif %}<p>{{ row.since }}</p></li>
+        <li><h3><a href="{{ row.url }}"><bdi dir="ltr">{{ row.code }}</bdi>{% if row.name %} <bdi>{{ row.name|course_name }}</bdi>{% endif %}</a></h3>{% if row.now %}<p class="asks-now">{{ row.now }}</p>{% endif %}<p>{{ row.since }}</p></li>
         {% endfor %}
       </ul>
       {% if asks.needs.seats %}<p class="asks-seats">{{ asks.needs.seats }}</p>{% endif %}

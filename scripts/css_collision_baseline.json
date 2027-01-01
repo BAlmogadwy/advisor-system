@@ -1,7 +1,6 @@
 {
   "comment": "Collisions that predate scripts/check_css_collisions.py. The gate blocks NEW ones only. --update-baseline prunes entries that no longer collide and REFUSES to add any, so this list may only shrink.",
   "entries": [
-    "static/css/global.css|@keyframes ux-spin|to|transform",
     "static/css/global.css|@media (max-width: 1024px)|.et-matrix td|height",
     "static/css/global.css|@media (max-width: 1024px)|.et-matrix td|min-width",
     "static/css/global.css|@media (max-width: 1024px)|.et-matrix td|width",
@@ -13,7 +12,6 @@
     "static/css/global.css|@media (max-width: 768px)|.et-matrix thead th>span|font-size",
     "static/css/global.css|@media (max-width: 768px)|.et-panel .row>[class*=\"col-md-\"]|flex",
     "static/css/global.css|@media (max-width: 768px)|.et-panel .row>[class*=\"col-md-\"]|max-width",
-    "static/css/global.css||#umTable tbody tr:hover td|background",
     "static/css/global.css||.audit-table-wrap|-webkit-overflow-scrolling",
     "static/css/global.css||.audit-table-wrap|border-block-end",
     "static/css/global.css||.audit-table-wrap|overflow-x",

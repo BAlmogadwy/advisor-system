@@ -611,6 +611,8 @@ def list_students_by_advisor(
         item["needs_attention"] = bool(attention_reasons)
         item["attention_reasons"] = attention_reasons
         item["risk_score"] = risk_score
+        # What the score holds besides the missing courses, each of which has its own.
+        item["risk_parts"] = {"gpa": round(gpa_penalty, 2), "no_hours": zero_penalty}
         item["missing_courses_compact"] = "; ".join(
             f"{str(c.get('course_code', ''))}({_to_float(c.get('score', 0.0)):.2f})"
             for c in missing_courses
