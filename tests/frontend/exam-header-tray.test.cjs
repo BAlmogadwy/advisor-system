@@ -1,8 +1,7 @@
 /*
- * The run header and the changes tray (stage 4, docs/EXAM-TIMETABLE-UI.md
- * section 10): the timetable on the board named with its size and save time,
- * the saved timetables to switch to, the Improve and Export menus, and the
- * tray at the board's foot holding what is unsaved. Executed through
+ * The page's bar (docs/EXAM-TIMETABLE-UI.md): the open timetable's name, the
+ * saved ones to switch to with its size and save time, the Improve and Export
+ * menus, and what is unsaved with the way to drop it. Executed through
  * tests/test_exam_frontend_interactions.py in English and in Arabic; the
  * unmodified page scripts and the shared menus (ux-controls.js) run against
  * fake HTTP answers only. Focus is kept as a browser keeps it: a hidden,
@@ -21,7 +20,7 @@ const language = process.env.EXAM_TEST_LANGUAGE;
 const AR = language === 'ar';
 const read = name => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8');
 // In the page's order: base.html's shared scripts and menus, then the page's own.
-const SOURCES = ['shared-utils.js', 'ux-controls.js', 'exam-review.js'].map(name => [name, read(name)]);
+const SOURCES = ['shared-utils.js', 'icons.js', 'ux-controls.js', 'exam-review.js'].map(name => [name, read(name)]);
 const PAGE = read('page-exam-timetable.js');
 const EXPORTER = read('exam-student-export.js');
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -50,7 +49,7 @@ function savedRun() {
     ok: true, run_id: RUN_ID, run_revision: 0, label: 'Spring finals', primary_status: 'clean', status_flags: [],
     input_fingerprint: 'header-inputs', enrollment_source: 'scraper_timetable', exam_term: '1448/1', running_term: '1448/1', assign_rooms: true,
     // No zone: read as local time, the way the page shows it.
-    created_at: '2026-11-29T08:00:00', saved_at: '2026-11-30T09:05:00',
+    created_at: '2026-11-29T08:00:00', saved_at: '2026-11-30T09:05:00+03:00', saved_said: AR ? '30 نوفمبر 09:05' : '30 November 09:05',
     courses: schedule.map(entry => entry.course_code), courses_count: schedule.length, students_count: 120,
     schedule, slots, enrollment_scope: { programs: ['AI', 'CS', 'IS'], sections: ['F', 'M'] },
     credit_map: Object.fromEntries(schedule.map(entry => [entry.course_code, entry.credit_hours])),
@@ -189,26 +188,28 @@ async function page(t, { run = savedRun(), total = 1234, confirm = [], onRequest
 }
 
 const TEXT = AR ? {
-  newTitle: 'جدول جديد', newMeta: 'أنشئ جدولاً جديداً من الإعدادات أدناه، أو افتح جدولاً محفوظاً.',
-  saved: 'الجداول المحفوظة', meta: '4 مقررات · 120 طالباً · حُفظ في 2026-11-30 09:05',
-  unsaved: ['تغيير واحد غير محفوظ', 'تغييران غير محفوظين', '3 تغييرات غير محفوظة'], unsavedAny: 'تغييرات غير محفوظة',
-  moved: '3 منقول · 0 تغيير تثبيت', discard: 'تجاهل التغييرات غير المحفوظة؟',
+  newTitle: 'جدول جديد', saved: 'الجداول المحفوظة', meta: '4 مقررات، 120 طالباً، حُفظ في 30 نوفمبر 09:05',
+  unsaved: ['تغيير واحد لم يُحفظ', 'تغييران لم يُحفظا', '3 تغييرات لم تُحفظ'], unsavedAny: 'تغييرات لم تُحفظ',
+  term: 'الفصل 1448/1، والفصل الجاري 1448/2', discard: 'تجاهل التغييرات غير المحفوظة؟',
   saveFirst: 'توجد تغييرات غير محفوظة. احفظ التغييرات أو حسّن الجدول قبل التصدير.',
 } : {
-  newTitle: 'New timetable', newMeta: 'Set up a new timetable below, or open a saved one.',
-  saved: 'Saved timetables', meta: '4 courses · 120 students · Saved 2026-11-30 09:05',
+  newTitle: 'New timetable', saved: 'Saved timetables', meta: '4 courses, 120 students, saved 30 November 09:05',
   unsaved: ['1 unsaved change', '2 unsaved changes', '3 unsaved changes'], unsavedAny: 'Unsaved changes',
-  moved: '3 moved · 0 pin changes', discard: 'Discard unsaved changes?',
-  saveFirst: 'Unsaved changes. Save Changes or Optimize before exporting.',
+  term: 'Term 1448/1, the running term is 1448/2', discard: 'Discard unsaved changes?',
+  saveFirst: 'Unsaved changes. Save changes or Optimize before exporting.',
 };
 
 // ── The header ───────────────────────────────────────────────
 
-test('with no timetable open, the header offers a new one and counts the saved ones', async t => {
+test('with no timetable open, the bar names a new one and counts the saved ones', async t => {
   const ui = await page(t);
-  assert.equal(ui.$('examRunTitle').tagName, 'H2');
+  // The page has one heading: the way to a new timetable, then the open one's name.
+  assert.equal(ui.window.document.querySelectorAll('h1').length, 1);
+  assert.ok(ui.$('examRunTitle').closest('h1'));
+  assert.equal(ui.$('examRunTitle').closest('h1').querySelector('a').getAttribute('href'), '/exam-timetable/');
   assert.equal(text(ui.$('examRunTitle')), TEXT.newTitle);
-  assert.equal(text(ui.$('examRunSummary')), TEXT.newMeta);
+  assert.equal(ui.$('examRunSummary').hidden, true, 'no timetable to describe');
+  assert.equal(ui.$('examTabLine').hidden, true, 'nor views of one');
   assert.equal(ui.$('examRunActions').hidden, true, 'nothing to act on yet');
   assert.equal(ui.$('examSavedCount').hidden, false);
   assert.equal(text(ui.$('examSavedCount')), '1,234');
@@ -224,15 +225,15 @@ test('an open timetable gives its name, its size and when it was saved; renamed,
   const ui = await page(t);
   await ui.open();
   assert.equal(text(ui.$('examRunTitle')), 'Spring finals');
+  assert.equal(ui.$('examRunSummary').hidden, false);
   assert.equal(text(ui.$('examRunSummary')), TEXT.meta);
-  const when = ui.$('examRunSummary').querySelector('bdi');
-  assert.equal(when.dir, 'ltr', 'the date and time read in order in Arabic too');
-  assert.equal(when.textContent, '2026-11-30 09:05');
+  assert.equal(ui.$('examTabLine').hidden, false);
+  assert.equal(ui.$('examRunSummary').querySelector('time').dateTime, '2026-11-30T09:05:00+03:00');
   assert.equal(ui.$('examRunActions').hidden, false);
   assert.equal(ui.$('examImproveAnchor').hidden, false);
   assert.equal(ui.$('examChangesTray').hidden, true, 'nothing unsaved');
-  // Renamed in the setup: the header follows, and the tray says something is
-  // unsaved, with no change on the board to count.
+  // Renamed in the setup: the bar follows, and says something is unsaved,
+  // with no change on the board to count.
   ui.type('etLabel', 'Spring finals (draft)');
   assert.equal(text(ui.$('examRunTitle')), 'Spring finals (draft)');
   assert.equal(ui.$('examChangesTray').hidden, false);
@@ -252,7 +253,7 @@ test('one course for two students: the singular, and in Arabic the dual', async 
   run.students_count = 2;
   const ui = await page(t, { run });
   await ui.open();
-  assert.equal(text(ui.$('examRunSummary')), AR ? 'مقرر واحد · طالبان · حُفظ في 2026-11-30 09:05' : '1 course · 2 students · Saved 2026-11-30 09:05');
+  assert.equal(text(ui.$('examRunSummary')), AR ? 'مقرر واحد، طالبان، حُفظ في 30 نوفمبر 09:05' : '1 course, 2 students, saved 30 November 09:05');
 });
 
 test('a timetable with no exams on its board has nothing to improve', async t => {
@@ -316,7 +317,7 @@ test('the saved timetables close on Escape, a click or focus elsewhere and on op
 // The courses just loaded are of `term`: the one running by now.
 const running = term => async url => (url === '/ops/exam-timetable/preview-courses/'
   ? reply({ ok: true, term, courses: COURSES }) : undefined);
-const controls = ui => Array.from(ui.window.document.querySelectorAll('#examRunHeader button, #examRunHeader a, #etResults button, #etResults a'),
+const controls = ui => Array.from(ui.window.document.querySelectorAll('.page-header button, .page-header a, #examTabLine button, #examTabLine a, #etResults button, #etResults a'),
   item => [item.id || text(item), Boolean(item.closest('[hidden], .d-none')), item.disabled, item.getAttribute('aria-disabled')]);
 
 test('an opened timetable of another term says so in one line and keeps every action; a new one is of the running term', async t => {
@@ -328,14 +329,13 @@ test('an opened timetable of another term says so in one line and keeps every ac
   assert.equal(text(ui.$('examCoursesTerm')), '1448/2');
   assert.equal(ui.$('examRunTerm').hidden, true, 'no timetable is open');
   await ui.open();
-  const line = AR ? 'جدول اختبارات الفصل 1448/1. الفصل الجاري هو 1448/2.' : 'Exam timetable of term 1448/1. The running term is 1448/2.';
   assert.equal(ui.$('examRunTerm').hidden, false);
-  assert.equal(text(ui.$('examRunTerm')), line);
+  assert.equal(text(ui.$('examRunTerm')), TEXT.term);
   assert.equal(text(ui.$('examCoursesTerm')), '1448/1', 'the setup lists the courses of this timetable');
   assert.ok(controls(same).length > 20);
   assert.deepEqual(controls(ui), controls(same), 'nothing is taken away from it');
   ui.drop('AI212', 'Thu', PERIODS[0]);
-  assert.equal(text(ui.$('examRunTerm')), line, 'edited, it is still of its term');
+  assert.equal(text(ui.$('examRunTerm')), TEXT.term, 'edited, it is still of its term');
   // Load Courses starts a new timetable: of the running term.
   ui.$('loadCoursesBtn').click();
   await settled();
@@ -477,18 +477,20 @@ test('a choice in the Improve menu hands the keyboard back to Improve once it is
   assert.equal(doc.activeElement, trigger, 'never on the body, nor on a choice in a closed menu');
 });
 
-// ── The changes tray ─────────────────────────────────────────
+// ── The unsaved changes ──────────────────────────────────────
 
-test('the tray comes with the first unsaved change and counts the changes in words', async t => {
+test('the bar says how many changes are unsaved, and lists them', async t => {
   const ui = await page(t);
   await ui.open();
   const tray = ui.$('examChangesTray');
   assert.equal(tray.hidden, true);
-  // A region named by its title; the quick figures and Save are in it.
+  // A region named by its words, which open the list with the quick figures and
+  // Discard; Save stands beside it.
   assert.equal(tray.tagName, 'SECTION');
   assert.equal(ui.$(tray.getAttribute('aria-labelledby')), ui.$('examTrayTitle'));
-  assert.equal(ui.$('examQuickMetrics').closest('#examChangesTray'), tray);
-  assert.equal(ui.$('saveLoadedBtn').closest('#examChangesTray'), tray);
+  assert.ok(ui.$('examChangesSummary').contains(ui.$('examTrayTitle')));
+  for (const id of ['examQuickMetrics', 'examChangesContent', 'examDiscardBtn']) assert.ok(ui.$('examChangesDetails').contains(ui.$(id)), id);
+  assert.equal(ui.$('saveLoadedBtn').closest('.et-run-actions'), tray.closest('.et-run-actions'));
   const moves = [['AI212', PERIODS[0]], ['CS111', PERIODS[1]], ['IS201', PERIODS[2]]];
   for (const [index, [code, period]] of moves.entries()) {
     ui.drop(code, 'Thu', period);
@@ -497,7 +499,9 @@ test('the tray comes with the first unsaved change and counts the changes in wor
     assert.equal(tray.hidden, false);
     assert.equal(text(ui.$('examTrayTitle')), TEXT.unsaved[index]);
   }
-  assert.equal(text(ui.$('examChangeCount')), TEXT.moved);
+  const listed = Array.from(ui.$('examChangesContent').querySelectorAll('[data-change-group="placements"] [data-change-kind="placement"]'), item => item.dataset.changeIdentity);
+  assert.deepEqual(listed.sort(), ['ai212-ml', 'cs111-fundamentals', 'is201-db']);
+  assert.equal(ui.$('examChangesContent').querySelectorAll('[data-change-kind]').length, 3, 'and nothing else');
   for (let left = moves.length - 1; left >= 0; left--) {
     ui.$('undoExamBtn').click();
     await settled();
@@ -506,16 +510,17 @@ test('the tray comes with the first unsaved change and counts the changes in wor
   assert.equal(tray.hidden, true, 'nothing left unsaved');
 });
 
-test('Review changes opens the list of changes and takes the keyboard to it', async t => {
+test('the list of unsaved changes closes on Escape and gives the keyboard back to its button', async t => {
   const ui = await page(t);
   await ui.open();
   ui.drop('AI212', 'Thu', PERIODS[0]);
   await settled();
   const details = ui.$('examChangesDetails');
-  details.open = false;
-  assert.equal(ui.$('examReviewChangesBtn').getAttribute('aria-controls'), 'examChangesDetails');
-  ui.$('examReviewChangesBtn').click();
-  assert.equal(details.open, true);
+  assert.equal(details.open, false, 'it opens when asked for');
+  details.open = true;
+  ui.$('examDiscardBtn').focus();
+  assert.equal(ui.key(ui.$('examDiscardBtn'), 'Escape').defaultPrevented, true);
+  assert.equal(details.open, false);
   assert.equal(ui.window.document.activeElement, ui.$('examChangesSummary'));
 });
 
@@ -525,6 +530,7 @@ test('Discard asks first: kept, the draft stays; discarded, the saved timetable 
   ui.drop('AI212', 'Thu', PERIODS[0]);
   await settled();
   const fetched = ui.runFetches();
+  ui.$('examChangesDetails').open = true;
   ui.$('examDiscardBtn').click();
   await settled();
   assert.equal(ui.asked.length, 1);
@@ -541,15 +547,16 @@ test('Discard asks first: kept, the draft stays; discarded, the saved timetable 
   assert.equal(ui.window.document.activeElement, ui.$('examEditHeading'));
 });
 
-test('a tray that goes while it has the keyboard hands it to the board', async t => {
+test('a list of changes that goes while it has the keyboard hands it to the board', async t => {
   const ui = await page(t);
   await ui.open();
   ui.drop('AI212', 'Thu', PERIODS[0]);
   await settled();
   const discard = ui.$('examDiscardBtn');
+  ui.$('examChangesDetails').open = true;
   discard.focus();
   assert.equal(ui.window.document.activeElement, discard);
-  // Ctrl+Z from the tray undoes the move: nothing is unsaved, so the tray goes.
+  // Ctrl+Z from the list undoes the move: nothing is unsaved, so the list goes.
   assert.equal(ui.key(discard, 'z', { ctrlKey: true }).defaultPrevented, true);
   await settled();
   assert.deepEqual(ui.place('AI212'), PLACES.AI212);
@@ -557,7 +564,7 @@ test('a tray that goes while it has the keyboard hands it to the board', async t
   assert.equal(ui.window.document.activeElement, ui.$('examEditHeading'));
 });
 
-test('while the saved timetable opens again, the header actions and the tray wait', async t => {
+test('while the saved timetable opens again, its actions wait', async t => {
   const held = hold();
   let opened = 0;
   const ui = await page(t, { onRequest: async url => {

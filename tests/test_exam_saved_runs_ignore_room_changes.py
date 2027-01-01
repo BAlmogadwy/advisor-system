@@ -358,6 +358,7 @@ def _outputs(client, runs: list[ExamTimetableRun]) -> dict[str, object]:
         # When the copy was made, not what it holds.
         body.pop("created_at")
         body.pop("saved_at")
+        body.pop("saved_said")
         out[f"{key}: copy"] = body
         copied.delete()
     return out

@@ -102,7 +102,7 @@ def _run_as_job(client, payload):
     return job_id, *_result(client, job_id)
 
 
-_WHEN = {"snapshot_timestamp", "created_at", "saved_at", "generated_at"}
+_WHEN = {"snapshot_timestamp", "created_at", "saved_at", "saved_said", "generated_at"}
 #: Which run, and which version of it: a Save changes rewrites the same run, so
 #: the job's save is one revision past the synchronous one.
 _WHICH = {"run_id", "run_revision"}

@@ -395,42 +395,6 @@ html[dir="rtl"] body:not(.tws-root) * { font-size-adjust: ch-width 0.559; }
     --text-body:    max(16px, 1rem);
   }
 }
-/* What keeps the Arabic sizes it has today: the dense tool surfaces whose geometry
-   is measured, the exam builder's schedule grid, its edit toolbar and its
-   fixed-height scope chips. Its side panels and panel bodies, which scroll, take
-   the scale. A token computed on <html> arrives here as a finished value, so every
-   step and every alias is restated (tests/test_design_type_scale.py). :where() keeps the
-   list at zero specificity, so a component can still adjust a step inside it. */
-html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList)) {
-  --fs-floor:       12px;
-  --text-micro:     max(12px, 0.75rem);
-  --text-2xs:       var(--text-micro);
-  --fs-sm:          var(--text-micro);
-  --text-xs:        max(12px, 0.75rem);
-  --text-sm:        max(13px, 0.8125rem);
-  --text-base:      max(14px, 0.875rem);
-  --text-md:        max(16px, 1rem);
-  --text-lg:        max(18px, 1.125rem);
-  --text-xl:        max(20px, 1.25rem);
-  --text-body:      max(14px, 0.9375rem);
-  --control-fs-sm:  var(--text-sm);
-  --control-fs:     var(--text-base);
-  --field-fs-sm:    var(--text-sm);
-  --field-fs:       var(--text-base);
-}
-@media (max-width: 768px), (pointer: coarse) {
-  html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList)) {
-    --field-fs:     var(--text-md);
-    --field-fs-sm:  var(--text-md);
-  }
-}
-/* ...and a held zone's own unsized text keeps the size it inherited: the tokens
-   are restated inside, but a size inherited from outside the zone arrives
-   finished. Zero specificity, so any size a component gives the zone itself
-   still wins. */
-:where(html[dir="rtl"]) :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList)) {
-  font-size: var(--text-base);
-}
 
 /* ============================================================
    DARK MODE — Deep Navy
@@ -2444,7 +2408,7 @@ html body .btn-split > .btn:focus-visible { position: relative; z-index: 1; }
 .ux-seg-item:has(input:disabled) { color: var(--off-ink); cursor: not-allowed; }
 /* High contrast drops the ground that marks the chosen one. */
 @media (forced-colors: active) {
-  .ux-seg-item:is([aria-current="true"], [aria-current="page"], [aria-checked="true"], [aria-pressed="true"], :has(input:checked)) {
+  .ux-seg-item:is([aria-current="true"], [aria-current="page"], [aria-checked="true"], [aria-pressed="true"], [aria-selected="true"], :has(input:checked)) {
     background: Highlight; color: HighlightText; forced-color-adjust: none;
   }
 }
@@ -3073,8 +3037,8 @@ html[dir="rtl"] .ux-secret > .form-control { padding-inline: calc(var(--control-
 }
 .table-wrap tbody tr:last-child > * { border-bottom: 0; }
 /* A finger has no hover: what it touched last would keep the ground. */
-@media (hover: hover) { .table-wrap tbody tr:hover > td { background: var(--surface); } }
-.table-wrap tbody tr:focus-within > td { background: var(--surface); }
+@media (hover: hover) { .table-wrap tbody tr:hover > :is(td, th):where(:not([colspan])) { background: var(--surface); } }
+.table-wrap tbody tr:focus-within > :is(td, th):where(:not([colspan])) { background: var(--surface); }
 .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :is(td, th) { background: var(--sel); }
 .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :first-child { box-shadow: inset 2px 0 0 var(--teal); }
 html[dir="rtl"] .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :first-child { box-shadow: inset -2px 0 0 var(--teal); }
@@ -3380,8 +3344,7 @@ html[dir="rtl"] .prereq-svg { transform: scaleX(-1); }
   border: 0; border-block-end: 1px solid var(--line);
   background: var(--bg);
 }
-.dlg-box .filter-bar,
-.matrix-fullscreen .filter-bar { background: var(--float); }
+.dlg-box .filter-bar { background: var(--float); }
 /* A field and its icon or name in one frame, as tall as the buttons beside it. */
 .fb-search {
   display: flex; align-items: center; gap: 7px; flex: 1; max-width: 320px;
@@ -3526,8 +3489,7 @@ html[dir="rtl"] .fb-search select { background-position: left center; }
 .fb-search.fb-sm > svg { width: 14px; height: 14px; }
 
 .advisor-block h3,
-.card-heading,
-.et-panel > h6 {
+.card-heading {
   display: flex; align-items: center; gap: 6px;
   margin: 0 0 8px;
   color: var(--t0); font-family: var(--font-body); font-size: var(--text-sm); font-weight: 600; line-height: 1.5;
@@ -3558,22 +3520,12 @@ pre {
   /* figures stand two in a row */
   .row.g-2 > [class*="col-md-3"],
   .row.g-2 > [class*="col-md-4"] { flex: 0 0 50%; max-width: 50%; }
-
-  .et-grid th, .et-grid td { padding: 5px 4px; font-size: var(--text-xs); }
-  .et-matrix td { width: 22px; height: 22px; min-width: 22px; font-size: var(--text-micro); }
 }
 
 @media (max-width: 768px) {
   /* a table is as long as its rows and scrolls sideways when it must */
   .table-wrap { max-height: none !important; overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
   .sticky-cta { position: static !important; }
-
-  .et-panel .row > [class*="col-md-"] { flex: 0 0 100%; max-width: 100%; }
-  .et-grid th { padding: 4px 3px; }
-  .et-grid td { min-width: 60px; padding: 4px 3px; font-size: var(--text-micro); }
-  .et-matrix { font-size: var(--text-micro); }
-  .et-matrix td { width: 20px; height: 20px; min-width: 20px; }
-  .et-matrix thead th > span { font-size: var(--text-xs); }
 
   /* A table keeps its first four columns. Not one that turns into rows of its
      own: there every column has its line, and the page names the ones to leave
@@ -3640,7 +3592,7 @@ pre {
   .mobile-cards tbody tr td:not([data-label])::before { content: none; }
   .mobile-cards tbody tr td[colspan] { grid-column: 1 / -1; }
   /* the ground of the row that is being filled in would be patches, cell by cell */
-  .mobile-cards tbody tr:focus-within > td { background: none; }
+  .mobile-cards tbody tr:focus-within > :is(td, th):where(:not([colspan])) { background: none; }
 }
 
 /* ============================================================
@@ -3953,13 +3905,6 @@ textarea:focus-visible {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--teal) 12%, transparent);
 }
 
-/* ============================================================
-   SECTIONS OF A WORKING PAGE, each page by its own name
-   ------------------------------------------------------------
-   A section is the page itself, opened by a hairline; never a box on it.
-   ============================================================ */
-.et-panel { margin: 0; padding: 14px 0 18px; border-top: 1px solid var(--line); }
-
 /* A figure under its name, and two of them beside each other. What the number is of stands
    after it in quiet words: "3.42 of 5". */
 .figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; }
@@ -3975,10 +3920,8 @@ textarea:focus-visible {
 .kpi-click.active .k { color: var(--text-brand); font-weight: 600; }
 .kpi-click.active .v { color: var(--text-brand); }
 
-/* ── A choice that stays pressed: a radio or a tick drawn as a small button ──
-   .et-chip is the exam page's name for it. */
-.chip-toggle,
-.et-chip {
+/* ── A choice that stays pressed: a radio or a tick drawn as a small button ── */
+.chip-toggle {
   position:      relative;
   display:       inline-flex;
   align-items:   center;
@@ -3997,387 +3940,15 @@ textarea:focus-visible {
   user-select:   none;
   transition:    background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-:is(.chip-toggle, .et-chip):hover { background: var(--surface); }
-:is(.chip-toggle, .et-chip):is(.is-active, .active, :has(input:checked)) { border-color: var(--teal-border); background: var(--sel); color: var(--text-brand); font-weight: 600; }
+.chip-toggle:hover { background: var(--surface); }
+.chip-toggle:is(.is-active, .active, :has(input:checked)) { border-color: var(--teal-border); background: var(--sel); color: var(--text-brand); font-weight: 600; }
 /* The input is visually hidden, not `display:none`: a display-none checkbox
    cannot take focus, so a chip group could not be used from the keyboard. */
-:is(.chip-toggle, .et-chip) input {
+.chip-toggle input {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
 }
-:is(.chip-toggle, .et-chip):focus-within,
-#etResults .kpi-click:focus-visible,
-#historyList .et-run-info:focus-visible,
-#historyList .et-del-btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
-
-.et-course-option { border-radius: var(--radius-sm); padding: 4px 10px; }
-.et-course-name {
-  display: block;
-  max-width: 240px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 1.35;
-}
-.et-course-plans { display: block; font-size: var(--text-micro); color: var(--t3); }
-
-/* ============================================================
-   EXAM TIMETABLE — feature-specific styles
-   ------------------------------------------------------------
-   Moved out of core/templates/core/exam_timetable.html so all
-   project styles live in global.css. Class names kept as-is
-   where unique to this page; unified where shared.
-   ============================================================ */
-
-.et-period-start,
-.et-period-end {
-  direction:            ltr;
-  text-align:           center;
-  width:                80px;
-  max-width:            80px;
-  font-variant-numeric: tabular-nums;
-  font-family:          var(--font-mono, monospace);
-}
-
-#etPeriodsRepeater .is-invalid {
-  background-image: none;
-  padding-inline: 8px;
-}
-
-/* Drill-down container (kpi click targets) */
-#kpiDrill       { border-top: 2px solid var(--teal); padding-top: 10px; }
-#kpiDrill table th {
-  font-size:      var(--text-micro);
-  color:          var(--t3);
-  white-space:    nowrap;
-}
-#kpiDrill table td { vertical-align: middle; }
-
-/* Run history list (sidebar) */
-.et-history-item {
-  display:          flex;
-  align-items:      center;
-  justify-content:  space-between;
-  gap:              8px;
-  padding:          6px 10px;
-  border-radius:    var(--radius-sm);
-  cursor:           pointer;
-  transition:       background 0.15s;
-}
-.et-history-item:hover { background: var(--teal-dim); }
-.et-history-item.active       { background: var(--brand-soft); font-weight: 600; }
-.et-history-item .et-run-info { flex: 1; min-width: 0; }
-#historyList button.et-run-info {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.et-del-btn {
-  flex-shrink:   0;
-  padding:       4px 6px;
-  border:        none;
-  border-radius: var(--radius-xs);
-  background:    none;
-  color:         var(--t3);
-  font-size:     var(--text-base);
-  cursor:        pointer;
-  opacity:       0;
-  transition:    opacity 0.15s, color 0.15s, background 0.15s;
-}
-.et-history-item:hover .et-del-btn { opacity: 1; }
-#historyList .et-history-item:focus-within .et-del-btn { opacity: 1; }
-.et-del-btn:hover {
-  color:      var(--danger);
-  background: rgba(192,48,48,0.08);
-}
-
-/* Exam schedule grid */
-.et-grid { width: 100%; border-collapse: collapse; }
-.et-grid th, .et-grid td {
-  padding:        7px 6px;
-  border:         var(--border-mid);
-  text-align:     center;
-  vertical-align: middle;
-}
-.et-grid thead th {
-  background:     var(--teal-dim);
-  color:          var(--t3);
-  font-size:      var(--text-xs);
-  font-weight:    700;
-  white-space:    nowrap;
-}
-.et-grid tbody th {
-  background:  var(--teal-dim);
-  color:       var(--t2);
-  font-size:   var(--text-sm);
-  font-weight: 700;
-  min-width:   70px;
-  white-space: nowrap;
-}
-.et-grid td              { min-width: 90px; font-size: var(--text-sm); font-weight: 600; }
-.et-grid .et-empty       { color: var(--t4); font-size: var(--text-xs); font-weight: 400; }
-.et-grid .et-course {
-  display:        inline-block;
-  vertical-align: top;
-  margin:         2px 1px;
-  padding:        3px 8px;
-  border-radius:  var(--radius-sm);
-  font-size:      var(--text-sm);
-  font-weight:    600;
-}
-.et-grid .et-overflow-row th,
-.et-grid .et-overflow-row td { background: var(--pl-danger-bg); }
-.et-grid .et-highlight       { outline: 2.5px solid var(--teal); outline-offset: -2px; }
-.et-grid .et-dim             { opacity: 0.25; }
-
-/* Drag-and-drop pin */
-.et-fixed-exams { border: 1px solid var(--line-h); border-radius: var(--radius-sm); padding: 12px; }
-.et-builder-busy { opacity: 0.65; }
-.et-fixed-exams .form-label { font-size: var(--text-xs); }
-.et-pin-fields { display: grid; grid-template-columns: minmax(0, 2.6fr) minmax(100px, 1fr) minmax(150px, 1.2fr) minmax(110px, 0.8fr); gap: 10px; align-items: end; }
-.et-pin-fields > div { min-width: 0; }
-.et-pin-fields .form-select { width: 100%; min-width: 0; }
-.et-pin-fields .btn { white-space: normal; }
-@media (max-width: 1100px) {
-  .et-pin-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .et-pin-course-field { grid-column: 1 / -1; }
-}
-@media (max-width: 575px) {
-  .et-pin-fields { grid-template-columns: minmax(0, 1fr); }
-}
-.et-fixed-exams .table { font-size: var(--text-sm); }
-.et-fixed-exams .et-pin-invalid { background: var(--pl-danger-bg); }
-.et-fixed-exams .et-pin-actions { display: flex; gap: 6px; justify-content: flex-end; }
-.et-fixed-exams .et-pin-problem { display: block; color: var(--danger); font-size: var(--text-xs); }
-.et-course[draggable="true"]         { cursor: grab; }
-.et-course[draggable="true"]:active  { cursor: grabbing; }
-.et-course.et-pinned {
-  outline:        2px dashed var(--warning);
-  outline-offset: -1px;
-}
-.et-grid td.et-drag-over {
-  background:     var(--brand-soft) !important;
-  outline:        2px dashed var(--teal);
-  outline-offset: -2px;
-}
-.et-pin-bar {
-  display:       flex;
-  align-items:   center;
-  gap:           8px;
-  margin-top:    6px;
-  font-size:     var(--text-xs);
-  color:         var(--t3);
-}
-.et-pin-bar a {
-  color:           var(--danger);
-  font-size:       var(--text-xs);
-  text-decoration: none;
-}
-
-/* Conflict matrix (heatmap) */
-.et-matrix { border-collapse: collapse; font-size: var(--text-micro); }
-.et-matrix th, .et-matrix td {
-  border:         1px solid var(--line-h);
-  padding:        0;
-  text-align:     center;
-  vertical-align: middle;
-}
-.et-matrix td {
-  width:       32px;
-  height:      32px;
-  min-width:   32px;
-  font-size:   var(--text-micro);
-  font-weight: 600;
-  cursor:      default;
-}
-.et-matrix thead th {
-  height:         80px;
-  padding:        4px 0;
-  vertical-align: bottom;
-  white-space:    nowrap;
-  cursor:         pointer;
-}
-.et-matrix thead th > span {
-  display:          inline-block;
-  width:            1.6em;
-  transform:        rotate(-55deg);
-  transform-origin: left bottom;
-  color:            var(--t2);
-  font-size:        var(--text-micro);
-  font-weight:      700;
-}
-[dir="rtl"] .et-matrix thead th > span {
-  transform:        rotate(55deg);
-  transform-origin: right bottom;
-}
-.et-matrix tbody th {
-  padding:       0 5px;
-  background:    var(--teal-dim);
-  color:         var(--t2);
-  font-size:     var(--text-micro);
-  font-weight:   700;
-  text-align:    end;
-  white-space:   nowrap;
-  cursor:        pointer;
-}
-.et-matrix td:not(.cm-0):not(.cm-diag) { cursor: pointer; }
-.et-matrix .cm-0    { background: transparent;        color: transparent; }
-.et-matrix .cm-1    { background: hsl(45 90% 88%);    color: var(--sev-warning); }
-.et-matrix .cm-2    { background: hsl(33 90% 78%);    color: #7a4400; }
-.et-matrix .cm-3    { background: hsl(15 85% 68%);    color: #fff; }
-.et-matrix .cm-4    { background: hsl(0 80% 55%);     color: #fff; }
-.et-matrix .cm-diag { background: var(--t5);          color: transparent; }
-.et-matrix tbody tr:hover > td,
-.et-matrix tbody tr:hover > th,
-.et-matrix .cm-col-hl               { box-shadow: inset 0 0 0 50px var(--brand-soft); }
-.et-matrix tbody tr:hover > .cm-col-hl { box-shadow: inset 0 0 0 50px var(--brand-glow); }
-
-.et-legend {
-  display:     flex;
-  flex-wrap:   wrap;
-  align-items: center;
-  gap:         12px;
-  margin-top:  8px;
-  color:       var(--t3);
-  font-size:   var(--text-micro);
-}
-.et-legend-box {
-  display:        inline-block;
-  width:          18px;
-  height:         18px;
-  border:         var(--border-mid);
-  border-radius:  3px;
-  vertical-align: middle;
-}
-
-/* Matrix zoom toolbar */
-.et-matrix-toolbar {
-  display:         flex;
-  align-items:     center;
-  justify-content: space-between;
-  padding:         0.5rem 0.75rem;
-  margin-bottom:   0.5rem;
-}
-.et-matrix-title {
-  font-variant-numeric: tabular-nums;
-  font-size:      var(--text-xs);
-  font-weight:    700;
-  color:          var(--t3);
-}
-.et-zoom-controls { display: flex; align-items: center; gap: 0.35rem; }
-.et-zoom-btn {
-  display:         flex;
-  align-items:     center;
-  justify-content: center;
-  width:           28px;
-  height:          28px;
-  border:          none;
-  border-radius:   var(--radius-sm);
-  background:      var(--card);
-  color:           var(--t3);
-  font-size:       var(--text-base);
-  font-weight:     700;
-  cursor:          pointer;
-  box-shadow:      none;
-  transition:      all 0.15s;
-}
-.et-zoom-btn:hover { color: var(--text-brand); }
-.et-zoom-btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
-.et-zoom-level {
-  min-width:   40px;
-  color:       var(--t3);
-  font-variant-numeric: tabular-nums;
-  font-size:   var(--text-xs);
-  font-weight: 600;
-  text-align:  center;
-}
-.et-matrix-viewport {
-  overflow:                    auto;
-  max-height:                  400px;
-  border-radius:               var(--radius);
-  -webkit-overflow-scrolling:  touch;
-}
-.et-matrix-scaler { transition: transform 0.2s var(--ease); }
-.et-matrix-empty { display: none; }
-.et-matrix-empty.visible { display: block; }
-
-/* Utility tags used inside the grid */
-.et-period-sep { font-size: var(--text-xs); color: var(--t3); }
-.et-period-remove-btn { padding: 2px 6px; font-size: var(--text-xs); line-height: 1; }
-.et-drill-table { font-size: var(--text-sm); }
-.et-qa-title { color: var(--danger); }
-.et-overflow-label { color: var(--danger); }
-.et-pagination-ellipsis { padding: 0 0.2rem; color: var(--t3); }
-
-/* Fullscreen matrix */
-.et-panel.matrix-fullscreen {
-  position:        fixed;
-  inset:           0;
-  z-index:         10001;
-  display:         flex;
-  flex-direction:  column;
-  margin:          0;
-  padding:         12px 18px;
-  background:      var(--card);
-  border-radius:   0;
-  overflow:        hidden;
-}
-/* `.et-panel.matrix-fullscreen` is (0,2,0) and the dark panel rule above is
-   (0,2,1), so the dark rule wins on this element too — and it now says
-   `background: none`. Unqualified, a fullscreen matrix in dark mode would be
-   completely see-through, with the sidebar and the page behind it showing
-   through an overlay that covers the viewport. (It was already half
-   see-through at rgba(255,255,255,0.04); the sheet conversion made it total.)
-   This restates the opaque fill at (0,3,0) so it wins back. */
-html[data-theme="dark"] .et-panel.matrix-fullscreen {
-  background:   var(--card);
-  border:       0;
-  box-shadow:   none;
-}
-.et-panel.matrix-fullscreen   .et-matrix-viewport {
-  max-height: none;
-  flex:       1 1 auto;
-}
-
-/* Dark-mode overrides — exam timetable */
-html[data-theme="dark"] .et-matrix th,
-html[data-theme="dark"] .et-matrix td                { border-color: var(--line); }
-html[data-theme="dark"] .et-zoom-btn                 { box-shadow: none; }
-html[data-theme="dark"] .et-zoom-btn:hover           { box-shadow: none; }
-html[data-theme="dark"] .et-matrix .cm-diag          { background: var(--card); }
-html[data-theme="dark"] .et-matrix .cm-1             { background: hsl(45 60% 22%); color: hsl(45 90% 72%); }
-html[data-theme="dark"] .et-matrix .cm-2             { background: hsl(33 60% 22%); color: hsl(33 80% 72%); }
-html[data-theme="dark"] .et-matrix .cm-3             { background: hsl(15 55% 28%); color: #fff; }
-html[data-theme="dark"] .et-matrix .cm-4             { background: hsl(0 60% 32%); color: #fff; }
-html[data-theme="dark"] .et-grid .et-overflow-row th,
-html[data-theme="dark"] .et-grid .et-overflow-row td { background: rgba(240,96,96,0.08); }
-html[data-theme="dark"] .et-del-btn:hover            { color: var(--danger); background: rgba(240,96,96,0.10); }
-
-/* Responsive tightening — exam timetable */
-@media (max-width: 1024px) {
-  .et-grid td         { min-width: 70px; }
-  .et-matrix td       { width: 28px; height: 28px; min-width: 28px; }
-}
-@media (max-width: 768px) {
-  .et-grid            { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .et-grid td         { min-width: 60px; font-size: var(--text-xs); }
-  .et-grid th         { font-size: var(--text-micro); }
-  .et-matrix          { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .et-matrix td       { width: 26px; height: 26px; min-width: 26px; font-size: var(--text-micro); }
-  .et-matrix thead th { height: 60px; }
-  .et-matrix thead th > span { font-size: var(--text-micro); }
-  .et-legend          { gap: 6px; font-size: var(--text-micro); }
-  .et-panel .row > [class*="col-md-"] {
-    flex:      0 0 100%;
-    max-width: 100%;
-  }
-}
+.chip-toggle:focus-within { outline: 2px solid var(--teal); outline-offset: 2px; }
 
 /* ============================================================
    PLANNER — shared palette
@@ -4551,20 +4122,6 @@ html[dir="rtl"] :is(.ux-toast-title, .student-timetable-comparison-scope, .stude
 html[dir="rtl"] *:not(code, kbd, samp, pre, [dir="ltr"], [dir="ltr"] *) { letter-spacing: normal; }
 html[dir="rtl"] .empty-note { font-style: normal; }
 
-/* The exam builder's course card: the Arabic name is a two-line clamp whose cap
-   was 2.6em, two lines at 1.3; at 1.5 it is 3em. In the dense grid it takes one
-   step (13px) and the Latin code stays at 12px. */
-html[dir="rtl"] main.exam-builder-page .et-course-card .et-course-short-name {
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  max-height: 3em;
-}
-html[dir="rtl"] main.exam-builder-page .et-quick-metric { line-height: 1.5; }
-@media (min-width: 769px) {
-  /* the edit toolbar's buttons take one step on a desktop (12 to 13px); the
-     phone's six-column grid has no width to give */
-  html[dir="rtl"] main.exam-builder-page .et-edit-controls { --text-xs: max(13px, 0.8125rem); }
-}
 html[dir="rtl"] body:not(.tws-root) .advisor-block h3 {
   line-height: 1.5;
   text-wrap: balance;
@@ -4717,8 +4274,3 @@ code, kbd, samp { direction: ltr; unicode-bidi: isolate; }
     }
   }
 }
-
-
-/* Small hit areas: the section planner's disclosure toggles were 20px high;
-   28px is a comfortable pointer target and does not move the row they sit in. */
-#spToggleCaps, #spToggleAdv, #spToggleMeet { min-height: 28px; display: inline-flex; align-items: center; }

@@ -5039,7 +5039,6 @@ function gridLabel(secKey, kind) {
   return secKey && TW.cardsShowSection === false ? `${IS_AR ? 'الشعبة' : 'Section'} ${secKey} · ${what}` : what;
 }
 const DAY_NAMES_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
-const minutesOf = time => { const [h, m] = String(time || '0:0').split(':').map(Number); return h * 60 + m; };
 
 /* ── Where a meeting is drawn (design record §7.2 item 6, 6e; E14) ──
    One cell key for the renderer and the grid's rule, read as the server reads

@@ -605,7 +605,6 @@ html body .tw-card.is-selected:focus-visible { outline-offset: 4px !important; b
 /* A row with nothing on the board to point at is read, not pressed. */
 .tw-issue-row.tw-issue-static, .tw-issue-row.tw-issue-static:hover { background: none; cursor: default; }
 .tw-issue-kind, .tw-issue-detail { color: var(--t3); font-size: var(--text-xs); }
-.tw-gap { color: transparent; white-space: nowrap; }
 .tw-issue-subject { color: var(--t0); font-weight: 500; }
 
 /* Selection: the class, what is known of it, what can be done to it. */

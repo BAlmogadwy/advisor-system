@@ -240,7 +240,6 @@ def _tokens(declarations: str) -> dict[str, str]:
 
 
 ARABIC = 'html[dir="rtl"]:not(:has(> body.tws-root))'
-HELD = 'html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList))'
 TOUCH = "@media (max-width: 768px), (pointer: coarse) {\n  "
 
 
@@ -303,61 +302,18 @@ def test_arabic_has_its_own_steps_on_every_page_but_split() -> None:
     }, touch
 
 
-def test_the_held_zones_keep_todays_arabic_sizes() -> None:
-    """The exam builder's grid, toolbar and fixed-height chips keep their sizes until
-    that page is drawn again (the timetable workspace and the graph have been: they
-    read at the Arabic sizes). A token computed on <html> arrives as a finished
-    value, so every one the Arabic scale moves is restated."""
-    held_at = GLOBAL.index(HELD)
-    selectors = GLOBAL[held_at : GLOBAL.index("{", held_at)]
-    for zone in ("#schedGrid", ".et-edit-controls", "#progList", "#secList"):
-        assert zone in selectors, zone
-    for zone in (
-        ".tw-header",
-        ".tw-cmd-bar",
-        ".tw-stats",
-        ".tw-panel-tabs",
-        ".tw-grid-table",
-        ".tg-shell",
-    ):
-        assert zone not in selectors, zone
-    held = _tokens(GLOBAL[held_at : GLOBAL.index("}", held_at)])
-    assert set(_tokens(_rule(ARABIC))) <= set(held), "every Arabic step is restated"
-    assert held == {
-        "--fs-floor": "12px",
-        "--text-micro": "max(12px, 0.75rem)",
-        "--text-2xs": "var(--text-micro)",
-        "--fs-sm": "var(--text-micro)",
-        "--text-xs": "max(12px, 0.75rem)",
-        "--text-sm": "max(13px, 0.8125rem)",
-        "--text-base": "max(14px, 0.875rem)",
-        "--text-md": "max(16px, 1rem)",
-        "--text-lg": "max(18px, 1.125rem)",
-        "--text-xl": "max(20px, 1.25rem)",
-        "--text-body": "max(14px, 0.9375rem)",
-        "--control-fs-sm": "var(--text-sm)",
-        "--control-fs": "var(--text-base)",
-        "--field-fs-sm": "var(--text-sm)",
-        "--field-fs": "var(--text-base)",
-    }
-    touch = _tokens(GLOBAL[GLOBAL.index(TOUCH + HELD) :].split("}", 1)[0])
-    assert touch == {"--field-fs": "var(--text-md)", "--field-fs-sm": "var(--text-md)"}, touch
-    # A size inherited from outside a zone arrives finished, so each zone that
-    # inherits its text gets the size it inherited before, at zero specificity
-    # (any size a component gives the zone itself still wins).
-    inherited = {
-        "var(--text-base)": ("#schedGrid", ".et-edit-controls", "#progList", "#secList"),
-    }
-    for size, zones in inherited.items():
-        rule = re.search(
-            r':where\(html\[dir="rtl"\]\) :where\(([^{]*)\) \{\s*font-size: '
-            + re.escape(size)
-            + r";\s*\}",
-            GLOBAL,
-        )
-        assert rule, f"the zones that inherit {size}"
-        for zone in zones:
-            assert zone in rule.group(1), (size, zone)
+def test_no_part_of_a_page_keeps_smaller_arabic_sizes() -> None:
+    """Every page reads at the Arabic steps. A few dense parts held the smaller sizes of
+    before until they were drawn again (the last was the exam timetable's board); no
+    sheet restates a step for a part of a page."""
+    steps = {token for token in _tokens(_rule(ARABIC)) if token.startswith(("--text-", "--fs-"))}
+    whole_page = (ARABIC, 'html[dir="rtl"]')  # the second one is split view's
+    for name in SHEETS:
+        sheet = re.sub(r"/\*.*?\*/", " ", (CSS_DIR / name).read_text(encoding="utf-8"), flags=re.S)
+        for selector, declarations in re.findall(r"([^{};]+)\{([^{}]*)\}", sheet):
+            restated = steps & set(_tokens(declarations))
+            if restated and "rtl" in selector:
+                assert selector.strip() in whole_page, (name, selector.strip(), restated)
 
 
 def test_the_phone_drawer_sizes_name_the_menu_and_no_other_part() -> None:

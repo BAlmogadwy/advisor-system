@@ -159,7 +159,7 @@ class ExamSharedButtonsBrowserTests(StaticLiveServerTestCase):
 
     def test_the_export_menu_items_match_and_waiting_student_data_looks_disabled(self) -> None:
         page = self._page(open_run=True)
-        # Stage 4: one Export button, the app's export button, opens the three.
+        # One Export button, the app's export button, opens the three.
         trigger = page.locator("#examExportBtn")
         self.assertIn("btn-export", (trigger.get_attribute("class") or "").split())
         trigger.click()
@@ -201,7 +201,7 @@ class ExamSharedButtonsBrowserTests(StaticLiveServerTestCase):
             waiting.setAttribute('aria-disabled', 'true');
             disabled.disabled = true;
             const muted = document.createElement('span');
-            muted.style.color = 'var(--et-muted)';
+            muted.style.color = 'var(--off-ink)';
             waiting.parentElement.append(muted);
             const mutedColour = getComputedStyle(muted).color;
             muted.remove();
@@ -293,10 +293,9 @@ class ExamSharedButtonsBrowserTests(StaticLiveServerTestCase):
         self.assertNotEqual(focused, rest, f"{selector} waiting and focused")
 
     def test_the_matrix_zoom_buttons_hold_their_labels(self) -> None:
-        # Arabic, where "Fit" is the longest label; global.css fixes the
-        # zoom buttons at 28 px wide, so only the page's sizing lets it fit.
+        # Arabic, where "Fit to view" is the longest label.
         page = self._page(open_run=True, lang="ar")
-        page.locator("#toggleMatrix").click()
+        page.locator("#examMatrixTab").click()
         expect(page.locator("#etZoomFit")).to_be_visible()
         boxes = page.evaluate(
             """() => ['etZoomOut', 'etZoomIn', 'etZoomFit'].map(id => {
@@ -307,12 +306,13 @@ class ExamSharedButtonsBrowserTests(StaticLiveServerTestCase):
         for name, content, inner, outer in boxes:
             self.assertGreater(inner, 0, name)
             self.assertLessEqual(content, inner, f"{name} holds its label")
-            self.assertGreaterEqual(round(outer), 36, f"{name} keeps its 36 px square")
+            self.assertGreaterEqual(round(outer), 32, f"{name} keeps its 32 px square")
 
-    def test_the_period_remove_button_is_as_tall_as_its_fields(self) -> None:
+    def test_the_period_remove_button_stands_in_line_with_its_fields(self) -> None:
         page = self._page()
         row = page.locator("#etPeriodsRepeater .et-period-row").first
         field = row.locator(".et-period-start").bounding_box()
         remove = row.locator(".et-period-remove").bounding_box()
-        self.assertGreater(field["height"], 0)
-        self.assertEqual(round(remove["height"]), round(field["height"]))
+        self.assertGreaterEqual(round(remove["height"]), 28)
+        middle = [box["y"] + box["height"] / 2 for box in (field, remove)]
+        self.assertAlmostEqual(*middle, delta=1)

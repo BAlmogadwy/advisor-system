@@ -183,6 +183,43 @@ test('Build plan shows the progress, then the finished plan', async () => {
   assert.deepEqual(w.notices.map(([kind]) => kind), ['success']);
 });
 
+test('a course is asked for by its code: every course of the timetable that has it is meant', async () => {
+  const w = load(`${PAGE_HOOKS}
+    globalThis.__open = placements => { S.panes[0].boardData = { placements }; }; globalThis.__sb = () => SB;`);
+  w.__setScenario(7);
+  w.globalRepairWait = () => Promise.resolve();
+  const sent = [];
+  w.fetch = async (url, options) => {
+    sent.push([url, options?.body && JSON.parse(options.body).course_keys]);
+    const body = url.endsWith('/budget/') ? { ok: true, budget: [
+      { course_code: 'CS112', course_key: 'CS112::PROGRAMMING_I' },
+      { course_code: 'CS112', course_key: 'CS112::PROGRAMMING_II' },
+      { course_code: 'AI352', course_key: 'AI352::MACHINE_LEARNING' },
+    ] } : DONE;
+    return { ok: true, status: 200, json: async () => body, headers: { get: () => null } };
+  };
+  const ask = async courses => {
+    w.__rp().globalRepair.plan = null;
+    w.openGlobalRepairPlanModal();
+    const modal = w.document.getElementById('twsModal');
+    modal.querySelector('#twsGlobalRepairCourseKeys').value = courses;
+    await w.createGlobalRepairPlanFromModal(modal);
+    return sent.splice(0);
+  };
+
+  // Of the open boards only one of the two is known: the list of the timetable is read first.
+  w.__open([{ id: 1, course_code: 'CS112', course_key: 'CS112::PROGRAMMING_II' }]);
+  const plans = '/ops/tw/repair/global-plans/';
+  assert.deepEqual(await ask('cs 112، AI999,AI352::MACHINE_LEARNING'), [
+    ['/ops/tw/scenarios/7/budget/', undefined],
+    [plans, ['CS112::PROGRAMMING_I', 'CS112::PROGRAMMING_II', 'AI999', 'AI352::MACHINE_LEARNING']],
+  ]);
+  // It is there now. Without a course nothing is read for it.
+  assert.deepEqual(await ask('AI352'), [[plans, ['AI352::MACHINE_LEARNING']]]);
+  w.__sb().budgetFor = null;
+  assert.deepEqual(await ask(''), [[plans, []]]);
+});
+
 test('a finished plan names each item\'s new times, and a two-section item says so', () => {
   const w = load();
   const moves = [

@@ -19,6 +19,7 @@ const language = process.env.EXAM_TEST_LANGUAGE;
 const AR = language === 'ar';
 const source = fs.readFileSync(path.join(__dirname, '../../static/js/page-exam-timetable.js'), 'utf8');
 const sharedSource = fs.readFileSync(path.join(__dirname, '../../static/js/shared-utils.js'), 'utf8');
+const iconsSource = fs.readFileSync(path.join(__dirname, '../../static/js/icons.js'), 'utf8');
 const reviewSource = fs.readFileSync(path.join(__dirname, '../../static/js/exam-review.js'), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const settled = async (times = 4) => { for (let i = 0; i < times; i++) await settle(); };
@@ -112,6 +113,7 @@ async function loaded(t, run = weekRun(), { build = null } = {}) {
     throw error;
   };
   vm.runInContext(sharedSource, dom.getInternalVMContext(), { filename: 'shared-utils.js' });
+  vm.runInContext(iconsSource, dom.getInternalVMContext(), { filename: 'icons.js' });
   vm.runInContext(reviewSource, dom.getInternalVMContext(), { filename: 'exam-review.js' });
   window.__examJobPoll = { first: 0, quick: 0, steady: 0, slow: 0, slowAfter: 0, announce: 0, reveal: 0, stall: 0, minShown: 0, backoff: [0, 0, 0, 0], timeout: 2000, checkRetry: 30 };
   window.__examCardClickDelay = 0;
@@ -159,7 +161,7 @@ test('a run of more than five week days is one table per week: days across, peri
   tables.forEach((table, index) => {
     const week = index + 1;
     assert.equal(text(table.querySelector('caption')), TEXT.caption(week));
-    assert.equal(text(table.querySelector('thead .et-week-label')), TEXT.week(week));
+    assert.equal(text(table.querySelector('thead .et-week-name')), TEXT.week(week));
     assert.deepEqual(Array.from(table.querySelectorAll('thead .et-grid-day-label'), text), TEXT.days);
     const rows = Array.from(table.querySelectorAll('tbody tr'));
     assert.deepEqual(rows.map(row => row.dataset.boardRow), PERIODS.map(period => `W${week}|${period}`));
@@ -196,8 +198,8 @@ test('each day says how many exams it holds and the seats they take; an empty da
     const head = ui.all('thead th').find(th => th.querySelector(`[data-lock-day="${day}"]`));
     return text(head.querySelector('.et-week-day-facts'));
   };
-  assert.equal(facts('W1-Sun'), AR ? 'اختباران · 71 مقعداً' : '2 exams · 71 seats');
-  assert.equal(facts('W2-Wed'), AR ? 'اختبار واحد · 14 مقعداً' : '1 exam · 14 seats');
+  assert.equal(facts('W1-Sun'), AR ? 'اختباران، 71 مقعداً' : '2 exams, 71 seats');
+  assert.equal(facts('W2-Wed'), AR ? 'اختبار واحد، 14 مقعداً' : '1 exam, 14 seats');
   assert.equal(facts('W1-Mon'), TEXT.noExams);
   // A day with an exam of unknown size counts its exams only.
   assert.equal(facts('W2-Sun'), AR ? 'اختبار واحد' : '1 exam');
@@ -209,7 +211,7 @@ test('a run from a Tuesday leaves Sunday and Monday of its first week empty: no 
   assert.equal(ui.all('table').length, 2);
   const heads = Array.from(first.querySelectorAll('thead th:not(.et-week-corner)'));
   assert.deepEqual(heads.map(th => th.classList.contains('et-no-day')), [true, true, false, false, false]);
-  assert.deepEqual(heads.slice(0, 2).map(th => text(th.querySelector('.et-week-day-facts'))), [TEXT.noDay, TEXT.noDay]);
+  assert.deepEqual(heads.slice(0, 2).map(th => text(th.querySelector('.visually-hidden'))), [TEXT.noDay, TEXT.noDay]);
   assert.equal(heads[0].querySelector('button'), null);
   // Day 1 is the Tuesday; second week's Thursday is Day 8.
   assert.deepEqual(ui.all('thead .et-week-day-number').map(text), EIGHT_FROM_TUESDAY.map((_, index) => TEXT.day(index + 1)));
@@ -233,11 +235,12 @@ test('five days or fewer, or day labels that are not week days, keep the table o
     const ui = await loaded(t, weekRun({ days, places }));
     assert.equal(ui.grid.classList.contains('et-board-weeks'), false, days.join());
     assert.equal(ui.all('table').length, 1);
-    assert.equal(ui.all('.et-week-grid, .et-unplaced').length, 0);
-    // Rows are the days, then the overflow row; columns are the periods.
-    assert.deepEqual(ui.all('tbody tr').map(row => row.dataset.boardRow), [...days, 'OVERFLOW']);
+    assert.equal(ui.all('.et-week-grid').length, 0);
+    // Rows are the days, columns the periods; the exam no time was found for
+    // waits in the same strip as under the weeks.
+    assert.deepEqual(ui.all('tbody tr').map(row => row.dataset.boardRow), days);
     assert.deepEqual(ui.all('tbody tr:first-child td').map(item => item.dataset.period), PERIODS);
-    assert.equal(ui.card('STAT301')[0].closest('tr').classList.contains('et-overflow-row'), true);
+    assert.ok(ui.card('STAT301')[0].closest('.et-unplaced').previousElementSibling.matches('table.et-day-grid'));
   }
 });
 
@@ -331,7 +334,7 @@ test('a day lock sits in its column head and a cell lock in its cell: each locks
   await settled();
   assert.equal(ui.window.document.activeElement, cellLock());
   assert.equal(ui.cell('W3-Tue', P2).dataset.locked, 'true');
-  assert.equal(ui.cell('W3-Tue', P1).dataset.locked, undefined);
+  assert.equal(ui.cell('W3-Tue', P1).dataset.locked, 'false');
   // A locked week-3 cell takes no drop.
   ui.fire(ui.cell('W3-Tue', P2), 'drop', 'GS104');
   await settled();
@@ -348,12 +351,15 @@ test('Find shows a week-3 exam: marked, focused and scrolled to', async t => {
   assert.equal(ui.scrolled.at(-1), found);
 });
 
-test('a week card shows its whole name for display and keeps the stored name in its data', async t => {
+test('a card shows its code and students; its name is said, in title case, and its data keeps the code', async t => {
   const ui = await loaded(t);
-  const [machine] = ui.card('AI212');
-  assert.equal(text(machine.querySelector('.et-course-full-name')), 'Machine Learning');
-  const [statistics] = ui.card('STAT301');
-  assert.equal(text(statistics.querySelector('.et-course-full-name')), 'Probability and Statistics for Engineers');
-  assert.ok(machine.getAttribute('aria-label').includes('Machine Learning'));
-  assert.equal(machine.dataset.course, 'AI212');
+  for (const [code, name, students] of [['AI212', 'Machine Learning', '40'], ['STAT301', 'Probability and Statistics for Engineers', '60']]) {
+    const [card] = ui.card(code);
+    assert.equal(text(card.querySelector('.et-course-code')), code);
+    assert.equal(text(card.querySelector('.et-count')), students);
+    assert.ok(card.getAttribute('aria-label').startsWith(`${code} — ${name}`), card.getAttribute('aria-label'));
+    assert.equal(card.title, card.getAttribute('aria-label'), 'and on a hover');
+    assert.ok(card.querySelector('[data-exam-details]').getAttribute('aria-label').includes(name));
+    assert.equal(card.dataset.course, code);
+  }
 });

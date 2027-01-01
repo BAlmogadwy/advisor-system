@@ -98,6 +98,7 @@ from core.services.exam_run_store import (
     require_same_term,
     save_target,
     term_of_run,
+    when_saved,
 )
 from core.services.exam_sections import ExamTermUnknown, saved_exam_term, terms_to_show
 from core.services.exam_timetable import (
@@ -1006,7 +1007,7 @@ def _rebuild_loaded_schedule(
             .first()
         )
         if saved_at is not None:
-            result["saved_at"] = saved_at.isoformat()
+            result.update(when_saved(saved_at))
     return {**result, **terms_to_show(result)}
 
 
@@ -2548,7 +2549,7 @@ def exam_timetable_list_view(request: HttpRequest) -> JsonResponse:
     for r in runs:
         r["exam_term"] = term_of_run(r["id"], r["saved_at"])
         r["created_at"] = r["created_at"].isoformat() if r["created_at"] else ""  # type: ignore[typeddict-item]
-        r["saved_at"] = r["saved_at"].isoformat() if r["saved_at"] else ""  # type: ignore[typeddict-item]
+        r.update(when_saved(r["saved_at"]))
 
     return JsonResponse(
         {
@@ -2584,7 +2585,7 @@ def exam_timetable_detail_view(request: HttpRequest, run_id: int) -> JsonRespons
     result["run_id"] = run.id
     result["label"] = run.label
     result["created_at"] = run.created_at.isoformat() if run.created_at else ""
-    result["saved_at"] = run.saved_at.isoformat() if run.saved_at else ""
+    result.update(when_saved(run.saved_at))
     # Sent back with Save changes: the version these changes are made on.
     result["run_revision"] = run.revision
     result.update(terms_to_show(result))
@@ -2661,9 +2662,9 @@ def exam_timetable_copy_view(request: HttpRequest, run_id: int) -> JsonResponse:
         run_id=copied.pk,
         label=copied.label,
         created_at=copied.created_at.isoformat(),
-        saved_at=copied.saved_at.isoformat(),
         run_revision=copied.revision,
         source_run_id=source.pk,
+        **when_saved(copied.saved_at),
         **terms_to_show(result),
     )
     return JsonResponse(result, status=201)

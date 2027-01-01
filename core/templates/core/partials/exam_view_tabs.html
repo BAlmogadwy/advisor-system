@@ -1,12 +1,13 @@
 {% comment %}
-  The two exam timetable views: real links (navigation), not ARIA tabs. The
-  current one carries aria-current="page". Student lists opens the saved run
-  on the board, else the newest saved (the page script keeps the link's run
-  and says why it waits when nothing is saved yet). Include with
-  current="timetable" or current="rosters", and run (a saved run or None).
+  The views of one exam timetable: real links (navigation), not ARIA tabs; the open one carries
+  aria-current="page". On the timetable page its script changes between that page's own views in place
+  and keeps every address at the run on the board; Student lists opens that saved run, else the newest
+  saved. Stands in a .tab-line. Include with current="timetable" or current="rosters", and run (a
+  saved run or None).
 {% endcomment %}
-<nav class="et-view-tabs" aria-label="{% if LANGUAGE_CODE == 'ar' %}عروض جدول الاختبارات{% else %}Exam timetable views{% endif %}">
-  <a id="examTimetableTab" href="{% url 'exam_timetable_page' %}{% if current == 'rosters' and run %}?run={{ run.id }}{% endif %}"{% if current == 'timetable' %} aria-current="page"{% endif %}>{% if LANGUAGE_CODE == 'ar' %}الجدول{% else %}Timetable{% endif %}</a>
-  <a id="examRosterTab" href="{% url 'exam_rosters_page' %}{% if run %}?run={{ run.id }}{% endif %}" data-base="{% url 'exam_rosters_page' %}"{% if current == 'rosters' %} aria-current="page"{% endif %}>{% if LANGUAGE_CODE == 'ar' %}قوائم الطلاب{% else %}Student lists{% endif %}</a>
-  {% if current == 'timetable' %}<span id="examRosterTabReason" class="et-view-tab-reason" hidden>{% if LANGUAGE_CODE == 'ar' %}احفظ جدولاً أو حمّل جدولاً محفوظاً أولاً.{% else %}Save or load a timetable first.{% endif %}</span>{% endif %}
-</nav>
+<div class="ux-overflow"><nav class="ux-tabs et-views" aria-label="{% if LANGUAGE_CODE == 'ar' %}عروض جدول الاختبارات{% else %}Exam timetable views{% endif %}">
+  <a id="examTimetableTab" class="ux-tab" href="{% url 'exam_timetable_page' %}{% if run %}?run={{ run.id }}{% endif %}"{% if current == 'timetable' %} aria-current="page"{% endif %}>{% if LANGUAGE_CODE == 'ar' %}الجدول{% else %}Timetable{% endif %}</a>
+  <a id="examRosterTab" class="ux-tab" data-roster-link href="{% url 'exam_rosters_page' %}{% if run %}?run={{ run.id }}{% endif %}" data-base="{% url 'exam_rosters_page' %}"{% if current == 'rosters' %} aria-current="page"{% endif %}>{% if LANGUAGE_CODE == 'ar' %}قوائم الطلاب{% else %}Student lists{% endif %}</a>
+  {% if run or current == 'timetable' %}<a id="examMatrixTab" class="ux-tab" href="{% url 'exam_timetable_page' %}{% if run %}?run={{ run.id }}&amp;view=matrix{% endif %}">{% if LANGUAGE_CODE == 'ar' %}مصفوفة التعارضات{% else %}Conflict matrix{% endif %}</a>
+  <a id="examSetupTab" class="ux-tab" href="{% url 'exam_timetable_page' %}{% if run %}?run={{ run.id }}&amp;view=setup{% endif %}">{% if LANGUAGE_CODE == 'ar' %}الإعداد{% else %}Setup{% endif %}</a>{% endif %}
+</nav></div>

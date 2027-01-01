@@ -1,11 +1,11 @@
 /*
- * The setup in steps (stage 6, docs/EXAM-TIMETABLE-UI.md section 12): the rail
- * of the setup's steps and how each stands, the build summary beside the form
- * (its state, the first thing a Build would refuse, its calendar and its
- * figures), and Show with a count on each choice. Executed through
- * tests/test_exam_frontend_interactions.py in English and in Arabic; the
- * unmodified page scripts run against fake HTTP answers only, and no Build
- * ever reaches a server: one that got that far would be refused, and counted.
+ * The setup (docs/EXAM-TIMETABLE-UI.md section 12): how each part of the form
+ * stands, the list of the courses, and the summary beside them (how the form
+ * stands, the first thing a Build would refuse, its calendar and its figures).
+ * Executed through tests/test_exam_frontend_interactions.py in English and in
+ * Arabic; the unmodified page scripts run against fake HTTP answers only, and
+ * no Build ever reaches a server: one that got that far would be refused, and
+ * counted.
  * Focus is kept as a browser keeps it: a hidden, inert or disabled element
  * cannot take it.
  */
@@ -22,7 +22,7 @@ const language = process.env.EXAM_TEST_LANGUAGE;
 const AR = language === 'ar';
 const read = name => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8');
 // In the page's order: base.html's shared scripts and menus, then the page's own.
-const SOURCES = ['shared-utils.js', 'ux-controls.js', 'exam-review.js'].map(name => [name, read(name)]);
+const SOURCES = ['shared-utils.js', 'icons.js', 'ux-controls.js', 'exam-review.js'].map(name => [name, read(name)]);
 const PAGE = read('page-exam-timetable.js');
 const EXPORTER = read('exam-student-export.js');
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -88,8 +88,9 @@ function hold() {
 }
 
 // The page, with no courses loaded and no timetable open. `filters` holds the
-// programs and groups until it is released.
-async function page(t, { run = null, filters = null } = {}) {
+// programs and groups until it is released, `listing` the courses; `listed` is
+// what these students take.
+async function page(t, { run = null, filters = null, listing = null, listed = COURSES } = {}) {
   const errors = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', error => errors.push(error));
@@ -150,7 +151,10 @@ async function page(t, { run = null, filters = null } = {}) {
     }
     // A fresh copy each time: the page edits what it is given.
     if (run && url === `/ops/exam-timetable/${run.run_id}/`) return reply(JSON.parse(JSON.stringify(run)));
-    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, term: '1448/1', courses: COURSES });
+    if (url === '/ops/exam-timetable/preview-courses/') {
+      if (listing) await listing.promise;
+      return reply({ ok: true, term: '1448/1', courses: listed });
+    }
     // Build never runs here. A Build request is refused, and the tests count them.
     if (url === '/ops/exam-timetable/build/') return reply({ ok: false, error: 'Fixture ends at request validation' }, 400);
     if (String(url).split('?')[0] === '/ops/exam-timetable/jobs/active/') return reply({ ok: true, job: null });
@@ -211,70 +215,61 @@ async function link(ui, ...codes) {
   ui.$('applyExamLink').click();
   await settled();
 }
-const lockRows = ui => Array.from(ui.$('examLockRows').querySelectorAll('tr'));
+const lockRows = ui => Array.from(ui.$('examLockRows').querySelectorAll('li'));
 
-// The rail: every step, in the page's order, and those on show.
+// The parts of the form, in the page's order, and those on show.
 const STEPS = ['calendar', 'students', 'courses', 'fixed', 'linked', 'advanced', 'locked'];
-const railItems = ui => Array.from(ui.$('examSetupRail').querySelectorAll('[data-setup-step]'));
-const railItem = (ui, key) => railItems(ui).find(item => item.dataset.setupStep === key);
-const railLink = (ui, key) => railItem(ui, key).querySelector('.et-rail-link');
-const hiddenSteps = ui => railItems(ui).filter(item => item.hidden).map(item => item.dataset.setupStep);
+const parts = ui => Array.from(ui.$('examSettingsControls').querySelectorAll('[data-setup-step]'));
+const part = (ui, key) => parts(ui).find(item => item.dataset.setupStep === key);
+const waits = item => item.classList.contains('d-none');
+const hiddenSteps = ui => parts(ui).filter(waits).map(item => item.dataset.setupStep);
 // What a screen reader hears of a node: its text without the parts hidden from it.
 const heard = node => Array.from(node.childNodes, child => {
   if (child.nodeType === child.TEXT_NODE) return child.textContent;
   if (child.nodeType !== child.ELEMENT_NODE || child.getAttribute('aria-hidden') === 'true') return '';
   return heard(child);
 }).join('');
-// Each step on show as it is heard, such as "Courses, 6 selected".
-const railHeard = ui => railItems(ui).filter(item => !item.hidden).map(item => heard(railLink(ui, item.dataset.setupStep)));
-// Each step on show with how it stands, as `key:state`, or `key:count` from
-// its pill: a step with a count shows it, and any other shows none.
-const railStates = ui => railItems(ui).filter(item => !item.hidden).map(item => {
-  const [shown, said] = item.querySelector('[data-step-state]').children;
-  assert.equal(shown.getAttribute('aria-hidden'), 'true');
-  assert.ok(said.classList.contains('visually-hidden'));
-  const key = item.dataset.setupStep;
-  if (item.dataset.state !== 'count') {
-    assert.equal(shown.textContent, '', `${key} shows no count`);
-    return `${key}:${item.dataset.state}`;
-  }
-  assert.equal(shown.textContent.replace(/,/g, ''), item.dataset.count, `${key} shows its count`);
-  return `${key}:${shown.textContent}`;
-});
-const stepState = (ui, key) => railStates(ui).find(state => state.startsWith(`${key}:`));
-const stepHeard = (ui, key) => heard(railLink(ui, key));
+// Each part on show as its heading is heard, such as "Courses, 6 selected".
+const stepHeard = (ui, key) => heard(part(ui, key).querySelector('h2'));
+const allHeard = ui => parts(ui).filter(item => !waits(item)).map(item => stepHeard(ui, item.dataset.setupStep));
+// Each part on show with how it stands, as `key:state`, or `key:count`.
+const states = ui => parts(ui).filter(item => !waits(item))
+  .map(item => `${item.dataset.setupStep}:${item.dataset.state === 'count' ? item.dataset.count : item.dataset.state}`);
+const stepState = (ui, key) => states(ui).find(state => state.startsWith(`${key}:`));
 
 const NAME = AR
-  ? { calendar: 'التقويم', students: 'الطلاب', courses: 'المقررات', fixed: 'مواعيد اختبارات ثابتة', linked: 'اختبارات مرتبطة', advanced: 'خيارات متقدمة', locked: 'الأيام والفترات المقفلة' }
-  : { calendar: 'Calendar', students: 'Students', courses: 'Courses', fixed: 'Fixed exam times', linked: 'Linked exams', advanced: 'Advanced', locked: 'Locked days and periods' };
+  ? { calendar: 'التقويم', students: 'الطلاب', courses: 'المقررات', fixed: 'مواعيد ثابتة', linked: 'اختبارات مرتبطة', advanced: 'متقدم', locked: 'المقفل' }
+  : { calendar: 'Calendar', students: 'Students', courses: 'Courses', fixed: 'Fixed times', linked: 'Linked exams', advanced: 'Advanced', locked: 'Locked' };
 const STEP_SAID = AR
   ? { done: '، مكتمل', problem: '، يحتاج إلى مراجعة', todo: '، لم يكتمل', optional: '، اختياري' }
   : { done: ', done', problem: ', needs attention', todo: ', to do', optional: ', optional' };
 const COUNTED = AR
   ? { courses: 'المحدد', fixed: 'الثابت', linked: 'المرتبط', locked: 'المقفل' }
   : { courses: 'selected', fixed: 'fixed', linked: 'linked', locked: 'locked' };
-// What a step says: its name, then how it stands, or how many it holds.
+// What a part says: its name, then how it stands, or how many it holds.
 const say = (key, state) => NAME[key] + (typeof state === 'number'
   ? (AR ? `، ${COUNTED[key]}: ${state}` : `, ${state} ${COUNTED[key]}`)
   : STEP_SAID[state]);
 
-// The build summary: its state, its pill, and the refusal or note under it.
+// What stands over Build: how the form stands, or in its place the refusal,
+// and the part the line leads to.
 function summary(ui) {
+  const state = ui.$('examBuildState');
   const problem = ui.$('examBuildProblem');
   return {
     state: ui.$('examBuildPanel').dataset.state,
-    said: ui.$('examBuildState').textContent,
-    pill: ui.$('examBuildPill').hidden ? null : ui.$('examBuildPill').textContent,
+    said: state.hidden ? null : state.textContent,
     problem: problem.hidden ? null : plain(problem.textContent),
-    note: problem.hidden ? null : problem.classList.contains('is-note'),
+    way: (state.hidden ? problem : state).getAttribute('href'),
   };
 }
 const STATE = AR
-  ? { saved: 'جدول محفوظ مفتوح', load: 'حمّل المقررات للمتابعة', choose: 'اختر مقرراً واحداً على الأقل', check: 'راجع الإعداد قبل البناء', name: 'سمِّ الجدول لبنائه', ready: 'جاهز للبناء' }
-  : { saved: 'A saved timetable is open', load: 'Load courses to continue', choose: 'Select at least one course', check: 'Check the setup before building', name: 'Name the timetable to build it', ready: 'Ready to build' };
-const ALL_SET = AR ? 'كل شيء جاهز' : 'All set';
-const quiet = (state, extra = {}) => ({ state, said: STATE[state], pill: state === 'ready' ? ALL_SET : null, problem: null, note: null, ...extra });
-const refused = problem => ({ state: 'check', said: STATE.check, pill: null, problem, note: false });
+  ? { saved: 'جدول محفوظ مفتوح', load: 'حمّل المقررات للمتابعة', choose: 'اختر مقرراً واحداً على الأقل', name: 'سمِّ الجدول لبنائه' }
+  : { saved: 'A saved timetable is open', load: 'Load courses to continue', choose: 'Select at least one course', name: 'Name the timetable to build it' };
+const WAY = { calendar: '#examConfigSection', students: '#examScopeSection', courses: '#examCoursesSection', fixed: '#examPinEditor', linked: '#examLinkEditor', advanced: '#examOptionsSection', locked: '#examLockEditor' };
+// Ready, nothing is said: the button says it.
+const quiet = state => ({ state, said: STATE[state] ?? null, problem: null, way: { load: WAY.courses, choose: WAY.courses, name: WAY.calendar }[state] ?? null });
+const refused = (problem, key) => ({ state: 'check', said: null, problem, way: WAY[key] });
 
 const FIGURES = {
   courses: 'examBuildCourses', seats: 'examBuildSeats', perPeriod: 'examBuildPerPeriod', target: 'examBuildTarget',
@@ -287,37 +282,40 @@ function figures(ui) {
   return shown;
 }
 const pick = (object, keys) => Object.fromEntries(keys.map(key => [key, object[key]]));
-const PER_STUDENT = AR ? 'لكل طالب' : 'per student';
-const TARGET = count => `${count} ${PER_STUDENT}`;
 const ON = AR ? 'مفعّل' : 'On';
 const OFF = AR ? 'غير مفعّل' : 'Off';
 const PROGRAMS = (count, total) => (AR ? (count === total ? `الكل ${total}` : `${count} من ${total}`) : (count === total ? `All ${total}` : `${count} of ${total}`));
-const GROUPS = { both: AR ? 'طالبات، طلاب' : 'Female, Male', female: AR ? 'طالبات' : 'Female', male: AR ? 'طلاب' : 'Male' };
-const LOADED = { courses: '6', seats: '1,168', perPeriod: '0.4', target: TARGET(2), pins: '0', links: '0', locks: null, programs: PROGRAMS(5, 5), groups: GROUPS.both, shuffle: ON };
+const GROUPS = { both: AR ? 'طلاب، طالبات' : 'Men, women', female: AR ? 'طالبات' : 'Women', male: AR ? 'طلاب' : 'Men' };
+const LOADED = { courses: '6', seats: '1,168', perPeriod: '0.4', target: '2', pins: '0', links: '0', locks: null, programs: PROGRAMS(5, 5), groups: GROUPS.both, shuffle: ON };
 
-// The calendar as rows: the weekday names, then each week's days, a day as its
-// periods (- open, p a fixed exam time, l locked, b both) and x a day outside
-// the run; a row the week grid cannot place starts "flow:".
+// The calendar as rows: the weekday names, then each week's days (named once
+// there is more than one week), a day as its periods (- open, p a fixed exam
+// time, l locked, b both) and x a day outside the run; a row the week grid
+// cannot place starts "flow:".
 const bar = node => {
   const locked = node.classList.contains('is-locked');
   const pinned = node.classList.contains('is-pinned');
   return locked && pinned ? 'b' : locked ? 'l' : pinned ? 'p' : '-';
 };
 const picture = ui => Array.from(ui.$('examBuildCalendar').children, row => {
-  if (row.classList.contains('et-cal-head')) return Array.from(row.children, cell => cell.textContent).join(' ');
-  const days = Array.from(row.children, cell => (cell.classList.contains('is-out') ? 'x' : Array.from(cell.children, bar).join(''))).join(' ');
-  return row.classList.contains('et-cal-flow') ? `flow: ${days}` : days;
+  const week = row.querySelector('.et-cal-week');
+  const cells = Array.from(row.children).filter(cell => cell !== week);
+  if (row.classList.contains('et-cal-head')) return cells.map(cell => cell.textContent).join(' ');
+  const days = cells.map(cell => (cell.classList.contains('is-out') ? 'x' : Array.from(cell.children, bar).join(''))).join(' ');
+  return row.classList.contains('et-cal-flow') ? `flow: ${days}` : `${week ? `${week.textContent}: ` : ''}${days}`;
 });
 const HEAD = AR ? 'أحد اثنين ثلاثاء أربعاء خميس' : 'Sun Mon Tue Wed Thu';
+const WEEK = number => (AR ? `الأسبوع ${number}` : `Week ${number}`);
 const calendarLabel = ui => ui.$('examBuildCalendar').getAttribute('aria-label');
-// The line under the calendar, without its key.
-const daysLine = ui => Array.from(ui.$('examBuildDays').childNodes).filter(node => node.nodeType === node.TEXT_NODE).map(node => node.textContent).join('');
-const calendarKeys = ui => Array.from(ui.$('examBuildDays').querySelectorAll('.et-cal-key'), key => `${key.className.replace('et-cal-key ', '')}:${key.textContent}`);
-const KEY = { pinned: AR ? 'موعد ثابت' : 'Fixed exam time', locked: AR ? 'مقفل' : 'Locked' };
+const daysLine = ui => ui.$('examBuildDays').textContent;
+const calendarKeys = ui => Array.from(ui.$('examBuildKey').querySelectorAll('.et-cal-key'), key => `${key.className.replace('et-cal-key ', '')}:${key.textContent}`);
+const KEY = { pinned: AR ? 'موعد ثابت' : 'Fixed exam', locked: AR ? 'مقفل' : 'Locked' };
+const NO_DAYS = AR ? 'لا أيام ولا فترات بعد' : 'No days or periods yet';
+const DAY_SAID = AR ? { Sun: 'الأحد', Mon: 'الاثنين' } : { Sun: 'Sun', Mon: 'Mon' };
 
 const TEXT = {
   invalidDays: AR ? 'عدد أيام الاختبارات يجب أن يكون عدداً صحيحاً من 1 إلى 60.' : 'Exam days must be a whole number from 1 to 60.',
-  invalidMax: AR ? 'الحد الأقصى للاختبارات في اليوم يجب أن يكون عدداً صحيحاً من 1 إلى 10.' : 'Max exams/day must be a whole number from 1 to 10.',
+  invalidMax: AR ? 'الحد اليومي يجب أن يكون عدداً صحيحاً من 1 إلى 10.' : 'The daily exam target must be a whole number from 1 to 10.',
   incompletePeriod: index => (AR
     ? `الفترة ${index}: أكمل وقت البداية والنهاية لإتاحة هذه الفترة للتثبيت.`
     : `Period ${index}: Enter both start and end times to make this period available for pinning.`),
@@ -325,14 +323,14 @@ const TEXT = {
   linkNeedsReview: AR ? 'راجع الاختبارات المرتبطة المعلّمة قبل المتابعة.' : 'Resolve the highlighted linked exams before continuing.',
   threshold: AR ? 'أدخل عتبة صحيحة من 1 إلى 10 طلاب.' : 'Enter a whole-number enrollment threshold from 1 to 10.',
   lockNotSelected: AR
-    ? 'AI212 في Sun 08:00-10:00 المقفلة غير محدد لهذا الجدول. أعد تحديده، أو ألغِ القفل.'
-    : 'AI212 in locked Sun 08:00-10:00 is not selected for this timetable. Select it again, or unlock it.',
+    ? 'AI212، في فترة مقفلة (الأحد 08:00)، غير محدد لهذا الجدول. أعد تحديده، أو ألغِ القفل.'
+    : 'AI212, in a locked period (Sun 08:00), is not selected for this timetable. Select it again, or unlock it.',
   lockScope: AR
     ? 'حُفظت الأيام المقفلة لبرامج أو شعب أخرى. اختر البرامج والشعب المحفوظة، أو ألغِ قفل الأيام.'
     : 'The locked days were saved for other programs or sections. Choose the saved programs and sections, or unlock the days.',
   savedNote: AR
-    ? 'هذا الجدول محفوظ. استخدم «حفظ التغييرات» أو «إصلاح بأقل تغيير» أو «تحسين الجدول الحالي» أو «إضافة مقررات…» لتعديله. أما «تحميل المقررات» فيبدأ جدولاً جديداً.'
-    : 'This timetable is saved. Use Save Changes, Fix with fewest moves, Optimize or Add courses… to change it. Load Courses starts a new timetable.',
+    ? 'لتعديله استخدم «حفظ التغييرات» أو «تحسين» أو «إضافة مقررات».'
+    : 'Save changes, Improve and Add courses change it.',
 };
 
 // Build, pressed: what it said in the setup's status line. It must refuse
@@ -347,64 +345,53 @@ async function pressBuild(ui) {
   return ui.$('etStatus').textContent;
 }
 
-test('the rail names the seven steps in order, each linked to its section; a fresh page shows four of them, to do or optional', async t => {
+test('the form names its seven parts in order, each a place the keyboard can be sent to; a fresh page shows four of them, to do or optional', async t => {
   const ui = await page(t);
-  const rail = ui.$('examSetupRail');
-  assert.equal(rail.tagName, 'NAV');
-  assert.equal(rail.getAttribute('aria-label'), AR ? 'خطوات الإعداد' : 'Setup steps');
-  assert.deepEqual(railItems(ui).map(item => [item.dataset.setupStep, item.querySelector('.et-rail-name').textContent, railLink(ui, item.dataset.setupStep).getAttribute('href')]), [
-    ['calendar', NAME.calendar, '#examConfigSection'],
-    ['students', NAME.students, '#examScopeSection'],
-    ['courses', NAME.courses, '#examCoursesSection'],
-    ['fixed', NAME.fixed, '#examPinEditor'],
-    ['linked', NAME.linked, '#examLinkEditor'],
-    ['advanced', NAME.advanced, '#examOptionsSection'],
-    ['locked', NAME.locked, '#examLockEditor'],
-  ]);
-  // A step chosen on the rail takes the keyboard to its section's heading.
-  for (const key of STEPS) {
-    const section = ui.$(railLink(ui, key).getAttribute('href').slice(1));
-    assert.equal(section.querySelector('h2').getAttribute('tabindex'), '-1', key);
+  assert.deepEqual(parts(ui).map(item => [item.dataset.setupStep, `#${item.id}`, item.querySelector('h2').firstChild.textContent]), STEPS.map(key => [key, WAY[key], NAME[key]]));
+  for (const item of parts(ui)) {
+    const heading = item.querySelector('h2');
+    assert.equal(item.getAttribute('aria-labelledby'), heading.id, item.id);
+    assert.equal(heading.getAttribute('tabindex'), '-1', item.id);
   }
-  // Fixed exam times and Linked exams wait for courses; Locked for locks to keep.
+  // Fixed times and Linked exams wait for courses; Locked for locks to keep.
   assert.deepEqual(hiddenSteps(ui), ['fixed', 'linked', 'locked']);
-  assert.deepEqual(railStates(ui), ['calendar:todo', 'students:todo', 'courses:todo', 'advanced:optional']);
-  assert.deepEqual(railHeard(ui), [say('calendar', 'todo'), say('students', 'todo'), say('courses', 'todo'), say('advanced', 'optional')]);
+  assert.deepEqual(states(ui), ['calendar:todo', 'students:todo', 'courses:todo', 'advanced:optional']);
+  assert.deepEqual(allHeard(ui), [say('calendar', 'todo'), say('students', 'todo'), say('courses', 'todo'), say('advanced', 'optional')]);
   assert.deepEqual(summary(ui), quiet('load'));
   assert.deepEqual(pick(figures(ui), ['courses', 'seats', 'perPeriod', 'target', 'pins', 'links', 'locks', 'shuffle']), {
-    courses: '—', seats: '—', perPeriod: '—', target: TARGET(2), pins: '0', links: '0', locks: null, shuffle: ON,
+    courses: '–', seats: '–', perPeriod: '–', target: '2', pins: '0', links: '0', locks: null, shuffle: ON,
   });
-  assert.equal(ui.$('examBuildTarget').querySelector('small').textContent, PER_STUDENT, 'The unit is set small');
   assert.equal(ui.$('examBuildCalendar').getAttribute('role'), 'img');
   assert.equal(ui.$('examBuildCalendar').hidden, false);
   assert.deepEqual(picture(ui), [HEAD, '--- --- --- --- ---']);
   assert.equal(calendarLabel(ui), AR ? 'أيام الاختبارات: 5 أيام، 3 فترات في اليوم، الأسابيع: 1' : '5 exam days over 1 week, 3 periods a day');
-  assert.equal(daysLine(ui), AR ? '5 أيام × 3 فترات = 15 فترةً' : '5 days × 3 periods = 15 exam periods');
-  assert.deepEqual(calendarKeys(ui), []);
-  assert.equal(ui.$('examBuildDays').querySelector('.et-cal-legend'), null, 'No key with nothing to mark');
+  assert.equal(daysLine(ui), AR ? '5 أيام، 15 فترةً' : '5 days, 15 periods');
+  assert.deepEqual(calendarKeys(ui), [], 'No key with nothing to mark');
 });
 
-test('Programs and Student groups sum up the chips as soon as the chips arrive', async t => {
+test('Programs and Students sum up the chips as soon as the chips arrive', async t => {
   const filters = hold();
   const ui = await page(t, { filters });
   // No chips yet: nothing to sum up.
   assert.equal(ui.$('progList').querySelector('input'), null);
-  assert.deepEqual(pick(figures(ui), ['programs', 'groups']), { programs: '—', groups: '—' });
+  assert.deepEqual(pick(figures(ui), ['programs', 'groups']), { programs: '–', groups: '–' });
   filters.release();
   await settled();
   assert.equal(ui.$('progList').querySelectorAll('input:checked').length, 5);
-  assert.equal(ui.$('secList').querySelectorAll('input:checked').length, 2);
+  // Men stand first, as on every page; what is sent stays F and M.
+  assert.deepEqual(Array.from(ui.$('secList').querySelectorAll('input:checked'), input => [input.value, input.closest('label').textContent.trim()]),
+    [['M', GROUPS.male], ['F', GROUPS.female]]);
   // The chips are the form as it stands: a Build would take all five programs
   // and both groups, and the summary says what a Build would make.
   assert.deepEqual(pick(figures(ui), ['programs', 'groups']), { programs: PROGRAMS(5, 5), groups: GROUPS.both });
 });
 
-test('Load Courses: Students is done, Courses counts the selected, Fixed and Linked appear, and the summary asks for a name', async t => {
+test('Load courses: Students is done, Courses counts the selected, Fixed times and Linked exams appear, and the summary asks for a name', async t => {
   const ui = await page(t);
   await ui.load();
   assert.deepEqual(hiddenSteps(ui), ['locked']);
-  assert.deepEqual(railStates(ui), ['calendar:todo', 'students:done', 'courses:6', 'fixed:optional', 'linked:optional', 'advanced:optional']);
-  assert.deepEqual(railHeard(ui), [
+  assert.deepEqual(states(ui), ['calendar:todo', 'students:done', 'courses:6', 'fixed:optional', 'linked:optional', 'advanced:optional']);
+  assert.deepEqual(allHeard(ui), [
     say('calendar', 'todo'), say('students', 'done'), say('courses', 6), say('fixed', 'optional'), say('linked', 'optional'), say('advanced', 'optional'),
   ]);
   assert.deepEqual(summary(ui), quiet('name'));
@@ -412,7 +399,40 @@ test('Load Courses: Students is done, Courses counts the selected, Fixed and Lin
   assert.equal(ui.$('buildBtn').disabled, false, 'Build stays enabled: pressed, it says what is missing');
 });
 
-test('a name makes the setup ready: Calendar is done, and the summary says "All set"', async t => {
+test('the button of the courses is the first thing to do and says when it is at work; then it is the quiet way to read them again', async t => {
+  const listing = hold();
+  const ui = await page(t, { listing });
+  const button = ui.$('loadCoursesBtn');
+  const look = () => ({ words: button.textContent.trim(), first: button.classList.contains('btn-primary'), off: button.disabled });
+  assert.deepEqual(look(), { words: AR ? 'تحميل المقررات' : 'Load courses', first: true, off: false });
+  button.click();
+  await settled();
+  assert.deepEqual(look(), { words: AR ? 'جارٍ تحميل المقررات…' : 'Loading courses…', first: true, off: true });
+  listing.release();
+  await settled();
+  assert.deepEqual(look(), { words: AR ? 'تحميل من جديد' : 'Load again', first: false, off: false });
+  // What it did is read aloud; it is seen in the list itself.
+  const status = ui.$('etStatus');
+  assert.equal(status.dataset.tone, 'done');
+  assert.equal(status.textContent, AR ? 'حُمّل 6 مقررات. اختر المقررات ثم ابنِ الجدول.' : '6 courses loaded. Choose the courses, then build the timetable.');
+  assert.ok(status.classList.contains('visually-hidden'));
+});
+
+test('no course for these students: the setup says so where it is seen, and asks to load again', async t => {
+  const ui = await page(t, { listed: [] });
+  await ui.load();
+  const status = ui.$('etStatus');
+  assert.equal(status.dataset.tone, 'warning');
+  assert.equal(status.classList.contains('visually-hidden'), false);
+  assert.match(status.textContent, AR ? /^لا توجد تسجيلات فعلية/ : /^No actual enrollments/);
+  assert.deepEqual(summary(ui), quiet('load'));
+  // Another choice of students answers it: the warning goes.
+  tick(ui, 'progList', 'IS', false);
+  await settled();
+  assert.ok(status.classList.contains('visually-hidden'));
+});
+
+test('a name makes the setup ready: Calendar is done, and nothing more is asked over Build', async t => {
   const ui = await page(t);
   await ui.load();
   ui.input(ui.$('etLabel'), '   ');
@@ -438,7 +458,7 @@ test('with no course selected the summary asks for one and Courses needs attenti
   await settled();
   assert.equal(ui.$('courseList').querySelectorAll('input:checked').length, 0);
   assert.deepEqual(summary(ui), quiet('choose'));
-  assert.deepEqual(railStates(ui), ['calendar:done', 'students:done', 'courses:problem', 'fixed:optional', 'linked:optional', 'advanced:optional']);
+  assert.deepEqual(states(ui), ['calendar:done', 'students:done', 'courses:problem', 'fixed:optional', 'linked:optional', 'advanced:optional']);
   assert.equal(stepHeard(ui, 'courses'), say('courses', 'problem'));
   assert.deepEqual(pick(figures(ui), ['courses', 'seats', 'perPeriod']), { courses: '0', seats: '0', perPeriod: '0' });
   tick(ui, 'courseList', 'AI225', true);
@@ -456,36 +476,35 @@ test('Calendar needs attention when a field would refuse a Build, and the summar
   // No name yet: a missing name is the next step, never the refusal shown.
   ui.input(ui.$('etNumDays'), '0');
   await settled();
-  assert.deepEqual(summary(ui), refused(TEXT.invalidDays));
+  assert.deepEqual(summary(ui), refused(TEXT.invalidDays, 'calendar'));
   assert.equal(stepState(ui, 'calendar'), 'calendar:problem');
   assert.equal(stepHeard(ui, 'calendar'), say('calendar', 'problem'));
-  // No exam period: no calendar to draw, no line under it, no exams a period.
+  // No exam period: no calendar to draw, and no exams a period.
   assert.equal(ui.$('examBuildCalendar').hidden, true);
   assert.equal(ui.$('examBuildCalendar').children.length, 0);
   // No day, so no week to speak of.
   assert.equal(calendarLabel(ui), AR ? 'أيام الاختبارات: 0 يوم، 3 فترات في اليوم' : '0 exam days, 3 periods a day');
-  assert.equal(daysLine(ui), '');
-  assert.equal(figures(ui).perPeriod, '—');
+  assert.equal(daysLine(ui), NO_DAYS);
+  assert.equal(figures(ui).perPeriod, '–');
   ui.input(ui.$('etNumDays'), '61');
   await settled();
-  assert.deepEqual(summary(ui), refused(TEXT.invalidDays));
+  assert.deepEqual(summary(ui), refused(TEXT.invalidDays, 'calendar'));
   ui.input(ui.$('etNumDays'), '5');
   ui.input(ui.$('etMaxPerDay'), '11');
   await settled();
-  assert.deepEqual(summary(ui), refused(TEXT.invalidMax));
-  assert.equal(figures(ui).target, '—');
-  assert.equal(ui.$('examBuildTarget').querySelector('small'), null, 'No unit without a target');
+  assert.deepEqual(summary(ui), refused(TEXT.invalidMax, 'calendar'));
+  assert.equal(figures(ui).target, '–');
   assert.equal(ui.$('examBuildCalendar').hidden, false);
   assert.deepEqual(picture(ui), [HEAD, '--- --- --- --- ---']);
   ui.input(ui.$('etMaxPerDay'), '3');
   // A period without its end: the calendar keeps the periods that stand.
   ui.input(periodRows(ui)[2].querySelector('.et-period-end'), '');
   await settled();
-  assert.deepEqual(summary(ui), refused(TEXT.incompletePeriod(3)));
-  assert.equal(figures(ui).target, TARGET(3));
+  assert.deepEqual(summary(ui), refused(TEXT.incompletePeriod(3), 'calendar'));
+  assert.equal(figures(ui).target, '3');
   assert.deepEqual(picture(ui), [HEAD, '-- -- -- -- --']);
   assert.equal(calendarLabel(ui), AR ? 'أيام الاختبارات: 5 أيام، فترتان في اليوم، الأسابيع: 1' : '5 exam days over 1 week, 2 periods a day');
-  assert.equal(daysLine(ui), AR ? '5 أيام × فترتان = 10 فترات' : '5 days × 2 periods = 10 exam periods');
+  assert.equal(daysLine(ui), AR ? '5 أيام، 10 فترات' : '5 days, 10 periods');
   assert.equal(figures(ui).perPeriod, '0.6');
   ui.input(periodRows(ui)[2].querySelector('.et-period-end'), '15:00');
   await settled();
@@ -501,13 +520,15 @@ test('a calendar refusal: Build says exactly what the summary said, which said i
   const status = ui.$('etStatus').textContent;
   ui.input(ui.$('etNumDays'), '0');
   await settled();
-  assert.deepEqual(summary(ui), refused(TEXT.invalidDays));
+  assert.deepEqual(summary(ui), refused(TEXT.invalidDays, 'calendar'));
   const said = ui.$('examBuildProblem').textContent;
   // The summary only read the form: no status written, the keyboard left alone.
   assert.equal(ui.$('etStatus').textContent, status);
   assert.equal(ui.window.document.activeElement, ui.$('etLabel'));
   assert.equal(await pressBuild(ui), said);
   assert.equal(ui.window.document.activeElement, ui.$('etNumDays'), 'Build takes the keyboard to the field');
+  // Read aloud above the form, and seen once: over Build.
+  assert.ok(ui.$('etStatus').classList.contains('visually-hidden'));
 });
 
 test('a fixed exam time is counted and marked on the calendar; its course unselected, Build refuses in the summary\'s words', async t => {
@@ -524,17 +545,17 @@ test('a fixed exam time is counted and marked on the calendar; its course unsele
     ? 'أيام الاختبارات: 5 أيام، 3 فترات في اليوم، الأسابيع: 1، فترات فيها مواعيد ثابتة: 1'
     : '5 exam days over 1 week, 3 periods a day; 1 period with a fixed exam time');
   assert.deepEqual(calendarKeys(ui), [`is-pinned:${KEY.pinned}`]);
-  assert.equal(ui.$('examBuildDays').querySelector('.et-cal-legend').getAttribute('aria-hidden'), 'true', 'The key is said by the picture\'s own name');
+  assert.equal(ui.$('examBuildKey').getAttribute('aria-hidden'), 'true', 'The key is said by the picture\'s own name');
   tick(ui, 'courseList', 'AI212', false);
   await settled();
   assert.equal(stepState(ui, 'fixed'), 'fixed:problem');
   assert.equal(stepHeard(ui, 'fixed'), say('fixed', 'problem'));
-  assert.deepEqual(summary(ui), refused(TEXT.pinNeedsReview));
+  assert.deepEqual(summary(ui), refused(TEXT.pinNeedsReview, 'fixed'));
   const said = ui.$('examBuildProblem').textContent;
   assert.equal(await pressBuild(ui), said);
 });
 
-test('Exams a period counts a linked exam once, and only its selected courses; a link left half selected needs attention', async t => {
+test('Exams in a period counts a linked exam once, and only its selected courses; a link left half selected needs attention', async t => {
   const ui = await page(t);
   await ui.load();
   ui.input(ui.$('etLabel'), 'Spring finals');
@@ -542,7 +563,7 @@ test('Exams a period counts a linked exam once, and only its selected courses; a
   await settled();
   assert.deepEqual(picture(ui), [HEAD, '--- x x x x']);
   assert.equal(calendarLabel(ui), AR ? 'أيام الاختبارات: يوم واحد، 3 فترات في اليوم، الأسابيع: 1' : '1 exam day over 1 week, 3 periods a day');
-  assert.equal(daysLine(ui), AR ? 'يوم واحد × 3 فترات = 3 فترات' : '1 day × 3 periods = 3 exam periods');
+  assert.equal(daysLine(ui), AR ? 'يوم واحد، 3 فترات' : '1 day, 3 periods');
   // Six exams in three periods.
   assert.equal(figures(ui).perPeriod, '2');
   await link(ui, 'AI212', 'AI225');
@@ -558,7 +579,7 @@ test('Exams a period counts a linked exam once, and only its selected courses; a
   assert.equal(figures(ui).perPeriod, '1.7');
   assert.equal(stepState(ui, 'linked'), 'linked:problem');
   assert.equal(stepHeard(ui, 'linked'), say('linked', 'problem'));
-  assert.deepEqual(summary(ui), refused(TEXT.linkNeedsReview));
+  assert.deepEqual(summary(ui), refused(TEXT.linkNeedsReview, 'linked'));
   const said = ui.$('examBuildProblem').textContent;
   assert.equal(await pressBuild(ui), said);
   // Neither course of the link: four exams.
@@ -567,46 +588,46 @@ test('Exams a period counts a linked exam once, and only its selected courses; a
   assert.equal(figures(ui).perPeriod, '1.3');
 });
 
-test('the calendar sets week days in week rows under Sun to Thu, the days outside the run left blank', async t => {
+test('the calendar sets week days in week rows under Sun to Thu, each week named once there are two, the days outside the run left blank', async t => {
   const ui = await page(t);
   ui.input(ui.$('etNumDays'), '7');
   await settled();
-  assert.deepEqual(picture(ui), [HEAD, '--- --- --- --- ---', '--- --- x x x']);
+  assert.deepEqual(picture(ui), [HEAD, `${WEEK(1)}: --- --- --- --- ---`, `${WEEK(2)}: --- --- x x x`]);
   assert.equal(calendarLabel(ui), AR ? 'أيام الاختبارات: 7 أيام، 3 فترات في اليوم، الأسابيع: 2' : '7 exam days over 2 weeks, 3 periods a day');
-  assert.equal(daysLine(ui), AR ? '7 أيام × 3 فترات = 21 فترةً' : '7 days × 3 periods = 21 exam periods');
+  assert.equal(daysLine(ui), AR ? '7 أيام، 21 فترةً' : '7 days, 21 periods');
   // Five days from Tuesday cross into a second week.
   ui.input(ui.$('etNumDays'), '5');
   ui.select('etStartDay', 'Tue');
   await settled();
-  assert.deepEqual(picture(ui), [HEAD, 'x x --- --- ---', '--- --- x x x']);
+  assert.deepEqual(picture(ui), [HEAD, `${WEEK(1)}: x x --- --- ---`, `${WEEK(2)}: --- --- x x x`]);
   assert.equal(calendarLabel(ui), AR ? 'أيام الاختبارات: 5 أيام، 3 فترات في اليوم، الأسابيع: 2' : '5 exam days over 2 weeks, 3 periods a day');
   // One period a day.
   periodRows(ui)[2].querySelector('.et-period-remove').click();
   periodRows(ui)[1].querySelector('.et-period-remove').click();
   await settled();
-  assert.deepEqual(picture(ui), [HEAD, 'x x - - -', '- - x x x']);
+  assert.deepEqual(picture(ui), [HEAD, `${WEEK(1)}: x x - - -`, `${WEEK(2)}: - - x x x`]);
   assert.equal(calendarLabel(ui), AR ? 'أيام الاختبارات: 5 أيام، فترة واحدة في اليوم، الأسابيع: 2' : '5 exam days over 2 weeks, 1 period a day');
-  assert.equal(daysLine(ui), AR ? '5 أيام × فترة واحدة = 5 فترات' : '5 days × 1 period = 5 exam periods');
+  assert.equal(daysLine(ui), AR ? '5 أيام، 5 فترات' : '5 days, 5 periods');
   // No period at all: nothing to draw.
   periodRows(ui)[0].querySelector('.et-period-remove').click();
   await settled();
   assert.equal(ui.$('examBuildCalendar').hidden, true);
   assert.equal(ui.$('examBuildCalendar').children.length, 0);
   assert.equal(calendarLabel(ui), AR ? 'أيام الاختبارات: 5 أيام، 0 فترة في اليوم، الأسابيع: 2' : '5 exam days over 2 weeks, 0 periods a day');
-  assert.equal(daysLine(ui), '');
+  assert.equal(daysLine(ui), NO_DAYS);
 });
 
-test('a saved timetable open: the summary says so, with the note Build gives, and draws its locked and fixed periods', async t => {
+test('a saved timetable open: the summary says so and what changes it, and draws its locked and fixed periods', async t => {
   // One exam fixed where it is locked, one fixed elsewhere.
   const pinned = [{ course_code: 'AI212', course_identity: 'ai212-ml', day: 'Sun', period: P1 }, { course_code: 'IS201', course_identity: 'is201-db', day: 'Mon', period: P1 }];
   const ui = await page(t, { run: savedRun({ pinned }) });
   await ui.open();
-  assert.deepEqual(summary(ui), { state: 'saved', said: STATE.saved, pill: null, problem: TEXT.savedNote, note: true });
+  assert.deepEqual(summary(ui), { state: 'saved', said: STATE.saved, problem: TEXT.savedNote, way: null });
   // Build is hidden while a saved timetable is open, and says the same.
   assert.ok(ui.$('buildBtn').classList.contains('d-none'));
   assert.equal(ui.$('buildBtn').title, ui.$('examBuildProblem').textContent);
   assert.deepEqual(hiddenSteps(ui), []);
-  assert.deepEqual(railStates(ui), ['calendar:done', 'students:done', 'courses:6', 'fixed:2', 'linked:optional', 'advanced:optional', 'locked:2']);
+  assert.deepEqual(states(ui), ['calendar:done', 'students:done', 'courses:6', 'fixed:2', 'linked:optional', 'advanced:optional', 'locked:2']);
   assert.equal(stepHeard(ui, 'fixed'), say('fixed', 2));
   assert.equal(stepHeard(ui, 'locked'), say('locked', 2));
   assert.deepEqual(figures(ui), { ...LOADED, pins: '2', locks: '2' });
@@ -615,7 +636,7 @@ test('a saved timetable open: the summary says so, with the note Build gives, an
     ? 'أيام الاختبارات: 5 أيام، 3 فترات في اليوم، الأسابيع: 1، فترات فيها مواعيد ثابتة: 2، فترات مقفلة: 4'
     : '5 exam days over 1 week, 3 periods a day; 2 periods with a fixed exam time; 4 locked periods');
   assert.deepEqual(calendarKeys(ui), [`is-pinned:${KEY.pinned}`, `is-locked:${KEY.locked}`]);
-  assert.equal(daysLine(ui), AR ? '5 أيام × 3 فترات = 15 فترةً' : '5 days × 3 periods = 15 exam periods');
+  assert.equal(daysLine(ui), AR ? '5 أيام، 15 فترةً' : '5 days, 15 periods');
 });
 
 test('a saved timetable\'s own day names, which no week holds, run in one row', async t => {
@@ -628,7 +649,7 @@ test('a saved timetable\'s own day names, which no week holds, run in one row', 
   assert.equal(calendarLabel(ui), AR
     ? 'أيام الاختبارات: 3 أيام، 3 فترات في اليوم، فترات فيها مواعيد ثابتة: 1'
     : '3 exam days, 3 periods a day; 1 period with a fixed exam time');
-  assert.equal(daysLine(ui), AR ? '3 أيام × 3 فترات = 9 فترات' : '3 days × 3 periods = 9 exam periods');
+  assert.equal(daysLine(ui), AR ? '3 أيام، 9 فترات' : '3 days, 9 periods');
   // Six exams in nine periods; nothing locked.
   assert.deepEqual(pick(figures(ui), ['perPeriod', 'locks']), { perPeriod: '0.7', locks: null });
   assert.deepEqual(hiddenSteps(ui), ['locked']);
@@ -641,16 +662,16 @@ test('a saved timetable with no exam on its board is still saved: the summary sa
   run.schedule = [];
   const ui = await page(t, { run });
   await ui.open();
-  assert.deepEqual(summary(ui), { state: 'saved', said: STATE.saved, pill: null, problem: TEXT.savedNote, note: true });
+  assert.deepEqual(summary(ui), { state: 'saved', said: STATE.saved, problem: TEXT.savedNote, way: null });
   assert.equal(await pressBuild(ui), TEXT.savedNote);
 });
 
-test('Load Courses from a saved timetable with locks: Locked stays a step and a row, and the calendar keeps the locks until each is unlocked', async t => {
+test('Load courses from a saved timetable with locks: Locked stays a part and a figure, and the calendar keeps the locks until each is unlocked', async t => {
   const ui = await page(t, { run: savedRun() });
   await ui.open();
   await ui.load();
   assert.deepEqual(summary(ui), quiet('ready'), 'The saved name comes along');
-  assert.deepEqual(railStates(ui), ['calendar:done', 'students:done', 'courses:6', 'fixed:optional', 'linked:optional', 'advanced:optional', 'locked:2']);
+  assert.deepEqual(states(ui), ['calendar:done', 'students:done', 'courses:6', 'fixed:optional', 'linked:optional', 'advanced:optional', 'locked:2']);
   assert.deepEqual(figures(ui), { ...LOADED, locks: '2' });
   assert.deepEqual(picture(ui), [HEAD, 'lll --- -l- --- ---']);
   assert.equal(calendarLabel(ui), AR
@@ -681,7 +702,7 @@ test('a lock a Build cannot keep needs attention, and Build refuses in the summa
   await ui.load();
   tick(ui, 'courseList', 'AI212', false);
   await settled();
-  assert.deepEqual(summary(ui), refused(TEXT.lockNotSelected));
+  assert.deepEqual(summary(ui), refused(TEXT.lockNotSelected, 'locked'));
   assert.equal(stepState(ui, 'locked'), 'locked:problem');
   assert.equal(stepHeard(ui, 'locked'), say('locked', 'problem'));
   let said = ui.$('examBuildProblem').textContent;
@@ -695,13 +716,13 @@ test('a lock a Build cannot keep needs attention, and Build refuses in the summa
   await settled();
   await ui.load();
   assert.equal(figures(ui).programs, PROGRAMS(4, 5));
-  assert.deepEqual(summary(ui), refused(TEXT.lockScope));
+  assert.deepEqual(summary(ui), refused(TEXT.lockScope, 'locked'));
   assert.equal(stepState(ui, 'locked'), 'locked:problem');
   said = ui.$('examBuildProblem').textContent;
   assert.equal(await pressBuild(ui), said);
 });
 
-test('Programs and Student groups follow the chips, and Students needs attention while none is chosen', async t => {
+test('Programs and Students follow the chips, and Students needs attention while none is chosen', async t => {
   const ui = await page(t);
   await ui.load();
   tick(ui, 'progList', 'IS', false);
@@ -709,10 +730,10 @@ test('Programs and Student groups follow the chips, and Students needs attention
   // Another scope unloads the courses: back to the first step.
   assert.deepEqual(summary(ui), quiet('load'));
   assert.deepEqual(pick(figures(ui), ['courses', 'seats', 'perPeriod', 'programs', 'groups']), {
-    courses: '—', seats: '—', perPeriod: '—', programs: PROGRAMS(4, 5), groups: GROUPS.both,
+    courses: '–', seats: '–', perPeriod: '–', programs: PROGRAMS(4, 5), groups: GROUPS.both,
   });
   assert.deepEqual(hiddenSteps(ui), ['fixed', 'linked', 'locked']);
-  assert.deepEqual(railStates(ui), ['calendar:todo', 'students:todo', 'courses:todo', 'advanced:optional']);
+  assert.deepEqual(states(ui), ['calendar:todo', 'students:todo', 'courses:todo', 'advanced:optional']);
   tick(ui, 'secList', 'F', false);
   await settled();
   assert.equal(figures(ui).groups, GROUPS.male);
@@ -726,7 +747,7 @@ test('Programs and Student groups follow the chips, and Students needs attention
   assert.equal(stepState(ui, 'students'), 'students:todo');
   tick(ui, 'secList', 'M', false);
   await settled();
-  assert.equal(figures(ui).groups, '—');
+  assert.equal(figures(ui).groups, '–');
   assert.equal(stepState(ui, 'students'), 'students:problem');
   tick(ui, 'secList', 'F', true);
   await settled();
@@ -743,12 +764,15 @@ test('Advanced: Shuffle follows its box, and a threshold out of range needs atte
   ui.$('etRandomize').click();
   await settled();
   assert.equal(figures(ui).shuffle, OFF);
+  // How small a small course is: asked only while its clashes are allowed.
+  assert.equal(ui.$('etThinField').hidden, true);
   ui.$('etRelaxThin').click();
+  assert.equal(ui.$('etThinField').hidden, false);
   ui.input(ui.$('etThinThreshold'), '11');
   await settled();
   assert.equal(stepState(ui, 'advanced'), 'advanced:problem');
   assert.equal(stepHeard(ui, 'advanced'), say('advanced', 'problem'));
-  assert.deepEqual(summary(ui), refused(TEXT.threshold));
+  assert.deepEqual(summary(ui), refused(TEXT.threshold, 'advanced'));
   const said = ui.$('examBuildProblem').textContent;
   assert.equal(await pressBuild(ui), said);
   assert.equal(ui.window.document.activeElement, ui.$('etThinThreshold'));
@@ -761,18 +785,13 @@ test('Advanced: Shuffle follows its box, and a threshold out of range needs atte
   assert.equal(figures(ui).shuffle, ON);
 });
 
-test('Show is a radio group whose choices count their courses whatever the search, follow the ticks, and filter the list', async t => {
+test('Show is one choice of four, each with the courses it shows whatever the search; it follows the ticks and filters the list', async t => {
   const ui = await page(t);
   await ui.load();
   const show = ui.$('courseVisibility');
-  assert.equal(show.getAttribute('role'), 'radiogroup');
-  assert.equal(ui.$(show.getAttribute('aria-labelledby')).textContent, AR ? 'عرض' : 'Show');
+  assert.equal(heard(show.labels[0].querySelector('.fb-lbl')), AR ? 'عرض' : 'Show');
   const LABEL = AR ? { all: 'الكل', selected: 'المحددة', unselected: 'غير المحددة', online: 'الإلكترونية' } : { all: 'All', selected: 'Selected', unselected: 'Not selected', online: 'Online' };
-  const choices = () => Array.from(show.querySelectorAll('label'), label => {
-    const radio = label.querySelector('input[type="radio"]');
-    return `${radio.value}${radio.checked ? '*' : ''}|${label.textContent.trim()}`;
-  });
-  const choose = value => Array.from(show.querySelectorAll('input')).find(radio => radio.value === value).click();
+  const choices = () => Array.from(show.options, option => `${option.value}${option.selected ? '*' : ''}|${option.textContent}`);
   const listed = () => Array.from(ui.$('courseList').querySelectorAll('.et-course-option')).filter(row => !row.hidden).map(row => row.querySelector('input').value);
   assert.deepEqual(choices(), [`all*|${LABEL.all} 6`, `selected|${LABEL.selected} 6`, `unselected|${LABEL.unselected} 0`, `online|${LABEL.online} 1`]);
   // The counts are of the loaded courses, whatever the search shows.
@@ -785,58 +804,131 @@ test('Show is a radio group whose choices count their courses whatever the searc
   tick(ui, 'courseList', 'IS201', false);
   await settled();
   assert.deepEqual(choices(), [`all*|${LABEL.all} 6`, `selected|${LABEL.selected} 4`, `unselected|${LABEL.unselected} 2`, `online|${LABEL.online} 1`]);
-  choose('unselected');
+  ui.select('courseVisibility', 'unselected');
   assert.deepEqual(listed(), ['AI212', 'IS201']);
   assert.equal(choices()[2], `unselected*|${LABEL.unselected} 2`);
-  choose('online');
+  ui.select('courseVisibility', 'online');
   assert.deepEqual(listed(), ['CS111 (2)']);
-  choose('selected');
+  ui.select('courseVisibility', 'selected');
   assert.deepEqual(listed(), ['AI225', 'CS111 (1)', 'CS111 (2)', 'MATH101']);
   // A tick moves a course between the choices, and the list follows.
   tick(ui, 'courseList', 'CS111 (2)', false);
   await settled();
   assert.deepEqual(listed(), ['AI225', 'CS111 (1)', 'MATH101']);
   assert.deepEqual(choices(), [`all|${LABEL.all} 6`, `selected*|${LABEL.selected} 3`, `unselected|${LABEL.unselected} 3`, `online|${LABEL.online} 1`]);
-  choose('all');
+  ui.select('courseVisibility', 'all');
   assert.equal(listed().length, 6);
 });
 
-test('a step on the rail takes its section to the top and the keyboard to its heading, and is marked current', async t => {
+test('the list says each course\'s fixed time and what it shares a time with; a press on either chooses the course in that part', async t => {
   const ui = await page(t);
   await ui.load();
-  const current = () => railItems(ui).filter(item => railLink(ui, item.dataset.setupStep).getAttribute('aria-current') === 'step').map(item => item.dataset.setupStep);
-  // jsdom lays nothing out: no step is current until one is chosen.
-  assert.deepEqual(current(), []);
+  const fact = (code, kind) => box(ui, 'courseList', code).closest('tr').querySelector(`[data-course-${kind}]`);
+  const facts = code => ['fix', 'link'].map(kind => plain(fact(code, kind).textContent));
+  const named = (code, kind) => plain(fact(code, kind).getAttribute('aria-label'));
+  const ANY = AR ? 'أي وقت' : 'Any';
+  const FIXED = (code, where) => (AR ? `الموعد الثابت لـ${code}: ${where}` : `Fixed time of ${code}: ${where}`);
+  const SHARED = (code, codes) => (AR ? `ما يُعقد مع ${code} في موعد واحد: ${codes}` : `At the same time as ${code}: ${codes}`);
+  await settled();
+  assert.deepEqual(facts('AI212'), [ANY, '–']);
+  assert.equal(named('AI212', 'fix'), FIXED('AI212', ANY));
+  await pin(ui, 'AI212', 'Mon', P2);
+  assert.deepEqual(facts('AI212'), [`${DAY_SAID.Mon} 10:30`, '–']);
+  assert.equal(named('AI212', 'fix'), FIXED('AI212', `${DAY_SAID.Mon} 10:30`));
+  assert.deepEqual(facts('AI225'), [ANY, '–']);
+  await link(ui, 'AI225', 'IS201');
+  assert.deepEqual(facts('AI225'), [ANY, 'IS201']);
+  assert.deepEqual(facts('IS201'), [ANY, 'AI225']);
+  assert.equal(named('IS201', 'link'), SHARED('IS201', 'AI225'));
+  // To its time: the course is chosen there, and the keyboard is in the search.
   ui.scrolled.length = 0;
-  ui.focused.length = 0;
-  const click = new ui.window.MouseEvent('click', { bubbles: true, cancelable: true });
-  railLink(ui, 'courses').querySelector('.et-rail-name').dispatchEvent(click);
-  assert.equal(click.defaultPrevented, true, 'No jump to the anchor');
-  assert.equal(ui.window.location.hash, '');
-  assert.deepEqual(ui.scrolled.map(({ element, options }) => [element.id, options]), [['examCoursesSection', { behavior: 'smooth', block: 'start' }]]);
-  assert.equal(ui.window.document.activeElement, ui.$('examCoursesHeading'));
-  assert.deepEqual(ui.focused.map(({ element, options }) => [element.id, options]), [['examCoursesHeading', { preventScroll: true }]]);
-  assert.deepEqual(current(), ['courses']);
-  // Another step takes the mark.
-  railLink(ui, 'fixed').click();
-  assert.deepEqual(current(), ['fixed']);
+  fact('MATH101', 'fix').click();
+  assert.equal(ui.$('examPinCourse').value, 'MATH101');
   assert.equal(ui.scrolled.at(-1).element, ui.$('examPinEditor'));
-  assert.equal(ui.window.document.activeElement, ui.$('examPinHeading'));
-  // A click on the rail beside its steps does nothing.
-  const scrolls = ui.scrolled.length;
-  const beside = new ui.window.MouseEvent('click', { bubbles: true, cancelable: true });
-  ui.$('examSetupRail').dispatchEvent(beside);
-  assert.equal(beside.defaultPrevented, false);
-  assert.equal(ui.scrolled.length, scrolls);
-  assert.deepEqual(current(), ['fixed']);
+  assert.equal(ui.window.document.activeElement, ui.$('examPinCourseSearch'));
+  // To the courses it shares a time with: it is the first of a new link.
+  fact('MATH101', 'link').click();
+  await settled();
+  assert.match(ui.$('examLinkPending').textContent, /MATH101/);
+  assert.equal(ui.scrolled.at(-1).element, ui.$('examLinkEditor'));
+  // Neither changed what is ticked.
+  assert.equal(ui.$('courseList').querySelectorAll('input:checked').length, 6);
 });
 
-test('with reduced motion asked for, a step\'s section comes to the top at once', async t => {
+// A press on a link of the summary, as the browser sends it.
+function follow(ui, link) {
+  const click = new ui.window.MouseEvent('click', { bubbles: true, cancelable: true });
+  link.dispatchEvent(click);
+  return click;
+}
+const fact = (ui, id) => ui.$(id).closest('div').querySelector('dt > a');
+
+test('a name in the summary takes its part to the top and the keyboard to its heading; one that waits for the courses takes them there', async t => {
+  const ui = await page(t);
+  assert.deepEqual(Array.from(ui.$('examBuildPanel').querySelectorAll('dt > a'), link => link.getAttribute('href')),
+    ['courses', 'calendar', 'fixed', 'linked', 'locked', 'students', 'students', 'advanced'].map(key => WAY[key]));
+  // No course yet, so no part for a fixed time.
+  follow(ui, fact(ui, 'examBuildPins'));
+  assert.equal(ui.scrolled.at(-1).element, ui.$('examCoursesSection'));
+  assert.equal(ui.window.document.activeElement, ui.$('examCoursesHeading'));
+  await ui.load();
+  ui.scrolled.length = 0;
+  ui.focused.length = 0;
+  const click = follow(ui, fact(ui, 'examBuildPins'));
+  assert.equal(click.defaultPrevented, true, 'No jump to the anchor');
+  assert.equal(ui.window.location.hash, '');
+  assert.deepEqual(ui.scrolled.map(({ element, options }) => [element.id, options]), [['examPinEditor', { behavior: 'smooth', block: 'start' }]]);
+  assert.equal(ui.window.document.activeElement, ui.$('examPinHeading'));
+  assert.deepEqual(ui.focused.map(({ element, options }) => [element.id, options]), [['examPinHeading', { preventScroll: true }]]);
+});
+
+test('the line over Build takes the keyboard to what is missing, or to the field that is wrong', async t => {
+  const ui = await page(t);
+  const at = () => ui.window.document.activeElement.id;
+  follow(ui, ui.$('examBuildState'));
+  assert.equal(at(), 'loadCoursesBtn');
+  await ui.load();
+  follow(ui, ui.$('examBuildState'));
+  assert.equal(at(), 'etLabel');
+  assert.equal(ui.scrolled.at(-1).element, ui.$('examConfigSection'));
+  ui.input(ui.$('etMaxPerDay'), '11');
+  await settled();
+  ui.$('etLabel').focus();
+  follow(ui, ui.$('examBuildProblem'));
+  assert.equal(at(), 'etMaxPerDay');
+  ui.input(ui.$('etMaxPerDay'), '2');
+  ui.input(periodRows(ui)[2].querySelector('.et-period-end'), '');
+  await settled();
+  follow(ui, ui.$('examBuildProblem'));
+  assert.equal(ui.window.document.activeElement, periodRows(ui)[2].querySelector('.et-period-end'));
+});
+
+test('with reduced motion asked for, a part comes to the top at once', async t => {
   const ui = await page(t);
   ui.window.matchMedia = query => ({ matches: query === '(prefers-reduced-motion: reduce)', media: query, addEventListener() {}, removeEventListener() {} });
-  railLink(ui, 'advanced').click();
+  follow(ui, fact(ui, 'examBuildShuffle'));
   assert.deepEqual(ui.scrolled.map(({ element, options }) => [element.id, options]), [['examOptionsSection', { behavior: 'auto', block: 'start' }]]);
   assert.equal(ui.window.document.activeElement, ui.$('examOptionsHeading'));
+});
+
+test('"/" goes to the search of the courses, and is typed where something is being written', async t => {
+  const ui = await page(t);
+  const press = (target, more = {}) => {
+    const key = new ui.window.KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true, ...more });
+    target.dispatchEvent(key);
+    return key.defaultPrevented;
+  };
+  const body = ui.window.document.body;
+  assert.equal(press(body), false, 'No list, so no search of it');
+  await ui.load();
+  ui.input(ui.$('courseSearch'), 'AI');
+  ui.$('etLabel').focus();
+  assert.equal(press(ui.$('etLabel')), false, 'A name may hold a slash');
+  assert.equal(press(body, { ctrlKey: true }), false);
+  assert.equal(ui.window.document.activeElement, ui.$('etLabel'));
+  assert.equal(press(body), true);
+  assert.equal(ui.window.document.activeElement, ui.$('courseSearch'));
+  assert.deepEqual([ui.$('courseSearch').selectionStart, ui.$('courseSearch').selectionEnd], [0, 2], 'What stood there is ready to be typed over');
 });
 
 test('changes made together draw the summary once', async t => {
@@ -854,14 +946,13 @@ test('changes made together draw the summary once', async t => {
   assert.equal(writes.length, 1, 'One drawing for both changes');
 });
 
-test('a step is drawn again only when how it stands changes, and a figure or the calendar only when its own value does', async t => {
+test('a part says anew how it stands only when that changes, and a figure or the calendar only when its own value does', async t => {
   const ui = await page(t);
   await ui.load();
-  const mark = key => railItem(ui, key).querySelector('[data-step-state]').firstChild;
+  const mark = key => part(ui, key).querySelector('[data-step-state]').firstChild;
   const calendarMark = mark('calendar');
   const coursesMark = mark('courses');
   const seats = ui.$('examBuildSeats').firstChild;
-  const target = ui.$('examBuildTarget').querySelector('small');
   const week = ui.$('examBuildCalendar').children[1];
   ui.$('etRandomize').click();
   await settled();
@@ -869,7 +960,6 @@ test('a step is drawn again only when how it stands changes, and a figure or the
   assert.equal(mark('calendar'), calendarMark);
   assert.equal(mark('courses'), coursesMark);
   assert.equal(ui.$('examBuildSeats').firstChild, seats);
-  assert.equal(ui.$('examBuildTarget').querySelector('small'), target);
   assert.equal(ui.$('examBuildCalendar').children[1], week);
   tick(ui, 'courseList', 'AI212', false);
   await settled();
@@ -882,24 +972,4 @@ test('a step is drawn again only when how it stands changes, and a figure or the
   await settled();
   assert.notEqual(ui.$('examBuildCalendar').children[1], week);
   assert.deepEqual(picture(ui), [HEAD, '--- --- --- --- x']);
-});
-
-test('the setup opened again draws the rail again; set open while open, it draws nothing', async t => {
-  const ui = await page(t);
-  await ui.load();
-  const details = ui.$('examSetupDetails');
-  let drawn = 0;
-  const draw = ui.window.renderSetupRail;
-  ui.window.renderSetupRail = (...args) => { drawn += 1; return draw(...args); };
-  // A refused Build sets open on the open setup. That changes nothing, and a
-  // draw answering it would answer itself, for ever, if a draw ever set it.
-  details.open = true;
-  await settled();
-  assert.equal(drawn, 0);
-  details.open = false;
-  await settled();
-  assert.equal(drawn, 1);
-  details.open = true;
-  await settled();
-  assert.equal(drawn, 2, 'Opened again, the rail finds the step in view');
 });
