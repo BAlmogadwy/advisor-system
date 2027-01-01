@@ -1,0 +1,192 @@
+/* page-dashboard.css: the dashboard (dashboard.html), one page whose panels open from the menu:
+   the first page, one student, a cohort, the plans, the reports, the portal and the exports.
+
+   The bar, the tabs, the tables, the panel beside the work and the fields are the shared ones
+   (global.css). db-* is what several panels have; every panel has a prefix of its own. */
+
+/* ── one panel at a time ── */
+.panel { display: none; }
+.panel.active { display: block; }
+.db-quiet { color: var(--t3); }
+/* Nothing of it, or a number nobody knows. */
+.db-no { color: var(--t4); font-weight: 400; }
+.db-none { padding-block: 6px; color: var(--t3); }
+.db-go { cursor: pointer; }
+
+/* ── a few figures in one line ── */
+/* The line before the first one of a row falls outside the edge, where nothing is drawn. */
+.db-figs { display: flex; flex-wrap: wrap; gap: 12px calc(2 * var(--page-pad) + 1px); overflow-x: clip; margin: 0 calc(-1 * var(--page-pad)); padding: 13px var(--page-pad); border-block-end: 1px solid var(--line); }
+.db-figs > * { min-width: 0; margin: 0; margin-inline-start: calc(-1 * var(--page-pad) - 1px); padding-inline-start: var(--page-pad); border-inline-start: 1px solid var(--line); }
+.db-figs :is(dt, .db-fig-k) { display: flex; align-items: center; color: var(--t3); font-size: var(--text-xs); font-weight: 400; line-height: 1.35; }
+.db-figs dt > .ux-info { margin-block: -8px; }
+.db-figs :is(dd, strong) { display: block; margin: 0; color: var(--t0); font-size: var(--text-xl); font-weight: 600; line-height: 1.3; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+
+/* ── a fact and its value, one under the other ── */
+.db-facts { margin: 0; }
+.db-facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding-block: 4px; }
+.db-facts dt { color: var(--t3); font-weight: 400; }
+.db-facts dd { margin: 0; color: var(--t0); font-weight: 500; text-align: end; font-variant-numeric: tabular-nums; }
+
+/* ── bars of the largest ── */
+.db-bar { flex: 1; display: block; min-width: 0; height: 6px; border-radius: var(--radius-pill); fill: var(--surface-2); }
+.db-bar > .is-part { fill: var(--dot-none); }
+html[dir="rtl"] .db-bar { transform: scaleX(-1); }
+.db-bars { margin: 0; padding: 0; list-style: none; }
+.db-bars > li:not(.db-none) { display: flex; align-items: center; gap: 12px; min-height: 30px; }
+.db-bars > li > bdi { flex: 0 0 40px; color: var(--t0); font-weight: 500; }
+.db-bars > li > b { flex: 0 0 36px; color: var(--t0); font-weight: 500; text-align: end; font-variant-numeric: tabular-nums; }
+
+/* ── the first page ── */
+#overview.active { display: flex; flex-direction: column; min-block-size: calc(100dvh - var(--page-head-h)); margin-block-end: -32px; }
+.ov-work { flex: 1; }
+.ov-work > .work-main { container: work / inline-size; }
+.ov-work .table-wrap { max-height: none; margin-inline: 0; }
+/* The name in a row is the way to what the row is about. */
+.ov-work tbody th { text-align: start; }
+.ov-work tbody th > a { color: var(--t0); font-weight: 500; text-decoration: none; }
+.ov-work tbody tr:hover th > a { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.ov-work tbody b { color: var(--t0); font-weight: 600; }
+
+.ov-needs { table-layout: fixed; inline-size: 100%; }
+.ov-needs .ov-what { inline-size: 240px; }
+.ov-needs .ov-yours { inline-size: 84px; }
+.ov-needs .ov-all { inline-size: 104px; }
+.ov-needs .ov-note { padding-inline-start: 34px; color: var(--t2); overflow-wrap: break-word; }
+.ov-needs .ov-oldest { inline-size: 92px; color: var(--t2); white-space: nowrap; }
+.ov-needs .ov-go { inline-size: 42px; color: var(--t4); }
+.ov-needs thead .ov-go { border-block-end: 1px solid var(--line); }
+.ov-needs .ov-go > svg { margin-inline-start: auto; }
+.ov-needs .is-done th > a { color: var(--t3); font-weight: 400; }
+.ov-needs [data-tone="critical"] :is(.ov-note, b) { color: var(--sev-critical); }
+
+/* What students ask for. */
+.ov-ask-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 18px var(--page-pad) 10px; }
+.ov-ask-h > h2 { margin: 0; color: var(--t0); font-size: var(--text-sm); font-weight: 600; }
+.ov-ask-end { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-inline-start: auto; color: var(--t2); }
+.ov-ask-end b { color: var(--t0); font-weight: 600; }
+/* Five numbers, each between its name and a word about it, on the same three lines. */
+.ov-ask > .db-figs { display: grid; grid-template-columns: repeat(5, auto); grid-template-rows: repeat(3, auto); gap: 0 16px; margin: 0; padding-block: 4px 14px; }
+.ov-ask .db-fig { display: grid; grid-row: span 3; grid-template-rows: subgrid; align-items: end; margin: 0; padding: 0; border: 0; color: inherit; text-decoration: none; }
+.ov-ask .db-fig + .db-fig { padding-inline-start: 16px; border-inline-start: 1px solid var(--line); }
+.ov-ask .db-fig > strong { font-size: var(--text-md); }
+.db-fig-n { align-self: start; color: var(--t3); font-size: var(--text-xs); line-height: 1.4; }
+a.db-fig:hover > :is(.db-fig-k, strong) { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.ov-courses { table-layout: fixed; inline-size: 100%; }
+.ov-courses .ov-c-code { inline-size: 104px; }
+.ov-courses .ov-c-asks { inline-size: 170px; }
+.ov-courses .ov-c-n { inline-size: 106px; }
+.ov-courses td.ov-c-name { color: var(--t2); }
+.ov-courses tbody th > a { font-weight: 600; }
+.ov-courses b.is-short { color: var(--sev-warning); }
+.ov-courses b.is-none { color: var(--sev-critical); }
+.ov-courses .db-bar { display: inline-block; inline-size: 84px; margin-inline-end: 8px; vertical-align: 1px; }
+.ov-courses .db-bar + * { display: inline-block; min-inline-size: 24px; }
+.ov-ask-line { margin: 0; padding: 10px var(--page-pad) 0; color: var(--t1); }
+.ov-ask-line + .ov-ask-line { padding-block-start: 2px; }
+.ov-ask-line:last-child { padding-block-end: 20px; }
+.ov-ask-line.is-quiet { color: var(--t3); }
+
+/* Beside it: the timetables, the programmes, the log, the site. */
+.ov-tt > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 10px; padding-block: 9px; }
+.ov-tt > li > a { color: var(--t0); font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
+.ov-tt > li > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.ov-tt small { grid-column: 1 / -1; color: var(--t3); font-size: var(--text-xs); }
+.ov-log { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 14px; margin: 0; padding: 0; list-style: none; }
+.ov-log > li:not(.db-none) { display: contents; }
+.ov-log time { grid-column: 1; margin-block-end: 9px; color: var(--t3); font-variant-numeric: tabular-nums; }
+.ov-log div { grid-column: 2; margin-block-end: 9px; color: var(--t2); overflow-wrap: anywhere; }
+.ov-log a { color: var(--t0); font-weight: 500; text-decoration: none; }
+.ov-log a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.ov-log .pill-status { margin-inline-start: 6px; }
+.work-side .ov-chain { display: flex; align-items: center; }
+
+/* ── the first page of an advisor ── */
+.ov-h { align-self: center; margin: 0; color: var(--t0); font-size: var(--text-sm); font-weight: 600; }
+.ov-queue { table-layout: fixed; inline-size: 100%; }
+.ov-queue .ov-who { inline-size: 262px; }
+.ov-queue .ov-since { inline-size: 92px; white-space: nowrap; }
+.ov-queue .ov-check { inline-size: 170px; }
+.ov-queue td.is-late { color: var(--sev-warning); font-weight: 600; }
+.ov-queue small { display: block; margin-block-start: 1px; color: var(--t3); font-size: var(--text-xs); font-weight: 400; line-height: 1.4; }
+.ov-queue .ov-asks { overflow-wrap: break-word; }
+/* A sentence of any length hangs beside its dot. */
+.ov-check .pill-status { position: relative; display: block; padding-inline-start: 14px; white-space: normal; }
+.ov-check .pill-status::before { position: absolute; inset: .5em auto auto; inset-inline-start: 0; }
+.ov-change { display: inline-flex; align-items: center; gap: 5px; margin-inline-end: 14px; }
+.ov-change > svg { color: var(--sev-info); }
+.ov-change[data-kind="add"] > svg { color: var(--sev-ok); }
+.ov-change[data-kind="drop"] > svg { color: var(--sev-critical); }
+.ov-change.is-off { color: var(--t4); text-decoration: line-through; }
+.ov-tag { margin-inline-start: 6px; }
+.ov-tag:is([data-tag="final_term"], [data-tag="unrouted"]) { border-color: var(--edge-warning); background: var(--sev-warning-bg); color: var(--sev-warning); }
+.ov-tag:is([data-tag="sent_back"], [data-tag="wrote"]) { border-color: var(--edge-info); background: var(--sev-info-bg); color: var(--sev-info); }
+.ov-more { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0; padding: 6px var(--page-pad) 14px; }
+.ov-more > a { display: inline-flex; align-items: center; min-block-size: var(--control-h); }
+[data-show="requests"] :is(tr[data-kind], .ov-more > a):not([data-kind="requests"]),
+[data-show="feedback"] :is(tr[data-kind], .ov-more > a):not([data-kind="feedback"]),
+[data-show="questions"] :is(tr[data-kind], .ov-more > a):not([data-kind="questions"]) { display: none; }
+.ov-need > li > a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 10px; padding-block: 8px; color: var(--t0); font-weight: 500; text-decoration: none; }
+.ov-need > li > a:hover > bdi { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.ov-need small { grid-column: 1; color: var(--t3); font-size: var(--text-xs); font-weight: 400; line-height: 1.45; }
+.ov-need [data-tone="critical"] small { color: var(--sev-critical); }
+.ov-need [data-tone="warning"] small { color: var(--sev-warning); }
+.ov-need svg { grid-area: 1 / 2 / span 2; color: var(--t4); }
+
+/* The five columns need the width, so the panel steps below them sooner than elsewhere. */
+@media (max-width: 1180px) {
+  .ov-work { grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .ov-work > .work-side { border-inline-start: 0; border-block-start: 8px solid var(--surface); }
+}
+@container work (max-width: 780px) {
+  .ov-needs .ov-what { inline-size: 180px; }
+  .ov-needs .ov-yours { inline-size: 62px; }
+  .ov-needs .ov-all { inline-size: 92px; }
+  .ov-needs .ov-note { padding-inline-start: 16px; }
+  .ov-needs .ov-oldest { inline-size: 72px; }
+  .ov-courses .ov-c-code { inline-size: 92px; }
+  .ov-courses .ov-c-asks { inline-size: 104px; }
+  .ov-courses .db-bar { display: none; }
+  .ov-courses .ov-c-n { inline-size: 94px; }
+  .ov-courses thead th { white-space: normal; }
+  .ov-queue .ov-who { inline-size: 200px; }
+  .ov-queue .ov-since { inline-size: 74px; }
+  .ov-queue .ov-check { inline-size: 120px; }
+}
+
+@media (max-width: 640px) {
+  .db-figs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px; }
+  .db-figs > * { margin: 0; padding: 0; border: 0; }
+  .ov-ask > .db-figs { grid-template: none / 1fr 1fr; gap: 14px 20px; }
+  .ov-ask .db-fig { display: block; grid-row: auto; }
+  .ov-ask .db-fig + .db-fig { padding: 0; border: 0; }
+  .ov-ask .db-fig:last-child { grid-column: 1 / -1; }
+  .ov-ask .db-fig-k { min-block-size: 0; }
+  .ov-h { flex: 1 1 100%; padding-block: 12px 0; }
+}
+
+@media (max-width: 768px) {
+  /* A row is two lines: what it is, and under it the numbers with their names. All of it is
+     the way to the work. */
+  .ov-work .table-wrap { max-height: none !important; overflow: visible !important; }
+  .ov-work :is(table, tbody) { display: block; }
+  .ov-work thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ov-work tbody tr { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; min-block-size: 60px; box-sizing: border-box; padding: 10px var(--page-pad); border-block-end: 1px solid var(--line-soft); }
+  .ov-needs tbody tr { padding-inline-end: calc(var(--page-pad) + 24px) !important; }
+  .ov-work tbody tr > :is(th, td) { display: block; inline-size: auto !important; block-size: auto; padding: 0 !important; border: 0; background: none !important; text-align: start; }
+  .ov-work tbody th { flex: 1 1 100%; font-size: var(--text-body); }
+  /* The link is as large as its row, without moving the line under it. */
+  .ov-work tbody th > a { display: block; margin-block: -10px -34px; padding-block: 10px 34px; }
+  .ov-work tbody tr > td { position: relative; pointer-events: none; }
+  .ov-work td[data-label]::before { content: attr(data-label) ' '; color: var(--t3); font-weight: 400; }
+  .ov-needs .is-none { display: none !important; }
+  .ov-courses .db-bar + * { min-inline-size: 0; }
+  /* Who waits and how long, and under it what they ask and how it checks. */
+  .ov-queue tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; }
+  .ov-queue .ov-since { text-align: end; }
+  .ov-queue .ov-check { max-inline-size: 42vw; }
+  .ov-queue .ov-who { position: relative; }
+  .ov-line .ux-tab { min-inline-size: 44px; }
+  .ov-ask-end .btn { min-block-size: 44px !important; }
+  .ov-work :is(.ov-ask-line, .ov-tt, .ov-log, .side-h) a { display: inline-block; min-inline-size: 44px; margin-block: -13px; padding-block: 13px; }
+  .ov-work .ov-go { position: absolute; inset-block: 0; inset-inline-end: var(--page-pad); display: grid !important; align-items: center; }
+}
