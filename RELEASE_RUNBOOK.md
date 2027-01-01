@@ -441,6 +441,25 @@ sudo docker compose exec -T advisor-web python manage.py access convert
   it would change; with `--apply` it does. With the number that the account has already, it
   gives back a missing role Advisor.
 
+### Timetables that keep their teachers
+
+A timetable that is published, or of a term before the planning term that runs or is
+over, keeps the teachers it has (ADR-034). Timetables from before migration 0109 get
+that from one command, in the web container of the new release. Without `--apply` it
+only names them:
+
+```sh
+sudo docker compose exec -T advisor-web python manage.py keep_timetable_teachers
+```
+
+- **Once after migration 0109**, and **again when an older release ran in between**:
+  older code publishes and names teachers without it. A further run says
+  `Nothing to do.`
+- Without the command the same happens by itself right before the next change on the
+  Instructors page. Run it to see the list, and to have it behind you.
+- **After `import_release_seed`** there is nothing to do: that import leaves no
+  timetables behind.
+
 ### The list of people
 
 Every advisor and every teacher has one person on the list, with the account that is

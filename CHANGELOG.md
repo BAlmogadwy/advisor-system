@@ -19,6 +19,17 @@ and how each change was checked. How a change gets online is in
 - **`manage.py access link`** (#506) corrects, on the server, an account that was given the wrong
   advisor.
 
+### The timetable workspace
+
+- **A finished timetable keeps its teachers** (#510). Naming the teachers of the next term used to
+  change the teachers in the timetables of this term, the published ones too. Now a timetable that is
+  published, or of this term or an earlier one while a later term is planned, stays as it is (ADR-034).
+  Migration `0109` adds two columns.
+- **"Change teacher"** (#510) gives one section of such a timetable another teacher, after it is
+  published too. The list has this course's own teachers first and can be searched by any part of a
+  name. It points out who has another class at that time or does not teach then; the choice is the
+  person's. It shows when somebody else has changed the teacher meanwhile.
+
 ## 1 January 2027
 
 Online since release **A0101** (1 January 2027, commit `9b0c6f6e`, migrations `0106` to `0108`). The

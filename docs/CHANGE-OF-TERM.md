@@ -63,12 +63,16 @@ students' pages are read, and it can only register a student in a section it kno
    for it.
    `python manage.py elective_mapping_readiness --year 1448 --term 2 --with-students` lists what is missing.
 4. **The planning term** becomes 1448 and 2. The running term stays 1448 and 1. The page shows what
-   changes and asks before it saves.
+   changes and asks before it saves. From then on the timetables of 1448/1 keep the teachers they
+   have (ADR-034).
 5. **The last day to change registration.** A superuser enters it on `/ops/settings/registration-day/`,
    after the planning term has moved: the day belongs to the term that is planned, and one that was
    entered for 1448/1 is not shown any more. Without it a request that waits says that the day is not
    known here, and requests are taken without an end.
-6. **Look at the pages**: a student's home page has the week of 1448/1 and a card for 1448/2; the
+6. **The teachers of 1448/2** are named on the Instructors page after the planning term has moved.
+   Before that, a change there still reaches the draft timetables of 1448/1. A published one is never
+   reached.
+7. **Look at the pages**: a student's home page has the week of 1448/1 and a card for 1448/2; the
    planner offers sections of 1448/2 only; "Missing High Priority" and the staff's graduation page
    name 1448/2. For a registered student "When do I graduate?" has the same term as the day before.
    "Move students" stays with 1448/1 until the first registration of 1448/2 is on file.
@@ -138,7 +142,8 @@ python manage.py shell -c "exec(open('way_back.py').read())"
 It ends with `on file: 1448/1`. Without that line nothing was changed.
 
 Setting only the planning term back to 1448/1 is enough where the sections of 1448/2 may stay: nothing
-offers them then.
+offers them then. The drafts of 1448/1 follow the Instructors page again, so look at their teachers
+when others were named meanwhile.
 
 **An older program** may run only after that. While two terms are on file it would mix them, and migration
 `0101` refuses to be taken back. The older program works with the sections that are there and with every draft

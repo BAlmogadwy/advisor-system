@@ -154,8 +154,17 @@ planner charges clashes and the daily cap to that teacher only.
   name fits any more stays "to be decided" (reason `same_time`). The pairs of supposed
   teachers are kept with the map while a run works with it, and worked out again on the
   finished week.
-- **Link edits.** Adding, removing or deactivating a link writes nothing: a stored row that no
-  longer holds is ignored when the map is read, and the section gets a teacher it can have.
+- **Link edits.** Adding, removing or deactivating a link writes nothing into a timetable that follows
+  the list: a stored row that no longer holds is ignored when the map is read, and the section gets a
+  teacher it can have. Timetables that are finished are settled first (next line).
+- **A finished timetable keeps its teachers** (ADR-034, `core/services/timetable_kept_teachers.py`).
+  Published, or of a term that runs or is over while a later one is planned: its map is stored as it
+  is shown that moment (source `kept`, and `teachers_kept_at` on the scenario), and is then read from
+  these rows only. A section without a row there is "to be decided" (reason `kept`) when its course had
+  teachers. Every writer of what the map is made from calls `keep_due()` first. "Change teacher"
+  (`core/services/timetable_teacher_change.py`) gives one section another teacher: a row with source
+  `department`. `manage.py keep_timetable_teachers` says which timetables are due, and settles them
+  with `--apply`.
 - **Display.** The drawer shows the section's teacher (or "to be decided" with the reason); the
   exports name it in the grid and the Instructors sheet; the run results and the quality panel
   show how many sections have a teacher.
