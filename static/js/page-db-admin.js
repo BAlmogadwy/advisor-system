@@ -944,7 +944,6 @@ const TC = {
   saveIntro:    p => IS_AR ? `تتغيّر هذه الحدود فقط، لبرنامج ${p} وحده، ويُسجَّل كل تغيير في سجل التدقيق.` : `Only these limits change, for ${p} only. Each change is recorded in the audit log.`,
   unchanged:    n => capCount(n, CAP_NOUNS.unchanged),
   thCourse:     IS_AR ? 'المقرر' : 'Course',
-  thName:       IS_AR ? 'الاسم' : 'Name',
   thSide:       IS_AR ? 'الشطر' : 'Section',
   thOld:        IS_AR ? 'المحفوظ الآن' : 'Saved now',
   thNew:        IS_AR ? 'الجديد' : 'New',
@@ -1163,14 +1162,13 @@ async function postCapLimits(body) {
 function capReviewHtml(changes) {
   const val = (v, isNew) => v == null ? (isNew ? TC.removed : TC.none) : String(v);
   const rows = changes.map(c => `<tr>
-      <td><bdi class="cr-id">${esc(c.course_code)}</bdi></td>
-      <td><bdi>${esc(c.course_name || '—')}</bdi></td>
+      <td><bdi class="cr-id">${esc(c.course_code)}</bdi>${c.course_name ? `<div class="sp-cell-sub"><bdi>${esc(c.course_name)}</bdi></div>` : ''}</td>
       <td>${esc(TC.side[c.side])}</td>
       <td class="text-center">${esc(val(c.old, false))}</td>
       <td class="text-center"><strong>${esc(val(c.new, true))}</strong></td>
     </tr>`).join('');
   return `<table class="sp-adv-table sp-limit-review">
-      <thead><tr><th>${esc(TC.thCourse)}</th><th>${esc(TC.thName)}</th><th>${esc(TC.thSide)}</th><th>${esc(TC.thOld)}</th><th>${esc(TC.thNew)}</th></tr></thead>
+      <thead><tr><th>${esc(TC.thCourse)}</th><th>${esc(TC.thSide)}</th><th>${esc(TC.thOld)}</th><th>${esc(TC.thNew)}</th></tr></thead>
       <tbody>${rows}</tbody></table>`;
 }
 

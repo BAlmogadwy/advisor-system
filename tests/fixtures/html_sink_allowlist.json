@@ -289,10 +289,8 @@
       "head": 1,
       "html": 1,
       "key": 3,
-      "limitTableHtml(planned)": 1,
       "programTags": 1,
       "row.fill_percent": 2,
-      "rows": 1,
       "scope": 1,
       "slotTag": 1,
       "sumCells(d)": 1,
@@ -300,7 +298,6 @@
       "sumCells(sumDepartments(rows))": 1,
       "tds.join('')": 1,
       "term": 1,
-      "unchangedNote": 1,
       "value": 1
     },
     "page-sections-import.js": {

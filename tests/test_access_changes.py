@@ -166,8 +166,8 @@ def _set_a_seat_limit(client, **change):
     )
 
 
-def _set_weekly_meetings(client):
-    changes = [{"course_key": "IS201::DATA", "meeting_pattern": "2x100"}]
+def _set_weekly_meetings(client, **change):
+    changes = [{"course_key": "IS201::DATA", "meeting_pattern": "2x100", **change}]
     return _preview_then_save(
         client, "section_plan_save_meeting_patterns", {"programs": ["IS"], "changes": changes}
     )
@@ -548,6 +548,12 @@ def test_what_has_no_side_takes_a_role_for_men_and_women(name):
     assert not saved()
 
 
+def test_weekly_meetings_are_for_both_whatever_a_change_says_of_a_side():
+    """They are one value, so a change that names the men changes the women's weeks too."""
+    men = client_of(person("men.only", role("head", department("IS", "M"))))
+    refused_by_the_page(_set_weekly_meetings(men, side="M"))
+
+
 @pytest.mark.parametrize(("side", "status"), [("M", 200), ("F", 403), ("", 403), (None, 403)])
 def test_a_head_of_the_men_names_the_electives_of_the_men_alone(side, status):
     """Also where the request names no side: that would be both."""
@@ -595,6 +601,17 @@ def test_a_head_of_the_men_reads_the_seat_limits_of_the_men_alone(side, status, 
         assert "CS201" not in {row["course_code"] for row in answer.json()["courses"]}
     else:
         assert answer.json()["code"] == "OUTSIDE_AREA"
+
+
+def test_without_a_programme_the_seat_limits_are_of_the_programmes_of_that_side():
+    """One person for the men of one department and the women of another. IS201 is of both."""
+    for code, course in (("IS", "IS301"), ("CS", "CS201")):
+        ProgrammeRequirement.objects.create(program=code, course_code=course, credit_hours=3)
+    client = client_of(person("two", role("head", department("IS", "M"), department("CS", "F"))))
+    for side, course in (("M", "IS301"), ("F", "CS201")):
+        answer = client.get(reverse("section_plan_courses"), {"section": side})
+        assert answer.status_code == 200, answer.content[:300]
+        assert {row["course_code"] for row in answer.json()["courses"]} == {"IS201", course}
 
 
 def _old_general_advisor():

@@ -1207,6 +1207,34 @@ def test_ds8f_an_elective_has_the_limit_of_each_departments_slot(college, switch
     assert _departments(row) == [("CS", 5, 10, 43), ("IS", 2, 15, 30)]
 
 
+def test_ds8i_each_side_is_counted_by_its_own_limits(college, switched_on):
+    """Those of a course itself, and those of the slot that an elective fills."""
+    for program, slot, men, women in (("CS", "CS1", 10, 14), ("IS", "IS1", 15, 12)):
+        _slot(program, slot, men)
+        _publish(program, slot, "XX481")
+        save_limit(program, slot, women, sides="F")
+        save_limit(program, "GS112", women + 10, sides="F")
+    for sid in college:
+        college[sid] = ["GS112", "CS1" if sid < 602000001 else "IS1"]
+    limits = {}
+    for side in "MF":
+        Student.objects.update(section=side)
+        clear_aggregate_cache()
+        built = _rows(_generated(side)["section_plan"])
+        page = plan_programmes(1448, 1, ["CS", "IS"], RULES, section=side)
+        assert _rows(page["combined_plan"]) == built
+        limits[side] = {
+            row["course_code"]: {
+                its["department"]: its["max_per_section"] for its in row["departments"]
+            }
+            for row in built.values()
+        }
+    assert limits == {
+        "M": {"GS112": {"CS": 20, "IS": 25}, "XX481": {"CS": 10, "IS": 15}},
+        "F": {"GS112": {"CS": 24, "IS": 22}, "XX481": {"CS": 14, "IS": 12}},
+    }
+
+
 def test_ds8g_a_limit_tried_on_the_page_holds_for_every_department(college, switched_on):
     rules = replace(RULES, course_overrides={"GS112": 30})
     (row,) = (

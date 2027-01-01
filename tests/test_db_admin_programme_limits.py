@@ -153,12 +153,14 @@ def test_an_elective_with_a_limit_of_its_own_is_listed_after_the_plan(
         ("AI", "AI461", "DATA MINING"),
         ("AI2", "AI461", "MINING OF DATA"),
         ("DS", "DS471", "BIG DATA"),
+        ("DS", "AI463", "VISION"),
     ):
         ElectiveCourse.objects.create(programme=programme, course_code=code, course_name=name)
     save_limit("AI", "AI463", 20, sides="F")
     save_limit("AI2", "AI461", 22)
     save_limit("AI2", "AI463", 24)
     save_limit("AI", "DS471", 30)
+    save_limit("DS", "AI463", 28)
     _admin(client)
 
     def listed(program: str) -> list[dict]:
@@ -180,6 +182,25 @@ def test_an_elective_with_a_limit_of_its_own_is_listed_after_the_plan(
         ("AI461", "MINING OF DATA", {"M": 22, "F": 22}),
         ("AI463", "VISION", {"M": 24, "F": 24}),
     ], "its own catalogue first, then the one of the version before it, and each course once"
+    assert [row["course_code"] for row in listed("DS")] == ["AI492", "CS211"], (
+        "a plan without electives teaches nothing of its catalogue, whoever else teaches it"
+    )
+
+
+def test_an_elective_that_the_plan_names_itself_is_listed_once(client: Client, programmes) -> None:
+    for code, kind in (("AI1", "Program Elective"), ("AI463", "Mandatory")):
+        ProgrammeRequirement.objects.create(
+            program="AI", course_code=code, course_name=f"{code} OF THE PLAN", type=kind
+        )
+    ElectiveCourse.objects.create(programme="AI", course_code="AI463", course_name="VISION")
+    save_limit("AI", "AI463", 20)
+    _admin(client)
+
+    rows = client.get(LIST_URL, {"program": "AI"}).json()["rows"]
+
+    assert [row["course_name"] for row in rows if row["course_code"] == "AI463"] == [
+        "AI463 OF THE PLAN"
+    ]
 
 
 def test_an_unknown_programme_lists_nothing(client: Client, programmes) -> None:

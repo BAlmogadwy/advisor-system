@@ -126,6 +126,8 @@ def test_each_side_starts_with_the_limit_there_was() -> None:
         # One course, twice in the plan: a section was sized by the lower number.
         ("IS", "IS 201", 28),
         ("IS", "is201", 25),
+        ("IS", "IS 202", 24),
+        ("IS", "is202", 27),
     ):
         ProgrammeRequirement.objects.create(
             program=program, course_code=code, credit_hours=3, max_capacity=limit
@@ -135,7 +137,8 @@ def test_each_side_starts_with_the_limit_there_was() -> None:
     copy = import_module("core.migrations.0113_limits_to_both_sides").to_both_sides
     copy(apps, SimpleNamespace(connection=connection))
 
-    limits = {("AI", "CS211"): 30, ("DS", "CS211"): 35, ("AI", "MATH203"): 500, ("IS", "IS201"): 25}
+    limits = {("AI", "CS211"): 30, ("DS", "CS211"): 35, ("AI", "MATH203"): 500}
+    limits |= {("IS", "IS201"): 25, ("IS", "IS202"): 24}
     assert limits_on_file() == {(*key, side): n for key, n in limits.items() for side in "MF"}
     # The column of before is as it was: the older program still reads it after a way back.
     assert list(ProgrammeRequirement.objects.order_by("pk").values()) == before

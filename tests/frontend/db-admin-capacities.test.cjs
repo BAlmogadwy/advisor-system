@@ -158,12 +158,12 @@ async function page(t, { confirm = async () => true, realDialogs = false, store 
   return { window, $, emit, text, row, input, cell, state, setBox, load, type, save, writes, reads, requests, dialogs, saveOff, leave, run, store };
 }
 
-/* The rows a review dialog lists, cell by cell. */
+/* The rows a review dialog lists: code, name, section, old, new. */
 function reviewRows(ui, html) {
   const box = ui.window.document.createElement('div');
   box.innerHTML = html;
   return [...box.querySelectorAll('.sp-limit-review tbody tr')]
-    .map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.replace(/\s+/g, ' ').trim()));
+    .map(tr => [...tr.querySelectorAll('bdi, td:not(:first-child)')].map(said => said.textContent.replace(/\s+/g, ' ').trim()));
 }
 
 test('a loaded programme lists each course by code and name with its two limits; nothing is a draft and Save is off', async t => {
@@ -733,16 +733,19 @@ test('a reload that fails after a save keeps the saved message, says the list ma
   const ui = await page(t, { store, list: listThatFails(store, 1) });
   await ui.load('AI');
   await ui.type('AI492', '8');
+  await ui.type('AI492', '9', 'F');
 
   await ui.save();
 
-  assert.equal(ui.store.AI[0].limits.M, 8);
+  assert.deepEqual(ui.store.AI[0].limits, { M: 8, F: 9 });
   assert.equal(ui.text('capOut'), `${say(
-    'Saved 1 seat limit for AI; each change is in the audit log.',
-    'حُفظ 1 حد لبرنامج AI وسُجّل كل تغيير في سجل التدقيق.',
+    'Saved 2 seat limits for AI; each change is in the audit log.',
+    'حُفظ 2 حدّان لبرنامج AI وسُجّل كل تغيير في سجل التدقيق.',
   )} ${REFRESH_FAILED}`);
-  assert.equal(ui.input('AI492').value, '8', 'the row shows what was written');
-  assert.ok(!ui.cell('AI492').classList.contains('cap-draft'), 'saved: not a draft');
+  for (const [side, limit] of [['M', '8'], ['F', '9']]) {
+    assert.equal(ui.input('AI492', side).value, limit, 'the row shows what was written');
+    assert.ok(!ui.cell('AI492', side).classList.contains('cap-draft'), 'saved: not a draft');
+  }
   assert.equal(ui.saveOff(), true);
   assert.equal(ui.text('capSave'), say('Save changes', 'حفظ التغييرات'));
   assert.equal(ui.leave(), false, 'nothing unsaved');

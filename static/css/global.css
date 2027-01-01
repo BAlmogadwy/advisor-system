@@ -10289,6 +10289,14 @@ html[data-theme="dark"] .btn-export {
     .sp-adv-table tr.sp-adv-invalid .sp-adv-state { color: var(--danger); }
     .sp-adv-all { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--t3); cursor: pointer; white-space: nowrap; }
     .sp-limit-review { margin-top: 8px; }
+    /* The review before a save: as wide as its columns need, so the old and the new number of
+       every row are in view. On a phone it takes the room beside the sign, and words wrap. */
+    .dlg-box:has(.sp-limit-review) { max-width: 680px; }
+    .sp-limit-review .sp-cell-sub { white-space: normal; }
+    @media (max-width: 640px) {
+      .dlg-body:has(.sp-limit-review) { padding-inline: 16px; }
+      .sp-limit-review th, .sp-limit-review td { padding-inline: 4px; white-space: normal; }
+    }
     /* A line under a cell's value (where a limit comes from) */
     .sp-cell-sub { font-size: var(--text-xs); color: var(--t3); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .sp-adv-src bdi { white-space: normal; }

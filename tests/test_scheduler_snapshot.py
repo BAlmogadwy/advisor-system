@@ -1049,17 +1049,22 @@ def test_a_resolved_elective_inherits_the_slot_it_fills():
     ("own", "slot", "declared", "seats"),
     [(None, None, None, 40), (None, 30, 30, 30), (18, 30, 18, 18), (45, 30, 45, 45)],
 )
-def test_a_resolved_elective_has_its_own_limit_or_the_one_of_its_slot(own, slot, declared, seats):
-    """As Generate and Section Planning size it; with neither it is a local course of 3 hours."""
+@pytest.mark.parametrize(("gender", "others"), [("M", "F"), ("F", "M")])
+def test_a_resolved_elective_has_its_own_limit_or_the_one_of_its_slot(
+    gender, others, own, slot, declared, seats
+):
+    """As Generate and Section Planning size it; with neither it is a local course of 3 hours.
+    What the other side says, 7 and 9, is nothing to it."""
     _plan("AI", "AI1", requirement_type="Program Elective", capacity=slot)
     _map("AI463", "AI1")
-    save_limit("AI", "AI463", own, sides="M")
-    save_limit("AI", "AI463", 7, sides="F")
+    save_limit("AI", "AI463", own, sides=gender)
+    save_limit("AI", "AI463", 7, sides=others)
+    save_limit("AI", "AI1", 9, sides=others)
     for sid in range(4121, 4131):
-        _student(sid, "AI", "M")
-    _room("M-1", "M", capacity=60)
+        _student(sid, "AI", gender)
+    _room("R-1", gender, capacity=60)
     snap = build_snapshot(
-        academic_year="1448", term=1, gender="M", programs=["AI"], default_capacity=25
+        academic_year="1448", term=1, gender=gender, programs=["AI"], default_capacity=25
     )
     target = next(o for o in snap.offerings if o.course_code == "AI463")
     assert (target.capacity, target.capacity_is_declared) == (declared or 25, bool(declared))

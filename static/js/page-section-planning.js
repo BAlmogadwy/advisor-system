@@ -183,8 +183,6 @@ const TL = {
   thProgram:    IS_AR ? 'البرنامج' : 'Programme',
   thOld:        IS_AR ? 'المحفوظ الآن' : 'Saved now',
   thNew:        IS_AR ? 'الجديد' : 'New',
-  thScope:      IS_AR ? 'النطاق' : 'Scope',
-  scopeProgs:   IS_AR ? 'البرامج المعروضة' : 'Programmes on screen',
   scopeAll:     IS_AR ? 'كل البرامج' : 'All programmes',
   none:         IS_AR ? '— (الافتراضي)' : '— (default)',
   removed:      IS_AR ? 'يُزال (الافتراضي)' : 'removed (default)',
@@ -257,7 +255,7 @@ $('spToggleAdv').onclick = () => {
   panel.classList.toggle('d-none');
   $('spToggleAdv').setAttribute('aria-expanded', isHidden ? 'true' : 'false');
   if (isHidden) {
-    const stale = askedProgrammes() !== _advProgram || chosenSection() !== _advSide;
+    const stale = askedProgrammes() !== _advProgram;
     if (!_advLoaded || stale || _advState === 'failed') loadAdvancedCourses();
   }
 };
@@ -573,18 +571,18 @@ function postLimits(body) {
   return postJson(LIMITS_URL, body);
 }
 
+/* Beside a programme in a review: that "All programmes" brought it there. */
+const widened = c => (c.scope === 'all_programmes' ? safeHtml` <div class="sp-cell-sub">${TL.scopeAll}</div>` : '');
+
 function limitTableHtml(changes) {
-  const val = (v, isNew) => v == null ? (isNew ? TL.removed : TL.none) : String(v);
-  const rows = changes.map(c => `<tr>
-      <td><bdi class="cr-id">${esc(c.course_code)}</bdi>${c.course_name ? `<div class="sp-cell-sub"><bdi>${esc(c.course_name)}</bdi></div>` : ''}</td>
-      <td><bdi>${esc(c.program)}</bdi></td>
-      <td class="text-center">${esc(val(c.old, false))}</td>
-      <td class="text-center"><strong>${esc(val(c.new, true))}</strong></td>
-      <td>${esc(c.scope === 'all_programmes' ? TL.scopeAll : TL.scopeProgs)}</td>
-    </tr>`).join('');
-  return `<table class="sp-adv-table sp-limit-review">
-      <thead><tr><th>${esc(TL.thCourse)}</th><th>${esc(TL.thProgram)}</th><th>${esc(TL.thOld)}</th><th>${esc(TL.thNew)}</th><th>${esc(TL.thScope)}</th></tr></thead>
-      <tbody>${rows}</tbody></table>`;
+  return safeHtml`<table class="sp-adv-table sp-limit-review">
+      <thead><tr><th>${TL.thCourse}</th><th>${TL.thProgram}</th><th>${TL.thOld}</th><th>${TL.thNew}</th></tr></thead>
+      <tbody>${changes.map(c => safeHtml`<tr>
+        <td><bdi class="cr-id">${c.course_code}</bdi>${c.course_name ? safeHtml`<div class="sp-cell-sub"><bdi>${c.course_name}</bdi></div>` : ''}</td>
+        <td><bdi>${c.program}</bdi>${widened(c)}</td>
+        <td class="text-center">${c.old ?? TL.none}</td>
+        <td class="text-center"><strong>${c.new ?? TL.removed}</strong></td>
+      </tr>`)}</tbody></table>`;
 }
 
 /* Preview, confirm, commit, for the section on screen. Says what happened:
@@ -601,10 +599,10 @@ async function reviewAndSave(changes, { title, intro, confirmText, onCommit }) {
   }
   const planned = preview.data.changes || [];
   if (!planned.length) { showStatus(TL.nothing, 'warn'); return { noop: true, reload: true }; }
-  const unchangedNote = preview.data.unchanged ? `<p class="fs-sm text-t3">${esc(TL.unchanged(preview.data.unchanged))}</p>` : '';
+  const { unchanged } = preview.data;
   const ok = await dlg.confirm({
     title: title(planned.length),
-    body: `<p>${esc(intro)}</p>${limitTableHtml(planned)}${unchangedNote}`,
+    body: String(safeHtml`<p>${intro}</p>${limitTableHtml(planned)}${unchanged ? safeHtml`<p class="fs-sm text-t3">${TL.unchanged(unchanged)}</p>` : ''}`),
     kind: 'warning',
     confirmText: confirmText(planned.length),
     cancelText: TL.keepEditing,
@@ -1123,13 +1121,12 @@ function meetReviewHtml(data) {
   const skipped = data.skipped || [];
   return safeHtml`<p>${TM.saveIntro}</p>
     <table class="sp-adv-table sp-limit-review sp-meet-review">
-      <thead><tr><th>${TL.thCourse}</th><th>${TL.thProgram}</th><th>${TL.thOld}</th><th>${TL.thNew}</th><th>${TL.thScope}</th></tr></thead>
+      <thead><tr><th>${TL.thCourse}</th><th>${TL.thProgram}</th><th>${TL.thOld}</th><th>${TL.thNew}</th></tr></thead>
       <tbody>${changes.map(c => safeHtml`<tr>
         <td><bdi class="cr-id">${c.course_code}</bdi>${c.course_name ? safeHtml`<div class="sp-cell-sub"><bdi>${c.course_name}</bdi></div>` : ''}</td>
-        <td><bdi>${c.program}</bdi></td>
+        <td><bdi>${c.program}</bdi>${widened(c)}</td>
         <td>${choiceLabel(c.old)}</td>
         <td><strong>${choiceLabel(c.new)}</strong></td>
-        <td>${c.scope === 'all_programmes' ? TL.scopeAll : TL.scopeProgs}</td>
       </tr>`)}</tbody></table>
     ${skipped.length ? safeHtml`<p class="fs-sm text-t3 sp-meet-skipped">${TM.skippedHead} ${skipped.map((s, i) => safeHtml`${i ? ' · ' : ''}<bdi class="cr-id">${s.course_code}</bdi> (<bdi>${s.program}</bdi>): ${TM.reasons[s.reason] || s.reason}`)}</p>` : ''}
     ${data.unchanged ? safeHtml`<p class="fs-sm text-t3">${TL.unchanged(data.unchanged)}</p>` : ''}

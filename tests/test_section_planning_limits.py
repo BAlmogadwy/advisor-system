@@ -34,6 +34,7 @@ from core.services.section_limits import (
     apply_limit_writes,
     plan_limit_writes,
     saved_limits,
+    teaches,
 )
 from tests.section_limits_support import limits_on_file, of_men, save_limit
 
@@ -124,6 +125,7 @@ def test_one_save_has_a_limit_for_the_men_and_another_for_the_women(
     client: Client, shared_courses
 ) -> None:
     _login(client)
+    save_limit("DS", "CS323", 27, sides="F")
     before = limits_on_file()
 
     _, response = _save(client, ["DS"], [of_men("CS323", 20), {**of_men("CS323", 33), "side": "F"}])
@@ -131,12 +133,12 @@ def test_one_save_has_a_limit_for_the_men_and_another_for_the_women(
     assert response.status_code == 200, response.content
     assert [(c["side"], c["old"], c["new"]) for c in response.json()["changed"]] == [
         ("M", 25, 20),
-        ("F", 25, 33),
+        ("F", 27, 33),
     ]
     assert limits_on_file() == before | {("DS", "CS323", "M"): 20, ("DS", "CS323", "F"): 33}
     audited = [json.loads(row.details_json) for row in AuditLog.objects.filter(action=AUDIT_ACTION)]
     assert sorted((d["side"], d["old"], d["new"]) for d in audited) == [
-        ("F", 25, 33),
+        ("F", 27, 33),
         ("M", 25, 20),
     ]
 
@@ -284,6 +286,22 @@ def test_commit_after_the_rows_moved_is_refused(client: Client, shared_courses) 
     # The fresh preview is returned so the page can show what WOULD change now.
     assert response.json()["changes"][0]["old"] == 33
     assert limits_on_file()["AI", "CS211", "M"] == 33
+
+
+def test_what_was_shown_for_the_men_confirms_nothing_for_the_women(
+    client: Client, shared_courses
+) -> None:
+    """Both have 30 today, so the two previews differ in the side alone."""
+    _login(client)
+    before = limits_on_file()
+    asked = {"programs": ["AI"], "dry_run": True}
+    seen = _post(client, {**asked, "changes": [of_men("CS211", 20)]}).json()["preview_token"]
+
+    women = {**asked, "changes": [{**of_men("CS211", 20), "side": "F"}], "dry_run": False}
+    response = _post(client, {**women, "preview_token": seen})
+
+    assert (response.status_code, response.json()["code"]) == (409, "preview_stale")
+    assert limits_on_file() == before
 
 
 def test_removing_a_saved_limit_is_an_explicit_change(client: Client, shared_courses) -> None:
@@ -564,6 +582,21 @@ def test_an_elective_no_programme_on_screen_offers_is_refused(
     response = _post(client, body)
 
     assert (response.status_code, response.json()["code"]) == (400, "course_not_in_programmes")
+
+
+def test_a_course_has_the_name_its_own_programme_gives_it(electives) -> None:
+    """The study plan's, else the own catalogue's, else the one of the version before it."""
+    _req("AI2", "DS201", None, "NAME IN THE PLAN")
+    for code, name in (("AI464", "OWN NAME"), ("DS201", "NAME IN THE CATALOGUE")):
+        ElectiveCourse.objects.create(programme="AI2", course_code=code, course_name=name)
+
+    found = teaches(["AI463", "AI464", "DS201"])
+
+    assert {code: names["AI2"] for code, names in found.items()} == {
+        "AI463": "AI463 NAME",
+        "AI464": "OWN NAME",
+        "DS201": "NAME IN THE PLAN",
+    }
 
 
 # ── the one reader ─────────────────────────────────────────────────

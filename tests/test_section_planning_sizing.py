@@ -1062,6 +1062,21 @@ def test_the_panel_has_an_elective_as_a_course_after_its_slot(planner: Client, e
     assert men["AI1"]["fills"] == men["AI2"]["fills"] == []
 
 
+def test_the_panel_has_the_courses_of_one_slot_in_the_order_of_their_codes(
+    planner: Client, electives
+) -> None:
+    """AI464 stands after the first of the two slots that it fills."""
+    also = ElectiveCourse.objects.get(course_code="AI464")
+    map_elective(
+        academic_year="1448", term=1, programme="AI", placeholder_code="AI1", elective=also
+    )
+
+    courses = _panel(planner, "M")
+
+    assert list(courses) == ["AI1", "AI463", "AI464", "AI2", "AI3"]
+    assert [its["slot"] for its in courses["AI464"]["fills"]] == ["AI1", "AI3"]
+
+
 def test_the_panel_names_no_elective_before_a_term_is_chosen(planner: Client, electives) -> None:
     courses = _panel(planner, "M", year="", semester="")
 

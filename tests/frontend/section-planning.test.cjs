@@ -314,9 +314,9 @@ test('Save previews, confirms course · programme · old → new, then commits w
   const rows = [...shown.querySelectorAll('.sp-limit-review tbody tr')].map(tr =>
     [...tr.querySelectorAll('td')].map(td => td.textContent.trim()));
   assert.deepEqual(rows, [
-    ['AI491', 'AI', '5', '6', say('Programmes on screen', 'البرامج المعروضة')],
-    ['CS211', 'AI', '30', '28', say('All programmes', 'كل البرامج')],
-    ['CS211', 'DS', say('— (default)', '— (الافتراضي)'), '28', say('All programmes', 'كل البرامج')],
+    ['AI491', 'AI', '5', '6'],
+    ['CS211', say('AI All programmes', 'AI كل البرامج'), '30', '28'],
+    ['CS211', say('DS All programmes', 'DS كل البرامج'), say('— (default)', '— (الافتراضي)'), '28'],
   ]);
   assert.match(ui.dialogs[0].body, AR ? /1 صف مطابق/ : /1 row already matches/);
   assert.equal(ui.dialogs[0].title, say('Save 3 seat limits for men (M)?', 'حفظ 3 من حدود الشعب للطلاب (M)؟'));
@@ -404,6 +404,19 @@ test('removing a saved limit is its own confirmed action and keeps other drafts'
   // The reload keeps the other row's draft.
   assert.equal(ui.input('CS211').value, '33');
   assert.ok(ui.row('CS211').classList.contains('sp-adv-draft'));
+});
+
+test('a removal takes the number typed in that row with it, and leaves the other section its own', async t => {
+  const ui = await page(t);
+  await ui.type('AI491', '6');
+  await ui.choose('F');
+  await ui.type('AI491', '9');
+  ui.row('AI491').querySelector('.adv-remove').click();
+  await settle();
+  assert.equal(ui.input('AI491').value, '8', 'read again from the server');
+  assert.ok(!ui.row('AI491').classList.contains('sp-adv-draft'));
+  await ui.choose('M');
+  assert.equal(ui.input('AI491').value, '6');
 });
 
 test('a refused save is explained in the page\'s words and keeps the drafts', async t => {
@@ -707,6 +720,7 @@ test('a mapped elective has a row of its own after its slot: the slot\'s limit i
   assert.deepEqual(shownCodes(ui), ['AI491', 'CS211', 'MATH203', 'AI1', 'AI463']);
   const name = ui.row('AI463').cells[0];
   assert.equal(text(name), say('AI463 ← AI1', 'AI463 → AI1'));
+  assert.deepEqual(shownCodes(ui).filter(code => ui.row(code).classList.contains('sp-adv-sub')), ['AI463'], 'set in under its slot');
   assert.equal(name.querySelector('.sp-slot').title, say('Fills elective slot AI1', 'يملأ الخانة الاختيارية AI1'));
   assert.equal(text(ui.row('AI1').cells[0]), 'AI1', 'a slot with a course says nothing more');
   assert.equal(ui.row('AI463').querySelector('.adv-default').textContent, '30');

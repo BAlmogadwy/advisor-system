@@ -319,7 +319,7 @@ test('a row set for only some programmes on screen says so, and any value is sen
   const doc = shown(ui.dialogs[0].body);
   assert.deepEqual([...doc.querySelectorAll('.sp-meet-review tbody tr')].map(tr => [
     tr.querySelector('bdi.cr-id').textContent, ...[...tr.querySelectorAll('td')].slice(1).map(flat)]), [
-    ['STAT103', 'DS2', WORDS[''], WORDS['2x100'], say('Programmes on screen', 'البرامج المعروضة')],
+    ['STAT103', 'DS2', WORDS[''], WORDS['2x100']],
   ]);
   assert.match(flat(doc.body), AR ? /1 صف مطابق أصلاً/ : /1 row already matches and will not change\./);
 });
@@ -603,9 +603,9 @@ test('Save previews, confirms course · programme · now → new · scope, then 
   const rows = [...doc.querySelectorAll('.sp-meet-review tbody tr')].map(tr => [
     tr.querySelector('bdi.cr-id').textContent, ...[...tr.querySelectorAll('td')].slice(1).map(flat)]);
   assert.deepEqual(rows, [
-    ['STAT103', 'AI2', WORDS['2x100'], WORDS.standard, say('Programmes on screen', 'البرامج المعروضة')],
-    ['COE226', 'AI2', WORDS.standard, WORDS['2x100'], say('All programmes', 'كل البرامج')],
-    ['COE226', 'AI', WORDS.standard, WORDS['2x100'], say('All programmes', 'كل البرامج')],
+    ['STAT103', 'AI2', WORDS['2x100'], WORDS.standard],
+    ['COE226', say('AI2 All programmes', 'AI2 كل البرامج'), WORDS.standard, WORDS['2x100']],
+    ['COE226', say('AI All programmes', 'AI كل البرامج'), WORDS.standard, WORDS['2x100']],
   ]);
   assert.match(flat(doc.body), AR ? /1 صف مطابق أصلاً/ : /1 row already matches and will not change\./);
   assert.match(flat(doc.body), AR ? /للطلاب والطالبات/ : /Male and Female alike; saved scenarios keep their own\./);
