@@ -248,6 +248,7 @@ from .student_timetable_request_views import (
     request_view,
     request_withdraw_view,
 )
+from .term_setup_views import term_setup_page, term_setup_state_view
 from .timetable_part_views import timetable_part_page
 from .timetable_request_demand_views import demand_view
 from .timetable_workspace_views import (
@@ -985,6 +986,8 @@ urlpatterns = [
         planner_graduation_projection_view,
         name="planner_graduation_projection",
     ),
+    path("ops/term-setup/", term_setup_page, name="term_setup_page"),
+    path("ops/term-setup/state/", term_setup_state_view, name="term_setup_state"),
     path("section-planning/", section_plan_page, name="section_plan_page"),
     path(
         "instructor-management/",

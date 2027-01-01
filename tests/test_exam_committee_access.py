@@ -167,6 +167,8 @@ def test_dashboard_redirects_only_get_for_committee(committee_client):
         "timetable_workspace_page",
         "section_plan_page",
         "section_plan_generate",
+        "term_setup_page",
+        "term_setup_state",
         "student_home",
         "student_login",
         "student_otp_verify",
