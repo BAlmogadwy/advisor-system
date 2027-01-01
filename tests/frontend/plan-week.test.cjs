@@ -165,6 +165,12 @@ test('the name of the course is in its class, in its own direction, where the pa
   assert.equal(host.querySelector('[data-code="B"] .wk-nm'), null);
 });
 
+test('an Arabic name says so, for the higher line its letters want, on an English page too', (t) => {
+  const { PlanWeek, host } = load(t);
+  PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:15', { name: 'تعلم الآلة' }), klass('B', 'MON', '09:00', '10:15')], { language: 'en' });
+  assert.deepEqual([...host.querySelectorAll('.wk-nm')].map((node) => node.lang), ['ar', '']);
+});
+
 test('the type size of the codes is made for the longest code of the week', (t) => {
   const { PlanWeek, host } = load(t);
   const letters = (...codes) => PlanWeek.render(host, codes.map((code) => klass(code, 'SUN', '09:00', '10:15')), { language: 'en' }).style.getPropertyValue('--wk-n');
@@ -247,6 +253,31 @@ test('a section the course could have is drawn dashed and is no class: not count
   assert.deepEqual([...host.querySelectorAll('.wk-df')].map((node) => node.textContent).slice(0, 2), ['ends 10:15', 'Free']);
   assert.equal(host.querySelectorAll('.sr-only li').length, 1);
   assert.equal(host.querySelectorAll('.wk-b[data-kind="alt"] svg').length, 0, 'no sign: its edge says it');
+});
+
+test('a dashed one is drawn where no class stands in front of it, and says its whole time there', (t) => {
+  const { PlanWeek, host } = load(t);
+  const rows = (...times) => {
+    const [could, ...held] = times.map(([start, end], i) => klass(i ? 'B' : 'A', 'SUN', start, end, i ? {} : { kind: 'alt' }));
+    PlanWeek.render(host, [klass('C', 'SUN', '08:00', '08:50'), klass('D', 'MON', '09:00', '12:00'), could, ...held], { language: 'en' });
+    const box = host.querySelector('[data-kind="alt"]');
+    assert.equal(box.querySelector('.wk-b3').textContent, `${could.start}–${could.end}`);
+    return box.style.gridRow;
+  };
+  const from = (hour, minute) => 2 + ((hour - 8) * 60 + minute) / 5;
+  const drawn = (...at) => `${from(...at.slice(0, 2))} / ${from(...at.slice(2))}`;
+  assert.equal(rows(['09:00', '10:40']), drawn(9, 0, 10, 40), 'alone it has all its time');
+  assert.equal(rows(['09:00', '10:40'], ['10:40', '11:30']), drawn(9, 0, 10, 40), 'a class right after it covers nothing');
+  assert.equal(rows(['09:00', '10:40'], ['08:50', '09:30']), drawn(9, 30, 10, 40), 'its beginning is covered');
+  assert.equal(rows(['09:00', '10:40'], ['10:00', '11:30']), drawn(9, 0, 10, 0), 'its end is covered');
+  assert.equal(rows(['09:00', '10:40'], ['09:10', '09:50']), drawn(9, 50, 10, 40), 'of two parts the longer one');
+  assert.equal(rows(['09:00', '10:40'], ['08:50', '09:30'], ['10:20', '11:10']), drawn(9, 30, 10, 20), 'between two classes');
+  const behind = () => host.querySelector('[data-kind="alt"]').dataset.behind;
+  assert.equal(behind(), undefined);
+  assert.equal(rows(['09:00', '10:40'], ['09:00', '10:40']), drawn(9, 0, 10, 40), 'behind a class altogether it stays where it is');
+  assert.equal(behind(), 'true', 'and no letter of it looks out between two classes');
+  rows(['09:00', '10:40'], ['08:50', '09:30'], ['09:30', '10:40']);
+  assert.equal(behind(), 'true');
 });
 
 test('where a class can be pressed it is a button that says what it does and when the class is', (t) => {
