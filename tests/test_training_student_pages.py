@@ -99,7 +99,7 @@ def test_a_request_is_sent_once_and_the_page_says_its_number(student):
     card = part(second, case.reference)
     assert 'data-state="COMMITTEE"' in card
     # The form of the next letter is there, folded, and has the name already.
-    assert '<details class="side-sec ext-fold" id="trainingAsk">' in second.content.decode()
+    assert '<details class="side-sec fold" id="trainingAsk">' in second.content.decode()
     assert f'value="{kit.NAME_AR}"' in second.content.decode()
 
 

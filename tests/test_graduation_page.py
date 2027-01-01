@@ -134,12 +134,16 @@ def _terms(plan: int = 0) -> dict[str, list[str]]:
     page = graduation_page.page(SID, "en")
     sign = {"": "", graduation_page.NEW: "+", graduation_page.LEFT_OUT: "-"}
     return {
-        _text(term["name"]): [
-            sign[one["mark"]] + "/".join(one["codes"]) for one in term["columns"][plan]["courses"]
-        ]
-        for term in page["terms"]
-        if term["columns"][plan]["there"]
+        _text(term["name"]): [sign[one["mark"]] + "/".join(one["codes"]) for one in term["courses"]]
+        for term in page["answers"][plan]["terms"]
     }
+
+
+def _hours(plan: int = 0) -> list[tuple[int, int, int, int]]:
+    """Of each term of one plan: its hours, and the hours of the plan done before it, by it and
+    after it."""
+    terms = graduation_page.page(SID, "en")["answers"][plan]["terms"]
+    return [(one["hours"], one["before"], one["adds"], one["done"]) for one in terms]
 
 
 # ── the answer ───────────────────────────────────────────────────
@@ -157,8 +161,9 @@ def test_it_says_when_and_shows_every_term_until_then() -> None:
         "Term 2, 1448": ["C6"],
         "Term 1, 1449": ["D7"],
     }
-    assert [term["now"] for term in page["terms"]] == [True, False, False]
-    assert [term["columns"][0]["last"] for term in page["terms"]] == [False, False, True]
+    terms = page["answers"][0]["terms"]
+    assert [term["now"] for term in terms] == [True, False, False]
+    assert [term["last"] for term in terms] == [False, False, True]
     assert page["say"] == ""
 
 
@@ -168,6 +173,59 @@ def test_a_term_without_courses_is_one_of_them() -> None:
 
     assert _answers() == [("Term 1, 1449", "2 terms left after this one", "")]
     assert _terms() == {"Term 1, 1448": ["A5"], "Term 2, 1448": [], "Term 1, 1449": ["B5"]}
+    assert _hours() == [(3, 0, 3, 3), (0, 3, 0, 3), (3, 3, 3, 6)]
+
+
+def test_each_term_says_its_hours_and_how_much_of_the_plan_is_done_after_it() -> None:
+    _plan({"A3": (3, 4, ""), **CHAIN})
+    _record("passed", "A3", hours=4)
+    _record("studying", "A5", "B5")
+
+    assert _hours() == [(6, 4, 6, 10), (3, 10, 3, 13), (3, 13, 3, 16)]
+    said = [str(one["said"]) for one in graduation_page.page(SID, "en")["answers"][0]["terms"]]
+    assert said == ["10 of 16", "13 of 16", "16 of 16"]
+    said = [str(one["said"]) for one in graduation_page.page(SID, "ar")["answers"][0]["terms"]]
+    assert _text(said[0]) == "10 من 16"
+
+
+def test_a_course_outside_the_plan_has_hours_and_adds_nothing_to_it() -> None:
+    """The last term always ends with the whole plan, whatever the hours before it were."""
+    _plan(CHAIN)
+    _record("studying", "A5", "B5")
+    _record("studying", "ZZ900", hours=2)
+
+    assert _terms()["Term 1, 1448"] == ["A5", "B5", "ZZ900"]
+    assert _hours() == [(8, 0, 6, 6), (3, 6, 3, 9), (3, 9, 3, 12)]
+
+
+def test_what_is_left_out_has_no_hours_in_the_term() -> None:
+    _plan({**CHAIN, "H8": (8, 7, ""), "I7": (7, 7, ""), "J8": (8, 2, "")})
+    _record("studying", "A5", "H8", "I7", "J8")
+    _offer("B5")
+
+    assert _hours(0)[0][0] == 3 + 7 + 7 + 2
+    assert _hours(1)[0][0] == 3 + 7 + 2 + 3
+    assert {each[3] for each in (_hours(0)[-1], _hours(1)[-1])} == {28}
+
+
+@pytest.mark.parametrize(
+    ("studying", "offered", "plan", "term"),
+    [
+        (("A5", "B5"), (), 0, "Term 2, 1448"),
+        (("A5",), ("B5",), 0, "Term 1, 1449"),
+        (("A5",), ("B5",), 1, "Term 1, 1448"),
+    ],
+    ids=["the next term", "the next one that has courses", "where something changes"],
+)
+def test_a_phone_shows_one_term_of_a_plan_open(
+    studying: tuple[str, ...], offered: tuple[str, ...], plan: int, term: str
+) -> None:
+    _plan(CHAIN)
+    _record("studying", *studying)
+    _offer(*offered)
+
+    terms = graduation_page.page(SID, "en")["answers"][plan]["terms"]
+    assert [_text(one["name"]) for one in terms if one.get("open")] == [term]
 
 
 def test_the_courses_of_a_term_stand_by_the_plan_and_the_electives_last() -> None:
@@ -187,6 +245,9 @@ def test_a_plan_can_end_with_this_term() -> None:
     _record("studying", "A5")
 
     assert _answers() == [("Term 1, 1448", "At the end of this term", "")]
+    assert [one.get("open") for one in graduation_page.page(SID, "en")["answers"][0]["terms"]] == [
+        True
+    ]
 
 
 def test_a_finished_plan_has_no_term_to_wait_for() -> None:
@@ -373,11 +434,11 @@ def test_an_elective_to_add_is_the_courses_the_student_can_register_in() -> None
 
     _offer("Q7")
     assert _answers()[1] == ("Term 1, 1448", "At the end of this term", "2 terms sooner")
-    added = graduation_page.page(SID, "en")["terms"][0]["columns"][1]["courses"][-1]
+    added = graduation_page.page(SID, "en")["answers"][1]["terms"][0]["courses"][-1]
     assert (added["codes"], added["name"]) == (["Q7"], "Elective Q7")
 
     _offer("Q8")
-    added = graduation_page.page(SID, "en")["terms"][0]["columns"][1]["courses"][-1]
+    added = graduation_page.page(SID, "en")["answers"][1]["terms"][0]["courses"][-1]
     assert (added["codes"], _text(added["name"])) == (["Q7", "Q8"], "Programme elective")
 
 
@@ -464,7 +525,7 @@ def test_a_university_or_free_elective_needs_a_section_too(
 
     assert len(_answers()) == (2 if word else 1)
     if word:
-        added = graduation_page.page(SID, "en")["terms"][0]["columns"][1]["courses"][-1]
+        added = graduation_page.page(SID, "en")["answers"][1]["terms"][0]["courses"][-1]
         assert (added["codes"], _text(added["name"])) == ([row], word)
 
 
@@ -542,7 +603,7 @@ def test_registered_in_neither_term_the_plan_starts_with_the_next_one() -> None:
     assert _text(page["say"]) == "You are not registered in any course of Term 2, 1448."
     assert _terms() == {"Term 2, 1448": ["C6"], "Term 1, 1449": ["D7"]}
     assert _answers() == [("Term 1, 1449", "2 terms left after this one", "")]
-    assert [term["now"] for term in page["terms"]] == [False, False]
+    assert [term["now"] for term in page["answers"][0]["terms"]] == [False, False]
 
 
 def test_the_registration_of_the_next_term_counts_once_there_is_one() -> None:
@@ -652,7 +713,7 @@ def test_a_summer_term_stands_before_the_recommended_courses() -> None:
         "Term 2, 1448": ["C6"],
         "Term 1, 1449": ["D7"],
     }
-    assert [term["now"] for term in page["terms"]] == [True, False, False, False]
+    assert [term["now"] for term in page["answers"][0]["terms"]] == [True, False, False, False]
 
 
 def test_a_plan_can_end_with_a_summer_term() -> None:
@@ -716,10 +777,10 @@ def _words(tag: object) -> str:
             "When do I graduate?",
             [
                 "With your registered courses Term 1, 1450 4 terms left after this one",
-                "With the recommended courses Term 1, 1449 2 terms left after this one"
-                " 2 terms sooner",
+                "With the recommended courses Term 1, 1449 2 terms sooner"
+                " 2 terms left after this one",
             ],
-            "+ Add: B5 Course B5",
+            "B5 Add Course B5 3 3 hours",
             "An estimate: it assumes you pass every course and take up to 18 hours in each later"
             " term.",
         ),
@@ -728,9 +789,9 @@ def _words(tag: object) -> str:
             "متى أتخرّج؟",
             [
                 "حسب مقرراتك المسجّلة الفصل 1، 1450 يتبقّى 4 فصول بعد هذا الفصل",
-                "حسب المقررات المقترحة الفصل 1، 1449 يتبقّى فصلان بعد هذا الفصل أبكر بفصلين",
+                "حسب المقررات المقترحة الفصل 1، 1449 أبكر بفصلين يتبقّى فصلان بعد هذا الفصل",
             ],
-            "+ إضافة: B5 مقرر ب",
+            "B5 إضافة مقرر ب 3 3 ساعات",
             "تقدير يفترض اجتياز كل المقررات وتسجيل حتى 18 ساعة في كل فصل لاحق.",
         ),
     ],
@@ -747,14 +808,58 @@ def test_the_page_in_both_languages(
     assert _words(page.h1) == title
     assert title in _words(page.select_one("nav"))
     assert [_words(one) for one in page.select(".sgr-answer")] == answers
-    first = page.select(".sgr-term")[0].select(".sgr-step")
+    # The first answer is the chosen one, and each list of terms has the name of its own.
+    assert [one.has_attr("checked") for one in page.select("[name=plan]")] == [True, False]
+    lists = page.select(".sgr-terms")
+    assert [one["data-plan"] for one in lists] == [
+        one["value"] for one in page.select("[name=plan]")
+    ]
+    own, recommended = (one.select(".sgr-term") for one in lists)
     # The registrar names a section in Arabic: a page in English has the name of the plan.
-    assert _words(first[0].li) == ("A5 Course A5" if language == "en" else "A5 مقرر أ")
-    assert _words(first[1].select("li")[-1]) == added
-    assert [_words(one.find_parent(class_="sgr-term").h3) for one in page.select(".sgr-end")] == (
-        ["Term 1, 1449", "Term 1, 1450"] if language == "en" else ["الفصل 1، 1449", "الفصل 1، 1450"]
+    first = "A5 Course A5 3 3 hours" if language == "en" else "A5 مقرر أ 3 3 ساعات"
+    assert _words(own[0].li) == first
+    assert _words(recommended[0].select("li")[-1]) == added
+    assert [_words(one.find_parent(class_="sgr-term").h2) for one in page.select(".sgr-end")] == (
+        ["Term 1, 1450", "Term 1, 1449"] if language == "en" else ["الفصل 1، 1450", "الفصل 1، 1449"]
     )
-    assert _words(page.select_one(".sgr-note")) == note
+    head = recommended[1].select_one(".sgr-head")
+    assert _words(head) == (
+        "Term 2, 1448 3 hours Courses of Term 2, 1448 9 of 12 hours of the plan"
+        if language == "en"
+        else "الفصل 2، 1448 3 ساعات مقررات الفصل 2، 1448 9 من 12 ساعة من ساعات الخطة"
+    )
+    assert [one["x"] for one in head.select(".sgr-adds")] == ["6"]
+    assert _words(page.select_one("#sgrAbout")) == note
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_one_plan_is_one_sentence_and_nothing_to_choose(language: str) -> None:
+    _plan(CHAIN)
+    _record("studying", "A5", "B5")
+
+    page = _open(language)
+    assert not page.select("[name=plan], [role=radiogroup], .sgr-sooner")
+    assert [_words(one) for one in page.select(".sgr-answer")] == [
+        "Term 1, 1449 2 terms left after this one, with your registered courses"
+        if language == "en"
+        else "الفصل 1، 1449 يتبقّى فصلان بعد هذا الفصل، حسب مقرراتك المسجّلة"
+    ]
+    # The assistant is one press away.
+    assert page.select_one(".page-header-right a")["href"] == "/student/advisor/"
+
+
+@pytest.mark.parametrize("asks", [True, False])
+def test_it_leads_back_unless_it_is_one_of_the_places_of_a_phone(
+    settings: object, asks: bool
+) -> None:
+    """Where a student can send nothing, this page stands at the foot in place of their requests."""
+    for name in ("TIMETABLE_REQUESTS", "TIMETABLE_FEEDBACK", "STUDENT_ADVISOR_V2"):
+        setattr(settings, f"{name}_ENABLED", asks)
+    _plan(CHAIN)
+
+    page = _open("en")
+    assert [one["href"] for one in page.select(".ph-back")] == (["/student/"] if asks else [])
+    assert bool(page.select('.tabbar [href="/student/graduation/"]')) is not asks
 
 
 @pytest.mark.parametrize(
@@ -769,5 +874,35 @@ def test_a_fault_in_the_forecast_is_no_fault_of_the_page(
 
     monkeypatch.setattr(graduation_page, "paths", broken)
     page = _open(language)
-    assert sentence in _words(page.select_one(".sgr"))
-    assert not page.select(".sgr-term")
+    assert sentence in _words(page.select_one("main h2"))
+    assert not page.select(".sgr-term, .sgr-answer")
+
+
+@pytest.mark.parametrize(
+    ("language", "sentence", "course"),
+    [
+        ("en", "Your graduation term cannot be worked out yet.", "B7 Course B7"),
+        ("ar", "لا يمكن تقدير فصل تخرّجك حتى الآن.", "B7 Course B7"),
+    ],
+)
+def test_the_page_names_what_has_no_term(language: str, sentence: str, course: str) -> None:
+    _plan({"A5": (5, 3, ""), "B7": (7, 3, "GONE101")})
+    _record("studying", "A5")
+
+    page = _open(language)
+    assert _words(page.select_one("main h2")) == sentence
+    assert [_words(one) for one in page.select(".sgr-courses li")] == [course]
+
+
+@pytest.mark.parametrize(
+    ("language", "sentence"),
+    [
+        ("en", "You have completed every course of your plan."),
+        ("ar", "اكتملت جميع مقررات خطتك."),
+    ],
+)
+def test_the_page_of_a_finished_plan(language: str, sentence: str) -> None:
+    _plan({"A5": (5, 3, "")})
+    _record("passed", "A5")
+
+    assert _words(_open(language).select_one("main h2")) == sentence

@@ -1640,7 +1640,7 @@
   /* What scrolls alone is reached with the keyboard too, in every browser. */
   const alone = (list) => beside() && tooLong(list);
   function reachAll() {
-    for (const list of $('stpPane').querySelectorAll('.stp-aside, .stp-drawn')) {
+    for (const list of $('stpPane').querySelectorAll('.stp-aside, .stp-hours')) {
       if (alone(list)) list.tabIndex = 0; else list.removeAttribute('tabindex');
     }
   }
@@ -1653,7 +1653,7 @@
      scrolls to show a few lines at once. */
   function lacking() {
     const few = 6 * parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const lists = [...courseLists(), ...root.querySelectorAll('#stpTabs, .stp-aside, .stp-drawn')].filter((list) => list.getClientRects().length);
+    const lists = [...courseLists(), ...root.querySelectorAll('#stpTabs, .stp-aside, .stp-hours')].filter((list) => list.getClientRects().length);
     return Math.max(root.scrollHeight - root.clientHeight, ...lists.map((list) => Math.min(list.scrollHeight, few) - list.clientHeight));
   }
 
@@ -1991,7 +1991,7 @@
 
   /* The week of a timetable with the key of its marks, or the week held now under its name. */
   function weekOf(option) {
-    const host = el('div', '');
+    const host = el('div', 'stp-hours');
     const classes = option ? classesOf(option) : heldClasses();
     const was = option ? leftBehind(option) : [];
     const marks = { chg: T.legendChanged, new: T.legendNew, alt: T.legendWas };

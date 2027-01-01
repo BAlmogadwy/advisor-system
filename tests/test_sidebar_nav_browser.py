@@ -547,6 +547,40 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         expect(again.locator("#nav-lbl-timetabling")).to_have_attribute("aria-expanded", "true")
         expect(again.locator("#menu .nav-lbl[aria-expanded=false]")).to_have_count(4)
 
+    def test_a_tool_that_uses_the_whole_window_starts_with_the_rail(self) -> None:
+        """The pages of a large grid give it the room. Whoever opens the menu on one of them has it
+        open on the others, and the rest of the site starts with the whole menu as ever."""
+        workspace, exams = "/timetable-workspace/", "/exam-timetable/"
+        # Before any script of the page has run, in both languages.
+        for language in ("en", "ar"):
+            first = self._before_the_module("", path=workspace, language=language)
+            self.assertAlmostEqual(
+                first.locator("#appSidebar").bounding_box()["width"], 52, delta=2
+            )
+            first.context.close()
+
+        context = self._context()
+        width = lambda page: page.locator("#appSidebar").bounding_box()["width"]  # noqa: E731
+        page = self._open(context, path=workspace)
+        toggle = page.locator("#sbRailToggle")
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        expect(toggle).to_have_accessible_name("Expand the menu")
+        self.assertGreater(width(self._open(context)), 200)
+        toggle.click()
+        self.assertGreater(width(page), 200)
+        other = self._open(context, path=exams)
+        self.assertGreater(width(other), 200)
+        expect(other.locator("#sbRailToggle")).to_have_attribute("aria-expanded", "true")
+        other.locator("#sbRailToggle").click()
+        self.assertAlmostEqual(width(self._open(context, path=workspace)), 52, delta=2)
+        self.assertGreater(width(self._open(context)), 200)
+
+    def test_on_a_phone_a_tool_has_the_whole_menu_in_its_drawer(self) -> None:
+        page = self._open(self._context(width=390), path="/timetable-workspace/")
+        page.locator(".sidebar-toggle").click()
+        expect(page.locator("#appSidebar .logo-words")).to_be_visible()
+        self.assertGreater(page.locator("#appSidebar").bounding_box()["width"], 200)
+
     def test_the_rail_has_one_icon_for_each_group_and_its_pages_open_beside_it(self) -> None:
         """Forty pages have no forty icons anybody knows. The rail shows the groups; the pages of
         one open beside its icon, by name, under the pointer and for the keyboard."""
@@ -670,13 +704,15 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
             self.assertAlmostEqual(box["x"] + box["width"] / 2, centre, delta=2, msg=name)
 
     # ── Applied before the first paint ───────────────────────────────────
-    def _before_the_module(self, stored: str, width: int = 1440):
+    def _before_the_module(
+        self, stored: str, width: int = 1440, *, path: str = "/planner/", language: str = "en"
+    ):
         """Pause the script request and inspect the sidebar drawn by the head and CSS."""
-        context = self._context(width=width)
+        context = self._context(language=language, width=width)
         context.add_init_script(f"try {{ {stored} }} catch (e) {{}}")
         context.route("**/sidebar-nav.js*", lambda route: None)
         page = context.new_page()
-        page.goto(f"{self.live_server_url}/planner/", wait_until="commit")
+        page.goto(f"{self.live_server_url}{path}", wait_until="commit")
         page.locator("#sbRailToggle").wait_for(state="attached")
         return page
 
@@ -853,6 +889,8 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
 
     def test_nested_staff_routes_highlight_the_closest_navigation_link(self) -> None:
         context = self._context()
+        # These are tools, which start with the rail: here somebody has opened the menu.
+        context.add_init_script("localStorage.setItem('sidebar-tool-open', '1')")
         for route, href in (
             ("/exam-timetable/rosters/", "/exam-timetable/"),
             ("/timetable-workspace/graph/", "/timetable-workspace/graph/"),
