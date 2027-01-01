@@ -10,6 +10,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from core.dashboard_today import first_page_of
 from core.models import ProgrammeRequirement
 from core.services import caretaker_marks, real_sections, registration_day
 from core.services.academic_settings import load_defaults
@@ -32,6 +33,7 @@ from core.services.rbac import (
 )
 from core.services.recommender import recommend_next_courses
 from core.services.student_plan import current_courses_will_be_done
+from core.services.timetable_request_copy import day_html
 from core.services.timetable_request_demand_page import first_page
 from core.services.timetable_request_staff import staff_of
 from core.sidebar_context import get_sidebar_context
@@ -107,9 +109,11 @@ def _what_students_ask(
         staff = staff_of(request.user)
         language = "ar" if is_arabic(request) else "en"
         asks = first_page(staff, language, timezone.now()) if staff else None
-        if asks and sidebar["can_set_registration_day"]:
+        if asks:
+            day = registration_day.of_planned_term()
+            asks["last_day"] = day_html(day, language) if day else ""
             # Whoever can write the day is told that there is none.
-            asks["last_day_missing"] = registration_day.of_planned_term() is None
+            asks["last_day_missing"] = day is None and sidebar["can_set_registration_day"]
         return asks
     except Exception:  # noqa: BLE001 - a number must never break the page
         logger.exception("timetable requests: the numbers of the first page failed")
@@ -169,9 +173,19 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         role_scope_hint = f"Advisor scope: {advisor_scope or 'none assigned'}"
 
     sidebar = get_sidebar_context(request)
+    asks = _what_students_ask(request, sidebar)
+    command_center = build_dashboard_command_center(scope, username=request.user.get_username())
     context: dict[str, object] = {
         **sidebar,
-        "asks": _what_students_ask(request, sidebar),
+        "asks": asks,
+        "today": first_page_of(
+            request.user,
+            sidebar,
+            command_center,
+            asks,
+            "ar" if is_arabic(request) else "en",
+            timezone.now(),
+        ),
         "student_id": student_id_raw,
         "year": year_raw,
         "semester": semester_raw,
@@ -189,9 +203,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         "scope_departments": department_scope,
         "scope_advisor_id": advisor_scope,
         "debug_mode": bool(settings.DEBUG),
-        "command_center": build_dashboard_command_center(
-            scope, username=request.user.get_username()
-        ),
+        "command_center": command_center,
     }
 
     if student_id_raw:

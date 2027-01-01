@@ -1,0 +1,162 @@
+/* list-page.js: what the pages that are a list have in common.
+
+   1. THE FILTERS. A tick of the search form (`form.page-find`, also one that stands elsewhere and
+      names the form) narrows the list at once, and an emptied search widens it again. The fields of
+      a `details.fb-more` wait for their button. The key "/" goes to the search.
+
+   2. ONE OF THE LIST, BESIDE IT. The list says `data-beside="KEY"` and each row `data-ref`; the
+      panel is partials/beside.html with the same key. On a computer a pressed row opens there: the
+      panel is filled from the row's own page (the first link of the row leads to it), which the
+      server is asked for with `?beside=1`, with the element that says `data-beside-part`. What is
+      said of one is so said once, by the server. Without room for the panel, or without this
+      script, a row leads to its page, and the name in a row always does.
+      The list opens the one that was open when the reader left (`?open=` in the address), or its
+      first row, which the server is told (`?beside=first`: nobody has pressed it yet); a reader who
+      closed the panel finds it closed the next time.
+      A page that does more with a part listens for `beside:open` on the panel. */
+'use strict';
+
+(() => {
+  // ── the filters ──
+  const form = document.querySelector('form.page-find');
+  const field = form?.querySelector('input[type="search"]');
+  if (form) {
+    const own = [...form.elements].filter((one) => !one.closest('.fb-more'));
+    own.filter((one) => one.type === 'checkbox').forEach((tick) => {
+      tick.addEventListener('change', () => form.requestSubmit());
+    });
+    field?.addEventListener('search', () => { if (!field.value && field.defaultValue) form.requestSubmit(); });
+    // Back at this page, the browser may still have the tick that led away from it.
+    window.addEventListener('pageshow', (event) => { if (event.persisted) form.reset(); });
+  }
+  if (field) {
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+      if (event.target.closest('input, textarea, select, [contenteditable], dialog')) return;
+      event.preventDefault();
+      field.focus();
+      field.select();
+    });
+  }
+  // The rest of the filters: a press outside puts them away, and so does Escape.
+  for (const more of document.querySelectorAll('details.fb-more')) {
+    document.addEventListener('pointerdown', (event) => { if (more.open && !more.contains(event.target)) more.open = false; });
+    more.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !more.open) return;
+      event.preventDefault();
+      more.open = false;
+      more.querySelector('summary').focus();
+    });
+  }
+
+  // ── one of the list, beside it ──
+  const room = window.matchMedia('(min-width: 1025px)');
+
+  function beside(list, panel) {
+    const KEY = `list-beside:${list.dataset.beside}`;
+    const inside = panel.querySelector('.beside-in');
+    const rows = [...list.querySelectorAll('[data-ref]')];
+    const kept = new Map(); // row -> { part, pressed }
+    let turn = 0;
+
+    const linkOf = (row) => row.querySelector('a[href]');
+    const remember = (closed) => {
+      try {
+        if (closed) localStorage.setItem(KEY, 'closed'); else localStorage.removeItem(KEY);
+      } catch (_error) { /* Nothing is kept in this browser. */ }
+    };
+    const wasClosed = () => {
+      try { return localStorage.getItem(KEY) === 'closed'; } catch (_error) { return false; }
+    };
+    /* Something typed or chosen in it and not sent yet. */
+    const begun = (part) => [...part.querySelectorAll('textarea, input:not([type="hidden"]), select')].some((one) => (
+      one.matches('select') ? [...one.options].some((each) => each.selected !== each.defaultSelected)
+        : one.value !== one.defaultValue || one.checked !== one.defaultChecked));
+
+    function mark(row) {
+      for (const other of rows) other.classList.toggle('selected', other === row);
+      const url = new URL(window.location.href);
+      if (row) url.searchParams.set('open', row.dataset.ref); else url.searchParams.delete('open');
+      window.history.replaceState(window.history.state, '', url);
+    }
+
+    async function read(row, how) {
+      const url = new URL(linkOf(row).href);
+      url.searchParams.set('beside', how);
+      const response = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
+      if (!response.ok || response.redirected) return null;
+      const part = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector('[data-beside-part]');
+      // Read without scripts, the words for a page without scripts are real ones.
+      part?.querySelectorAll('noscript').forEach((node) => node.remove());
+      return part;
+    }
+
+    /* `pressed`: by the reader; or else the list shows it by itself. */
+    async function open(row, pressed) {
+      turn += 1;
+      const mine = turn;
+      mark(row);
+      panel.hidden = false;
+      const had = kept.get(row);
+      let part = had?.part;
+      if (!had || (pressed && !had.pressed)) {
+        panel.setAttribute('aria-busy', 'true');
+        let fresh = null;
+        try { fresh = await read(row, pressed ? '1' : 'first'); } catch (_error) { /* No answer. */ }
+        if (mine !== turn) return;
+        panel.removeAttribute('aria-busy');
+        if (!fresh && !part) {
+          // Signed out, or no longer theirs: its own page says which.
+          if (pressed) window.location.assign(linkOf(row).href); else close(false);
+          return;
+        }
+        if (fresh && !(part && begun(part))) part = document.importNode(fresh, true);
+        kept.set(row, { part, pressed });
+      }
+      inside.replaceChildren(part);
+      panel.scrollTop = 0;
+      if (window.PlanWeek) window.PlanWeek.draw(part);
+      panel.dispatchEvent(new CustomEvent('beside:open', { detail: { row, part, pressed } }));
+    }
+
+    function close(byHand) {
+      const row = rows.find((one) => one.classList.contains('selected'));
+      turn += 1;
+      panel.hidden = true;
+      panel.removeAttribute('aria-busy');
+      inside.replaceChildren();
+      mark(null);
+      if (!byHand) return;
+      remember(true);
+      if (row) linkOf(row).focus();
+    }
+
+    function begin() {
+      if (!room.matches || !panel.hidden) return;
+      const asked = new URL(window.location.href).searchParams.get('open');
+      const row = rows.find((one) => one.dataset.ref === asked) || (wasClosed() ? null : rows[0]);
+      if (!row) return;
+      open(row, false);
+      if (row !== rows[0]) row.scrollIntoView({ block: 'nearest' });
+    }
+
+    for (const row of rows) {
+      row.addEventListener('click', (event) => {
+        if (!room.matches || event.target.closest('a, button, input, label, select') || String(window.getSelection())) return;
+        remember(false);
+        open(row, true);
+      });
+    }
+    panel.querySelector('.beside-close').addEventListener('click', () => close(true));
+    panel.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) close(true);
+    });
+    room.addEventListener('change', begin);
+    begin();
+  }
+
+  for (const panel of document.querySelectorAll('[data-beside-of]')) {
+    const list = document.querySelector(`[data-beside="${panel.dataset.besideOf}"]`);
+    if (list) beside(list, panel);
+  }
+})();

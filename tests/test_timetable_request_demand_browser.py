@@ -182,7 +182,8 @@ class ThePagesOfTheSumsTests(_College):
 
     def test_the_main_numbers_on_the_first_page_fit_and_can_be_read(self):
         """The rest of that page has tests of its own, so it is taken off before the measuring."""
-        alone = "document.querySelectorAll('#overview > :not(#dccAsks)').forEach((x) => x.remove())"
+        others = "#overview > .db-figs, #overview .work-side, #overview .work-main > .table-wrap"
+        alone = f"document.querySelectorAll('{others}').forEach((x) => x.remove())"
         wrong: list[str] = []
         for who in ("head", "vice", "admin"):
             for language, theme in (("en", "light"), ("ar", "dark")):
@@ -195,7 +196,7 @@ class ThePagesOfTheSumsTests(_College):
                 self.assertGreater(seen["checked"], 14, where)
                 wrong += [f"{where}: {one}" for one in seen["weak"]]
                 # Nothing of a digit reaches below its line, only the box of its large font.
-                digits = re.compile(r'text on text: bdi "[\d–]+" / span\.dcc-kpi-note ')
+                digits = re.compile(r'text on text: bdi "[\d–]+" / span\.db-fig-n ')
                 found = self._misfits(page, where, "#dccAsks")
                 wrong += [one for one in found if not digits.search(one)]
         self.assertEqual(self.trouble, [])
@@ -203,7 +204,7 @@ class ThePagesOfTheSumsTests(_College):
 
     def test_the_five_numbers_stand_in_one_row_and_on_a_phone_the_last_has_its_own(self):
         boxes = "(all) => all.map((x) => x.getBoundingClientRect())"
-        for path, each in ((SUMS, "#rqdFigures > div"), ("/", "#dccAsks .dcc-kpi")):
+        for path, each in ((SUMS, "#rqdFigures > div"), ("/", "#dccAsks .db-fig")):
             for viewport, rows in ((DESK, [5]), (PHONE, [2, 2, 1])):
                 page = self._page(self.people["head"], viewport=viewport)
                 self._go(page, path)
@@ -239,7 +240,7 @@ class ThePagesOfTheSumsTests(_College):
             answers = {}
             for key in ("long", "final"):
                 box = page.locator(f"#dccAsks [data-key='{key}']")
-                parts = [box.locator(".dcc-kpi-label"), box.locator("strong")]
+                parts = [box.locator(".db-fig-k"), box.locator("strong")]
                 page.mouse.move(0, 0)
                 before = [part.evaluate(looks) for part in parts]
                 box.hover()

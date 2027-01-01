@@ -745,24 +745,34 @@ class AdvisorBidiTests(StaticLiveServerTestCase):
             "rtl",
         ), "the reference did not go through the writer every other node uses"
 
-    def test_an_arabic_conversation_title_is_truncated_from_its_end(self):
-        """`text-overflow: ellipsis` cuts at the END of the line, which in an LTR
-        button holding an Arabic title is the title's BEGINNING. The sidebar was a
-        list of endings."""
+    def test_an_arabic_conversation_title_is_whole_and_in_its_own_direction(self):
+        """The list once cut a long title at the END of its line, which in an LTR button holding
+        an Arabic title is the title's BEGINNING: it was a list of endings. Now a title has all
+        its lines, and they start where its words start."""
         conversation = self._seed(TIMETABLE_ANSWER)
+        with live_server_paused(self.server_thread):
+            AdvisorConversation.objects.filter(pk=conversation.pk).update(
+                title="كم ساعة أستطيع تسجيلها في الفصل القادم إن كان معدلي أقل من اثنين؟"
+            )
         page = self._page()
         self._open(page, conversation)
-        # Conversation history is now an intentionally closed drawer so the chat
-        # owns the viewport. Open it before inspecting a title's visual direction.
-        page.click("#saHistoryToggle")
-        page.wait_for_function(
-            "document.querySelector('#saHistoryToggle')?.getAttribute('aria-expanded') === 'true'"
-        )
         page.wait_for_selector(".sa-conv")
 
-        assert page.eval_on_selector(".sa-conv", "n => getComputedStyle(n).direction") == "rtl", (
-            "an Arabic title kept the page's direction"
+        shown = page.eval_on_selector(
+            ".sa-conv",
+            """node => {
+              const title = node.querySelector('.sa-conv-title');
+              const range = document.createRange(); range.selectNodeContents(title);
+              const lines = Array.from(range.getClientRects());
+              const box = node.getBoundingClientRect();
+              return { direction: getComputedStyle(node).direction, lines: lines.length,
+                       inside: lines.every(l => l.left >= box.left && l.right <= box.right && l.bottom <= box.bottom),
+                       from: Math.round(box.right - lines[0].right) };
+            }""",
         )
+        assert shown["direction"] == "rtl", "an Arabic title kept the page's direction"
+        assert shown["lines"] >= 2 and shown["inside"], shown
+        assert shown["from"] <= 12, f"the first line does not start at the right: {shown}"
 
     def test_the_composer_follows_the_language_being_typed(self):
         """The interface language is not the language the student types in."""

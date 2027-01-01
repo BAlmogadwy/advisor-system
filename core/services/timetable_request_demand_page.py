@@ -1017,12 +1017,22 @@ def first_page(staff: service.Staff, language: str, now: datetime) -> Row | None
         # Of nobody, and of what is not known, there is nothing to open.
         one["url"] = opens[one["key"]] if one["value"] not in (0, "–") else ""
     return {
+        "own": reach.own,
         "place": place(reach, reach.own, language),
         "term": copy.term_text(*demand.term, language),
         "url": sums_address(),
         "t": copy.strings(language),
         "nothing": part.nothing,
+        "sums": part.sums,
         "figures": figures,
+        "courses": _course_rows(part.taught, MOST_COURSES, language, _pane_of),
+        "courses_more": _more(
+            "course",
+            len(part.taught),
+            MOST_COURSES,
+            language,
+            sums_address() + f"#{COURSES_ANCHOR}",
+        ),
         "say": _most_short(part.taught, language)
         or _most_wanted(part.taught, language, final=not reach.own),
         "needed": _most_needed(part.taught, language),
@@ -1031,6 +1041,11 @@ def first_page(staff: service.Staff, language: str, now: datetime) -> Row | None
         "seats_missing": bool(part.taught) and not demand.seats_known(sides),
         "elsewhere": _open_elsewhere(demand, reach, reach.own, language),
     }
+
+
+def _pane_of(course: Course) -> str:
+    """The sections of a course and who asks for them, on the page of its department."""
+    return sums_address(department=course.department, course=course.key) + f"#{COURSE_ANCHOR}"
 
 
 def _most_short(courses: Sequence[Course], language: str) -> SafeString | str:
@@ -1066,8 +1081,7 @@ def _most_needed(courses: Sequence[Course], language: str) -> SafeString | str:
 def _opened(course: Course, sides: Iterable[str], language: str) -> SafeString:
     """The course, with the way to it on the page of its department. A new section is for one side
     of the college, so that side is named where the whole need is on it."""
-    address = sums_address(department=course.department, course=course.key) + f"#{COURSE_ANCHOR}"
-    name: SafeString = format_html('<a href="{}">{}</a>', address, copy.bdi(course.code))
+    name: SafeString = format_html('<a href="{}">{}</a>', _pane_of(course), copy.bdi(course.code))
     side, *others = set(sides)
     if side not in SIDES or others:
         return name

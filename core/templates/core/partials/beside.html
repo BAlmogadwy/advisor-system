@@ -1,0 +1,8 @@
+{% load icons %}{% comment %}
+  The panel beside a list (list-page.js, `.beside` in global.css). Takes: key, the `data-beside` of
+  its list; id; label, what the panel holds; and close, the name of its button. It stays away until
+  a row is open in it.
+{% endcomment %}<aside class="work-side beside" id="{{ id }}" data-beside-of="{{ key }}" aria-label="{{ label }}" hidden>
+  <button type="button" class="btn-circle beside-close" aria-label="{{ close }}">{% icon "close" 16 %}</button>
+  <div class="beside-in"></div>
+</aside>
