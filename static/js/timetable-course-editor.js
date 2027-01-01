@@ -3,7 +3,7 @@
    Weekly meetings: a 3-credit course may meet as two 100-minute meetings a
    week instead of its credit hours' standard pattern (owner, 2026-11-10). A
    new course takes the choice with it when it is added. A course already in
-   the plan changes it with its own Save, never with "Add to scenario": the
+   the plan changes it with its own Save, never with "Add to timetable": the
    change is the scenario's (POST …/budget/meeting-pattern/), placed sections
    keep their times, and the answer says which of them still meet the old way.
 
@@ -134,7 +134,7 @@
     const external = list.filter(section => section.externally_owned);
     const locked = list.filter(section => section.locked && !section.externally_owned);
     if (locked.length) lines.push(t(`Locked (unlock before removing): ${named(locked)}.`, `مقفلة (ألغِ قفلها قبل الحذف): ${named(locked)}.`));
-    if (external.length) lines.push(t(`Owned by another scenario (change there): ${named(external)}.`, `يملكها سيناريو آخر (عدّلها هناك): ${named(external)}.`));
+    if (external.length) lines.push(t(`Owned by another timetable (change there): ${named(external)}.`, `يملكها جدول آخر (عدّلها هناك): ${named(external)}.`));
     return lines;
   }
   // The chip next to a course: only when it differs from its programmes'
@@ -338,9 +338,9 @@
     const form = document.createElement('form');
     const title = node('h2', 'ux-dialog-title', t('Add course / section', 'إضافة مقرر / شعبة'));
     dialog.setAttribute('aria-label', title.textContent);
-    const note = node('p', 'ux-dialog-sub', !scenarioId ? t('Select a scenario first.', 'اختر سيناريو أولاً.')
+    const note = node('p', 'ux-dialog-sub', !scenarioId ? t('Select a timetable first.', 'اختر جدولاً أولاً.')
       : viewOnly ? viewOnly
-      : published ? t('Copy this published scenario into a draft to add courses or sections.', 'انسخ السيناريو المنشور إلى مسودة لإضافة مقررات أو شعب.')
+      : published ? t('Copy this published timetable into a draft to add courses or sections.', 'انسخ الجدول المنشور إلى مسودة لإضافة مقررات أو شعب.')
         : t('Add to the required sections list, then choose a board and time to place each section.', 'أضف إلى قائمة الشعب المطلوبة، ثم اختر اللوحة والوقت لوضع كل شعبة.'));
     const heading = document.createElement('div');
     heading.append(title, note);
@@ -519,7 +519,7 @@
         if (!result?.ok) {
           const why = refusalWords(error, arabic);
           complain((why && t(`Not saved: ${why}`, `لم يُحفظ: ${why}`)) || refusal
-            || t('Could not save the weekly meetings. Check the scenario status, then retry.', 'تعذر حفظ اللقاءات الأسبوعية. تحقق من حالة السيناريو ثم أعد المحاولة.'));
+            || t('Could not save the weekly meetings. Check the timetable status, then retry.', 'تعذر حفظ اللقاءات الأسبوعية. تحقق من حالة الجدول ثم أعد المحاولة.'));
           if (programmeDefaultRefused(error) && typeof reread === 'function') {
             const fresh = await reread();
             if (Array.isArray(fresh) && dialog.isConnected) {
@@ -567,7 +567,7 @@
     };
 
     const cancel = press(t('Close', 'إغلاق')); cancel.onclick = () => dialog.close();
-    const save = press(t('Add to scenario', 'إضافة إلى السيناريو'), 'btn-primary', 'submit');
+    const save = press(t('Add to timetable', 'إضافة إلى الجدول'), 'btn-primary', 'submit');
     save.disabled = !scenarioId || published;
     const foot = node('div', 'ux-dialog-foot');
     foot.append(cancel, save);
@@ -604,7 +604,7 @@
         const result = await request(`/ops/tw/scenarios/${scenarioId}/budget/`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
         }, message => { refusal = typeof message === 'string' ? message : ''; });
-        if (!result?.ok) { complain(refusal || t('Could not add. Check the values and scenario status, then retry.', 'تعذرت الإضافة. تحقق من القيم وحالة السيناريو ثم أعد المحاولة.')); return; }
+        if (!result?.ok) { complain(refusal || t('Could not add. Check the values and timetable status, then retry.', 'تعذرت الإضافة. تحقق من القيم وحالة الجدول ثم أعد المحاولة.')); return; }
         const message = addedWords(result.meeting_pattern_applied, body.course_key);
         await onSaved(result.budget, message ? { action: 'add', course_key: body.course_key, message } : undefined); dialog.close();
       } catch (error) { complain(error.message); }

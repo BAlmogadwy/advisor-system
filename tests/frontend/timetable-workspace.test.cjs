@@ -2126,6 +2126,8 @@ test('PK5 the grid rule and the renderer agree with the shared cases: a meeting 
     ['SUN|09:00', 'SUN|09:00', 'SUN|09:05', null, null, null, null]);
 });
 
+/* The gap between two facts holds the dot a screen reader gets. */
+const withDots = html => html.replaceAll('<span class="tw-gap"> ·</span>', ' ·');
 test('PK7 the strip in Arabic: the time left to right, Friday and Saturday named, any other day isolated; the words', async t => {
   for (const arabic of [false, true]) {
     const h = await viewHarness(t, { arabic, placements: [
@@ -2151,7 +2153,7 @@ test('PK7 the strip in Arabic: the time left to right, Friday and Saturday named
     h.w.renderRightPanel('issues');
     const details = [...h.d.querySelectorAll('#twRightBody .tw-issue-row')]
       .filter(r => r.querySelector('.tw-issue-kind').textContent === (arabic ? 'خارج أوقات الجدول' : 'Outside the grid’s times'))
-      .map(r => r.querySelector('.tw-issue-detail').innerHTML);
+      .map(r => withDots(r.querySelector('.tw-issue-detail').innerHTML));
     assert.deepEqual(details, arabic ? [
       '<bdi>الاثنين <bdi dir="ltr">18:30–19:45</bdi> · أسفل جدوله</bdi>',
       '<bdi>السبت <bdi dir="ltr">09:00–10:15</bdi> · أسفل جدوله</bdi>',
@@ -2196,7 +2198,7 @@ test('PK7b Selection’s meetings list names each day as the grid does; an empty
     assert.equal(h.d.querySelector('#twRightBody .tw-sel-fields dd').innerHTML, '—');
     assert.ok(h.w.moveSubHtml(h.w.TW.placements.find(row => row.id === 11)).startsWith('— <bdi dir="ltr">18:30–19:45</bdi>.'), 'Move');
     h.w.renderRightPanel('issues');
-    assert.equal([...h.d.querySelectorAll('#twRightBody .tw-issue-row')].find(r => r.dataset.ids === '["11"]').querySelector('.tw-issue-detail').innerHTML,
+    assert.equal(withDots([...h.d.querySelectorAll('#twRightBody .tw-issue-row')].find(r => r.dataset.ids === '["11"]').querySelector('.tw-issue-detail').innerHTML),
       `<bdi>— <bdi dir="ltr">18:30–19:45</bdi> · ${arabic ? 'أسفل جدوله' : 'under its table'}</bdi>`);
     assert.deepEqual(h.errors, []);
   }
@@ -2353,7 +2355,7 @@ test('a section the lens does not hold is unknown; one it holds with nobody seat
   assert.match(seated().textContent, /^—/);
   assert.doesNotMatch(seated().textContent, /No student/);
   card(h, 11).click();
-  assert.match(seated().textContent, /No student of this scenario sits here/);
+  assert.match(seated().textContent, /No student of this timetable sits here/);
 });
 
 test('after an edit the mix and its trade-off say how old they are; Refresh reads the lens once and says so', async t => {
@@ -3480,7 +3482,7 @@ test('W10 Enter on an English row the page cannot act on says why; after the cho
   h.w.TW.scenario = { ...h.w.TW.scenario, status: 'published' };
   row().focus();
   keyOn(h, 'Enter');
-  assert.equal(h.d.getElementById('twBoardStatus').textContent, 'This scenario is published and read-only.');
+  assert.equal(h.d.getElementById('twBoardStatus').textContent, 'This timetable is published and read-only.');
 });
 
 test('W11 Enter on an English row of the unplaced list opens its pattern; the keyboard stays where the user put it', async t => {
@@ -3748,7 +3750,7 @@ test('RC3 Assign is held until another room is chosen, and off with the reason w
   assert.deepEqual([alert.textContent, alert.hidden], ['Wait for the current operation to finish.', false]);
   h.w.TW.scenario.status = 'published';
   h.w.syncWorkspaceControls();
-  assert.deepEqual([alert.hidden, roomNote(h)], [true, [true, 'This scenario is published and read-only.']]);
+  assert.deepEqual([alert.hidden, roomNote(h)], [true, [true, 'This timetable is published and read-only.']]);
   refresh.resolve({ placements: [roomRow()], slot_config: scenario.slot_config });
   refresh = null;
   await again;
@@ -3830,10 +3832,10 @@ test('RC5 after an assignment the board’s tab stop is on the card: from a card
 
 test('RC6 the gate: published, loading, a planner job, another scenario’s section, online, no room needed; a stale shared flag is said inside', async t => {
   const cases = [
-    { name: 'published', extra: { status: 'published' }, button: true, words: 'This scenario is published and read-only.' },
+    { name: 'published', extra: { status: 'published' }, button: true, words: 'This timetable is published and read-only.' },
     { name: 'loading', setup: h => { h.w.TW.loadedBoardId = 99; }, button: true, words: 'The board is still loading.' },
     { name: 'job', extra: { active_job: { job_id: 'job-1', status: 'running', scenario_id: 1 } }, button: true, words: 'A planner job is running; edits wait until it ends.' },
-    { name: 'shared', row: { shared_with_other_scenario: true }, button: true, words: "Another scenario owns this section's time and room; change it there." },
+    { name: 'shared', row: { shared_with_other_scenario: true }, button: true, words: "Another timetable owns this section's time and room; change it there." },
     { name: 'online', row: { is_online: true, needs_room: false }, button: false, words: 'This section is online; it needs no room.' },
     { name: 'no room', row: { needs_room: false }, button: false, words: 'This section needs no room.' },
   ];
@@ -3893,7 +3895,7 @@ test('RC6 the gate: published, loading, a planner job, another scenario’s sect
   answer.resolve({ httpError: 409, error: { code: 'PLACEMENT_EXTERNALLY_OWNED', message: 'Owned elsewhere' } });
   await wait(() => !h.d.getElementById('twRoomAlert').hidden);
   await settle();
-  assert.equal(h.d.getElementById('twRoomAlert').textContent, "Another scenario owns this section's time and room; change it there.");
+  assert.equal(h.d.getElementById('twRoomAlert').textContent, "Another timetable owns this section's time and room; change it there.");
   assert.equal(roomDialogEl(h).hasAttribute('open'), true);
   assert.equal(h.d.getElementById('twRoomAssign').disabled, true, 'held: asking again would change nothing');
   assert.deepEqual([...h.d.querySelectorAll('#twRoomChoices fieldset')].map(f => f.hasAttribute('aria-busy')), [false, false, false]);
@@ -3912,7 +3914,7 @@ test('RC6 the gate: published, loading, a planner job, another scenario’s sect
   assert.equal(roomDialogEl(h).hasAttribute('open'), false);
   answer.resolve({ httpError: 409, error: { code: 'PLACEMENT_EXTERNALLY_OWNED', message: 'Owned elsewhere' } });
   await wait(() => h.notices.length > toasts);
-  assert.deepEqual(h.notices.slice(toasts), [{ type: 'warning', text: "Another scenario owns this section's time and room; change it there." }]);
+  assert.deepEqual(h.notices.slice(toasts), [{ type: 'warning', text: "Another timetable owns this section's time and room; change it there." }]);
   assert.equal(h.w.TW.undoStack.length, 0);
 });
 
@@ -4215,7 +4217,7 @@ test('RC12 a save the user left (Escape, then R again) ends inside the dialog op
   const line = r.d.getElementById('twRoomAlert');
   await wait(() => !line.hidden);
   await settle();
-  assert.deepEqual([line.textContent, line.dataset.tone], ["Another scenario owns this section's time and room; change it there.", 'warning']);
+  assert.deepEqual([line.textContent, line.dataset.tone], ["Another timetable owns this section's time and room; change it there.", 'warning']);
   assert.deepEqual(r.notices.slice(before), []);
   assert.equal(r.d.getElementById('twRoomAssign').disabled, true, 'asking again would change nothing');
   assert.equal(r.w.TW.undoStack.length, 0);
@@ -4238,7 +4240,7 @@ test('RC12 a save the user left (Escape, then R again) ends inside the dialog op
   await wait(() => !m.d.getElementById('twRoomAlert').hidden);
   await settle();
   assert.equal(m.d.getElementById('twRoomTitle').textContent, 'Change room · AI11 S1');
-  assert.equal(m.d.getElementById('twRoomAlert').textContent, "\u2066CS323\u2069 \u2066S1\u2069: Another scenario owns this section's time and room; change it there.");
+  assert.equal(m.d.getElementById('twRoomAlert').textContent, "\u2066CS323\u2069 \u2066S1\u2069: Another timetable owns this section's time and room; change it there.");
   assert.equal(m.d.getElementById('twRoomAssign').disabled, false, 'another meeting: asking is still the user’s');
   // Saved instead (the reviewer's steps, in either language): said there,
   // naming its meeting, with no toast; that dialog reads its rooms again.
@@ -4565,7 +4567,7 @@ test('RC16 reads: a failed one is not kept, a meeting gone is said so, and an an
 
 test('RC17 a refused save: published and gone hold Assign as another scenario’s section does; a busy server and any other refusal leave it to try again', async t => {
   const cases = [
-    ['SCENARIO_PUBLISHED', 'This scenario is published and read-only.', true],
+    ['SCENARIO_PUBLISHED', 'This timetable is published and read-only.', true],
     ['NOT_FOUND', 'This meeting is no longer on the board.', true],
     ['SCENARIO_BUSY', 'Wait for the current operation to finish.', false],
     ['ROOM_INVALID', 'The room was not changed.', false],
@@ -4621,7 +4623,7 @@ test('RC19 the note gives the first reason: published, a planner job, busy, then
     assert.deepEqual(roomNote(h), [true, 'A planner job is running; edits wait until it ends.'], current);
     h.w.TW.scenario.status = 'published';
     h.w.syncWorkspaceControls();
-    assert.deepEqual(roomNote(h), [true, 'This scenario is published and read-only.'], current);
+    assert.deepEqual(roomNote(h), [true, 'This timetable is published and read-only.'], current);
     refresh.resolve({ placements: [roomRow({ room: current })], slot_config: scenario.slot_config });
     refresh = null;
     await refreshing;
@@ -5218,7 +5220,7 @@ const moveByKey = (h, id = 10) => { card(h, id).focus(); return keyOn(h, 'm'); }
 const movesSettled = h => wait(() => moveRadios(h).length > 0);
 const atRest = h => h.d.querySelector('.tw-workspace').dataset.busy === 'false';
 const LOCKED_WORDS = "This section's time is locked. Unlock its time to move it; its room can still change.";
-const EXTERNAL_WORDS = "Another scenario owns this section's time and room; change it there.";
+const EXTERNAL_WORDS = "Another timetable owns this section's time and room; change it there.";
 const BUSY_WORDS = 'Wait for the current operation to finish.';
 
 test('M1 one read with the verdict; the times in the verdict’s order and words (never the legacy tone); the best time chosen, the keyboard on it', async t => {
@@ -5415,7 +5417,7 @@ test('M4 an English section goes to its pattern chooser, after the gate: no Move
   moveByKey(p, 30);
   assert.equal(p.w.TW.keyActions.move(p.w.TW.placements[0], { origin: 'placement:30' }), false);
   await settle();
-  const published = { type: 'warning', text: 'This scenario is published and read-only.' };
+  const published = { type: 'warning', text: 'This timetable is published and read-only.' };
   assert.deepEqual([p.notices.slice(toasts), p.seen.choose, p.d.getElementById('twBoardStatus').textContent], [[published, published], 0, '']);
   // Busy: the chooser saves as soon as a pattern is chosen, so it waits, and says why.
   const b = await englishHarness();
@@ -5540,7 +5542,7 @@ test('M8 a refused move is said in the dialog, never as a toast; what asking aga
     ['PLACEMENT_LOCKED', 400, LOCKED_WORDS, true],
     ['PLACEMENT_EXTERNALLY_OWNED', 409, EXTERNAL_WORDS, true],
     ['PLACEMENT_DUPLICATE', 409, 'Another meeting of this section is at this time.', false],
-    ['SCENARIO_PUBLISHED', 400, 'This scenario is published and read-only.', true],
+    ['SCENARIO_PUBLISHED', 400, 'This timetable is published and read-only.', true],
     ['SCENARIO_BUSY', 409, BUSY_WORDS, false],
     ['NOT_FOUND', 404, 'This meeting is no longer on the board.', true],
   ];
@@ -6116,7 +6118,7 @@ test('M15 the gate’s first condition wins for Move; the note gives the first h
     ['locked', () => { p.is_locked = false; }],
   ];
   const words = {
-    published: 'This scenario is published and read-only.', loading: 'The board is still loading.',
+    published: 'This timetable is published and read-only.', loading: 'The board is still loading.',
     job: 'A planner job is running; edits wait until it ends.', external: EXTERNAL_WORDS, locked: LOCKED_WORDS,
   };
   for (const [code, lift] of ladder) {
@@ -6146,13 +6148,13 @@ test('M15 the gate’s first condition wins for Move; the note gives the first h
   assert.deepEqual(moveNote(n), [true, 'A planner job is running; edits wait until it ends.']);
   n.w.TW.scenario.status = 'published';
   n.w.syncWorkspaceControls();
-  assert.deepEqual(moveNote(n), [true, 'This scenario is published and read-only.']);
+  assert.deepEqual(moveNote(n), [true, 'This timetable is published and read-only.']);
   // A commit asked for all the same is answered inside, and its words go
   // when that hold ends.
   const toasts = n.notices.length;
   n.d.getElementById('twMoveForm').requestSubmit();
   await settle();
-  assert.deepEqual([moveAlert(n), n.posts.length, n.notices.slice(toasts)], ['This scenario is published and read-only.', 0, []]);
+  assert.deepEqual([moveAlert(n), n.posts.length, n.notices.slice(toasts)], ['This timetable is published and read-only.', 0, []]);
   n.w.TW.scenario.status = 'draft';
   n.w.TW.plannerJob = null;
   refresh.resolve({ placements: [moveRow()], slot_config: MOVE_COLUMNS });
@@ -6232,7 +6234,7 @@ const LAST = 'SUN@13:00-14:15|TUE@13:00-14:15';
 const patternsAnswer = (candidates = PATTERNS, request = {}) => ({ ok: true, board: { id: 2, label: 'Term 7', nominal_term: 7 },
   request: { course_code: 'AI222', course_key: 'AI222::SEARCH', section_label: 'S2', required_meetings_per_section: 2, requires_full_section_pattern: true, ...request },
   status: 'ready', summary: { total: candidates.length }, candidates });
-const ROOMS_NOTE = 'Rooms are chosen afterwards (R on a card). To change one meeting later, use Move….';
+const ROOMS_NOTE = 'Rooms are chosen afterwards (R on a card). To change one meeting later, use Move.';
 const READY = { ready: true, blockers: [], warnings: [], blocker_items: [], warning_items: [] };
 // Unless a test says otherwise, a create makes one placement per meeting (ids
 // from 91), on the board from then on, and the budget counts its label.
@@ -6476,7 +6478,7 @@ test('PL4 in Arabic: every time isolated in rows and options, counts in their fo
   assert.equal(h.d.querySelector('#twPlaceBody fieldset:last-of-type > legend').textContent, 'الأنماط الأسبوعية الكاملة، الأفضل أولاً');
   assert.equal(placeStatus(h), '5 أنماط، الأفضل أولاً · نمطان بلا تعارض');
   assert.equal(h.d.getElementById('twPlaceNote').textContent,
-    'المختار: لا تعارض · تُختار القاعات بعد الوضع (R على البطاقة). ولتغيير لقاء واحد لاحقاً استخدم «نقل…».');
+    'المختار: لا تعارض · تُختار القاعات بعد الوضع (R على البطاقة). ولتغيير لقاء واحد لاحقاً استخدم «نقل».');
   h.d.getElementById('twPlaceDay').value = 'THU';
   h.d.getElementById('twPlaceDay').dispatchEvent(new h.w.Event('change', { bubbles: true }));
   assert.equal(placeStatus(h), '1 من 5 تشمل الخميس');
@@ -6505,7 +6507,7 @@ test('PL4 in Arabic: every time isolated in rows and options, counts in their fo
   const en = await placeHarness(t);
   await en.select();
   await wait(() => placeRow(en));
-  assert.deepEqual([...placeRow(en).querySelectorAll('.ux-meta')[0].children].map(part => part.textContent), ['AI', '3 cr', 'cap 35', '2 meetings a week']);
+  assert.deepEqual([...placeRow(en).querySelectorAll('.line-of')[0].children].map(part => part.textContent), ['AI', '3 cr', 'cap 35', '2 meetings a week']);
 });
 
 test('PL5 placed: the dialog closes, the keyboard is on the row now where the section was, the board’s stop on its first card, the new cards pulse, the report reads Issues', async t => {
@@ -6601,7 +6603,7 @@ test('PL6 Undo removes every meeting, last first; a refused removal keeps what i
 
 test('PL7 a refused create is said in the dialog: a duplicate takes the next free label and keeps the choice, "complete pattern" reads again, what asking again cannot change holds Commit', async t => {
   const cases = [
-    ['SCENARIO_PUBLISHED', 400, 'This scenario is published and read-only.', true, false],
+    ['SCENARIO_PUBLISHED', 400, 'This timetable is published and read-only.', true, false],
     ['SCENARIO_BUSY', 409, BUSY_WORDS, false, false],
     ['NOT_FOUND', 404, 'The board changed; nothing was placed.', true, false],
     ['VALIDATION_PLANNED_PATTERN', 400, 'Nothing was placed.', false, false],
@@ -6796,7 +6798,7 @@ test('PL10 the gate: an open dialog, no board, published, loading, a planner job
   const ladder = [
     ['open', null, () => { h.w.TW.englishPicker = false; }],
     ['no board', 'Create a board first.', () => { h.w.TW.boardId = boardId; }],
-    ['published', 'This scenario is published and read-only.', () => { h.w.TW.scenario.status = 'draft'; }],
+    ['published', 'This timetable is published and read-only.', () => { h.w.TW.scenario.status = 'draft'; }],
     ['loading', 'The board is still loading.', () => { h.w.TW.loadedBoardId = boardId; }],
     ['job', 'A planner job is running; edits wait until it ends.', () => { h.w.TW.plannerJob = null; }],
   ];
@@ -7025,7 +7027,7 @@ test('PL12 a create the user left (Escape) ends where the user is: a toast with 
   const quietly = r.notices.length;
   refused.resolve({ httpError: 400, error: { code: 'SCENARIO_PUBLISHED', message: 'Published' } });
   await wait(() => r.notices.length > quietly && atRest(r));
-  assert.deepEqual(r.notices.slice(quietly), [{ type: 'warning', text: 'This scenario is published and read-only.' }]);
+  assert.deepEqual(r.notices.slice(quietly), [{ type: 'warning', text: 'This timetable is published and read-only.' }]);
   assert.equal(r.w.TW.undoStack.length, 0);
   // The two refusals Place answers by itself while open (a pattern of another
   // length; a label placed meanwhile) say so where the user is once left,
@@ -7071,8 +7073,8 @@ test('PL12 a create the user left (Escape) ends where the user is: a toast with 
   // Place open again by then: on another section, said there, named, and its
   // own Commit not held; on the same section, held.
   for (const [label, words, held] of [
-    ['S3', '\u2066AI222\u2069 \u2066S2\u2069: This scenario is published and read-only.', false],
-    ['S2', 'This scenario is published and read-only.', true],
+    ['S3', '\u2066AI222\u2069 \u2066S2\u2069: This timetable is published and read-only.', false],
+    ['S2', 'This timetable is published and read-only.', true],
   ]) {
     const later = deferred();
     const a = await placeHarness(t, { create: (body, n) => (n === 1 ? later.promise : undefined) });
@@ -7287,13 +7289,13 @@ test('PL16 the course’s term when it is not the board’s is a note; a course 
   assert.deepEqual(placeNote(n), [true, 'A planner job is running; edits wait until it ends.']);
   n.w.TW.scenario.status = 'published';
   n.w.syncWorkspaceControls();
-  assert.deepEqual(placeNote(n), [true, 'This scenario is published and read-only.']);
+  assert.deepEqual(placeNote(n), [true, 'This timetable is published and read-only.']);
   // A commit asked for all the same is answered inside, and its words go
   // when that hold ends.
   const toasts = n.notices.length;
   n.d.getElementById('twPlaceForm').requestSubmit();
   await settle();
-  assert.deepEqual([placeAlert(n), n.posts.length, n.notices.slice(toasts)], ['This scenario is published and read-only.', 0, []]);
+  assert.deepEqual([placeAlert(n), n.posts.length, n.notices.slice(toasts)], ['This timetable is published and read-only.', 0, []]);
   n.w.TW.scenario.status = 'draft';
   n.w.TW.plannerJob = null;
   refresh.resolve({ placements: [at(10)], slot_config: MOVE_COLUMNS });
@@ -7845,13 +7847,13 @@ test('SD8 Save waits for the page: published, a planner job or a write in flight
   h.w.TW.scenario.status = 'published';
   let toasts = h.notices.length;
   assert.equal(h.w.openSlotDialog(), false);
-  assert.deepEqual([h.notices.slice(toasts), slotDialogEl(h).hasAttribute('open')], [[{ type: 'warning', text: 'This scenario is published and read-only.' }], false]);
+  assert.deepEqual([h.notices.slice(toasts), slotDialogEl(h).hasAttribute('open')], [[{ type: 'warning', text: 'This timetable is published and read-only.' }], false]);
   h.w.TW.scenario.status = 'draft';
   const id = h.w.TW.scenarioId;
   h.w.TW.scenarioId = null;
   toasts = h.notices.length;
   assert.equal(h.w.openSlotDialog(), false);
-  assert.deepEqual([h.notices.slice(toasts), slotDialogEl(h).hasAttribute('open')], [[{ type: 'warning', text: 'Select a scenario first' }], false]);
+  assert.deepEqual([h.notices.slice(toasts), slotDialogEl(h).hasAttribute('open')], [[{ type: 'warning', text: 'Select a timetable first' }], false]);
   h.w.TW.scenarioId = id;
   await slotOpen(h);
   const save = slotSaveButton(h);
@@ -7862,11 +7864,11 @@ test('SD8 Save waits for the page: published, a planner job or a write in flight
   assert.deepEqual(note(), [true, 'A planner job is running; edits wait until it ends.']);
   h.w.TW.scenario.status = 'published';
   h.w.syncWorkspaceControls();
-  assert.deepEqual(note(), [true, 'This scenario is published and read-only.'], 'the first hold');
+  assert.deepEqual(note(), [true, 'This timetable is published and read-only.'], 'the first hold');
   // Submitted anyway: the hold is said in the alert, nothing is sent, and its words go with it.
   slotSubmit(h);
   await wait(() => slotAlert(h));
-  assert.deepEqual([slotAlert(h), h.posts.length, slotOut(h)], ['This scenario is published and read-only.', 0, false]);
+  assert.deepEqual([slotAlert(h), h.posts.length, slotOut(h)], ['This timetable is published and read-only.', 0, false]);
   h.w.TW.scenario.status = 'draft';
   h.w.syncWorkspaceControls();
   assert.deepEqual([slotAlert(h), note()], ['', [true, 'A planner job is running; edits wait until it ends.']]);
@@ -7904,7 +7906,7 @@ test('SD8 Save waits for the page: published, a planner job or a write in flight
   await slotOpen(refused);
   slotSubmit(refused);
   await wait(() => slotAlert(refused) && atRest(refused));
-  assert.equal(slotAlert(refused), 'This scenario is published and read-only.');
+  assert.equal(slotAlert(refused), 'This timetable is published and read-only.');
 });
 
 test('SD9 in Arabic: the times left to right, the label in its own direction, the words and lengths in Arabic, the review’s times isolated, the toast in Arabic', async t => {
@@ -7954,7 +7956,7 @@ test('SD9 in Arabic: the times left to right, the label in its own direction, th
   // The template's words, in both arms.
   const arms = (english, arabic) => assert.ok(template.includes(`{% if LANGUAGE_CODE == 'ar' %}${arabic}{% else %}${english}{% endif %}`), english);
   arms('Edit time slots', 'تعديل الفترات الزمنية');
-  arms('The grid\'s columns, for every board of this scenario', 'أعمدة الجدول لكل لوحات هذا السيناريو');
+  arms('The grid\'s columns, for every board of this timetable', 'أعمدة الشبكة لكل لوحات هذا الجدول');
   arms('Lectures (75 min)', 'المحاضرات (75 دقيقة)');
   arms('Labs (100 min)', 'المعامل (100 دقيقة)');
   arms('Add a lecture column', 'إضافة عمود محاضرات');

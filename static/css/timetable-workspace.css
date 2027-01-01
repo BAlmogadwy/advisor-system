@@ -56,7 +56,15 @@ main[data-tw] :is(.tab-line, .work) { margin: 0; }
 .tw-list-name > a::after { content: ''; position: absolute; inset: 0; }
 html body .tw-list-name > a:focus-visible { outline: 0 !important; box-shadow: none !important; }
 .tw-list-name > a:focus-visible::after { outline: 2px solid var(--teal); outline-offset: -2px; }
-.tw-list-saved { white-space: nowrap; }
+.tw-list-programs { min-width: 132px; }
+.tw-list td.num, .tw-list-students, .tw-list-saved { white-space: nowrap; }
+/* Where the list is narrow: no column for who made it (the search finds them), and the day without its hour. */
+@container list-pane (max-width: 1000px) { .tw-list :is(.tw-list-by, .tw-list-hour) { display: none; } }
+@container list-pane (max-width: 860px) {
+  .tw-list thead th, .tw-list-saved { white-space: normal; }
+  .tw-list-name { min-width: 150px; }
+  .tw-list-saved { min-width: 100px; }
+}
 .tw-of, .tw-none { color: var(--t3); }
 .tw-short { color: var(--sev-warning); font-weight: 600; }
 .tw-not-opened { display: flex; gap: 8px; }
@@ -65,12 +73,12 @@ html body .tw-list-name > a:focus-visible { outline: 0 !important; box-shadow: n
   main[data-tw="list"] .page-header { flex-wrap: nowrap; padding-block: 4px; }
   main[data-tw="list"] .page-header-right { flex: none; margin-inline-end: -12px; }
   main[data-tw="list"] .tw-header { flex-wrap: nowrap; gap: 0; }
-  .page-find .tw-key, .ph-sign > .tw-caret { display: none; }
+  .ph-sign > .tw-caret { display: none; }
   .ph-sign > .tw-new-sign { display: block; }
   .tw-list tr.table-group-row { padding-block: 0; background: var(--surface); }
   .tw-list tr.table-group-row > th { line-height: 32px; }
-  .tw-list-term { flex: 1; }
-  .tw-list-term > select { min-height: 44px; }
+  .tw-if-list > .tab-line-end { padding-block: 8px; }
+  .tw-list-term { flex: 1; max-width: none; }
 }
 
 /* ── The boards, how the open one is grouped, and the filter ── */
@@ -91,6 +99,7 @@ html body .tw-list-name > a:focus-visible { outline: 0 !important; box-shadow: n
 }
 .tw-filter:focus-within > .tw-key,
 .tw-filter:has(input:not(:placeholder-shown)) > .tw-key { display: none; }
+@media (max-width: 768px), (pointer: coarse) { .tw-key { display: none; } }
 html body .tw-pane-toggle[aria-pressed="true"] { background: var(--sel); color: var(--text-brand); }
 @media (max-width: 767.98px) {
   .tw-header { flex-wrap: wrap; justify-content: flex-end; }
@@ -115,18 +124,17 @@ html body .tw-pane-toggle[aria-pressed="true"] { background: var(--sel); color: 
    menu choice starts a job and disables the control that opened it. */
 .tw-notice:empty { padding: 0; border: 0; background: none; }
 
-/* ── The figures, in one line ── */
+/* ── The figures, in one line ── a hairline between two groups; where a group begins
+   a line, its hairline falls outside and is cut. */
 .tw-stats {
-  container: tw-stats / inline-size;
-  display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 calc(2 * var(--page-pad) + 1px); overflow-x: clip;
   box-sizing: border-box; min-height: 38px; padding: 4px var(--page-pad);
   border-bottom: 1px solid var(--line);
   color: var(--t2); font-size: var(--text-xs); line-height: 22px;
 }
 .tw-figs, .tw-figs > dl { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; margin: 0; }
-@container tw-stats (min-width: 1180px) {
-  .tw-figs + .tw-figs::before { content: ''; flex: none; width: 1px; height: 16px; background: var(--line-strong); }
-}
+.tw-figs { position: relative; }
+.tw-figs + .tw-figs::before { content: ''; position: absolute; inset-block-start: 3px; inset-inline-start: calc(-1 * var(--page-pad) - 1px); width: 1px; height: 16px; background: var(--line-strong); }
 .tw-figs-name { margin: 0; color: var(--t2); font: inherit; white-space: nowrap; }
 .tw-figs-name > bdi { margin-inline-start: 2px; color: var(--t0); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
 .tw-fig { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
@@ -145,6 +153,7 @@ html body .tw-pane-toggle[aria-pressed="true"] { background: var(--sel); color: 
 .chip-toggle.tw-seating-toggle[aria-pressed="true"] { border-color: var(--teal-border); background: var(--sel); color: var(--text-brand); }
 .tw-seating-toggle[aria-busy="true"] { cursor: progress; }
 .tw-seating-toggle:disabled:not([aria-busy="true"]) { color: var(--off-ink); cursor: default; }
+@media (max-width: 768px), (pointer: coarse) { .chip-toggle.tw-seating-toggle { min-height: var(--control-h-sm); padding-inline: 14px; } }
 
 /* ── The panes ──────────────────────────────────────────────────────
    Left the sections to place, in the middle the board, right the inspector.
@@ -228,7 +237,7 @@ html body .tw-pane-toggle[aria-pressed="true"] { background: var(--sel); color: 
 .tw-section-head > .code { margin-inline-end: 8px; }
 .tw-section-item .code { color: var(--t0); font-size: var(--text-sm); font-weight: 600; }
 .tw-course-name { color: var(--t2); overflow-wrap: break-word; }
-.tw-section-item .meta { color: var(--t3); }
+.tw-section-item .meta { margin: 0; color: var(--t3); }
 .tw-section-item.is-complete { cursor: default; }
 /* The rings and the word share one place, so a row never changes its height. */
 .tw-section-head > :is(.tw-todo, .tw-place-hint) { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
@@ -284,6 +293,7 @@ html[data-theme="dark"] :is(.tw-workspace, #twLaneDialog) {
 .tw-lane-pick-n { color: var(--t3); font-weight: 400; font-variant-numeric: tabular-nums; }
 .tw-lane-pick .ux-tone-icon,
 .tw-lane-pick .tw-week-pick-clash { width: 12px; height: 12px; }
+@media (max-width: 768px), (pointer: coarse) { .tw-lane-pick { min-height: var(--control-h-sm); } }
 .tw-group-pick.is-group-drop { outline: 2px dashed var(--teal); outline-offset: 1px; }
 /* What an edit changed is said at the line's end. Saying it never moves the board:
    a wide window keeps a place for it, and a narrow one scrolls the board by the
@@ -595,6 +605,7 @@ html body .tw-card.is-selected:focus-visible { outline-offset: 4px !important; b
 /* A row with nothing on the board to point at is read, not pressed. */
 .tw-issue-row.tw-issue-static, .tw-issue-row.tw-issue-static:hover { background: none; cursor: default; }
 .tw-issue-kind, .tw-issue-detail { color: var(--t3); font-size: var(--text-xs); }
+.tw-gap { color: transparent; white-space: nowrap; }
 .tw-issue-subject { color: var(--t0); font-weight: 500; }
 
 /* Selection: the class, what is known of it, what can be done to it. */
@@ -627,7 +638,8 @@ html[dir="rtl"] .tw-sel-title { direction: ltr; unicode-bidi: isolate; }
 .tw-sel-issues li { display: flex; align-items: flex-start; gap: 8px; padding-block: 4px; }
 .tw-sel-issues .ux-tone-icon { margin-top: 2px; }
 .tw-sel-issue-subject { color: var(--t0); font-weight: 500; }
-.tw-sel-meetings li { padding-block: 4px; color: var(--t1); }
+.tw-sel-meetings { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); gap: 0 12px; font-variant-numeric: tabular-nums; }
+.tw-sel-meetings li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; padding-block: 4px; color: var(--t1); }
 .tw-sel-meetings li + li { border-top: 1px solid var(--line-soft); }
 
 /* Capacity: three totals, then the courses, the ones short of seats first. */

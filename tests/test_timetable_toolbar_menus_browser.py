@@ -68,7 +68,7 @@ PORTRAIT = (390, 844)
 
 MENUS = (
     ("New", "twNewMenu", "twNewDropdown", "twNewGroup"),
-    ("Scenario actions", "twMoreMenu", "twMoreDropdown", "twMoreGroup"),
+    ("Timetable actions", "twMoreMenu", "twMoreDropdown", "twMoreGroup"),
     ("Optimise", "twOptimiseMenu", "twOptimiseDropdown", "twOptimiseGroup"),
     ("Export", "twExportMenu", "twExportDropdown", "twExportGroup"),
 )

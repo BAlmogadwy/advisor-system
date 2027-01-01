@@ -21,7 +21,7 @@
 
 {# ── The open timetable, where the page's name stands: its picker, its state, its term ── #}
 {% block page_chips %}
-<label class="visually-hidden" for="twScenario">{% if LANGUAGE_CODE == 'ar' %}السيناريو{% else %}Scenario{% endif %}</label>
+<label class="visually-hidden" for="twScenario">{% if LANGUAGE_CODE == 'ar' %}الجدول{% else %}Timetable{% endif %}</label>
 <select id="twScenario" class="tw-name tw-if-open">
   <option value="">{% if LANGUAGE_CODE == 'ar' %}كل الجداول{% else %}All timetables{% endif %}</option>
 </select>
@@ -58,11 +58,11 @@
     </div>
   </div>
   <div class="btn-split tw-if-open" id="twOptimiseGroup">
-    <button class="btn btn-neutral" id="twOptimise" type="button" disabled title="{% if LANGUAGE_CODE == 'ar' %}تحسين السيناريو كاملاً دون إعادة توليد{% else %}Improve the whole scenario without regenerating{% endif %}"><span id="twOptimiseLabel">{% if LANGUAGE_CODE == 'ar' %}تحسين{% else %}Optimise{% endif %}</span></button><button class="btn btn-neutral btn-split-caret" id="twOptimiseMenu" type="button" disabled aria-haspopup="menu" aria-expanded="false" aria-controls="twOptimiseDropdown" aria-label="{% if LANGUAGE_CODE == 'ar' %}خيارات التحسين{% else %}Optimise options{% endif %}">{% icon "chevron-down" 16 "tw-caret" %}</button>
+    <button class="btn btn-neutral" id="twOptimise" type="button" disabled title="{% if LANGUAGE_CODE == 'ar' %}تحسين الجدول كاملاً دون إعادة توليد{% else %}Improve the whole timetable without regenerating{% endif %}"><span id="twOptimiseLabel">{% if LANGUAGE_CODE == 'ar' %}تحسين{% else %}Optimise{% endif %}</span></button><button class="btn btn-neutral btn-split-caret" id="twOptimiseMenu" type="button" disabled aria-haspopup="menu" aria-expanded="false" aria-controls="twOptimiseDropdown" aria-label="{% if LANGUAGE_CODE == 'ar' %}خيارات التحسين{% else %}Optimise options{% endif %}">{% icon "chevron-down" 16 "tw-caret" %}</button>
     <div class="ux-menu" id="twOptimiseDropdown" role="menu" aria-labelledby="twOptimiseMenu" data-align="end" data-ux-menu-fallback="twGenStatus" style="display:none">
       <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item tw-opt-item" data-mode="current">
         <span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}تحسين الحالي{% else %}Optimise current{% endif %}</span>
-        <span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}يحسّن السيناريو كاملاً ويحتفظ بالأقفال{% else %}Improves the whole scenario and keeps every lock{% endif %}</span>
+        <span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}يحسّن الجدول كاملاً ويحتفظ بالأقفال{% else %}Improves the whole timetable and keeps every lock{% endif %}</span>
       </button>
       <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item tw-opt-item" data-mode="full" data-tone="warning">
         <span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}إعادة بناء كاملة…{% else %}Full rebuild…{% endif %}</span>
@@ -89,15 +89,15 @@
     </div>
   </div>
   <div class="ux-menu-anchor tw-if-open" id="twMoreGroup">
-    <button id="twMoreMenu" class="btn btn-neutral btn-icon" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="twMoreDropdown" aria-label="{% if LANGUAGE_CODE == 'ar' %}إجراءات السيناريو{% else %}Scenario actions{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إجراءات السيناريو{% else %}Scenario actions{% endif %}">{% icon "more" 16 %}</button>
+    <button id="twMoreMenu" class="btn btn-neutral btn-icon" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="twMoreDropdown" aria-label="{% if LANGUAGE_CODE == 'ar' %}إجراءات الجدول{% else %}Timetable actions{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إجراءات الجدول{% else %}Timetable actions{% endif %}">{% icon "more" 16 %}</button>
     <div id="twMoreDropdown" class="ux-menu" role="menu" aria-labelledby="twMoreMenu" data-align="end" data-ux-menu-fallback="twGenStatus" style="display:none">
       <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item tw-if-open" id="twCopyScenario" disabled>
-        <span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}نسخة من هذا السيناريو…{% else %}Copy of this scenario…{% endif %}</span>
+        <span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}نسخة من هذا الجدول…{% else %}Copy of this timetable…{% endif %}</span>
         <span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}مسودة مستقلة لتجربة التغييرات{% else %}An independent draft to try changes on{% endif %}</span>
       </button>
       <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item tw-if-open" id="twSlotEdit" disabled>
         <span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}تعديل الفترات الزمنية…{% else %}Edit time slots…{% endif %}</span>
-        <span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}أوقات الجدول لكل لوحات هذا السيناريو{% else %}The grid's times, for every board of this scenario{% endif %}</span>
+        <span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}أوقات الشبكة لكل لوحات هذا الجدول{% else %}The grid's times, for every board of this timetable{% endif %}</span>
       </button>
       {# Block slots: blocked cells belong to the whole scenario (every board). On, a click on an empty cell, a day name or a period header blocks it (scenario.blocked_slots: the planner never uses a blocked cell, and publish is refused while one is occupied); the banner under the board bar (#twBlockBanner) says so and has the way out. The script words the item for what it will do. #}
       <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item tw-if-open" id="twBlockMode" disabled>
@@ -131,7 +131,7 @@
 
 {# ── The list's states and its term ── #}
 {% if timetables %}
-<div class="tab-line tw-if-list" id="twListBar">
+<div class="tab-line tabs-inline tw-if-list" id="twListBar">
   <nav class="ux-tabs" aria-label="{% if LANGUAGE_CODE == 'ar' %}حالة الجداول{% else %}State of the timetables{% endif %}">
     {% for tab in timetables.tabs %}<a class="ux-tab" id="twListTab-{{ tab.key }}" href="?{{ tab.query }}"{% if tab.current %} aria-current="page"{% endif %}>{% if tab.key == "draft" %}{% if LANGUAGE_CODE == 'ar' %}مسودة{% else %}Draft{% endif %}{% elif tab.key == "published" %}{% if LANGUAGE_CODE == 'ar' %}منشور{% else %}Published{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}{% endif %}<span class="ux-tab-count">{{ tab.count }}</span></a>{% endfor %}
   </nav>
@@ -548,7 +548,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
     <div class="ux-dialog-head">
       <div>
         <h2 class="ux-dialog-title" id="twSlotTitle">{% if LANGUAGE_CODE == 'ar' %}تعديل الفترات الزمنية{% else %}Edit time slots{% endif %}</h2>
-        <p class="ux-dialog-sub" id="twSlotSub">{% if LANGUAGE_CODE == 'ar' %}أعمدة الجدول لكل لوحات هذا السيناريو{% else %}The grid's columns, for every board of this scenario{% endif %} · <bdi id="twSlotScenario"></bdi></p>
+        <p class="ux-dialog-sub" id="twSlotSub">{% if LANGUAGE_CODE == 'ar' %}أعمدة الشبكة لكل لوحات هذا الجدول{% else %}The grid's columns, for every board of this timetable{% endif %} · <bdi id="twSlotScenario"></bdi></p>
       </div>
       <button type="button" class="btn btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
     </div>

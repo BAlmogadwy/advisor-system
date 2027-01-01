@@ -252,7 +252,7 @@ test('a refusal from the server stays inside the dialog and changes nothing', as
   input(h).value = '30';
   await submit(h);
   assert.ok(isOpen(h));
-  assert.match(h.d.getElementById('twCapacityAlert').textContent, /Another scenario owns/);
+  assert.match(h.d.getElementById('twCapacityAlert').textContent, /Another timetable owns/);
   assert.equal(h.w.TW.undoStack.length, 0);
   assert.equal(row(h).querySelector('.tw-sel-cap-n').textContent, '40');
 });

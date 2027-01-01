@@ -27,6 +27,18 @@ PRESS_ROW = """(id) => {
   const cell = document.querySelector(`[data-scenario="${id}"] .tw-list-saved`).getBoundingClientRect();
   document.elementFromPoint(cell.left + 6, cell.top + 6).click();
 }"""
+#: The lines each fact of a row takes, and how far the table reaches beyond its box.
+ROOM = """() => {
+  const lines = cell => {
+    const range = document.createRange(); range.selectNodeContents(cell);
+    const tops = [...range.getClientRects()].filter(box => box.width > 1).map(box => box.top).sort((a, b) => a - b);
+    return tops.filter((top, i) => !i || top - tops[i - 1] > 8).length;
+  };
+  const most = name => Math.max(...[...document.querySelectorAll(`.tw-list tbody .tw-list-${name}`)].map(lines));
+  const box = document.querySelector('#twList .table-wrap');
+  return { programs: most('programs'), students: most('students'), saved: most('saved'), by: most('by') > 0,
+    hour: most('hour') > 0, beyond: box.scrollWidth - box.clientWidth };
+}"""
 LONG = "Computer Science and Information Systems, men and women, third draft after the council"
 
 
@@ -132,6 +144,23 @@ class TheListOfTimetablesTests(_Browsers):
                 self.assertEqual(page.evaluate(LAYOUT, "main")["problems"], [], where)
         phone = self._open(language="ar", viewport=PHONE, touch=True)
         self.assertEqual(phone.evaluate(SMALL_TARGETS, "main"), [])
+        self.assertEqual(self.trouble, [])
+
+    def test_where_the_list_is_narrow_its_facts_stay_together(self) -> None:
+        """The name takes more lines; who made it and the hour are left out."""
+        every = {"programs": 1, "students": 1, "saved": 1, "by": True, "hour": True, "beyond": 0}
+        less = {**every, "by": False, "hour": False}
+        for language in ("en", "ar"):
+            page = self._open(language=language)
+            for width, wanted in ((1440, every), (1040, less), (900, less)):
+                page.set_viewport_size({"width": width, "height": 760})
+                page.wait_for_function(SETTLED, arg=width)
+                self.assertEqual(page.evaluate(ROOM), wanted, f"{language} {width}")
+            page.set_viewport_size({"width": 790, "height": 760})
+            page.wait_for_function(SETTLED, arg=790)
+            seen = page.evaluate(ROOM)
+            self.assertLessEqual(seen.pop("saved"), 2, language)
+            self.assertEqual({**seen, "saved": 1}, less, language)
         self.assertEqual(self.trouble, [])
 
     def test_every_word_reads_in_light_and_dark(self) -> None:

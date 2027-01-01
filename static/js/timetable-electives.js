@@ -188,7 +188,7 @@
 
     function noteHtml(course) {
       const doubt = !course.fits && (course.from ? WORDS.misfitThere : WORDS.misfit);
-      return safeHtml`<span class="ux-meta el-note">${course.asks.length > 0 && safeHtml`<span>${WORDS.needs} ${codesHtml(course.asks.map(asked))}</span>`}
+      return safeHtml`<span class="line-of el-note">${course.asks.length > 0 && safeHtml`<span>${WORDS.needs} ${codesHtml(course.asks.map(asked))}</span>`}
         ${course.from && !doubt && safeHtml`<span>${WORDS.from} <bdi>${course.from}</bdi></span>`}
         ${course.also?.length > 0 && safeHtml`<span>${WORDS.also} ${codesHtml(course.also)}</span>`}
         ${doubt && safeHtml`<span class="el-doubt"><span class="ux-tone-icon" data-tone="warning" aria-hidden="true"></span> ${doubt}${course.from && safeHtml` <bdi>${course.from}</bdi>.`}</span>`}</span>`;
@@ -213,7 +213,7 @@
       const { electives, gone } = view();
       box.innerHTML = String(safeHtml`${electives.map(elective => safeHtml`<section class="el-elective" data-elective="${elective.code}" aria-labelledby="${idOf(elective)}-name">
         <div class="el-head"><h3 id="${idOf(elective)}-name"><bdi class="el-code">${elective.code}</bdi> <bdi>${courseDisplayName(elective.name)}</bdi></h3>
-          <p class="ux-meta">${elective.level && safeHtml`<span>${WORDS.level(elective.level)}</span>`}${elective.credit_hours && safeHtml`<span>${WORDS.credits(elective.credit_hours)}</span>`}</p></div>
+          <p class="line-of">${elective.level && safeHtml`<span>${WORDS.level(elective.level)}</span>`}${elective.credit_hours && safeHtml`<span>${WORDS.credits(elective.credit_hours)}</span>`}</p></div>
         <div data-part="courses">${coursesHtml(elective)}</div>
         <div class="el-actions" data-part="actions">${actionsHtml(elective)}</div>
         <div class="el-offer" id="${idOf(elective)}" data-part="offer" hidden></div></section>`)}

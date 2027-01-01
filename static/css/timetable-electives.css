@@ -1,6 +1,6 @@
 /* "Elective courses" (core/partials/timetable_electives.html), the window the timetable
    workspace and its split view share. Its frame, fields, switch and buttons are the design
-   system's (.ux-dialog, .fb-search, .ux-seg, .ux-meta, .btn). */
+   system's (.ux-dialog, .fb-search, .ux-seg, .line-of, .btn). */
 /* The window keeps its size: nothing moves under the pointer when courses are offered, or
    another programme is read. What comes under the body takes room from the body. */
 .el-dialog { width: min(720px, calc(100vw - 32px)); height: 40rem; }
@@ -15,7 +15,7 @@
 .el-elective + .el-elective { border-top: 1px solid var(--line); }
 .el-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 .el-head h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 0; color: var(--t0); font-size: var(--text-sm); font-weight: 600; line-height: 1.5; }
-.el-head .ux-meta { margin: 0; color: var(--t3); font-size: var(--text-xs); }
+.el-head .line-of { margin: 0; color: var(--t3); font-size: var(--text-xs); }
 .el-code { color: var(--t0); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .el-head .el-code { color: var(--t3); font-weight: 500; }
 .el-courses, .el-options { margin: 0; padding: 0; list-style: none; }

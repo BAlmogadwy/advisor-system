@@ -2803,22 +2803,6 @@ html body [role="gridcell"][tabindex]:focus-visible { outline-offset: -2px !impo
    has a min-height of 0, and would otherwise be shrunk away by the body. */
 .ux-pane > :not(.ux-pane-body) { flex: none; }
 
-/* ── Meta line: "AIR2 · cap 40 · Dr Ahmad". The separator is CSS, so a part
-   that is not rendered (or is [hidden]) leaves no stray dot behind. It ends
-   the part before it, never starts the next: a part is one flex item, so
-   when the line wraps the dot stays at the end of the line it closes and the
-   next line starts with words (it used to start "· 2 meetings a week",
-   stage 3 L29). ── */
-.ux-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.35em; min-width: 0; }
-.ux-meta > :not([hidden]):has(~ :not([hidden]))::after { content: '·'; margin-inline-start: 0.35em; color: var(--t4); }
-/* A part written the other way from its line (a left-to-right time or code in
-   an Arabic line, `<bdi dir="ltr">`) has its own ends swapped: its dot goes at
-   its own start, which is the line's end side. */
-.ux-meta:dir(rtl) > :dir(ltr):not([hidden]):has(~ :not([hidden]))::after,
-.ux-meta:dir(ltr) > :dir(rtl):not([hidden]):has(~ :not([hidden]))::after { content: none; }
-.ux-meta:dir(rtl) > :dir(ltr):not([hidden]):has(~ :not([hidden]))::before,
-.ux-meta:dir(ltr) > :dir(rtl):not([hidden]):has(~ :not([hidden]))::before { content: '·'; margin-inline-end: 0.35em; color: var(--t4); }
-
 /* ── Dialog: a native <dialog> form surface ──────────────────
    A title on its own line, the fields, and the answer at the end edge. */
 .ux-dialog {
@@ -2863,6 +2847,8 @@ html body .ux-dialog-head .btn.btn-icon.btn-neutral:not(:hover) { border-color: 
 @media (max-width: 768px) { html body .ux-dialog-head .btn.btn-icon { width: var(--control-h); min-width: var(--control-h); height: var(--control-h); min-height: var(--control-h); } }
 .ux-field { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .ux-field-label { padding: 0; color: var(--t2); font-size: var(--text-xs); font-weight: 500; }
+/* The name of a group stands outside its grid, so the grid's gap is not its own. */
+legend.ux-field-label { margin-block-end: 4px; }
 .ux-field-hint { margin: 0; color: var(--t3); font-size: var(--text-xs); }
 .ux-field-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 /* The name of a field and the information sign of it: no higher than the name alone. */

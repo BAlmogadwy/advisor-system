@@ -25,7 +25,7 @@ const T = {
   createBoard: IS_AR ? 'إنشاء لوحة' : 'Create Board',
   boardLabel: IS_AR ? 'اسم اللوحة' : 'Board label',
   placed: IS_AR ? 'موضوعة' : 'Placed',
-  publishConfirm: IS_AR ? 'هل تريد نشر هذا السيناريو؟' : 'Publish this scenario?',
+  publishConfirm: IS_AR ? 'هل تريد نشر هذا الجدول؟' : 'Publish this timetable?',
   published_ok: IS_AR ? 'تم النشر' : 'Published successfully',
   lockHelp: IS_AR ? 'يثبّت أيام وأوقات هذه الشعبة؛ ويمكن تغيير القاعة.' : "Keeps this section's days and times; its room can still change.",
   publish: IS_AR ? 'نشر' : 'Publish',
@@ -279,14 +279,14 @@ function activateListRow(cell) {
    whatever answers to that key when it closes. */
 const REFUSAL = {
   get published() {
-    if (TW.scenario?.teachers_kept) return IS_AR ? 'هذا السيناريو منشور: لا يتغيّر فيه إلا مدرسو الشعب.' : 'This scenario is published: only its sections’ teachers can still change.';
-    return IS_AR ? 'هذا السيناريو منشور ولا يمكن تعديله.' : 'This scenario is published and read-only.';
+    if (TW.scenario?.teachers_kept) return IS_AR ? 'هذا الجدول منشور: لا يتغيّر فيه إلا مدرسو الشعب.' : 'This timetable is published: only its sections’ teachers can still change.';
+    return IS_AR ? 'هذا الجدول منشور ولا يمكن تعديله.' : 'This timetable is published and read-only.';
   },
   get viewOnly() { return globalThis.TimetableAccess?.viewOnlyWords(TW.scenario) || ''; },
   loading: IS_AR ? 'اللوحة ما زالت قيد التحميل.' : 'The board is still loading.',
   job: IS_AR ? 'مهمة المخطِّط قيد التشغيل؛ يمكن التعديل بعد انتهائها.' : 'A planner job is running; edits wait until it ends.',
   busy: IS_AR ? 'انتظر انتهاء العملية الحالية.' : 'Wait for the current operation to finish.',
-  external: IS_AR ? 'يملك سيناريو آخر وقت هذه الشعبة وقاعتها؛ عدّلها هناك.' : "Another scenario owns this section's time and room; change it there.",
+  external: IS_AR ? 'يملك جدول آخر وقت هذه الشعبة وقاعتها؛ عدّلها هناك.' : "Another timetable owns this section's time and room; change it there.",
   locked: IS_AR ? 'وقت هذه الشعبة مقفل. افتح قفل الوقت لنقلها؛ ويمكن تغيير قاعتها.' : "This section's time is locked. Unlock its time to move it; its room can still change.",
   english: IS_AR ? 'تُنقل شعبة اللغة الإنجليزية بأنماطها الأسبوعية فقط.' : 'An English section moves only by its weekly patterns.',
   online: IS_AR ? 'هذه الشعبة عن بُعد؛ لا تحتاج إلى قاعة.' : 'This section is online; it needs no room.',
@@ -320,10 +320,10 @@ function serverRefusalWords(error) {
   const pair = [course, label].filter(Boolean).join(' ');
   const name = pair ? isolatedText(pair) : '';
   if (IS_AR) {
-    const placed = name ? `الشعبة ${name} موضوعة بالفعل في هذا السيناريو.` : 'هذه الشعبة موضوعة بالفعل في هذا السيناريو.';
+    const placed = name ? `الشعبة ${name} موضوعة بالفعل في هذا الجدول.` : 'هذه الشعبة موضوعة بالفعل في هذا الجدول.';
     return next ? `${placed} أول شعبة متاحة: ${isolatedText(next)}.` : placed;
   }
-  const placed = `${name || 'This section'} is already placed in this scenario.`;
+  const placed = `${name || 'This section'} is already placed in this timetable.`;
   return next ? `${placed} The next free section is ${isolatedText(next)}.` : placed;
 }
 
@@ -1224,11 +1224,11 @@ async function runOptimiseMode(mode) {
     const back = Number(scenario?.own_times_unlocked) || 0;
     const goesBack = back ? window.TimetableOwnTime?.WORDS.beforeRun(back) || '' : '';
     const rebuild = IS_AR
-      ? 'تُستبدل كل الشعب غير المقفلة في كل لوحات هذا السيناريو بنتيجة جديدة (7 استراتيجيات وبحث محلي). الشعب المقفلة تبقى في أوقاتها. قد يستغرق ذلك عدة دقائق.'
-      : 'Every unlocked placement on every board of this scenario is replaced by a new result (7 strategies plus local search). Locked sections keep their days and times. This can take several minutes.';
+      ? 'تُستبدل كل الشعب غير المقفلة في كل لوحات هذا الجدول بنتيجة جديدة (7 استراتيجيات وبحث محلي). الشعب المقفلة تبقى في أوقاتها. قد يستغرق ذلك عدة دقائق.'
+      : 'Every unlocked placement on every board of this timetable is replaced by a new result (7 strategies plus local search). Locked sections keep their days and times. This can take several minutes.';
     if (mode === 'full' || goesBack) {
       const ok = await dlg.confirm(mode === 'full' ? {
-        title: IS_AR ? 'إعادة بناء كاملة؟' : 'Rebuild the whole scenario?',
+        title: IS_AR ? 'إعادة بناء كاملة؟' : 'Rebuild the whole timetable?',
         body: [rebuild, goesBack].filter(Boolean).join(' '),
         kind: 'warning',
         confirmText: IS_AR ? 'إعادة البناء' : 'Rebuild',
@@ -1536,7 +1536,7 @@ async function runGenerate(engine = 'classic', request = {}) {
       }
       notify.success(IS_AR ? 'تم التوليد والبناء' : 'Generated + built');
     } else {
-      $('twGenStatus').textContent = IS_AR ? 'أُنشئ السيناريو؛ لم يبدأ البناء. استخدم إعادة البناء الكاملة.' : 'Scenario created; build did not start. Use Full rebuild.';
+      $('twGenStatus').textContent = IS_AR ? 'أُنشئ الجدول؛ لم يبدأ البناء. استخدم إعادة البناء الكاملة.' : 'Timetable created; build did not start. Use Full rebuild.';
       notify.warning($('twGenStatus').textContent);
     }
     await refreshWorkspaceQuality();
@@ -1723,8 +1723,8 @@ async function copyScenarioPrompt() {
   let copied = null;
   try {
     const name = await dlg.confirm({
-      title: IS_AR ? 'نسخ السيناريو' : 'Copy scenario',
-      body: IS_AR ? 'إنشاء مسودة مستقلة تحفظ الجدول والقاعات والأقفال والطلاب والإعدادات. يبقى السيناريو الأصلي كما هو.' : 'Create an independent draft with the timetable, rooms, locks, students and settings. The original scenario stays unchanged.',
+      title: IS_AR ? 'نسخة من هذا الجدول' : 'Copy of this timetable',
+      body: IS_AR ? 'إنشاء مسودة مستقلة تحفظ الجدول والقاعات والأقفال والطلاب والإعدادات. يبقى الجدول الأصلي كما هو.' : 'Create an independent draft with the timetable, rooms, locks, students and settings. The original timetable stays unchanged.',
       inputLabel: IS_AR ? 'اسم النسخة (اختياري)' : 'Copy name (optional)',
       defaultValue: defaultName,
       maxLength: 200,
@@ -1761,9 +1761,9 @@ async function copyScenarioPrompt() {
       if ($('twOpenAgain')) $('twOpenAgain').href = `?scenario=${copied.id}`;
       clearCopyWorkspaceBoards();
       window.dispatchEvent(new CustomEvent('tw:scenario-selected', { detail: { scenarioId: null, job: null } }));
-      notify.warning(IS_AR ? `حُفظت النسخة «${copied.name}» (رقم ${copied.id}). تعذر فتحها؛ اخترها من قائمة السيناريوهات.` : `Copy “${copied.name}” (ID ${copied.id}) was saved but could not be opened. Select it from the scenario list.`);
+      notify.warning(IS_AR ? `حُفظت النسخة «${copied.name}» (رقم ${copied.id}). تعذر فتحها؛ اخترها من قائمة الجداول.` : `Copy “${copied.name}” (ID ${copied.id}) was saved but could not be opened. Select it from the timetable list.`);
     }
-    else notify.error(serverSaid(error.message) || (IS_AR ? 'تعذر نسخ السيناريو' : 'Could not copy scenario'));
+    else notify.error(serverSaid(error.message) || (IS_AR ? 'تعذر نسخ الجدول' : 'Could not copy the timetable'));
   } finally {
     copyScenarioPromptOpen = false;
     if (token) finishWorkspaceOperation(token);
@@ -2115,7 +2115,7 @@ function renderBudgetSidebar() {
         const chip = programmeChip(c);
         div.innerHTML = safeHtml`
           <span class="tw-section-head"><span class="code">${c.course_code}</span> ${courseNamePart(c)}</span>
-          <span class="meta ux-meta">${courseCountsPart(c)}${chip ? safeHtml`<span>${chip}</span>` : ''}</span>
+          <span class="meta line-of">${courseCountsPart(c)}${chip ? safeHtml`<span>${chip}</span>` : ''}</span>
         `;
         return;
       }
@@ -2139,8 +2139,8 @@ function renderBudgetSidebar() {
         // What belongs to the course is said once, on its first section.
         div.innerHTML = safeHtml`
           <span class="tw-section-head"><span class="code">${c.course_code} <bdi>${secLabel}</bdi></span> ${i ? '' : courseNamePart(c)}<span class="tw-todo" aria-hidden="true">${Array.from({ length: Math.min(meetings, 5) }, () => safeHtml`<i></i>`)}</span><span class="tw-place-hint" aria-hidden="true">${PLACE_WORDS.hint}</span></span>
-          <span class="meta ux-meta">${facts.filter(Boolean).map(part => safeHtml`<span>${part}</span>`)}</span>
-          ${i ? '' : safeHtml`<span class="meta ux-meta">${courseCountsPart(c)}</span>`}
+          <span class="meta line-of">${facts.filter(Boolean).map(part => safeHtml`<span>${part}</span>`)}</span>
+          ${i ? '' : safeHtml`<span class="meta line-of">${courseCountsPart(c)}</span>`}
         `;
         div.addEventListener('dragstart', (e) => {
           if (!workspaceCanEdit(section)) { e.preventDefault(); return; }
@@ -2177,8 +2177,8 @@ function renderBudgetSidebar() {
 /* A row of the list: its course's colour (the board's own, kept in step by
    syncListHues), the course's name, and how many of its sections stand. */
 const LIST_WORDS = IS_AR
-  ? { noMatch: 'لا توجد شعب متاحة تطابق البحث.', toPlace: count => `للوضع: ${count}` }
-  : { noMatch: 'No available sections match the filter.', toPlace: count => `${count} to place` };
+  ? { noMatch: 'لا توجد شعب متاحة تطابق البحث.', left: count => `متبقية: ${count}` }
+  : { noMatch: 'No available sections match the filter.', left: count => `${count} left` };
 function hueRow(row, identity) {
   row.dataset.hueOf = String(identity || '');
   row.dataset.hue = courseHue(identity);
@@ -2303,7 +2303,7 @@ async function loadConflicts() {
 // the number follows its word, so none takes a wrong plural.
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const READINESS_ITEM_TEXT = {
-  no_boards: () => IS_AR ? 'السيناريو بلا لوحات.' : 'The scenario has no boards.',
+  no_boards: () => IS_AR ? 'الجدول بلا لوحات.' : 'The timetable has no boards.',
   board_no_placements: p => IS_AR ? `اللوحة «${p.board_label}» بلا شعب موضوعة.` : `Board “${p.board_label}” has no sections placed.`,
   board_critical_conflicts: p => IS_AR ? `اللوحة «${p.board_label}»، التعارضات المانعة: ${p.count}.` : `Board “${p.board_label}”: ${plural(p.count, 'blocking clash', 'blocking clashes')}.`,
   board_blocked_slot_placements: p => {
@@ -2400,8 +2400,8 @@ const READINESS_ITEM_TEXT = {
     const course = isolatedText(p.course_code || '');
     const expected = meetingLengthsText(p.expected_durations);
     return IS_AR
-      ? `${course} مضبوط على ${expected}، لكن هذا السيناريو بلا عمود مدته ١٠٠ دقيقة للمحاضرات الحضورية. استخدم «تعديل الفترات الزمنية…» لإضافة عمود.`
-      : `${course} is set to ${expected}, but this scenario has no 100-minute column for in-person classes. Use Edit time slots… to add one.`;
+      ? `${course} مضبوط على ${expected}، لكن هذا الجدول بلا عمود مدته ١٠٠ دقيقة للمحاضرات الحضورية. استخدم «تعديل الفترات الزمنية…» لإضافة عمود.`
+      : `${course} is set to ${expected}, but this timetable has no 100-minute column for in-person classes. Use Edit time slots… to add one.`;
   },
 };
 /* The examples a readiness item names, and how many it does not. */
@@ -2551,7 +2551,7 @@ function renderPublishState() {
     : viewOnlyScenario() ? REFUSAL.viewOnly
     : TW.readinessLoading ? T.checking
     : known && blockers > 0 ? (IS_AR ? 'اعرض ما يمنع النشر' : 'See what blocks publishing')
-    : (IS_AR ? 'نشر السيناريو: يصبح للقراءة فقط' : 'Publish the scenario: it becomes read-only');
+    : (IS_AR ? 'نشر الجدول: يصبح للقراءة فقط' : 'Publish the timetable: it becomes read-only');
 }
 
 function readinessListHtml(items, tone) {
@@ -2569,8 +2569,8 @@ async function showPublishBlockers(readiness) {
   const blockers = readinessBlockers(readiness);
   const warnings = readinessWarnings(readiness);
   const body = `<p class="tw-readiness-lead">${IS_AR
-    ? 'لا يمكن نشر هذا السيناريو حتى تُحل هذه المشاكل:'
-    : 'This scenario cannot be published until these are resolved:'}</p>
+    ? 'لا يمكن نشر هذا الجدول حتى تُحل هذه المشاكل:'
+    : 'This timetable cannot be published until these are resolved:'}</p>
     ${readinessListHtml(blockers, 'critical')}
     ${warnings.length ? `<p class="tw-readiness-lead">${IS_AR ? 'تحذيرات لا تمنع النشر:' : 'Warnings that do not block publishing:'}</p>${readinessListHtml(warnings, 'warning')}` : ''}`;
   const shown = dlg.confirm({
@@ -2607,8 +2607,8 @@ async function publishScenario() {
   // With one teacher per section it keeps its teachers, and each can still change.
   const keeps = TW.placements.some(p => 'teacher' in p);
   const after = IS_AR
-    ? (keeps ? 'بعد النشر لا يتغيّر في هذا السيناريو إلا مدرسو الشعب.' : 'بعد النشر يصبح هذا السيناريو للقراءة فقط.')
-    : (keeps ? 'Once published, only the teachers of this scenario’s sections can still change.' : 'Once published, this scenario becomes read-only.');
+    ? (keeps ? 'بعد النشر لا يتغيّر في هذا الجدول إلا مدرسو الشعب.' : 'بعد النشر يصبح هذا الجدول للقراءة فقط.')
+    : (keeps ? 'Once published, only the teachers of this timetable’s sections can still change.' : 'Once published, this timetable becomes read-only.');
   const body = `<p class="tw-readiness-lead">${esc(after)}</p>
     ${warnings.length ? `<p class="tw-readiness-lead">${IS_AR ? 'تحذيرات لا تمنع النشر:' : 'Warnings that do not block publishing:'}</p>${readinessListHtml(warnings, 'warning')}` : ''}`;
   const confirmed = dlg.confirm({ title: T.publishConfirm, body, kind: 'warning', confirmText: T.publish });
@@ -2643,7 +2643,7 @@ async function publishScenario() {
 }
 
 function exportScenario(mode) {
-  if (!TW.scenarioId) { notify.error(IS_AR ? 'اختر سيناريو' : 'No scenario selected'); return; }
+  if (!TW.scenarioId) { notify.error(IS_AR ? 'اختر جدولاً' : 'No timetable selected'); return; }
   const params = new URLSearchParams();
   const search = activeWorkspaceSearch();
   if (mode === 'per-plan' && search) params.set('search', search);
@@ -2736,7 +2736,7 @@ function renderBoardTabs() {
     btn.setAttribute('aria-label', `${boardName(b.label)}: ${parts.join(IS_AR ? '، ' : ', ')}`);
     btn.innerHTML = `<bdi>${esc(boardName(b.label))}</bdi>`
       + (critical ? `<span class="ux-tab-count tw-board-stop" data-tone="critical"><span class="ux-tone-icon" data-tone="critical" aria-hidden="true"></span>${critical}</span>` : '')
-      + (left ? `<span class="ux-tab-count">${IS_AR ? `${left} متبقية` : `${left} left`}</span>` : '');
+      + (left ? String(safeHtml`<span class="ux-tab-count">${LIST_WORDS.left(left)}</span>`) : '');
     btn.addEventListener('click', () => selectBoard(b.id));
     wrap.appendChild(btn);
   });
@@ -3972,7 +3972,7 @@ function drawStudentGroups(gridEl, slots, labSlots, student) {
 /* Selection's line: the groups that use the section, on any board. */
 function studentGroupsFieldHtml(p) {
   const names = (window.TimetableGroupWeek.sharers(TW.studentGroups.held).get(p.term_section_id) || []).map(group => group.name);
-  return safeHtml`<dl class="tw-sel-fields tw-sel-lane"><div class="tw-sel-field"><dt>${GROUP_WORDS.title}</dt><dd>${names.length ? names.map((name, i) => safeHtml`${i ? ' · ' : ''}<bdi class="tw-sel-groups">${name}</bdi>`) : GROUP_WORDS.inNone}</dd></div></dl>`;
+  return safeHtml`<dl class="tw-sel-fields tw-sel-lane"><div class="tw-sel-field"><dt>${GROUP_WORDS.title}</dt><dd>${names.length ? names.map((name, i) => safeHtml`${i ? factGapHtml() : ''}<bdi class="tw-sel-groups">${name}</bdi>`) : GROUP_WORDS.inNone}</dd></div></dl>`;
 }
 /* Selection for a class on another board: what it is, and the way there. */
 function awaySelectionHtml(p) {
@@ -4350,7 +4350,7 @@ function laneHealthNode(lane) {
   const list = document.createElement('span');
   list.className = 'tw-lane-health-list';
   shown.forEach((course, i) => {
-    if (i) list.append(' · ');
+    if (i) list.append(...factGap());
     const code = document.createElement('bdi');
     code.textContent = course.code;
     list.append(code, `: ${laneHealthReasons(course)} (${course.students})`);
@@ -4359,7 +4359,7 @@ function laneHealthNode(lane) {
     const more = document.createElement('span');
     more.className = 'tw-lane-health-more';
     more.setAttribute('aria-hidden', 'true');
-    more.textContent = ` · ${LANE_WORDS.moreCourses(rest.length)}`;
+    more.append(...factGap(), LANE_WORDS.moreCourses(rest.length));
     const hidden = document.createElement('span');
     hidden.className = 'visually-hidden';
     hidden.textContent = ` · ${rest.map(laneHealthCourseText).join(' · ')}`;
@@ -5438,7 +5438,7 @@ function createPlacementCard(p, { parked = false, ownTime = false, clash = false
   const english = globalThis.TimetableMeetingPolicy?.isEnglish(p);
   const room = placementRoomText(p);
   const lockWords = IS_AR ? 'الوقت مقفل؛ القاعة قابلة للتغيير' : 'Time locked; its room can change';
-  const sharedWords = IS_AR ? 'يملكها سيناريو آخر' : 'Another scenario owns it';
+  const sharedWords = IS_AR ? 'يملكها جدول آخر' : 'Another timetable owns it';
   const marks = `<span class="tw-card-tone ux-tone-icon" role="img" hidden></span>`
     + (clash ? `<span class="ux-icon" data-icon="week-clash" role="img" aria-label="${esc(GROUP_WORDS.sameTime)}" title="${esc(GROUP_WORDS.sameTime)}"></span>` : '')
     + (p.is_locked ? `<span class="ux-icon" data-icon="lock" role="img" aria-label="${lockWords}" title="${lockWords}"></span>` : '')
@@ -5541,7 +5541,7 @@ function boardLegendHtml({ parked = false } = {}) {
     + item(swatch('critical') + icon('tone', 'critical'), TONE_LEAD.critical)
     + item(swatch('warning') + icon('tone', 'warning'), TONE_LEAD.warning)
     + item(icon('icon', 'lock'), IS_AR ? 'الوقت مقفل؛ القاعة قابلة للتغيير' : 'Time locked; its room can change')
-    + item(icon('icon', 'shared'), IS_AR ? 'يملكها سيناريو آخر' : 'Another scenario owns it')
+    + item(icon('icon', 'shared'), IS_AR ? 'يملكها جدول آخر' : 'Another timetable owns it')
     + item(swatch('selected'), IS_AR ? 'الشعبة المحددة' : 'The selected section')
     + item(swatch('same'), IS_AR ? 'لقاءات المقرر نفسه الأخرى' : 'The same course’s other meetings')
     + (parked ? `<span class="ux-legend-item" id="twLegendPark">${swatch('park')}<span>${esc(PARK_WORDS.legend)}</span></span>` : '')
@@ -5596,7 +5596,7 @@ function renderUnplacedList() {
     const facts = [instructor, s.available_capacity ? (IS_AR ? `سعة ${s.available_capacity}` : `cap ${s.available_capacity}`) : ''].filter(Boolean);
     div.innerHTML = safeHtml`
       <span class="tw-section-head"><span class="code">${s.course_code} ${s.section}</span> ${courseNamePart(s)}</span>
-      ${facts.length ? safeHtml`<span class="meta ux-meta">${facts.map(part => safeHtml`<span>${part}</span>`)}</span>` : ''}
+      ${facts.length ? safeHtml`<span class="meta line-of">${facts.map(part => safeHtml`<span>${part}</span>`)}</span>` : ''}
       <span class="meta">${meetingInfo}</span>
     `;
     if (globalThis.TimetableMeetingPolicy?.isEnglish(s)) {
@@ -5649,7 +5649,7 @@ function renderUnplacedList() {
 function setLeftCount(count, total = 0) {
   const text = Number.isFinite(count) && count > 0 ? count.toLocaleString('en-US') : '';
   if ($('twLeftTotal')) $('twLeftTotal').textContent = total ? total.toLocaleString('en-US') : '';
-  if ($('twLeftCount')) $('twLeftCount').textContent = text ? LIST_WORDS.toPlace(text) : '';
+  if ($('twLeftCount')) $('twLeftCount').textContent = text ? LIST_WORDS.left(text) : '';
   if ($('twLeftRailCount')) $('twLeftRailCount').textContent = text;
 }
 
@@ -7703,11 +7703,11 @@ function moveActionHtml(p) {
    something is written; Check again always reads afresh. */
 const SUGGEST_WORDS = IS_AR ? {
   loading: 'جارٍ وزن كل نقلة للقاء واحد… قد يستغرق ذلك نصف دقيقة.',
-  failed: 'تعذّر حساب الاقتراحات.', gone: 'لم يعد هذا السيناريو موجوداً.',
+  failed: 'تعذّر حساب الاقتراحات.', gone: 'لم يعد هذا الجدول موجوداً.',
   stale: 'تغيّر الجدول منذ وزن هذه النقلات.',
   reasons: {
-    no_placements: 'لا شيء موضوع في هذا السيناريو بعد.',
-    no_student_demand: 'لا يحتاج أي طالب إلى مقعد في مقررات هذا السيناريو.',
+    no_placements: 'لا شيء موضوع في هذا الجدول بعد.',
+    no_student_demand: 'لا يحتاج أي طالب إلى مقعد في مقررات هذا الجدول.',
     too_large: 'لا تُرتَّب أي نقلة: طرق التوزيع أكثر من أن تُفحص.',
     out_of_time: 'لم يُثبت أفضل توزيع لهذا الجدول في الوقت المتاح، فلم تُرتَّب أي نقلة.',
     not_proven: 'تعذّر إثبات أفضل توزيع لهذا الجدول، فلم تُرتَّب أي نقلة.',
@@ -7729,17 +7729,17 @@ const SUGGEST_WORDS = IS_AR ? {
   incomplete: 'انتهى الوقت قبل وزن كل النقلات: كل نقلة معروضة مُثبتة، لكن قد توجد نقلة أفضل.',
   weighed: (meetings, moves, seconds) => `وُزنت النقلات: اللقاءات ${suggestCount(meetings)} · النقلات ${suggestCount(moves)}${seconds ? ` · ${seconds} ث` : ''}.`,
   notWeighed: 'لقاءات لم تُوزن',
-  excluded: { policy: 'الإنجليزية (تُنقل بأنماطها)', external: 'لسيناريو آخر', shared_boards: 'على أكثر من لوحة', parked: 'خارج أيام الأسبوع' },
+  excluded: { policy: 'الإنجليزية (تُنقل بأنماطها)', external: 'لجدول آخر', shared_boards: 'على أكثر من لوحة', parked: 'خارج أيام الأسبوع' },
   goneNow: 'لم يعد هذا اللقاء في الجدول.',
   laneAlone: `هذا اللقاء غير معروض ما دام مسارٌ معروضاً وحده: اختر «${LANE_WORDS.all}» لرؤيته.`,
   notDrawn: 'هذا اللقاء غير معروض على اللوحة الآن.',
 } : {
   loading: 'Weighing every move of one meeting… This can take half a minute.',
-  failed: 'The suggestions could not be worked out.', gone: 'This scenario no longer exists.',
+  failed: 'The suggestions could not be worked out.', gone: 'This timetable no longer exists.',
   stale: 'The timetable changed since these moves were weighed.',
   reasons: {
-    no_placements: 'Nothing is placed in this scenario yet.',
-    no_student_demand: "No student needs a seat in this scenario's courses.",
+    no_placements: 'Nothing is placed in this timetable yet.',
+    no_student_demand: "No student needs a seat in this timetable's courses.",
     too_large: 'No move is ranked: there are too many ways to seat the students to check.',
     out_of_time: 'The best seating of this timetable was not proven in the time allowed, so no move is ranked.',
     not_proven: 'The best seating of this timetable could not be proven, so no move is ranked.',
@@ -7762,7 +7762,7 @@ const SUGGEST_WORDS = IS_AR ? {
   // The plural follows the number, never its digits in the browser's locale.
   weighed: (meetings, moves, seconds) => `Weighed ${suggestCount(meetings)} ${Number(meetings) === 1 ? 'meeting' : 'meetings'} and ${suggestCount(moves)} ${Number(moves) === 1 ? 'move' : 'moves'}${seconds ? ` in ${seconds} s` : ''}.`,
   notWeighed: 'Meetings not weighed',
-  excluded: { policy: 'English (moves by its patterns)', external: "another scenario's", shared_boards: 'on more than one board', parked: 'parked off the week' },
+  excluded: { policy: 'English (moves by its patterns)', external: "another timetable's", shared_boards: 'on more than one board', parked: 'parked off the week' },
   goneNow: 'This meeting is no longer in the timetable.',
   laneAlone: `This meeting is not drawn while a lane is shown alone: choose “${LANE_WORDS.all}” to see it.`,
   notDrawn: 'This meeting is not drawn on the board now.',
@@ -8056,7 +8056,7 @@ const PLACE_WORDS = IS_AR ? {
   failed: { patterns: 'تعذّر ترتيب الأنماط.', times: 'تعذّر ترتيب الأوقات.' },
   stale: { patterns: 'تغيّر الجدول منذ قراءة هذه الأنماط.', times: MOVE_WORDS.stale },
   progress: 'جارٍ وضع الشعبة…',
-  rooms: 'تُختار القاعات بعد الوضع (R على البطاقة). ولتغيير لقاء واحد لاحقاً استخدم «نقل…».',
+  rooms: 'تُختار القاعات بعد الوضع (R على البطاقة). ولتغيير لقاء واحد لاحقاً استخدم «نقل».',
   online: 'عن بُعد في هذه اللوحة: لا تُحجز قاعة.',
   needsPattern: n => `يحتاج هذا المقرر الآن إلى ${pluralAr(n, { one: 'لقاء واحد أسبوعياً', two: 'لقاءين أسبوعياً', few: '{n} لقاءات أسبوعياً', many: '{n} لقاءً أسبوعياً', other: '{n} لقاء أسبوعياً' })}؛ أُعيد ترتيب الأنماط.`,
   needsShape: lengths => `يجتمع هذا المقرر الآن بواقع ${lengths} أسبوعياً؛ أُعيد ترتيب الأنماط.`,
@@ -8081,7 +8081,7 @@ const PLACE_WORDS = IS_AR ? {
   failed: { patterns: 'The patterns could not be ranked.', times: 'The times could not be ranked.' },
   stale: { patterns: 'The timetable changed since these patterns were read.', times: MOVE_WORDS.stale },
   progress: 'Placing the section…',
-  rooms: 'Rooms are chosen afterwards (R on a card). To change one meeting later, use Move….',
+  rooms: 'Rooms are chosen afterwards (R on a card). To change one meeting later, use Move.',
   online: 'Online for this board: no room is booked.',
   needsPattern: n => `This course now needs ${n === 1 ? '1 meeting' : `${n} meetings`} a week; the patterns were ranked again.`,
   needsShape: lengths => `This course now meets ${lengths} a week; the patterns were ranked again.`,
@@ -8271,9 +8271,9 @@ function placeFilterHtml() {
    the budget, which is read again after every write. */
 function placeSubHtml() {
   const board = TW.boards.find(b => b.id === PLACE.boardId) || PLACE.answer?.board || {};
-  const shape = meetingShapeLabel(placeBudgetRow());
-  const name = `<bdi>${esc(boardName(board.label || ''))}</bdi>${shape ? ` · ${esc(shape)}` : ''}`;
-  return PLACE.meetings > 1 ? `${name} · ${esc(PLACE_WORDS.meetingsWeek(PLACE.meetings))} · ${esc(PLACE_WORDS.whole)}` : `${name} · ${esc(PLACE_WORDS.once)}`;
+  const often = PLACE.meetings > 1 ? [PLACE_WORDS.meetingsWeek(PLACE.meetings), PLACE_WORDS.whole] : [PLACE_WORDS.once];
+  const facts = [meetingShapeLabel(placeBudgetRow()), ...often].filter(Boolean);
+  return String(safeHtml`<bdi>${boardName(board.label || '')}</bdi>${facts.map(fact => safeHtml`${factGapHtml()}${fact}`)}`);
 }
 /* The body: the term note, the filter (kept drawn while the patterns are
    read again, so a keyboard in it stays there), then the patterns, best
@@ -8714,7 +8714,7 @@ function programmeMarkHtml(p) {
   const unassessed = lens.loaded && lens.seating?.assessed === false;
   const sectionLens = lens.loaded ? sectionLensForPlacement(p) : null;
   const mix = !sectionLens || unassessed ? '—'
-    : (PM.mixHtml(sectionLens) || esc(IS_AR ? 'لا يُقعَد فيها طلاب هذا السيناريو' : 'No student of this scenario sits here'));
+    : (PM.mixHtml(sectionLens) || esc(IS_AR ? 'لا يُقعَد فيها طلاب هذا الجدول' : 'No student of this timetable sits here'));
   const unknown = unassessed ? `<span class="tw-sel-hint">${esc(seatingUnknownWords())}</span>` : '';
   const trade = lens.loaded ? PM.tradeHtml(lens.programme_grouping) : '';
   // A read again that failed keeps the mix it had: said, and how old it is.
@@ -8929,7 +8929,7 @@ function renderRightPanel(tab) {
     // of a move or a new time only at the next optimiser run.
     const placed = TW.placements.filter(row => row.term_section_id === p.term_section_id).sort(parkOrder);
     const own = placed.length >= (p.meetings || []).length ? placed : p.meetings;
-    const meetings = own.length < 2 ? '' : own.map(m => `<li class="ux-meta"><span>${dayHtml(m.day)}</span><bdi dir="ltr">${esc(m.start_time)}–${esc(m.end_time)}</bdi><bdi>${esc(english ? TimetableMeetingPolicy.roomLabel(p, IS_AR) : meetingRoomText(m.room, p))}</bdi></li>`).join('');
+    const meetings = own.length < 2 ? '' : own.map(m => `<li><span>${dayHtml(m.day)}</span><bdi dir="ltr">${esc(m.start_time)}–${esc(m.end_time)}</bdi><bdi>${esc(english ? TimetableMeetingPolicy.roomLabel(p, IS_AR) : meetingRoomText(m.room, p))}</bdi></li>`).join('');
     const editable = workspaceCanEdit(p);
     // Change room (5c), Change time and Move… (5e); why each is held is written
     // into #twSelActionNote by syncSelectionActions, right after this draw.
@@ -9127,7 +9127,7 @@ async function refreshWorkspaceQuality(force = false, { lens = lensWanted() } = 
     return qualityRead.promise;
   }
   const revision = ++qualityLoadRevision;
-  if ($('twQualityStatus')) $('twQualityStatus').textContent = IS_AR ? 'جاري تقييم جودة السيناريو…' : 'Evaluating scenario quality…';
+  if ($('twQualityStatus')) $('twQualityStatus').textContent = IS_AR ? 'جاري تقييم جودة الجدول…' : 'Evaluating the timetable…';
   const read = { scenarioId, version, lens, lanes, promise: null };
   read.promise = (async () => {
     let data;
@@ -9328,7 +9328,7 @@ function renderWorkspaceQuality() {
   if ($('twStatInstructorCount')) $('twStatInstructorCount').textContent = Number.isFinite(counted)
     ? counted.toLocaleString('en-US') : '';
   const noData = instructor?.assessed && counted === 0;
-  const noDataTitle = IS_AR ? 'لا توجد بيانات مدرسين لهذا السيناريو.' : 'No instructor data for this scenario.';
+  const noDataTitle = IS_AR ? 'لا توجد بيانات مدرسين لهذا الجدول.' : 'No instructor data for this timetable.';
   put('twQualityInstructorDays', instructor?.assessed && !noData ? instructor.working_days : null,
     { title: noData ? noDataTitle : `${IS_AR ? 'مجموع أيام الحضور لكل مدرس. يُحتفظ بيوم راحة واحد على الأقل.' : 'Each instructor’s days on campus, summed. At least one day off is kept.'} ${lowerIsBetter}.` });
   put('twQualityInstructorIdle', instructor?.assessed && !noData ? instructor.idle_minutes : null,
@@ -9350,7 +9350,7 @@ function renderWorkspaceQuality() {
   renderSeatingToggle();
   const status = $('twQualityStatus');
   if (!status) return;
-  if (!TW.scenarioId) { status.textContent = IS_AR ? 'اختر سيناريو لعرض جودة الجدول.' : 'Select a scenario to view timetable quality.'; return; }
+  if (!TW.scenarioId) { status.textContent = IS_AR ? 'اختر جدولاً لعرض جودته.' : 'Select a timetable to see its quality.'; return; }
   if (!quality) { status.textContent = IS_AR ? 'التقييم غير متاح؛ — تعني غير معروف.' : 'Assessment unavailable; — means unknown.'; return; }
   status.textContent = applied
     ? (IS_AR ? 'تم تحديث مؤشرات الجودة؛ أعداد المقاعد من أفضل توزيع.' : 'Quality figures updated; the seat counts are the best seating’s.')
@@ -9615,11 +9615,20 @@ function englishAccessRows(fresh) {
 const seatsNeeded = n => (IS_AR
   ? pluralAr(n, { one: 'يحتاج مقعداً واحداً', two: 'يحتاج مقعدين', few: 'يحتاج {n} مقاعد', many: 'يحتاج {n} مقعداً', other: 'يحتاج {n} مقعد' })
   : `needs ${n} ${n === 1 ? 'seat' : 'seats'}`);
-/* Escaped text with every time range isolated left to right: inside an
+/* Two facts in one line of text: the eye gets a gap, so that nothing hangs where the line
+   breaks; a screen reader, and who copies the line, gets the dot. */
+const factGapHtml = () => safeHtml`<span class="tw-gap"> ·</span> `;
+function factGap() {
+  const gap = document.createElement('span');
+  gap.className = 'tw-gap';
+  gap.textContent = ' ·';
+  return [gap, ' '];
+}
+/* Escaped text with its facts apart and every time range isolated left to right: inside an
    Arabic line "09:00–10:15" is otherwise painted "10:15–09:00". In Arabic, what stands
    between marks (inLine) becomes a <bdi>, too: the line takes its direction from its first
    letter, and a browser passes over an element there, but not over marks. */
-const isolateTimes = text => (IS_AR ? esc(text).replace(/\u2066([^\u2066\u2069]*)\u2069/g, '<bdi dir="ltr">$1</bdi>') : esc(text)).replace(/(\d{1,2}:\d{2})–(\d{1,2}:\d{2})/g, '<bdi dir="ltr">$1–$2</bdi>');
+const isolateTimes = text => (IS_AR ? esc(text).replace(/\u2066([^\u2066\u2069]*)\u2069/g, '<bdi dir="ltr">$1</bdi>') : esc(text)).replace(/(\d{1,2}:\d{2})–(\d{1,2}:\d{2})/g, '<bdi dir="ltr">$1–$2</bdi>').replaceAll(' · ', String(factGapHtml()));
 
 /* The grid's rule (timetable_slot_config.is_on_grid): a teaching day and a
    column start of the meeting's kind — a lab runs more than 80 minutes —
@@ -9838,14 +9847,14 @@ function setIssuesCount(total, critical) {
    draft (page memory) until a save lands, and the next open offers it —
    saying so when the saved columns changed since the draft began. */
 const SLOT_WORDS = IS_AR ? {
-  noScenario: 'اختر سيناريو أولا',
+  noScenario: 'اختر جدولاً أولاً',
   progress: 'جارٍ حفظ الأعمدة…',
   notSaved: 'لم تُحفظ الأعمدة.',
   kept: 'تعود تعديلاتك عند فتح «تعديل الفترات الزمنية» مرة أخرى.',
   saved: (lectures, labs) => `حُفظت الأعمدة: المحاضرات ${lectures}، المعامل ${labs}.`,
   parked: (lectures, labs, n) => `حُفظت الأعمدة: المحاضرات ${lectures}، المعامل ${labs}؛ أسفل جداولها الآن خارج الأعمدة: ${meetingsCount(n)}.`,
 } : {
-  noScenario: 'Select a scenario first',
+  noScenario: 'Select a timetable first',
   progress: 'Saving the columns…',
   notSaved: 'The columns were not saved.',
   kept: 'Your edits come back when you open “Edit time slots” again.',
@@ -10311,8 +10320,8 @@ async function slotsSaved(data, { dialog, session, scenarioId }) {
 
 /* ── V2 Optimiser ── */
 async function runOptimiseV2(mode = 'current') {
-  if (!TW.scenarioId) { notify.error(IS_AR ? 'اختر سيناريو' : 'No scenario selected'); return; }
-  if (!workspaceCanEdit()) { notify.warning(IS_AR ? 'السيناريو غير متاح للتعديل حاليا.' : 'This scenario cannot be edited right now.'); return; }
+  if (!TW.scenarioId) { notify.error(IS_AR ? 'اختر جدولاً' : 'No timetable selected'); return; }
+  if (!workspaceCanEdit()) { notify.warning(IS_AR ? 'الجدول غير متاح للتعديل حاليا.' : 'This timetable cannot be edited right now.'); return; }
   const token = beginWorkspaceOperation('optimise');
   if (!token) return;
 
@@ -10347,8 +10356,8 @@ async function runOptimiseV2(mode = 'current') {
 
     if (TW.scenarioId !== scenarioAtStart) {
       notify.warning(IS_AR
-        ? 'تغيّر السيناريو أثناء التحسين؛ لم يتم عرض النتائج.'
-        : 'Scenario changed while optimising — results not applied to the current view.');
+        ? 'تغيّر الجدول أثناء التحسين؛ لم يتم عرض النتائج.'
+        : 'Timetable changed while optimising — results not applied to the current view.');
       return;
     }
 

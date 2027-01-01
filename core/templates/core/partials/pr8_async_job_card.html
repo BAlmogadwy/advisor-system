@@ -30,7 +30,7 @@ user closes it). It holds the page's only Cancel for a running job.
   </header>
 
   <dl class="pr8-async-job-card__fields ux-job-fields">
-    <dt>{% if LANGUAGE_CODE == 'ar' %}السيناريو{% else %}Scenario{% endif %}</dt><dd data-pr8-field="scenario">-</dd>
+    <dt>{% if LANGUAGE_CODE == 'ar' %}الجدول{% else %}Timetable{% endif %}</dt><dd data-pr8-field="scenario">-</dd>
     <dt>{% if LANGUAGE_CODE == 'ar' %}وقت الإرسال{% else %}Submitted{% endif %}</dt><dd data-pr8-field="submitted_at">{{ pr8_job.submitted_at|default:'-' }}</dd>
     <dt>{% if LANGUAGE_CODE == 'ar' %}وقت البدء{% else %}Started{% endif %}</dt><dd data-pr8-field="started_at">{{ pr8_job.started_at|default:'-' }}</dd>
     <dt>{% if LANGUAGE_CODE == 'ar' %}وقت الانتهاء{% else %}Finished{% endif %}</dt><dd data-pr8-field="finished_at">{{ pr8_job.finished_at|default:'-' }}</dd>

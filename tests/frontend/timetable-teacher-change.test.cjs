@@ -331,7 +331,7 @@ test('in a published timetable the teacher is the one thing that still changes, 
   const h = await workspace(t, { scenario: { ...KEPT, status: 'published' } });
   const disabled = kind => h.$(`#twRightBody [data-tw-action="${kind}"]`).disabled;
   assert.deepEqual([disabled('move'), disabled('time'), disabled('teacher')], [true, true, false]);
-  assert.equal(note(h), 'This scenario is published: only its sections’ teachers can still change.');
+  assert.equal(note(h), 'This timetable is published: only its sections’ teachers can still change.');
   await pickTeacher(h, 8);
   assert.deepEqual(teacherWrites(h), [{ term_section_id: h.section, teacher_id: 8, seen: 5 }]);
   assert.match(teacherField(h).textContent, /Dr\. Two/, 'the board is read again');
@@ -419,5 +419,5 @@ test('before publishing the page says that the teachers can still change', async
   h.on(/\/scenarios\/1\/readiness\/$/, { ok: true, readiness: { ready: true, blocker_items: [], warning_items: [], blockers: [], warnings: [] } });
   await h.w.refreshPublishReadiness(true);
   await h.click('#twPublish');
-  assert.match(h.said().textContent, /only the teachers of this scenario’s sections can still change/);
+  assert.match(h.said().textContent, /only the teachers of this timetable’s sections can still change/);
 });
