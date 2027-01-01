@@ -75,6 +75,8 @@ IN_A_HURRY = (
     ("{ after: 1000, within: 20000 }", "{ after: 50, within: 900 }"),
     ("{ after: 3000, within: 30000 }", "{ after: 50, within: 900 }"),
 )
+#: A sign-in page that does not come is given up sooner.
+SOON = ("SIGN_IN_WITHIN = 12000", "SIGN_IN_WITHIN = 900")
 #: Any page that the helper's script is in may ask like this. Asked again and again: the script may
 #: come a moment after the page.
 ASKS = """() => new Promise(done => {
@@ -291,20 +293,73 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
             [one["stuck"] for one in self.portal.sessions.values()], [True, True, False]
         )
 
+    def test_new_sessions_are_not_asked_for_without_end(self) -> None:
+        self.portal.stuck = 99
+        with tempfile.TemporaryDirectory() as folder:
+            fewer = ("NEW_SESSIONS = 6", "NEW_SESSIONS = 2")
+            page = self._open(_changed(folder, "background.js", fewer))
+            self._portal_tab(page)
+            said = page.locator("#phPortal")
+            expect(said).to_contain_text("The portal shows its own error page.", timeout=20_000)
+            page.wait_for_timeout(3000)
+            self.assertEqual(len(self.portal.sessions), 3)
+
     def test_a_sign_in_page_that_never_comes_is_opened_again(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            soon = ("SIGN_IN_WITHIN = 12000", "SIGN_IN_WITHIN = 900")
-            page = self._open(_changed(folder, "background.js", soon))
-            self.portal.silent = ["GET staffLogin.do preLogin"] * 2
+            page = self._open(_changed(folder, "background.js", SOON))
+            # First it hangs. Then Chrome shows an error in its place. It tries again by itself, twice
+            # within some seconds and then after half a minute. The helper does not wait so long.
+            sign_in = "GET staffLogin.do preLogin"
+            self.portal.silent = [sign_in]
             page.get_by_role("button", name="Open the portal").click()
-            expect(page.locator("#phPortal")).to_contain_text("Sign in there")
+            self._until(lambda: not self.portal.silent)
+            self.portal.cut = [sign_in] * 6
             self._until(lambda: any(tab.locator("#signIn").count() for tab in page.context.pages))
-            self.assertEqual(self.portal.silent, [])
-            # The person is on the way through Microsoft: that is left alone, however long it takes.
-            tab = page.context.pages[-1]
+
+    def test_a_person_who_is_signing_in_is_never_pulled_back(self) -> None:
+        """Not at Microsoft, and not where they leave while the helper still waits for the portal."""
+        with tempfile.TemporaryDirectory() as folder:
+            page = self._open(_changed(folder, "background.js", SOON))
+            self.portal.silent = ["GET studentStudyPlanEnquiryEng.do preEx"]
+            tab = self._portal_tab(page)
+            self._until(lambda: not self.portal.silent)
+            page.wait_for_timeout(1200)
             tab.locator("#signIn").click()
+            tab.locator("#yes").wait_for()
+            page.get_by_role("button", name="Open the portal").click()
             page.wait_for_timeout(3000)
             self.assertEqual(tab.locator("#yes").count(), 1)
+            tab.locator("#yes").click()
+            expect(page.locator("#phPortal")).to_contain_text("You are signed in there.")
+            self.assertEqual(self.portal.asked.count("GET staffLogin.do preLogin"), 1)
+
+    def test_nor_from_a_page_that_is_not_there_in_full(self) -> None:
+        """Its last part never comes. The person has gone on, and Microsoft takes its time."""
+        with tempfile.TemporaryDirectory() as folder:
+            page = self._open(_changed(folder, "background.js", SOON))
+            self.portal.silent = ["GET portal.js", "GET Microsoft"]
+            tab = self._portal_tab(page)
+            tab.locator("#signIn").wait_for()
+            # Playwright's own click would wait for Microsoft's page.
+            tab.evaluate("document.getElementById('signIn').click()")
+            self._until(lambda: not self.portal.silent)
+            page.wait_for_timeout(4000)
+            self.assertEqual(self.portal.asked.count("GET staffLogin.do preLogin"), 1)
+
+    def test_pressing_again_opens_a_sign_in_page_that_did_not_come(self) -> None:
+        page = self._open()
+        sign_in = "GET staffLogin.do preLogin"
+        self.portal.silent = [sign_in]
+        press = page.get_by_role("button", name="Open the portal")
+        press.click()
+        self._until(lambda: not self.portal.silent)
+        page.wait_for_timeout(5000)
+        # A slow one is given its twelve seconds, unless the person presses again.
+        self.assertEqual(self.portal.asked.count(sign_in), 1)
+        press.click()
+        there = "#signIn"
+        self._until(lambda: any(tab.locator(there).count() for tab in page.context.pages), 6)
+        self.assertEqual((self.portal.asked.count(sign_in), len(page.context.pages)), (2, 2))
 
     def test_an_answer_that_never_comes_is_asked_for_again(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

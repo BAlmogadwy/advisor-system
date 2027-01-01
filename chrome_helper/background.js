@@ -51,34 +51,48 @@ async function ask(tab, message) {
   }
 }
 
+/* The tab, and what its page says: "ready", "signed_out", "slow", "portal_error" or "other". The
+   answer can take a while, and the person may have gone on in the tab meanwhile. So the tab is
+   looked up again after it. */
+async function portalNow() {
+  const before = await portalTab();
+  const said = before && (await ask(before, { ask: 'state' }));
+  return { tab: before && (await portalTab()), said };
+}
+
+/* Said of a tab that gives no answer: the sign-in page is still on its way, or Chrome shows an
+   error in its place. Anything else may be the person signing in, and is left alone. Also where
+   the address is still that of the sign-in page while something loads: Chrome does not tell the
+   helper that Microsoft's page is on its way. */
+const neverCame = tab =>
+  tab.pendingUrl === SIGN_IN || (tab.status === 'complete' && tab.url === SIGN_IN);
+
 async function open() {
   await chrome.storage.session.set({ sessions: 0, left: '', since: Date.now() });
-  const tab = await portalTab();
+  const { tab, said } = await portalNow();
   if (!tab) {
     const made = await chrome.tabs.create({ url: SIGN_IN });
     await chrome.storage.session.set({ tab: made.id });
     return { ok: true };
   }
-  /* No answer: the person is signing in at Microsoft in it. That is left alone. */
-  const said = await ask(tab, { ask: 'state' });
-  if (said && said.state !== 'ready') await chrome.tabs.update(tab.id, { url: SIGN_IN });
+  if (said ? said.state !== 'ready' : neverCame(tab)) {
+    await chrome.tabs.update(tab.id, { url: SIGN_IN });
+  }
   await chrome.tabs.update(tab.id, { active: true });
   await chrome.windows.update(tab.windowId, { focused: true });
   return { ok: true };
 }
 
-/* "closed", "elsewhere" (loading, or signing in), or what portal.js says: "ready", "signed_out",
-   "slow", "portal_error", "other". */
+/* "closed", "elsewhere" (loading, or signing in), or what the page in the tab says. */
 async function state() {
-  const tab = await portalTab();
+  const { tab, said } = await portalNow();
   if (!tab) return { ok: true, state: 'closed' };
-  const said = await ask(tab, { ask: 'state' });
   const { sessions = 0, left, since } = await chrome.storage.session.get(['sessions', 'left', 'since']);
   const there = said?.ok && said.me !== left;
-  /* Only the sign-in page itself: one that the person is on the way through is left alone. */
-  const lost = (tab.pendingUrl || tab.url) === SIGN_IN && Date.now() - since > SIGN_IN_WITHIN;
-  const again = sessions < NEW_SESSIONS && (there ? said.stuck : lost);
-  if (!again) return { ok: true, state: there ? said.state : 'elsewhere' };
+  const again = there ? said.stuck : neverCame(tab) && Date.now() - since > SIGN_IN_WITHIN;
+  if (!again || sessions >= NEW_SESSIONS) {
+    return { ok: true, state: there ? said.state : 'elsewhere' };
+  }
   await chrome.storage.session.set({ sessions: sessions + 1, left: said?.me || left, since: Date.now() });
   /* Nobody can sign in with this session, and portal.js has just seen that nobody is. */
   if (there) await chrome.cookies.remove({ url: PORTAL, name: 'JSESSIONID' });

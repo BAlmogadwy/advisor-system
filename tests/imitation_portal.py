@@ -66,7 +66,9 @@ _SCRIPT_FORM = """<table class="forumline" dir="ltr"><tr><td>Registration No</td
 <input type="button" name="send" value="عرض" onclick="sendIt()"></form></td></tr></table>
 <script>function sendIt() {{ var form = document.forms.ask; form.token.value = "{key}";
   form.action = "/TaibahReg/{page}?ex=ex"; form.submit(); }}</script>"""
-_SIGN_IN = """<title>تسجيل الدخول</title><p><a id="signIn" href="staffLogin.do?ex=authLogin">دخول</a></p>"""
+#: Its script comes last, as on most pages: without it the page is there, and not finished.
+_SIGN_IN = """<title>تسجيل الدخول</title><p><a id="signIn" href="staffLogin.do?ex=authLogin">دخول</a></p>
+<script src="portal.js"></script>"""
 _AT_MICROSOFT = (
     f"""<title>Sign in</title><a id="yes" href="{HOME}staffLogin.do?ex=authCode">Yes</a>"""
 )
@@ -88,6 +90,8 @@ class ImitationPortal:
         self.stuck = 0
         #: The next answers to these never come: ``["GET studentSchedualEnquiry.do preEx"]``.
         self.silent: list[str] = []
+        #: And here the line is cut instead: the browser shows an error of its own.
+        self.cut: list[str] = []
         self.only_by_script = False
         #: The form stands under every answer too, for the next number. Not seen on the real one.
         self.form_stays = False
@@ -135,7 +139,8 @@ class ImitationPortal:
     def _answer(self, request: BaseHTTPRequestHandler, method: str, sent: dict[str, str]) -> None:
         url = urlsplit(request.path)
         if (request.headers.get("Host") or "").startswith(SIGN_IN_HOST):
-            self._send(request, _AT_MICROSOFT)
+            if not self._is_lost("GET Microsoft"):
+                self._send(request, _AT_MICROSOFT)
             return
         if not url.path.startswith("/TaibahReg/"):
             self._send(request, "", status=404)  # a tab's icon: not the application's
@@ -147,9 +152,10 @@ class ImitationPortal:
         asked = f"{method} {page} {step}".strip()
         if page.endswith(".do"):  # not the styles and pictures of a page that is shown
             self.asked.append(asked)
-        if asked in self.silent:
-            self.silent.remove(asked)
-            self._over.wait(90)
+        if self._is_lost(asked):
+            return
+        if not page.endswith(".do"):
+            self._send(request, "", head)
             return
         goes_to = {
             ("staffLogin.do", "authLogin"): f"https://{SIGN_IN_HOST}/",
@@ -160,6 +166,16 @@ class ImitationPortal:
             self._send(request, "", {**head, "Location": goes_to}, status=302)
             return
         self._send(request, self._page(request, page, step, sent, key, session), head)
+
+    def _is_lost(self, asked: str) -> bool:
+        if asked in self.cut:
+            self.cut.remove(asked)
+            return True
+        if asked in self.silent:
+            self.silent.remove(asked)
+            self._over.wait(90)
+            return True
+        return False
 
     def _page(
         self,
