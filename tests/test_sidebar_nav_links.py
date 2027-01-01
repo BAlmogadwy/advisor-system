@@ -68,6 +68,7 @@ STAFF_LINKS = (
     ("/#plan", None),
     ("/#prereq", None),
     ("/#eligibility", "can_db_admin"),
+    ("/ops/term-setup/", "can_section_planning"),
     ("/planner/", None),
     ("/timetable-workspace/", "can_section_planning"),
     ("/section-planning/", "can_section_planning"),
