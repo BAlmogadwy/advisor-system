@@ -49,8 +49,8 @@ _THE_ACTOR = ("actor user", "actor user id")
 
 def status_in_words(status: str, *, arabic: bool) -> str:
     """A state that is not known here keeps the name it is stored by."""
-    words = STATUSES.get(status)
-    return words[arabic] if words else status
+    english, in_arabic, _ = STATUSES.get(status, (status, status, False))
+    return in_arabic if arabic else english
 
 
 def role_in_words(role: str, *, arabic: bool) -> str:
