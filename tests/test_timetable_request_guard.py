@@ -52,6 +52,8 @@ READERS = {
     "core/services/course_need_page.py",
     "core/services/course_need_sums.py",
     "core/services/course_needs.py",
+    # Which of an advisor's students wait for an answer, and since when. It only reads.
+    "core/services/advisor_students.py",
     # Which other sections go with the week of a request. It only reads one.
     "core/services/course_sections.py",
     # The addresses of the staff pages, with the role each one needs.
