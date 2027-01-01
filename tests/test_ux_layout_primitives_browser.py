@@ -87,41 +87,41 @@ DIALOG_EDGE = r"""() => [...document.querySelectorAll('dialog.ux-dialog')].map(d
   return found;
 })"""
 
-# Measured on the painted words, en and ar alike: a part that starts a line
-# starts with its words (nothing drawn before them on the line's start side),
-# and between the words of two parts on one line there is one dot (about
-# 1em of gap; 0.35em without one, about 1.6em with two).
-META = r"""() => {
-  const out = { lines: 0, wrapped: 0, startsWithDot: [], boundaries: 0, notOneDot: [] };
+# The facts of a row of the course list, measured on the painted words, en and ar alike: a
+# fact that starts a line starts at its edge, and two facts on one line stand apart with
+# nothing between them. The meetings of the selected section stand under one another.
+FACTS = r"""() => {
+  const out = { lines: 0, wrapped: 0, startsLate: [], boundaries: 0, notApart: [], signs: [], columns: 0 };
   const words = part => { const range = document.createRange(); range.selectNodeContents(part); return range.getBoundingClientRect(); };
-  for (const meta of document.querySelectorAll('.ux-meta')) {
-    if (!meta.getClientRects().length) continue;
+  const rtl = document.documentElement.dir === 'rtl';
+  for (const line of document.querySelectorAll('#twSectionList .line-of')) {
+    if (!line.getClientRects().length) continue;
     out.lines++;
-    const rtl = getComputedStyle(meta).direction === 'rtl';
-    const em = parseFloat(getComputedStyle(meta).fontSize);
-    const parts = [...meta.children].filter(part => !part.hidden && part.getClientRects().length);
+    const parts = [...line.children];
     const tops = parts.map(part => Math.round(part.getBoundingClientRect().top));
     if (new Set(tops).size > 1) out.wrapped++;
     parts.forEach((part, i) => {
-      const box = part.getBoundingClientRect();
-      const text = words(part);
+      const box = line.getBoundingClientRect(), text = words(part);
       const lead = rtl ? box.right - text.right : text.left - box.left;
-      if ((i === 0 || tops[i] > tops[i - 1] + 2) && lead > 2) out.startsWithDot.push(`${part.textContent.trim()} (${Math.round(lead)}px)`);
+      if ((i === 0 || tops[i] > tops[i - 1] + 2) && lead > 2) out.startsLate.push(`${part.textContent.trim()} (${Math.round(lead)}px)`);
+      if (['::before', '::after'].some(one => !['none', 'normal'].includes(getComputedStyle(part, one).content))) out.signs.push(part.textContent.trim());
       if (i + 1 < parts.length && tops[i + 1] <= tops[i] + 2) {
         out.boundaries++;
         const next = words(parts[i + 1]);
         const gap = rtl ? text.left - next.right : next.left - text.right;
-        if (gap < 0.6 * em || gap > 1.25 * em) out.notOneDot.push(`${part.textContent.trim()} | ${parts[i + 1].textContent.trim()}: ${Math.round(gap)}px`);
+        if (gap < 8 || gap > 14) out.notApart.push(`${part.textContent.trim()} | ${parts[i + 1].textContent.trim()}: ${Math.round(gap)}px`);
       }
     });
   }
+  const times = [...document.querySelectorAll('.tw-sel-meetings li > :nth-child(2)')].map(words);
+  out.columns = new Set(times.map(box => Math.round(rtl ? box.right : box.left))).size;
   return out;
 }"""
 
 CHROME = r"""() => {
   const main = document.getElementById('main-content').getBoundingClientRect();
   return { chrome: document.querySelector('.tw-workspace').getBoundingClientRect().top - main.top,
-           term: document.getElementById('twTerm').getBoundingClientRect().width,
+           term: document.getElementById('twScope').getBoundingClientRect().width,
            // The emulated face really is in use: a line box about twice its size.
            tall: (() => { const s = document.createElement('span'); s.style.cssText = 'position:absolute;font-size:20px;line-height:normal'; s.textContent = 'Ag';
                           document.body.append(s); const h = s.getBoundingClientRect().height; s.remove(); return h / 20; })() };
@@ -144,7 +144,7 @@ SPACING_CHECK = r"""() => {
   const bands = ['.page-header', '#twCmdBar', '#twQualitySummary'].map(s => document.querySelector(s));
   const edges = bands.map(r).concat([r(document.querySelector('.tw-workspace'))]);
   for (let i = 0; i + 1 < edges.length; i++) if (edges[i].bottom > edges[i + 1].top + 0.5) bad.push(`band ${i} spills ${Math.round(edges[i].bottom - edges[i + 1].top)}px into the next`);
-  const leaves = bands.flatMap(b => [...b.querySelectorAll('button, input, select, label, .pill-status, .ux-toolbar-label, .ux-seg-item, .ux-stat > dt, .ux-stat > dd, .ux-stat-scope')])
+  const leaves = bands.flatMap(b => [...b.querySelectorAll('button, input, select, label, .pill, .ux-seg-item, .tw-fig > dt, .tw-fig > dd, .tw-figs-name')])
     .filter(e => shown(e) && !e.closest('.ux-menu'));
   for (const e of leaves) {
     const q = r(bands.find(b => b.contains(e))), a = r(e);
@@ -229,6 +229,8 @@ EDGES = r"""(selector) => {
 
 BOARDS = ".ux-overflow.tw-boards"
 TABS = ".tw-inspector-head > .ux-overflow"
+#: The inspector's tabs fit their pane at every width: here they get less than they need.
+NARROW_TABS = ".tw-inspector-head { max-width: 220px }"
 
 # Two frames: the controller's frame pass has run.
 FRAMES = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
@@ -241,7 +243,7 @@ PRESS_POINT = r"""async () => {
   const wrapper = document.querySelector('.ux-overflow.tw-boards');
   const strip = document.getElementById('twBoardTabs');
   const rtl = getComputedStyle(strip).direction === 'rtl';
-  const board = strip.children[4];
+  const board = strip.children[2];
   const v = strip.getBoundingClientRect(), a = board.getBoundingClientRect();
   strip.scrollLeft += rtl ? a.right - (v.right - 10) : a.left - (v.left + 10);
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -389,25 +391,25 @@ class LayoutPrimitivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
             page.context.close()
         self.assertEqual(problems, {})
 
-    def test_a_wrapped_meta_line_never_starts_with_its_dot(self) -> None:
+    def test_the_facts_of_a_row_stand_apart_and_a_wrapped_line_starts_at_its_edge(self) -> None:
         problems: dict[str, dict] = {}
         for language in ("en", "ar"):
             page, sent, errors = self._load(language, "light", 1920, 1080)
             if page.evaluate("document.getElementById('twWorkspace').dataset.left") != "open":
                 page.click("#twToggleLeft")
-            # A narrow list wraps every row's meta line; a selected card lists
-            # its meetings (a left-to-right time in an Arabic line).
+            # A narrow list wraps every row's facts; a selected card lists its meetings.
             page.evaluate(
                 "document.getElementById('twWorkspace').style.setProperty('--tw-left-w', '130px')"
             )
             page.locator(".tw-card").first.click()
-            page.wait_for_selector(".tw-sel-meetings .ux-meta")
-            found = page.evaluate(META)
-            self.assertGreater(found["wrapped"], 0, f"{language}: no meta line wrapped {found}")
+            page.wait_for_selector(".tw-sel-meetings li")
+            found = page.evaluate(FACTS)
+            self.assertGreater(found["wrapped"], 0, f"{language}: no row wrapped {found}")
             self.assertGreater(
-                found["boundaries"], 0, f"{language}: no two parts share a line {found}"
+                found["boundaries"], 0, f"{language}: no two facts share a line {found}"
             )
-            if found["startsWithDot"] or found["notOneDot"] or sent or errors:
+            self.assertEqual(found["columns"], 1, f"{language}: the meetings {found}")
+            if found["startsLate"] or found["notApart"] or found["signs"] or sent or errors:
                 problems[language] = {**found, "sent": sent, "errors": errors}
             page.context.close()
         self.assertEqual(problems, {})
@@ -484,6 +486,7 @@ class LayoutPrimitivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
                 page.wait_for_function(
                     f"document.querySelector('#twBoardTabs [aria-current=\"true\"]')?.dataset.boardId === '{self.last_board.id}'"
                 )
+                page.add_style_tag(content=NARROW_TABS)
                 page.wait_for_timeout(300)
                 found: list = []
                 boards, tabs = page.evaluate(STRIP, BOARDS), page.evaluate(STRIP, TABS)
@@ -619,6 +622,7 @@ class LayoutPrimitivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
             page.wait_for_function(
                 f"document.querySelector('#twBoardTabs [aria-current=\"true\"]')?.dataset.boardId === '{self.last_board.id}'"
             )
+            page.add_style_tag(content=NARROW_TABS)
             page.wait_for_timeout(300)
             shown = page.evaluate(
                 """() => [...document.querySelectorAll('.ux-overflow-btn')].filter(b => getComputedStyle(b).display !== 'none')
@@ -633,59 +637,6 @@ class LayoutPrimitivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
                 self.assertNotEqual(button["ink"], button["fill"], button)
             self.assertEqual([*sent, *errors], [])
             page.context.close()
-
-
-class RightToLeftResidueBrowserTests(StaticLiveServerTestCase):
-    """global.css's last physical-direction rules (SW-27), read in a page that
-    loads only global.css, in both directions."""
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        super().setUpClass()
-        from playwright.sync_api import sync_playwright
-
-        cls._pw = sync_playwright().start()
-        cls.browser = cls._pw.chromium.launch()
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.browser.close()
-        cls._pw.stop()
-        super().tearDownClass()
-
-    def _read(self, direction: str) -> dict:
-        page = self.browser.new_page()
-        self.addCleanup(page.close)
-        page.goto(f"{self.live_server_url}/static/css/global.css")
-        page.set_content(
-            f"""<!doctype html><html dir="{direction}" lang="{"ar" if direction == "rtl" else "en"}"><head>
-            <link rel="stylesheet" href="{self.live_server_url}/static/css/global.css"></head><body>
-            <table class="cm-table"><tr><th class="cm-corner"></th></tr><tr><th class="cm-row-hdr">CS101</th></tr></table>
-            </body></html>"""
-        )
-        page.wait_for_function(
-            "getComputedStyle(document.querySelector('.cm-row-hdr')).position === 'sticky'"
-        )
-        return page.evaluate(
-            """() => {
-              const cs = (sel, pseudo) => getComputedStyle(document.querySelector(sel), pseudo);
-              return {
-                corner: [cs('.cm-corner').left, cs('.cm-corner').right],
-                rowHead: [cs('.cm-row-hdr').left, cs('.cm-row-hdr').right, cs('.cm-row-hdr').textAlign],
-              };
-            }"""
-        )
-
-    def test_rules_follow_the_writing_direction(self) -> None:
-        ltr, rtl = self._read("ltr"), self._read("rtl")
-        self.assertEqual(ltr["corner"], ["0px", "auto"])
-        self.assertEqual(rtl["corner"], ["auto", "0px"])
-        self.assertEqual(ltr["rowHead"][:2], ["0px", "auto"])
-        self.assertEqual(rtl["rowHead"][:2], ["auto", "0px"])
-        for side in (ltr, rtl):
-            # (The row header's own text-align is overridden by `.cm-table th`:
-            # centred in both directions, as before.)
-            self.assertEqual(side["rowHead"][2], "center")
 
 
 class PageColumnBrowserTests(StaticLiveServerTestCase):

@@ -21,13 +21,11 @@ const {
 const T = {
   draft: IS_AR ? 'مسودة' : 'Draft',
   published: IS_AR ? 'منشور' : 'Published',
-  selectScenario: IS_AR ? 'اختر سيناريو' : 'Select Scenario',
-  createScenario: IS_AR ? 'إنشاء سيناريو' : 'Create Scenario',
-  scenarioName: IS_AR ? 'اسم السيناريو' : 'Scenario name',
+  selectScenario: IS_AR ? 'كل الجداول' : 'All timetables',
   createBoard: IS_AR ? 'إنشاء لوحة' : 'Create Board',
   boardLabel: IS_AR ? 'اسم اللوحة' : 'Board label',
   placed: IS_AR ? 'موضوعة' : 'Placed',
-  publishConfirm: IS_AR ? 'هل تريد نشر هذا السيناريو؟' : 'Publish this scenario?',
+  publishConfirm: IS_AR ? 'هل تريد نشر هذا الجدول؟' : 'Publish this timetable?',
   published_ok: IS_AR ? 'تم النشر' : 'Published successfully',
   lockHelp: IS_AR ? 'يثبّت أيام وأوقات هذه الشعبة؛ ويمكن تغيير القاعة.' : "Keeps this section's days and times; its room can still change.",
   publish: IS_AR ? 'نشر' : 'Publish',
@@ -137,6 +135,7 @@ const BLOCK_WORDS = IS_AR ? {
   menuStop: 'إنهاء حجب الخانات',
   menuStopDesc: 'تبقى الخانات المحجوبة محجوبة',
   cellBlocked: 'خانة محجوبة',
+  blocked: 'محجوبة',
   cellDone: blocked => (blocked ? 'تم حجب الخانة.' : 'تم رفع الحجب عن الخانة.'),
   toggleCell: (day, range) => `احجب ${day} ⁦${range}⁩`,
   toggleDay: day => `احجب يوم ${day} كاملاً`,
@@ -163,6 +162,7 @@ const BLOCK_WORDS = IS_AR ? {
   menuStop: 'Stop blocking slots',
   menuStopDesc: 'Blocked cells stay blocked',
   cellBlocked: 'Blocked slot',
+  blocked: 'Blocked',
   cellDone: blocked => (blocked ? 'Slot blocked.' : 'Slot unblocked.'),
   toggleCell: (day, range) => `Block ${day} ${range}`,
   toggleDay: day => `Block all of ${day}`,
@@ -279,14 +279,14 @@ function activateListRow(cell) {
    whatever answers to that key when it closes. */
 const REFUSAL = {
   get published() {
-    if (TW.scenario?.teachers_kept) return IS_AR ? 'هذا السيناريو منشور: لا يتغيّر فيه إلا مدرسو الشعب.' : 'This scenario is published: only its sections’ teachers can still change.';
-    return IS_AR ? 'هذا السيناريو منشور ولا يمكن تعديله.' : 'This scenario is published and read-only.';
+    if (TW.scenario?.teachers_kept) return IS_AR ? 'هذا الجدول منشور: لا يتغيّر فيه إلا مدرسو الشعب.' : 'This timetable is published: only its sections’ teachers can still change.';
+    return IS_AR ? 'هذا الجدول منشور ولا يمكن تعديله.' : 'This timetable is published and read-only.';
   },
   get viewOnly() { return globalThis.TimetableAccess?.viewOnlyWords(TW.scenario) || ''; },
   loading: IS_AR ? 'اللوحة ما زالت قيد التحميل.' : 'The board is still loading.',
   job: IS_AR ? 'مهمة المخطِّط قيد التشغيل؛ يمكن التعديل بعد انتهائها.' : 'A planner job is running; edits wait until it ends.',
   busy: IS_AR ? 'انتظر انتهاء العملية الحالية.' : 'Wait for the current operation to finish.',
-  external: IS_AR ? 'يملك سيناريو آخر وقت هذه الشعبة وقاعتها؛ عدّلها هناك.' : "Another scenario owns this section's time and room; change it there.",
+  external: IS_AR ? 'يملك جدول آخر وقت هذه الشعبة وقاعتها؛ عدّلها هناك.' : "Another timetable owns this section's time and room; change it there.",
   locked: IS_AR ? 'وقت هذه الشعبة مقفل. افتح قفل الوقت لنقلها؛ ويمكن تغيير قاعتها.' : "This section's time is locked. Unlock its time to move it; its room can still change.",
   english: IS_AR ? 'تُنقل شعبة اللغة الإنجليزية بأنماطها الأسبوعية فقط.' : 'An English section moves only by its weekly patterns.',
   online: IS_AR ? 'هذه الشعبة عن بُعد؛ لا تحتاج إلى قاعة.' : 'This section is online; it needs no room.',
@@ -320,10 +320,10 @@ function serverRefusalWords(error) {
   const pair = [course, label].filter(Boolean).join(' ');
   const name = pair ? isolatedText(pair) : '';
   if (IS_AR) {
-    const placed = name ? `الشعبة ${name} موضوعة بالفعل في هذا السيناريو.` : 'هذه الشعبة موضوعة بالفعل في هذا السيناريو.';
+    const placed = name ? `الشعبة ${name} موضوعة بالفعل في هذا الجدول.` : 'هذه الشعبة موضوعة بالفعل في هذا الجدول.';
     return next ? `${placed} أول شعبة متاحة: ${isolatedText(next)}.` : placed;
   }
-  const placed = `${name || 'This section'} is already placed in this scenario.`;
+  const placed = `${name || 'This section'} is already placed in this timetable.`;
   return next ? `${placed} The next free section is ${isolatedText(next)}.` : placed;
 }
 
@@ -639,11 +639,11 @@ function syncWorkspaceControls() {
   ['twSuggestMoves', 'twOptimiseMenu'].forEach(id => {
     if ($(id)) $(id).disabled = !TW.scenarioId || !TW.scenario || busy;
   });
-  ['twGenerate', 'twGenerateRun', 'twEmptyGenerate', 'twMapElectives', 'twNewScenario', 'twScenario',
+  ['twGenerate', 'twGenerateRun', 'twEmptyGenerate', 'twMapElectives', 'twListElectives', 'twNewScenario', 'twScenario',
     'twYear', 'twTerm'].forEach(id => {
     if ($(id)) $(id).disabled = busy;
   });
-  ['twNewBoard', 'twSlotEdit', 'twOptimise', 'twBlockMode'].forEach(id => {
+  ['twNewBoard', 'twEmptyBoard', 'twSlotEdit', 'twOptimise', 'twBlockMode'].forEach(id => {
     if ($(id)) $(id).disabled = !editable;
   });
   // Block mode ends with its scenario, or when the scenario is published (a
@@ -662,6 +662,7 @@ function syncWorkspaceControls() {
   document.querySelectorAll('[data-tw-draggable]').forEach(el => { el.draggable = sections && el.dataset.twMovable !== 'false' && !el.classList.contains('locked'); });
   const workspaceEl = document.querySelector('.tw-workspace');
   if (workspaceEl) workspaceEl.dataset.busy = String(busy);
+  syncShown();
   updateOpenLinks();
   renderPublishState();
   window.dispatchEvent(new CustomEvent('tw:planner-busy', { detail: { busy } }));
@@ -678,6 +679,20 @@ function syncWorkspaceControls() {
   // The strip's Best seating toggle is a read: off only while busy.
   renderSeatingToggle();
 }
+
+/* What the page shows: the open timetable or, with none, the list of them (the
+   sheet leaves out what belongs to the other). One named in the address counts
+   as open until it is known that it cannot be. */
+function syncShown() {
+  const open = Boolean(TW.scenarioId || TW_ACTIVITY.loading || TW.restoring);
+  const main = document.querySelector('main[data-tw]');
+  if (main) main.dataset.tw = open ? 'open' : 'list';
+  if ($('twScope')) $('twScope').textContent = TW.scenario ? termSaid(TW.scenario.academic_year, TW.scenario.term) : '';
+  const fresh = $('twNewMenu');
+  ['btn-primary', 'ph-sign'].forEach(name => fresh?.classList.toggle(name, !open));
+  fresh?.classList.toggle('btn-neutral', open);
+}
+const termSaid = (year, term) => (IS_AR ? `الفصل ${term}، ${year}` : `Term ${term}, ${year}`);
 
 /* The other views of this timetable are real links, so they open in a new tab
    on a middle click, and each carries the scenario (and board) being looked at. */
@@ -949,9 +964,18 @@ function runSeedText(result) {
     ? `${IS_AR ? 'بذرة التشغيل' : 'Run seed'}: ${seed}` : '';
 }
 
+/* One part of a result: its name, its lines, and a smaller one under them. */
+function resultPart(title, lines, note = '') {
+  return String(safeHtml`<section class="tw-result-part">${title && safeHtml`<h3>${title}</h3>`}${lines.filter(Boolean).map(line => safeHtml`<p>${line}</p>`)}${note && safeHtml`<p class="tw-result-note">${note}</p>`}</section>`);
+}
+/* "Total working days: 42 → 40": the arrow follows the direction of reading. */
+const resultChange = (label, before, after) => safeHtml`${label}: <b>${before} ${IS_AR ? '←' : '→'} ${after}</b>`;
+
 function renderRunSeed(result) {
   const label = runSeedText(result);
-  return label ? `<div class="tw-run-seed" style="margin-bottom:12px"><b>${label}</b><div style="font-size:11px;color:var(--t3)">${IS_AR ? 'احتفظ بهذه البذرة لإعادة استخدام نقطة بدء البحث. قد تختلف النتائج بسبب حدود الوقت.' : 'Keep this seed to reuse the search starting point. Time limits may still change the outcome.'}</div></div>` : '';
+  return label ? resultPart('', [label], IS_AR
+    ? 'احتفظ بهذه البذرة لإعادة استخدام نقطة بدء البحث. قد تختلف النتائج بسبب حدود الوقت.'
+    : 'Keep this seed to reuse the search starting point. Time limits may still change the outcome.') : '';
 }
 
 function instructorScheduleOf(result) {
@@ -980,12 +1004,14 @@ function renderSecondaryRecoveryOutcome(result) {
   if (!secondaryRecoveryImproved(result)) return '';
   const recovery = result.secondary_recovery;
   const number = value => Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
-  return `<div style="padding:10px 12px;margin-bottom:12px;border:1px solid var(--line);border-radius:8px">
-    <b>${IS_AR ? 'تحسين المقاعد والقاعات' : 'Seat and room recovery'}</b>
-    <div>${IS_AR ? 'مقاعد المقررات المرنة غير المعينة' : 'Soft-course unresolved seats'}: ${number(recovery.soft_unresolved_before)} ${IS_AR ? '←' : '→'} ${number(recovery.soft_unresolved_after)}</div>
-    <div>${IS_AR ? 'الاجتماعات دون قاعة مناسبة' : 'Meetings without a suitable room'}: ${number(recovery.room_shortages_before)} ${IS_AR ? '←' : '→'} ${number(recovery.room_shortages_after)}</div>
-    <div style="font-size:11px;color:var(--t3)">${IS_AR ? 'يشمل نقص القاعات القاعات الأصغر من السعة المطلوبة. تمت حماية أيام وفراغات كل مدرس.' : 'Room shortages include undersized rooms. Each instructor’s days and gaps were protected.'}</div>
-  </div>`;
+  return resultPart(IS_AR ? 'تحسين المقاعد والقاعات' : 'Seat and room recovery', [
+    resultChange(IS_AR ? 'مقاعد المقررات المرنة غير المعينة' : 'Soft-course unresolved seats',
+      number(recovery.soft_unresolved_before), number(recovery.soft_unresolved_after)),
+    resultChange(IS_AR ? 'الاجتماعات دون قاعة مناسبة' : 'Meetings without a suitable room',
+      number(recovery.room_shortages_before), number(recovery.room_shortages_after)),
+  ], IS_AR
+    ? 'يشمل نقص القاعات القاعات الأصغر من السعة المطلوبة. تمت حماية أيام وفراغات كل مدرس.'
+    : 'Room shortages include undersized rooms. Each instructor’s days and gaps were protected.');
 }
 
 /* One teacher per section: who teaches what, beside the days and idle — a
@@ -1014,14 +1040,15 @@ function renderInstructorOutcome(result) {
   const coverage = teacherCoverageOf(result);
   if (!after && !priority && !coverage) return '';
   const number = value => Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
-  const row = (label, key) => `<div>${label}: <b>${before ? `${number(before[key])} ${IS_AR ? '←' : '→'} ` : ''}${number(after?.[key])}</b></div>`;
-  return `<div style="padding:10px 12px;margin-bottom:12px;border:1px solid var(--line);border-radius:8px">
-    <div style="font-weight:700;color:var(--teal)">${IS_AR ? 'جدول المدرسين' : 'Instructor schedule'}</div>
-    ${row(IS_AR ? 'مجموع أيام العمل' : 'Total working days', 'working_days')}
-    ${row(IS_AR ? 'دقائق الانتظار' : 'Idle minutes', 'idle_minutes')}
-    ${coverage ? `<div>${esc(teacherCoverageText(coverage))}</div>` : ''}
-    ${priority ? `<div style="font-size:11px;color:var(--t3);margin-top:5px">${IS_AR ? 'الأولوية لتقليل أيام المدرسين ثم الانتظار، مع حماية التسجيل والقيود الأساسية. قد تتغير فراغات الطلاب.' : 'Priority: fewer instructor days, then less idle time, with hard enrolment and operational constraints protected. Student gaps may change.'}</div>` : ''}
-  </div>`;
+  const row = (label, key) => (before ? resultChange(label, number(before[key]), number(after?.[key]))
+    : safeHtml`${label}: <b>${number(after?.[key])}</b>`);
+  return resultPart(IS_AR ? 'جدول المدرسين' : 'Instructor schedule', [
+    row(IS_AR ? 'مجموع أيام العمل' : 'Total working days', 'working_days'),
+    row(IS_AR ? 'دقائق الانتظار' : 'Idle minutes', 'idle_minutes'),
+    coverage && teacherCoverageText(coverage),
+  ], !priority ? '' : IS_AR
+    ? 'الأولوية لتقليل أيام المدرسين ثم الانتظار، مع حماية التسجيل والقيود الأساسية. قد تتغير فراغات الطلاب.'
+    : 'Priority: fewer instructor days, then less idle time, with hard enrolment and operational constraints protected. Student gaps may change.');
 }
 
 function schedulerSeatingText(result) {
@@ -1089,8 +1116,8 @@ async function showSchedulerOutcome(jobId) {
    Menus open, close, place themselves and take the keyboard through the design
    system's ux-controls.js; this script only answers their items. */
 (function init() {
-  // New ▾ / empty state: generating is a dialog with its own year and term, so
-  // preparing next term never clears the scenario that is open.
+  // New ▾ / no timetables yet: generating is a dialog with its own year and term,
+  // so preparing next term never closes the timetable that is open.
   $('twGenerate').addEventListener('click', openGenerateDialog);
   $('twEmptyGenerate')?.addEventListener('click', openGenerateDialog);
   wireGenerateDialog();
@@ -1104,9 +1131,15 @@ async function showSchedulerOutcome(jobId) {
   // The strip's Best seating toggle (a read)
   $('twSeatingToggle')?.addEventListener('click', () => toggleBestSeating());
 
-  // Scenario picker and its scope
   $('twScenario').addEventListener('change', () => onScenarioChange());
-  ['twYear', 'twTerm'].forEach(id => $(id).addEventListener('change', loadScenarios));
+  // The list of timetables: its term narrows it at once, and an emptied search widens it.
+  const find = $('twFind');
+  $('twListTerm')?.addEventListener('change', () => find.requestSubmit());
+  $('twListSearch')?.addEventListener('search', event => {
+    if (!event.target.value && event.target.defaultValue) find.requestSubmit();
+  });
+  // Back at the list, the browser may still show the term that led away from it.
+  window.addEventListener('pageshow', event => { if (event.persisted) find?.reset(); });
 
   // Optimise: the main button improves the current timetable; Full rebuild
   // replaces every unlocked placement, so it asks first.
@@ -1125,6 +1158,8 @@ async function showSchedulerOutcome(jobId) {
   // keeps the focused, else the chosen, board in view through every render
   // and resize.
   $('twNewBoard').addEventListener('click', createBoardPrompt);
+  $('twEmptyBoard')?.addEventListener('click', createBoardPrompt);
+  $('twBoardAgain')?.addEventListener('click', () => loadBoards());
   $('twBlockMode')?.addEventListener('click', toggleBlockMode);
   $('twBlockDone')?.addEventListener('click', endBlockMode);
   $('twAddCourse')?.addEventListener('click', () => openCourseEditor());
@@ -1149,6 +1184,16 @@ async function showSchedulerOutcome(jobId) {
     updateSearchStatus();
   });
   $('twSectionSearch').addEventListener('input', debounce(renderBudgetSidebar, 200));
+  // "/" goes to the filter, as on every list (list-page.js).
+  document.addEventListener('keydown', event => {
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+    if (event.target.closest?.('input, textarea, select, [contenteditable], dialog')) return;
+    const field = TW.scenarioId ? $('twSearch') : $('twListSearch');
+    if (!field) return;
+    event.preventDefault();
+    field.focus();
+    field.select();
+  });
 
   // Inspector tabs
   document.querySelectorAll('.tw-right .tw-panel-tab').forEach(tab => {
@@ -1161,7 +1206,8 @@ async function showSchedulerOutcome(jobId) {
 
   // Prime the selector on first paint using the default year/term so it is
   // never empty when the page loads.
-  loadScenarios().then(restoreWorkspaceContext);
+  TW.restoring = new URLSearchParams(window.location.search).has('scenario');
+  loadScenarios().then(restoreWorkspaceContext).finally(() => { TW.restoring = false; syncShown(); });
 })();
 
 /* An optimiser run puts the classes that start off their regular slot back in
@@ -1178,11 +1224,11 @@ async function runOptimiseMode(mode) {
     const back = Number(scenario?.own_times_unlocked) || 0;
     const goesBack = back ? window.TimetableOwnTime?.WORDS.beforeRun(back) || '' : '';
     const rebuild = IS_AR
-      ? 'تُستبدل كل الشعب غير المقفلة في كل لوحات هذا السيناريو بنتيجة جديدة (7 استراتيجيات وبحث محلي). الشعب المقفلة تبقى في أوقاتها. قد يستغرق ذلك عدة دقائق.'
-      : 'Every unlocked placement on every board of this scenario is replaced by a new result (7 strategies plus local search). Locked sections keep their days and times. This can take several minutes.';
+      ? 'تُستبدل كل الشعب غير المقفلة في كل لوحات هذا الجدول بنتيجة جديدة (7 استراتيجيات وبحث محلي). الشعب المقفلة تبقى في أوقاتها. قد يستغرق ذلك عدة دقائق.'
+      : 'Every unlocked placement on every board of this timetable is replaced by a new result (7 strategies plus local search). Locked sections keep their days and times. This can take several minutes.';
     if (mode === 'full' || goesBack) {
       const ok = await dlg.confirm(mode === 'full' ? {
-        title: IS_AR ? 'إعادة بناء كاملة؟' : 'Rebuild the whole scenario?',
+        title: IS_AR ? 'إعادة بناء كاملة؟' : 'Rebuild the whole timetable?',
         body: [rebuild, goesBack].filter(Boolean).join(' '),
         kind: 'warning',
         confirmText: IS_AR ? 'إعادة البناء' : 'Rebuild',
@@ -1226,14 +1272,6 @@ function generateDefaultSlots() {
     return { slot_config: [], lab_slot_config: [] };
   }
 }
-/* What will be generated, said beside the button. */
-function drawGenerateSummary() {
-  const { programs, section, avoidLate } = generateDialogValues();
-  const side = document.querySelector(`input[name="twGenSection"][value="${section}"]`)?.closest('label')?.textContent.trim();
-  const what = programs.length ? isolatedText(programs.join(' + ')) : (IS_AR ? 'اختر برنامجاً' : 'Choose a programme');
-  const late = avoidLate && $('twGenAvoidLateName')?.textContent;
-  setText($('twGenSummary'), [what, side, TW.generateTimes?.name(), late].filter(Boolean).join(' · '));
-}
 function generateDialogError(message) {
   const error = $('twGenError');
   if (!error) return;
@@ -1255,7 +1293,6 @@ function syncGenerateDialog() {
   const note = $('twGenSlotsEngineNote');
   if (note) setText(note, scheduler ? note.dataset.message || '' : '');
   TW.generateTimes?.onlyDefault(scheduler, note?.textContent || '');
-  drawGenerateSummary();
 }
 function openGenerateDialog() {
   if (workspaceBusy()) {
@@ -1303,7 +1340,7 @@ function closeGenerateDialog() {
   else dialog.removeAttribute('open');
 }
 globalThis.TimetableAccess?.applyTo({
-  make: ['twNewGroup', 'twEmptyGenerate'], electives: ['twMapElectives'], sideRadios: 'twGenSection',
+  make: ['twNewGroup', 'twEmptyGenerate'], electives: ['twMapElectives', 'twListElectives'], sideRadios: 'twGenSection',
 });
 function wireGenerateDialog() {
   const dialog = $('twGenerateDialog');
@@ -1317,12 +1354,10 @@ function wireGenerateDialog() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       _changed: () => false, _onError: answer => { refused(answer?.error); return true; },
     }),
-    changed: drawGenerateSummary,
   }) || null;
   dialog.querySelectorAll('[data-dialog-close]').forEach(button => button.addEventListener('click', () => {
     if (TW.generateTimes) TW.generateTimes.leave(closeGenerateDialog); else closeGenerateDialog();
   }));
-  dialog.addEventListener('change', drawGenerateSummary);
   dialog.querySelectorAll('input[name="twGenEngine"]').forEach(radio => radio.addEventListener('change', syncGenerateDialog));
   $('twGenerateForm')?.addEventListener('submit', event => {
     event.preventDefault();
@@ -1333,7 +1368,7 @@ function wireGenerateDialog() {
       return;
     }
     if (!request.programs.length) {
-      generateDialogError(IS_AR ? 'اختر برنامجاً واحداً على الأقل.' : 'Choose at least one programme.');
+      generateDialogError(IS_AR ? 'اختر برنامجاً واحداً على الأقل.' : 'Choose at least one program.');
       return;
     }
     closeGenerateDialog();
@@ -1369,7 +1404,7 @@ async function runGenerate(engine = 'classic', request = {}) {
   if (!token) return;
   try {
     $('twGenStatus').textContent = engine === 'scheduler'
-      ? (IS_AR ? 'جاري التوليد بالمحرك الجديد...' : 'Generating with the new engine...')
+      ? (IS_AR ? 'جاري التوليد بالطريقة الجديدة...' : 'Generating with the new method...')
       : (IS_AR ? 'جاري التوليد...' : 'Generating...');
 
     const data = await twFetch('/ops/tw/generate-workspace/', {
@@ -1501,7 +1536,7 @@ async function runGenerate(engine = 'classic', request = {}) {
       }
       notify.success(IS_AR ? 'تم التوليد والبناء' : 'Generated + built');
     } else {
-      $('twGenStatus').textContent = IS_AR ? 'أُنشئ السيناريو؛ لم يبدأ البناء. استخدم إعادة البناء الكاملة.' : 'Scenario created; build did not start. Use Full rebuild.';
+      $('twGenStatus').textContent = IS_AR ? 'أُنشئ الجدول؛ لم يبدأ البناء. استخدم إعادة البناء الكاملة.' : 'Timetable created; build did not start. Use Full rebuild.';
       notify.warning($('twGenStatus').textContent);
     }
     await refreshWorkspaceQuality();
@@ -1516,7 +1551,7 @@ async function runGenerate(engine = 'classic', request = {}) {
 function sayBuilt(result) {
   const late = RESULT_WORDS.late(result);
   $('twGenStatus').innerHTML = renderRunSeed(result) + renderInstructorOutcome(result)
-    + String(safeHtml`${late && safeHtml`<div>${late}</div>`}`);
+    + (late ? resultPart('', [late]) : '');
 }
 
 /* debounce() now in shared-utils.js */
@@ -1524,6 +1559,8 @@ function sayBuilt(result) {
 /* ── Scenarios ── */
 function persistWorkspaceScenario(scenarioId, boardId = null) {
   const url = new URL(window.location.href);
+  // Opened from the list, a timetable leaves the list's own words behind.
+  ['state', 'term', 'q'].forEach(name => url.searchParams.delete(name));
   if (scenarioId) url.searchParams.set('scenario', String(scenarioId));
   else url.searchParams.delete('scenario');
   if (scenarioId && boardId) url.searchParams.set('board', String(boardId));
@@ -1533,6 +1570,29 @@ function persistWorkspaceScenario(scenarioId, boardId = null) {
 function scenarioOptionText(scenario) {
   const text = scenario.status === 'published' ? `${scenario.name} · ${T.published}` : scenario.name;
   return globalThis.TimetableAccess?.optionText(scenario, text) || text;
+}
+/* The timetables of the term, under the way back to all of them. */
+function fillScenarioPicker(scenarios) {
+  TW.scenarioChoices = scenarios || [];
+  $('twScenario').replaceChildren(...[{ id: '' }, ...TW.scenarioChoices].map(one => {
+    const option = document.createElement('option');
+    option.value = one.id;
+    option.textContent = T.selectScenario;
+    return option;
+  }));
+  nameScenarioOptions();
+}
+/* Each by its name and its state; the state of the open one stands beside it in the bar. */
+function nameScenarioOptions() {
+  for (const option of $('twScenario').options) {
+    const open = TW.scenario && option.value === String(TW.scenario.id);
+    const one = open ? TW.scenario : TW.scenarioChoices?.find(row => option.value === String(row.id));
+    if (!one) continue;
+    option.textContent = open ? one.name : scenarioOptionText(one);
+    // A name longer than its place is cut at its end, whichever way it runs; words of both
+    // languages are read as the page is.
+    option.dir = /[a-z]/i.test(option.textContent) && /[\u0600-\u06ff]/.test(option.textContent) ? '' : 'auto';
+  }
 }
 async function loadScenarios() {
   if (workspaceBusy()) return;
@@ -1544,16 +1604,7 @@ async function loadScenarios() {
   const data = await twFetch(`/ops/tw/scenarios/?year=${year}&term=${term}`);
   if (!data || revision !== scenarioListRevision || year !== $('twYear').value.trim() || term !== $('twTerm').value || workspaceBusy()) return;
 
-  const sel = $('twScenario');
-  sel.innerHTML = `<option value="">${T.selectScenario}</option>`;
-  TW.scenarioChoices = data.scenarios || [];
-  TW.scenarioChoices.forEach(s => {
-    const opt = document.createElement('option');
-    opt.value = s.id;
-    opt.textContent = scenarioOptionText(s);
-    sel.appendChild(opt);
-  });
-
+  fillScenarioPicker(data.scenarios);
   TW.scenarioId = null;
   TW.scenario = null;
   TW.boardId = null;
@@ -1570,16 +1621,8 @@ async function refreshScenarioOptions(selectedId) {
   const term = $('twTerm').value.trim();
   const data = await twFetch(`/ops/tw/scenarios/?year=${encodeURIComponent(year)}&term=${encodeURIComponent(term)}`, { _quiet: true });
   if (!data || year !== $('twYear').value.trim() || term !== $('twTerm').value.trim()) return;
-  const sel = $('twScenario');
-  sel.innerHTML = `<option value="">${T.selectScenario}</option>`;
-  TW.scenarioChoices = data.scenarios || [];
-  TW.scenarioChoices.forEach(s => {
-    const opt = document.createElement('option');
-    opt.value = s.id;
-    opt.textContent = scenarioOptionText(s);
-    sel.appendChild(opt);
-  });
-  if (selectedId != null) sel.value = String(selectedId);
+  fillScenarioPicker(data.scenarios);
+  if (selectedId != null) $('twScenario').value = String(selectedId);
 }
 
 let scenarioLoadRevision = 0;
@@ -1587,6 +1630,13 @@ async function onScenarioChange(requestedBoardId = null) {
   scenarioListRevision++;
   const sid = $('twScenario').value;
   if (globalThis.TimetableAccess?.openPart(TW.scenarioChoices, sid)) return;
+  if (!sid) {
+    // The list is the server's page, drawn as it is now. Back at this one, the picker names
+    // what is open.
+    $('twScenario').value = TW.scenarioId || '';
+    window.location.assign('/timetable-workspace/');
+    return;
+  }
   const revision = ++scenarioLoadRevision;
   TW_ACTIVITY.loading = revision;
   // Any (re)load, after a planner job too, which changes the boards without
@@ -1595,12 +1645,6 @@ async function onScenarioChange(requestedBoardId = null) {
   TW.bestSeating = null; TW.bestSeatingRead = null;
   syncWorkspaceControls();
   try {
-    if (!sid) {
-      persistWorkspaceScenario(null);
-      TW.scenarioId = null; TW.scenario = null; TW.boardId = null; TW.plannerJob = null; resetWorkspace();
-      window.dispatchEvent(new CustomEvent('tw:scenario-selected', { detail: { scenarioId: null, job: null } }));
-      return;
-    }
     const sameScenario = String(TW.scenarioId) === String(sid);
     const preferredBoard = requestedBoardId ?? (sameScenario ? TW.boardId : null);
 
@@ -1624,6 +1668,7 @@ async function onScenarioChange(requestedBoardId = null) {
       TW.sectionBudget = null; TW.unplacedSections = [];
       takeDepartments();
     }
+    nameScenarioOptions();
     if (data.active_job) TW.plannerJob = data.active_job;
     else if (!TW_ACTIVITY.owner && ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status)) TW.plannerJob = null;
     window.dispatchEvent(new CustomEvent('tw:scenario-selected', { detail: { scenarioId: TW.scenarioId, job: TW.plannerJob || null } }));
@@ -1678,8 +1723,8 @@ async function copyScenarioPrompt() {
   let copied = null;
   try {
     const name = await dlg.confirm({
-      title: IS_AR ? 'نسخ السيناريو' : 'Copy scenario',
-      body: IS_AR ? 'إنشاء مسودة مستقلة تحفظ الجدول والقاعات والأقفال والطلاب والإعدادات. يبقى السيناريو الأصلي كما هو.' : 'Create an independent draft with the timetable, rooms, locks, students and settings. The original scenario stays unchanged.',
+      title: IS_AR ? 'نسخة من هذا الجدول' : 'Copy of this timetable',
+      body: IS_AR ? 'إنشاء مسودة مستقلة تحفظ الجدول والقاعات والأقفال والطلاب والإعدادات. يبقى الجدول الأصلي كما هو.' : 'Create an independent draft with the timetable, rooms, locks, students and settings. The original timetable stays unchanged.',
       inputLabel: IS_AR ? 'اسم النسخة (اختياري)' : 'Copy name (optional)',
       defaultValue: defaultName,
       maxLength: 200,
@@ -1713,11 +1758,12 @@ async function copyScenarioPrompt() {
       TW.scenarioId = null; TW.scenario = null; TW.plannerJob = null;
       $('twScenario').value = '';
       persistWorkspaceScenario(null);
+      if ($('twOpenAgain')) $('twOpenAgain').href = `?scenario=${copied.id}`;
       clearCopyWorkspaceBoards();
       window.dispatchEvent(new CustomEvent('tw:scenario-selected', { detail: { scenarioId: null, job: null } }));
-      notify.warning(IS_AR ? `حُفظت النسخة «${copied.name}» (رقم ${copied.id}). تعذر فتحها؛ اخترها من قائمة السيناريوهات.` : `Copy “${copied.name}” (ID ${copied.id}) was saved but could not be opened. Select it from the scenario list.`);
+      notify.warning(IS_AR ? `حُفظت النسخة «${copied.name}» (رقم ${copied.id}). تعذر فتحها؛ اخترها من قائمة الجداول.` : `Copy “${copied.name}” (ID ${copied.id}) was saved but could not be opened. Select it from the timetable list.`);
     }
-    else notify.error(serverSaid(error.message) || (IS_AR ? 'تعذر نسخ السيناريو' : 'Could not copy scenario'));
+    else notify.error(serverSaid(error.message) || (IS_AR ? 'تعذر نسخ الجدول' : 'Could not copy the timetable'));
   } finally {
     copyScenarioPromptOpen = false;
     if (token) finishWorkspaceOperation(token);
@@ -1727,16 +1773,23 @@ async function copyScenarioPrompt() {
 async function createScenarioPrompt() {
   const access = globalThis.TimetableAccess;
   const asksForArea = Boolean(access?.asksForArea());
-  let area = {};
+  let area = {}, year = $('twYear').value.trim(), term = $('twTerm').value.trim();
   const asked = dlg.confirm({
-    title: T.createScenario,
-    ...(asksForArea ? { body: '<div id="twNewArea"></div>' } : {}),
-    inputLabel: T.scenarioName,
+    title: IS_AR ? 'جدول فارغ' : 'Blank timetable',
+    body: String(safeHtml`<div class="ux-field-row" id="twNewScope">
+      <div class="fb-search fb-sm"><label class="fb-lbl" for="twNewYear">${IS_AR ? 'السنة' : 'Year'}</label><input id="twNewYear" type="text" inputmode="numeric" class="fb-w-6ch" value="${year}"></div>
+      <div class="fb-search fb-sm"><label class="fb-lbl" for="twNewTerm">${IS_AR ? 'الفصل' : 'Term'}</label><input id="twNewTerm" type="text" inputmode="numeric" class="fb-w-3ch" value="${term}"></div>
+    </div>${asksForArea && safeHtml`<div id="twNewArea"></div>`}`),
+    inputLabel: IS_AR ? 'الاسم' : 'Name',
     inputPlaceholder: IS_AR ? 'مسودة أ' : 'Draft A',
+    required: true,
     confirmText: IS_AR ? 'إنشاء' : 'Create',
   });
+  // The fields leave with the dialog, so what is chosen is kept as it changes.
+  $('twNewScope').addEventListener('input', () => {
+    year = $('twNewYear').value.trim(); term = $('twNewTerm').value.trim();
+  });
   if (asksForArea) {
-    // The fields leave with the dialog, so what is chosen is kept as it changes.
     const box = $('twNewArea');
     access.drawArea(box, 'twNew');
     area = access.areaValues('twNew', box);
@@ -1745,10 +1798,7 @@ async function createScenarioPrompt() {
   const name = await asked;
   if (!name || name === true) return;
   if (asksForArea && !area.program) { notify.error(access.chooseProgramme()); return; }
-
-  const year = $('twYear').value;
-  const term = $('twTerm').value;
-  if (!year || !term) { notify.error(IS_AR ? 'اختر السنة والفصل أولاً' : 'Select year and term first'); return; }
+  if (!year || !term) { notify.error(IS_AR ? 'أدخل السنة والفصل.' : 'Enter the year and the term.'); return; }
 
   const data = await twFetch('/ops/tw/scenarios/create/', {
     method: 'POST',
@@ -1757,7 +1807,9 @@ async function createScenarioPrompt() {
   });
   if (!data) return;
 
-  notify.success(IS_AR ? 'تم إنشاء السيناريو' : 'Scenario created');
+  notify.success(IS_AR ? 'تم إنشاء الجدول' : 'Timetable created');
+  $('twYear').value = year;
+  $('twTerm').value = term;
   await loadScenarios();
   $('twScenario').value = data.scenario.id;
   await onScenarioChange();
@@ -1772,6 +1824,7 @@ async function loadBoards(preferredBoard = TW.boardId) {
 
   TW.boards = data.boards || [];
   renderBoardTabs();
+  if (!TW.boards.length) showInsteadOfBoard('twEmptyState');
 
   if (TW.boards.length > 0) {
     const target = TW.boards.find(board => String(board.id) === String(preferredBoard));
@@ -1794,7 +1847,7 @@ async function selectBoard(boardId) {
     if (!data) {
       TW.boardId = TW.loadedBoardId || null;
       renderBoardTabs();
-      if (!TW.boardId) { $('twGrid').classList.add('d-none'); $('twEmptyState').style.display = ''; }
+      if (!TW.boardId) showInsteadOfBoard('twBoardFailed');
       return;
     }
     if (TW.loadedBoardId !== boardId) {
@@ -1998,9 +2051,9 @@ function renderBudgetSidebar() {
   const search = sectionBudgetSearch();
 
   if (budget.length === 0) {
-    list.innerHTML = `<p class="tw-pane-empty">${TW.scenarioId
-      ? (IS_AR ? 'لا توجد ميزانية شعب لهذا السيناريو.' : 'This scenario has no section budget.')
-      : (IS_AR ? 'افتح سيناريو لعرض الشعب المطلوبة.' : 'Open a scenario to see its required sections.')}</p>`;
+    list.innerHTML = safeHtml`<p class="tw-pane-empty">${TW.scenarioId
+      ? (IS_AR ? 'لا توجد شعب مطلوبة لهذا الجدول.' : 'This timetable has no required sections.')
+      : (IS_AR ? 'افتح جدولاً لعرض الشعب المطلوبة.' : 'Open a timetable to see its required sections.')}</p>`;
     setLeftCount(0);
     return;
   }
@@ -2026,6 +2079,8 @@ function renderBudgetSidebar() {
 
   const sortedTerms = Object.keys(byTerm).map(Number).sort((a, b) => a - b);
 
+  if (!sortedTerms.length) list.innerHTML = safeHtml`<p class="tw-pane-empty">${LIST_WORDS.noMatch}</p>`;
+
   let leftToPlace = 0;
   let firstGrid = true;
   sortedTerms.forEach(t => {
@@ -2043,7 +2098,6 @@ function renderBudgetSidebar() {
     byTerm[t].forEach(c => {
       const remaining = c.remaining_sections || 0;
       const used = c.used_sections || 0;
-      const planned = c.planned_sections || 0;
 
       // One card per remaining section
       const count = Math.max(remaining, 0);
@@ -2055,12 +2109,13 @@ function renderBudgetSidebar() {
         div.className = 'tw-section-item is-complete';
         div.setAttribute('aria-disabled', 'true');
         div.dataset.course = c.course_code;
+        hueRow(div, c.course_key);
         // Placed in full, it still says when it differs from its programmes'
         // default or they differ (nothing for any other course).
         const chip = programmeChip(c);
-        div.innerHTML = `
-          <span class="code"><span class="ux-tone-icon" data-tone="ok" aria-hidden="true"></span>${esc(c.course_code)}</span>
-          <span class="meta ux-meta"><span>${IS_AR ? `${used}/${planned} موضوعة` : `${used}/${planned} placed`}</span><span>${IS_AR ? `الطلاب: ${c.total_demand}` : `demand ${c.total_demand}`}</span>${chip ? `<span>${esc(chip)}</span>` : ''}</span>
+        div.innerHTML = safeHtml`
+          <span class="tw-section-head"><span class="code">${c.course_code}</span> ${courseNamePart(c)}</span>
+          <span class="meta line-of">${courseCountsPart(c)}${chip ? safeHtml`<span>${chip}</span>` : ''}</span>
         `;
         return;
       }
@@ -2069,6 +2124,7 @@ function renderBudgetSidebar() {
         const div = listRow(termGrid, `place:${c.course_key}|${secLabel}`);
         div.className = 'tw-section-item';
         div.dataset.course = c.course_code;
+        hueRow(div, c.course_key);
         const meetings = Number(c.required_meetings_per_section) || 1;
         const section = div._twSection = { department: c.next_section_departments?.[i] };
         div.draggable = workspaceCanEdit(section);
@@ -2080,10 +2136,11 @@ function renderBudgetSidebar() {
         div.setAttribute('aria-haspopup', 'dialog');
         const facts = [c.next_section_departments?.[i]?.short || c.department || '', `${c.credit_hours || '?'} ${IS_AR ? 'س' : 'cr'}`, meetingShapeLabel(c), programmeChip(c),
           `${IS_AR ? 'سعة' : 'cap'} ${c.max_per_section || '?'}`, meetings > 1 ? PLACE_WORDS.meetingsWeek(meetings) : ''];
-        div.innerHTML = `
-          <span class="tw-section-head"><span class="code">${esc(c.course_code)} <bdi>${esc(secLabel)}</bdi></span><span class="tw-place-hint" aria-hidden="true">${esc(PLACE_WORDS.hint)}</span></span>
-          <span class="meta ux-meta">${facts.filter(Boolean).map(part => `<span>${esc(part)}</span>`).join('')}</span>
-          <span class="meta ux-meta"><span>${IS_AR ? `${used}/${planned} موضوعة` : `${used}/${planned} placed`}</span><span>${IS_AR ? `الطلاب: ${c.total_demand}` : `demand ${c.total_demand}`}</span></span>
+        // What belongs to the course is said once, on its first section.
+        div.innerHTML = safeHtml`
+          <span class="tw-section-head"><span class="code">${c.course_code} <bdi>${secLabel}</bdi></span> ${i ? '' : courseNamePart(c)}<span class="tw-todo" aria-hidden="true">${Array.from({ length: Math.min(meetings, 5) }, () => safeHtml`<i></i>`)}</span><span class="tw-place-hint" aria-hidden="true">${PLACE_WORDS.hint}</span></span>
+          <span class="meta line-of">${facts.filter(Boolean).map(part => safeHtml`<span>${part}</span>`)}</span>
+          ${i ? '' : safeHtml`<span class="meta line-of">${courseCountsPart(c)}</span>`}
         `;
         div.addEventListener('dragstart', (e) => {
           if (!workspaceCanEdit(section)) { e.preventDefault(); return; }
@@ -2111,10 +2168,34 @@ function renderBudgetSidebar() {
       });
     });
   });
-  setLeftCount(leftToPlace);
+  setLeftCount(leftToPlace, budget.reduce((sum, c) => sum + (Number(c.planned_sections) || 0), 0));
   listNav?.refresh();
   renderBoardTabs();
   renderWorkspaceQuality();
+}
+
+/* A row of the list: its course's colour (the board's own, kept in step by
+   syncListHues), the course's name, and how many of its sections stand. */
+const LIST_WORDS = IS_AR
+  ? { noMatch: 'لا توجد شعب متاحة تطابق البحث.', left: count => `متبقية: ${count}` }
+  : { noMatch: 'No available sections match the filter.', left: count => `${count} left` };
+function hueRow(row, identity) {
+  row.dataset.hueOf = String(identity || '');
+  row.dataset.hue = courseHue(identity);
+}
+function syncListHues() {
+  $('twSectionList')?.querySelectorAll('[data-hue-of]').forEach(row => {
+    const hue = courseHue(row.dataset.hueOf);
+    if (row.dataset.hue !== hue) row.dataset.hue = hue;
+  });
+}
+function courseNamePart(c) {
+  const name = compactCourseName(c.course_name);
+  return name ? safeHtml`<span class="tw-course-name"><bdi>${name}</bdi></span>` : '';
+}
+function courseCountsPart(c) {
+  const used = c.used_sections || 0, planned = c.planned_sections || 0;
+  return safeHtml`<span>${IS_AR ? `${used}/${planned} موضوعة` : `${used}/${planned} placed`}</span><span>${IS_AR ? `الطلاب: ${c.total_demand}` : `demand ${c.total_demand}`}</span>`;
 }
 
 /* The labels of a course placed anywhere in the scenario, as the server
@@ -2222,7 +2303,7 @@ async function loadConflicts() {
 // the number follows its word, so none takes a wrong plural.
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const READINESS_ITEM_TEXT = {
-  no_boards: () => IS_AR ? 'السيناريو بلا لوحات.' : 'The scenario has no boards.',
+  no_boards: () => IS_AR ? 'الجدول بلا لوحات.' : 'The timetable has no boards.',
   board_no_placements: p => IS_AR ? `اللوحة «${p.board_label}» بلا شعب موضوعة.` : `Board “${p.board_label}” has no sections placed.`,
   board_critical_conflicts: p => IS_AR ? `اللوحة «${p.board_label}»، التعارضات المانعة: ${p.count}.` : `Board “${p.board_label}”: ${plural(p.count, 'blocking clash', 'blocking clashes')}.`,
   board_blocked_slot_placements: p => {
@@ -2319,8 +2400,8 @@ const READINESS_ITEM_TEXT = {
     const course = isolatedText(p.course_code || '');
     const expected = meetingLengthsText(p.expected_durations);
     return IS_AR
-      ? `${course} مضبوط على ${expected}، لكن هذا السيناريو بلا عمود مدته ١٠٠ دقيقة للمحاضرات الحضورية. استخدم «تعديل الفترات الزمنية…» لإضافة عمود.`
-      : `${course} is set to ${expected}, but this scenario has no 100-minute column for in-person classes. Use Edit time slots… to add one.`;
+      ? `${course} مضبوط على ${expected}، لكن هذا الجدول بلا عمود مدته ١٠٠ دقيقة للمحاضرات الحضورية. استخدم «تعديل الفترات الزمنية…» لإضافة عمود.`
+      : `${course} is set to ${expected}, but this timetable has no 100-minute column for in-person classes. Use Edit time slots… to add one.`;
   },
 };
 /* The examples a readiness item names, and how many it does not. */
@@ -2452,7 +2533,6 @@ function renderPublishState() {
   const button = $('twPublish');
   if (!button) return;
   const label = $('twPublishLabel');
-  const icon = $('twPublishIcon');
   const published = TW.scenario?.status === 'published';
   const blockers = readinessBlockers(TW.readiness).length;
   // The label keeps the last known count while a newer check runs; the button
@@ -2463,17 +2543,15 @@ function renderPublishState() {
   const ready = fresh && blockers === 0 && !published;
   button.classList.toggle('btn-primary', ready);
   button.classList.toggle('btn-neutral', !ready);
-  if (icon) icon.hidden = !(known && blockers > 0);
-  let text = T.publish;
-  if (published) text = T.published;
-  else if (known && blockers > 0) text = IS_AR ? `نشر · الموانع: ${blockers}` : `Publish · ${blockers} ${blockers === 1 ? 'blocker' : 'blockers'}`;
-  if (label) label.textContent = text;
+  if (label) label.innerHTML = published ? esc(T.published) : known && blockers > 0
+    ? safeHtml`${T.publish}<span class="tw-dot"> · </span><span class="pill alert-chip warn">${IS_AR ? `الموانع: ${blockers}` : `${blockers} ${blockers === 1 ? 'blocker' : 'blockers'}`}</span>`
+    : esc(T.publish);
   button.title = published
     ? REFUSAL.published
     : viewOnlyScenario() ? REFUSAL.viewOnly
     : TW.readinessLoading ? T.checking
     : known && blockers > 0 ? (IS_AR ? 'اعرض ما يمنع النشر' : 'See what blocks publishing')
-    : (IS_AR ? 'نشر السيناريو: يصبح للقراءة فقط' : 'Publish the scenario: it becomes read-only');
+    : (IS_AR ? 'نشر الجدول: يصبح للقراءة فقط' : 'Publish the timetable: it becomes read-only');
 }
 
 function readinessListHtml(items, tone) {
@@ -2491,8 +2569,8 @@ async function showPublishBlockers(readiness) {
   const blockers = readinessBlockers(readiness);
   const warnings = readinessWarnings(readiness);
   const body = `<p class="tw-readiness-lead">${IS_AR
-    ? 'لا يمكن نشر هذا السيناريو حتى تُحل هذه المشاكل:'
-    : 'This scenario cannot be published until these are resolved:'}</p>
+    ? 'لا يمكن نشر هذا الجدول حتى تُحل هذه المشاكل:'
+    : 'This timetable cannot be published until these are resolved:'}</p>
     ${readinessListHtml(blockers, 'critical')}
     ${warnings.length ? `<p class="tw-readiness-lead">${IS_AR ? 'تحذيرات لا تمنع النشر:' : 'Warnings that do not block publishing:'}</p>${readinessListHtml(warnings, 'warning')}` : ''}`;
   const shown = dlg.confirm({
@@ -2529,8 +2607,8 @@ async function publishScenario() {
   // With one teacher per section it keeps its teachers, and each can still change.
   const keeps = TW.placements.some(p => 'teacher' in p);
   const after = IS_AR
-    ? (keeps ? 'بعد النشر لا يتغيّر في هذا السيناريو إلا مدرسو الشعب.' : 'بعد النشر يصبح هذا السيناريو للقراءة فقط.')
-    : (keeps ? 'Once published, only the teachers of this scenario’s sections can still change.' : 'Once published, this scenario becomes read-only.');
+    ? (keeps ? 'بعد النشر لا يتغيّر في هذا الجدول إلا مدرسو الشعب.' : 'بعد النشر يصبح هذا الجدول للقراءة فقط.')
+    : (keeps ? 'Once published, only the teachers of this timetable’s sections can still change.' : 'Once published, this timetable becomes read-only.');
   const body = `<p class="tw-readiness-lead">${esc(after)}</p>
     ${warnings.length ? `<p class="tw-readiness-lead">${IS_AR ? 'تحذيرات لا تمنع النشر:' : 'Warnings that do not block publishing:'}</p>${readinessListHtml(warnings, 'warning')}` : ''}`;
   const confirmed = dlg.confirm({ title: T.publishConfirm, body, kind: 'warning', confirmText: T.publish });
@@ -2565,7 +2643,7 @@ async function publishScenario() {
 }
 
 function exportScenario(mode) {
-  if (!TW.scenarioId) { notify.error(IS_AR ? 'اختر سيناريو' : 'No scenario selected'); return; }
+  if (!TW.scenarioId) { notify.error(IS_AR ? 'اختر جدولاً' : 'No timetable selected'); return; }
   const params = new URLSearchParams();
   const search = activeWorkspaceSearch();
   if (mode === 'per-plan' && search) params.set('search', search);
@@ -2579,6 +2657,11 @@ function exportScenario(mode) {
 }
 
 /* ── Rendering ── */
+/* Where the board stands: the board, or the one of these that says why there is none. */
+function showInsteadOfBoard(said = '') {
+  ['twBoardWait', 'twEmptyState', 'twBoardFailed'].forEach(id => { if ($(id)) $(id).hidden = id !== said; });
+  $('twGrid').classList.toggle('d-none', Boolean(said));
+}
 function resetWorkspace() {
   TW.boards = []; TW.placements = []; TW.conflicts = {}; TW.conflictsBoardId = null; TW.capacityData = null;
   TW.quality = null; TW.undoStack = []; TW.redoStack = []; TW.selectedPlacementId = null;
@@ -2589,10 +2672,8 @@ function resetWorkspace() {
   resetPlanLens();
   renderMeetingSummary();
   $('twBoardTabs').innerHTML = '';
-  $('twSectionList').innerHTML = `<p class="tw-pane-empty">${IS_AR ? 'افتح سيناريو لعرض الشعب المطلوبة.' : 'Open a scenario to see its required sections.'}</p>`;
-  $('twGrid').classList.add('d-none');
-  $('twGrid').style.display = '';
-  $('twEmptyState').style.display = '';
+  $('twSectionList').textContent = '';
+  showInsteadOfBoard('twBoardWait');
   $('twExport').disabled = true;
   $('twExportMenu').disabled = true;
   updateValidationBadge();
@@ -2625,7 +2706,7 @@ function otherBoardCritical(board) {
     .reduce((sum, item) => sum + (COUNTED_READINESS_CODES.has(item.code) ? (item.count || 1) : 1), 0);
 }
 
-/* One board switcher: segmented buttons (not tabs — no arrow-key panels are
+/* The boards in one line: buttons that look like tabs (no arrow-key panels are
    promised). Each says what is wrong on its board — blocking issues, with the
    octagon — and how many sections are left; meetings and students are in its
    name and tooltip. */
@@ -2637,9 +2718,9 @@ function renderBoardTabs() {
   TW.boards.forEach(b => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'ux-seg-item';
-    btn.dataset.boardId = String(b.id);
     const active = b.id === TW.boardId;
+    btn.className = `ux-tab${active ? ' active' : ''}`;
+    btn.dataset.boardId = String(b.id);
     if (active) btn.setAttribute('aria-current', 'true');
     const critical = active ? activeBoardCritical(b) : otherBoardCritical(b);
     const left = boardSectionsLeft(b);
@@ -2654,8 +2735,8 @@ function renderBoardTabs() {
     btn.title = parts.join(' · ');
     btn.setAttribute('aria-label', `${boardName(b.label)}: ${parts.join(IS_AR ? '، ' : ', ')}`);
     btn.innerHTML = `<bdi>${esc(boardName(b.label))}</bdi>`
-      + (critical ? `<span class="ux-seg-flag" data-tone="critical"><span class="ux-tone-icon" data-tone="critical" aria-hidden="true"></span>${critical}</span>` : '')
-      + (left ? `<span class="ux-seg-meta">${IS_AR ? `${left} متبقية` : `${left} left`}</span>` : '');
+      + (critical ? `<span class="ux-tab-count tw-board-stop" data-tone="critical"><span class="ux-tone-icon" data-tone="critical" aria-hidden="true"></span>${critical}</span>` : '')
+      + (left ? String(safeHtml`<span class="ux-tab-count">${LIST_WORDS.left(left)}</span>`) : '');
     btn.addEventListener('click', () => selectBoard(b.id));
     wrap.appendChild(btn);
   });
@@ -2912,30 +2993,45 @@ async function blockScope(head) {
   if (refocus) [...document.querySelectorAll('#twGrid .tw-block-head')].find(button => blockScopeKey(button) === key && button.tabIndex !== -1)?.focus();
 }
 
-// 20 pastel course colours (a way to find your place, not an identity).
-const COURSE_COLORS = [
-  '#D4E6F1','#D5F5E3','#FADBD8','#FCF3CF','#D7BDE2',
-  '#A9DFBF','#F9E79F','#AED6F1','#F5CBA7','#A3E4D7',
-  '#E8DAEF','#FDEBD0','#ABB2B9','#A2D9CE','#F5B7B1',
-  '#D6DBDF','#ABEBC6','#FAD7A0','#D2B4DE','#AEB6BF',
-];
+// The ten course colours of global.css (--c1 … --c10), as in a student's week: a
+// way to find your place, not an identity.
+const COURSE_HUES = 10;
 function courseColorKey(code) {
   return String(code || '').replace(/\u00a0/g, ' ').trim().toUpperCase().replace(/\s+/g, '') || '__UNKNOWN__';
 }
-/* A course's colour from its identity (course key) alone, by an FNV-1a hash:
-   the same on every board and every visit — it used to depend on the order
-   courses were first drawn — and most often different for two courses
-   sharing a code (20 colours: two courses on a board can share one, so the
-   colour helps find a course; it does not identify it). A card keeps one
-   pastel token, which its CSS mixes for the dark theme. */
-function courseColor(identity) {
+/* A course's own colour, from its identity (course key) alone, by an FNV-1a
+   hash: the same on every visit, whatever was drawn first. */
+function ownHue(identity) {
   const key = courseColorKey(identity);
   let hash = 0x811c9dc5;
   for (let i = 0; i < key.length; i++) {
     hash ^= key.charCodeAt(i);
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
-  return COURSE_COLORS[hash % COURSE_COLORS.length];
+  return hash % COURSE_HUES;
+}
+/* The colours of a board's courses: each its own, or the next free one when
+   another course of the board has it, so that up to ten courses never share.
+   Courses of other boards, drawn with a student group, come after the board's:
+   its own keep their colours in every view. */
+function boardHues(placements, others = []) {
+  const used = Array(COURSE_HUES).fill(0);
+  const hues = new Map();
+  const keys = rows => [...new Set(rows.map(p => courseColorKey(p.course_key || p.course_code)))].sort();
+  [...keys(placements), ...keys(others)].forEach(key => {
+    if (hues.has(key)) return;
+    const least = Math.min(...used);
+    let at = ownHue(key);
+    while (used[at] > least) at = (at + 1) % COURSE_HUES;
+    used[at] += 1;
+    hues.set(key, at);
+  });
+  return hues;
+}
+/* What goes on `data-hue`: 1–10. */
+function courseHue(identity) {
+  const at = TW.hues?.get(courseColorKey(identity));
+  return String((at ?? ownHue(identity)) + 1);
 }
 
 function courseKeyOf(item) {
@@ -3454,24 +3550,35 @@ function resortLanes() {
   renderLaneBar();
   return read;
 }
-/* The bar above the board: Group by, the lanes (each one shown alone, or
+/* The line above the board: the groups or lanes (each one shown alone, or
    all), and how fresh the sort is. Written in place (UXControls.redraw keeps
    the keyboard on a chip through a redraw). */
+/* What the line says may need a line more: the board under it then keeps its
+   place on the screen. */
+function sayOnLaneBar(status) {
+  const line = $('twLaneStatus'), board = $('twGridWrap');
+  const same = line.dataset.board === String(TW.loadedBoardId);
+  line.dataset.board = TW.loadedBoardId;
+  if (line.textContent === status) return;
+  const top = same ? board.getBoundingClientRect().top : 0;
+  setText(line, status);
+  if (same) board.scrollTop += board.getBoundingClientRect().top - top;
+}
 function renderLaneBar() {
   const bar = $('twLaneBar');
   if (!bar) return;
   const shown = TW.loadedBoardId != null && !$('twGrid').classList.contains('d-none');
   bar.hidden = !shown;
+  if ($('twGroupBy')) $('twGroupBy').hidden = !shown;
   if (!shown) return;
   // Whether the keyboard is in the lanes toolbar now: the redraw below may
   // take away the chip it is on (syncLaneTools).
   const toolsHeldKeyboard = Boolean($('twLaneTools')?.contains(document.activeElement));
-  bar.querySelectorAll('input[name="twGroupBy"]').forEach(input => { input.checked = input.value === TW.groupBy; });
+  document.querySelectorAll('input[name="twGroupBy"]').forEach(input => { input.checked = input.value === TW.groupBy; });
   const lanes = boardLanes();
   const student = boardStudentGroups();
   const byGroups = TW.groupBy === 'groups';
-  // The groups' chips have a row of their own, so a message moves nothing.
-  bar.dataset.view = byGroups && !lanes ? 'groups' : 'lanes';
+  if ($('twGroupsMeans')) $('twGroupsMeans').hidden = !student;
   const chips = $('twLaneChips');
   setAttr($('twLaneTools'), 'aria-label', student ? GROUP_WORDS.title : LANE_WORDS.lanes);
   let chipsHtml = student ? studentGroupChips(student) : '';
@@ -3519,7 +3626,7 @@ function renderLaneBar() {
     }
   }
   bar.dataset.stale = moved ? 'true' : 'false';
-  setText($('twLaneStatus'), status);
+  sayOnLaneBar(status);
   // Re-sort, or for the student groups Refresh.
   const resort = $('twLaneResort');
   const { held, failed } = TW.studentGroups;
@@ -3576,7 +3683,6 @@ function syncLaneTools(keep = false) {
 const GROUP_WORDS = IS_AR ? {
   title: 'مجموعات الطلاب',
   all: 'كل المجموعات',
-  intro: 'كل مجموعة أسبوع كامل: شعبة واحدة من كل مقرر يأخذه طلابها المنتظمون في الخطة. الأعداد هي ما يحتاجه الطلاب، لا من وُزِّع في الشعب.',
   term: (program, term) => `${isolatedText(program)} · المستوى ${term}`,
   regular: n => pluralAr(n, { one: 'طالب منتظم واحد', two: 'طالبان منتظمان', few: '{n} طلاب منتظمين', many: '{n} طالباً منتظماً', other: '{n} طالب منتظم' }),
   made: (groups, regular) => `${pluralAr(groups, { one: 'مجموعة واحدة', two: 'مجموعتان', few: '{n} مجموعات', many: '{n} مجموعة', other: '{n} مجموعة' })} · ${regular}`,
@@ -3599,7 +3705,7 @@ const GROUP_WORDS = IS_AR ? {
   board: 'اللوحة',
   openBoard: board => `افتح ${board}`,
   labTimes: 'أوقات المعامل',
-  eveningOnly: 'الأوقات المسائية في هذا العمود للمقررات عن بُعد فقط. أفلت اللقاء في عمود آخر.',
+  eveningOnly: 'الأوقات المسائية في هذا الصف للمقررات عن بُعد فقط. أفلت اللقاء في صف آخر.',
   choosing: 'جارٍ اختيار المجموعات…',
   failed: 'تعذّر اختيار مجموعات الطلاب.',
   notAgain: 'تعذّر اختيار المجموعات من جديد؛ تبقى المجموعات السابقة.',
@@ -3612,7 +3718,6 @@ const GROUP_WORDS = IS_AR ? {
 } : {
   title: 'Student groups',
   all: 'All groups',
-  intro: 'Each group is one full week: one section of every course its regular students take. The numbers are what the students need, not who is seated.',
   term: (program, term) => `${program} · Term ${term}`,
   regular: n => `${n} regular ${n === 1 ? 'student' : 'students'}`,
   made: (groups, regular) => `${groups} ${groups === 1 ? 'group' : 'groups'} for ${regular}`,
@@ -3635,7 +3740,7 @@ const GROUP_WORDS = IS_AR ? {
   board: 'Board',
   openBoard: board => `Open ${board}`,
   labTimes: 'Lab times',
-  eveningOnly: 'The evening times in this column are for online classes only. Drop the class on another column.',
+  eveningOnly: 'The evening times in this row are for online classes only. Drop the class on another row.',
   choosing: 'Choosing the student groups…',
   failed: 'The student groups could not be chosen.',
   notAgain: 'The groups could not be chosen again; the last ones stay.',
@@ -3748,16 +3853,16 @@ function studentGroupsInstead() {
   const why = held ? (held.known ? GROUP_WORDS.none : GROUP_WORDS.unknown) : failed ? GROUP_WORDS.failed : '';
   return why && boardLanes() ? `${why} ${GROUP_WORDS.byLanes}` : why;
 }
-/* The student groups view's first line: what a group is, or why there is
-   none (told to assistive technology once, not at every redraw). */
+/* The student groups view's first line when there are none: why (told to
+   assistive technology once, not at every redraw). */
 let groupsLineSaid = '';
 function studentGroupsLine(gridEl, instead) {
   const line = document.createElement('p');
   line.className = 'tw-groups-intro';
-  line.textContent = instead || GROUP_WORDS.intro;
+  line.textContent = instead;
   gridEl.append(line);
-  const said = instead && `${TW.loadedBoardId}|${instead}`;
-  if (said && said !== groupsLineSaid) announceBoard(instead);
+  const said = `${TW.loadedBoardId}|${instead}`;
+  if (said !== groupsLineSaid) announceBoard(instead);
   groupsLineSaid = said;
 }
 /* The board's weeks, by key (TimetableGroupWeek.weeks): the groups', then the
@@ -3797,7 +3902,7 @@ function studentCoursesNode(key, { name, group, meetings }, sharers) {
     const shared = own.length ? (sharers.get(course.section_id) || []).filter(other => other.key !== key).map(other => other.name) : [];
     const title = compactCourseName(course.name);
     const line = words => safeHtml` <span class="tw-week-line">${words}</span>`;
-    return safeHtml`<tr data-missing="${own.length ? 'false' : 'true'}"><th scope="row" title="${title}"><span class="tw-week-code"><span class="tw-week-hue" style="--tw-card-hue:${courseColor(course.key)}" aria-hidden="true"></span><bdi>${course.code}</bdi></span>${hasDuplicateCourseCode(course.code) ? line(safeHtml`<bdi>${title}</bdi>`) : ''}</th><td>${own.length ? safeHtml`<bdi>${own[0].section}</bdi>` : GROUP_WORDS.notPlaced}${board ? line(board) : ''}${shared.length ? line(safeHtml`${GROUP_WORDS.sharedWith} ${shared.map((other, i) => safeHtml`${i ? GROUP_WORDS.comma : ''}<bdi class="tw-week-name">${other}</bdi>`)}`) : ''}</td><td class="tnum">${course.students}</td></tr>`;
+    return safeHtml`<tr data-missing="${own.length ? 'false' : 'true'}"><th scope="row" title="${title}"><span class="tw-week-code"><span class="tw-hue" data-hue="${courseHue(course.key)}" aria-hidden="true"></span><bdi>${course.code}</bdi></span>${hasDuplicateCourseCode(course.code) ? line(safeHtml`<bdi>${title}</bdi>`) : ''}</th><td>${own.length ? safeHtml`<bdi>${own[0].section}</bdi>` : GROUP_WORDS.notPlaced}${board ? line(board) : ''}${shared.length ? line(safeHtml`${GROUP_WORDS.sharedWith} ${shared.map((other, i) => safeHtml`${i ? GROUP_WORDS.comma : ''}<bdi class="tw-week-name">${other}</bdi>`)}`) : ''}</td><td class="tnum">${course.students}</td></tr>`;
   });
   const box = document.createElement('div');
   box.className = 'tw-week-courses';
@@ -3848,7 +3953,10 @@ function drawStudentGroups(gridEl, slots, labSlots, student) {
   TW.away = new Map([...weeks.values()].flatMap(week => week.meetings).filter(p => !here.has(p)).map(p => [p.id, p]));
   if (!weeks.has(TW.groupFocus)) TW.groupFocus = null;
   const sharers = window.TimetableGroupWeek.sharers(TW.studentGroups.held);
-  studentGroupsLine(gridEl, '');
+  if (TW.away.size) {
+    TW.hues = boardHues(TW.placements, [...TW.away.values()]);
+    syncListHues();
+  }
   let level = null;
   weeks.forEach((week, key) => {
     if (TW.groupFocus && key !== TW.groupFocus) return;
@@ -3864,17 +3972,20 @@ function drawStudentGroups(gridEl, slots, labSlots, student) {
 /* Selection's line: the groups that use the section, on any board. */
 function studentGroupsFieldHtml(p) {
   const names = (window.TimetableGroupWeek.sharers(TW.studentGroups.held).get(p.term_section_id) || []).map(group => group.name);
-  return safeHtml`<dl class="tw-sel-fields tw-sel-lane"><div class="tw-sel-field tw-sel-field-stack"><dt>${GROUP_WORDS.title}</dt><dd>${names.length ? names.map((name, i) => safeHtml`${i ? ' · ' : ''}<bdi class="tw-sel-groups">${name}</bdi>`) : GROUP_WORDS.inNone}</dd></div></dl>`;
+  return safeHtml`<dl class="tw-sel-fields tw-sel-lane"><div class="tw-sel-field"><dt>${GROUP_WORDS.title}</dt><dd>${names.length ? names.map((name, i) => safeHtml`${i ? factGapHtml() : ''}<bdi class="tw-sel-groups">${name}</bdi>`) : GROUP_WORDS.inNone}</dd></div></dl>`;
 }
 /* Selection for a class on another board: what it is, and the way there. */
 function awaySelectionHtml(p) {
   const board = boardLabel(p.board_id);
   const field = (label, value) => safeHtml`<div class="tw-sel-field"><dt>${label}</dt><dd>${value}</dd></div>`;
-  return safeHtml`<div class="tw-sel-head"><div class="tw-sel-title"><bdi>${p.course_code}</bdi> <bdi>${p.section}</bdi></div>${p.course_name ? safeHtml`<div class="tw-sel-sub">${compactCourseName(p.course_name)}</div>` : ''}</div>
+  const name = compactCourseName(p.course_name);
+  return safeHtml`<section class="side-sec">
+    <div class="tw-sel-head" data-hue="${courseHue(p.course_key || p.course_code)}"><h3 class="tw-sel-title"><bdi>${p.course_code}</bdi> <bdi>${p.section}</bdi></h3>${name ? safeHtml`<div class="tw-sel-sub"><bdi>${name}</bdi></div>` : ''}</div>
     <dl class="tw-sel-fields">${field(IS_AR ? 'اليوم' : 'Day', dayText(p.day))}${field(IS_AR ? 'الوقت' : 'Time', safeHtml`<bdi>${p.start_time}–${p.end_time}</bdi>`)}${field(IS_AR ? 'القاعة' : 'Room', safeHtml`<bdi>${placementRoomText(p) || (IS_AR ? 'لم تُحدَّد' : 'Not set')}</bdi>`)}${field(GROUP_WORDS.board, board)}</dl>
     ${studentGroupsFieldHtml(p)}
+    <div class="tw-sel-actions"><button type="button" class="btn btn-sm btn-neutral" data-focus-key="open-board" data-tw-open-board>${GROUP_WORDS.openBoard(board)}</button></div>
     <p class="tw-sel-help">${REFUSAL.away}</p>
-    <div class="tw-sel-actions"><button type="button" class="btn btn-sm btn-neutral" data-focus-key="open-board" data-tw-open-board>${GROUP_WORDS.openBoard(board)}</button></div>`;
+  </section>`;
 }
 /* Its board, with the class selected there. */
 async function openAwayBoard(p) {
@@ -4239,7 +4350,7 @@ function laneHealthNode(lane) {
   const list = document.createElement('span');
   list.className = 'tw-lane-health-list';
   shown.forEach((course, i) => {
-    if (i) list.append(' · ');
+    if (i) list.append(...factGap());
     const code = document.createElement('bdi');
     code.textContent = course.code;
     list.append(code, `: ${laneHealthReasons(course)} (${course.students})`);
@@ -4248,7 +4359,7 @@ function laneHealthNode(lane) {
     const more = document.createElement('span');
     more.className = 'tw-lane-health-more';
     more.setAttribute('aria-hidden', 'true');
-    more.textContent = ` · ${LANE_WORDS.moreCourses(rest.length)}`;
+    more.append(...factGap(), LANE_WORDS.moreCourses(rest.length));
     const hidden = document.createElement('span');
     hidden.className = 'visually-hidden';
     hidden.textContent = ` · ${rest.map(laneHealthCourseText).join(' · ')}`;
@@ -4274,12 +4385,12 @@ function groupFieldHtml(p, row) {
   const cohorts = TW.cohorts.get(row.lane);
   if (!cohorts) return '';
   const numbers = (cohorts.of.get(p.term_section_id) || []).map(LANE_WORDS.group).join(' · ');
-  return safeHtml`<div class="tw-sel-field tw-sel-field-stack"><dt>${LANE_WORDS.groupOf}</dt><dd><span class="tw-sel-groups">${numbers}</span> <span class="tw-sel-hint">${row.group ? LANE_WORDS.pinnedGroup(row.group) : LANE_WORDS.packed}</span><span class="tw-sel-lane-act"><button type="button" class="btn btn-sm btn-neutral" data-tw-action="group" data-placement-id="${p.id}" data-focus-key="sel-group">${LANE_WORDS.moveToGroup}</button></span></dd></div>`;
+  return safeHtml`<div class="tw-sel-field"><dt>${LANE_WORDS.groupOf}</dt><dd><span class="tw-sel-groups">${numbers}</span> <span class="tw-sel-more"><span class="tw-sel-hint">${row.group ? LANE_WORDS.pinnedGroup(row.group) : LANE_WORDS.packed}</span> <button type="button" class="btn btn-sm btn-ghost tw-sel-inline" data-tw-action="group" data-placement-id="${p.id}" data-focus-key="sel-group">${LANE_WORDS.moveToGroup}</button></span></dd></div>`;
 }
 function laneFieldHtml(p) {
   const row = laneRowOf(p);
   if (!row) return '';
-  return safeHtml`<dl class="tw-sel-fields tw-sel-lane"><div class="tw-sel-field tw-sel-field-stack"><dt>${LANE_WORDS.lane}</dt><dd><span class="tw-lane-chip" data-lane-tone="${laneTone(row.lane)}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${laneName(row.lane)}</bdi></span> <span class="tw-sel-hint">${laneReasonWords(row)}</span><span class="tw-sel-lane-act"><button type="button" class="btn btn-sm btn-neutral" data-tw-action="lane" data-placement-id="${p.id}" data-focus-key="sel-lane">${LANE_WORDS.moveTo}</button></span></dd></div>${groupFieldHtml(p, row)}</dl>`;
+  return safeHtml`<dl class="tw-sel-fields tw-sel-lane"><div class="tw-sel-field"><dt>${LANE_WORDS.lane}</dt><dd><span class="tw-lane-chip" data-lane-tone="${laneTone(row.lane)}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${laneName(row.lane)}</bdi></span> <span class="tw-sel-more"><span class="tw-sel-hint">${laneReasonWords(row)}</span> <button type="button" class="btn btn-sm btn-ghost tw-sel-inline" data-tw-action="lane" data-placement-id="${p.id}" data-focus-key="sel-lane">${LANE_WORDS.moveTo}</button></span></dd></div>${groupFieldHtml(p, row)}</dl>`;
 }
 
 /* A programme or SHARED typed while the lens is from before the last change
@@ -4366,7 +4477,7 @@ function hasDuplicateCourseCode(code) {
 }
 
 function compactCourseName(name) {
-  return String(name || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  return courseDisplayName(String(name || '').replace(/_/g, ' '));
 }
 
 function activeWorkspaceSearch() {
@@ -4758,9 +4869,7 @@ function openFoldOf(card) {
 
 function renderGridWithSlots(slots, labSlots) {
   const gridEl = $('twGrid');
-  $('twEmptyState').style.display = 'none';
-  gridEl.classList.remove('d-none');
-  gridEl.style.display = '';
+  showInsteadOfBoard();
   gridEl.innerHTML = '';
   // The Shared sections drawn for reference in this draw (With Shared).
   TW.overlayIds = new Set();
@@ -4773,6 +4882,8 @@ function renderGridWithSlots(slots, labSlots) {
   // Every meeting is drawn: the filter folds and dims in place
   // (applyGridView), so typing never draws the board again.
   const placements = TW.placements;
+  TW.hues = boardHues(placements);
+  syncListHues();
   // The codes two courses share, as these cards name them (a lens answer
   // that changes them draws the board again, afterLensAnswer).
   TW.drawnDupKey = duplicatedCodesKey();
@@ -4971,11 +5082,11 @@ const dayHtml = (day, options) => {
 /* The words of the parking strip (6e): a table's meetings whose day or start
    no column of their kind has. */
 const PARK_WORDS = IS_AR ? {
-  head: 'خارج الشبكة', headMore: ' — خارج أعمدة الجدول', underTable: 'أسفل جدوله',
-  legend: 'أسفل الجدول: لقاءاته خارج الأعمدة (المفتاح M ينقل أحدها إلى الجدول)',
+  head: 'خارج الشبكة', headMore: ' — خارج أوقات الجدول', underTable: 'أسفل جدوله',
+  legend: 'أسفل الجدول: لقاءاته خارج أوقاته (المفتاح M ينقل أحدها إلى الجدول)',
 } : {
-  head: 'Off grid', headMore: ' — outside the grid’s columns', underTable: 'under its table',
-  legend: 'Under a table: its meetings outside the columns (M moves one onto the grid)',
+  head: 'Off grid', headMore: ' — outside the grid’s times', underTable: 'under its table',
+  legend: 'Under a table: its meetings outside the times (M moves one onto the grid)',
 };
 /* The strip's order: by day (SUN…SAT, then any other value by its text),
    then start (a start that is no time last), then course, then id (a strip
@@ -4999,27 +5110,23 @@ function gridSubheading(text, kind) {
 }
 
 /* One table of the board: an ARIA grid (design record §7.3, 5a) whose rows
-   are `.ux-grid-row` (display: contents) on the CSS grid. The keyboard moves
-   over its cards, and over the empty cells, with UXControls.roving.
+   are `.ux-grid-row` (display: contents) on the CSS grid: the days across, a
+   row for each period of the table (`slots`). The keyboard moves over its
+   cards, and over the empty cells, with UXControls.roving.
    Its first row is its fold (§7.2 item 6, 6c; contract D), hidden until the
-   filter's text matches nothing in the table; the header, the day rows and,
+   filter's text matches nothing in the table; the day names, the periods and,
    when any of its meetings has no cell, the parking strip (6e) follow in a
    `display: contents` rowgroup the fold hides. Every meeting is drawn once:
    in its cell, or in the strip.
    `week` ({label, clashing}): the table is a student group's whole week. Each
-   class is in the lecture column it shares most time with and says its own
-   time when it is not the column's; a three-hour English class spans the
-   columns it covers, one cell with whatever else meets there; the cards in
+   class is in the lecture period it shares most time with and says its own
+   time when it is not the period's; a three-hour English class spans the
+   periods it covers, one cell with whatever else meets there; the cards in
    `clashing` (placement ids) wear the clash mark. */
 function _renderSingleGrid(container, slots, placements, className, secKey, kind = 'lecture', week = null) {
-  // Transposed: columns = time slots, rows = days. The column count is the one
-  // layout fact the stylesheet cannot know; everything else is in its classes
-  // (a table with no column, drawn only for its strip, still lays out one).
-  const numSlots = slots.length;
   const blockCtx = TW.blockCtx || blockContext([...scenarioLectureSlots(), ...scenarioLabSlots()]);
   const table = document.createElement('div');
   table.className = className;
-  table.style.setProperty('--tw-slots', String(Math.max(numSlots, 1)));
   table.setAttribute('role', 'grid');
   table.setAttribute('aria-label', week?.label || gridLabel(secKey, kind));
   if (!TW.gridKeysDescribed) {
@@ -5042,8 +5149,8 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
   const foldCell = document.createElement('div');
   foldCell.className = 'tw-fold-cell';
   foldCell.setAttribute('role', 'gridcell');
-  // It spans the table: the day column and every slot.
-  foldCell.setAttribute('aria-colspan', String(numSlots + 1));
+  // It spans the table: the times and every day.
+  foldCell.setAttribute('aria-colspan', String(DAYS.length + 1));
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'ux-disclosure-toggle tw-fold-toggle';
@@ -5071,21 +5178,20 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
     return element;
   };
 
-  // One sticky header row: the slot's number above its times.
+  // One sticky header row: the days.
   const head = row();
   const corner = document.createElement('div');
   corner.className = 'tw-grid-header tw-grid-corner';
   corner.setAttribute('role', 'columnheader');
-  corner.innerHTML = `<span class="visually-hidden">${IS_AR ? 'اليوم' : 'Day'}</span>`;
+  corner.innerHTML = `<span class="visually-hidden">${IS_AR ? 'الوقت' : 'Time'}</span>`;
   head.appendChild(corner);
-  slots.forEach((s, i) => {
+  DAYS.forEach((day, di) => {
     const hdr = document.createElement('div');
     hdr.className = 'tw-grid-header';
     hdr.setAttribute('role', 'columnheader');
-    hdr.setAttribute('aria-label', `${IS_AR ? 'الفترة' : 'Slot'} ${i + 1}${IS_AR ? '،' : ','} \u2066${s.start}–${s.end}\u2069`);
-    hdr.innerHTML = `<span class="tw-slot-no">${i + 1}</span><bdi class="tw-slot-time">${esc(s.start)}–${esc(s.end)}</bdi>`;
-    // The English table's columns come from its meetings: no period of their own.
-    if (kind !== 'english') decorateBlockHead(hdr, { start: s.start, end: s.end }, blockCtx);
+    if (!IS_AR) hdr.setAttribute('aria-label', DAY_NAMES_EN[di]);
+    hdr.textContent = DAY_LABELS[di];
+    decorateBlockHead(hdr, { day }, blockCtx);
     head.appendChild(hdr);
   });
 
@@ -5122,37 +5228,47 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
     inCell.get(key).push(p);
   });
 
-  // Day rows
-  DAYS.forEach((day, di) => {
+  // How many of its meetings each day has, beside its name.
+  [...head.children].slice(1).forEach((hdr, di) => {
+    const n = [...inCell].reduce((sum, [key, list]) => sum + (key.startsWith(`${DAYS[di]}|`) ? list.length : 0), 0);
+    if (n) hdr.dataset.n = String(n);
+  });
+
+  // A row for each period
+  const merged = new Map(DAYS.map(day => [day, week ? TimetableGroupWeek.joined(covers.get(day)) : []]));
+  slots.forEach((slot, index) => {
     const line = row();
-    const merged = week ? TimetableGroupWeek.joined(covers.get(day)) : [];
-    // Day label
+    // When it is
     const lbl = document.createElement('div');
     lbl.className = 'tw-grid-slot-label';
     lbl.setAttribute('role', 'rowheader');
-    if (!IS_AR) lbl.setAttribute('aria-label', DAY_NAMES_EN[di]);
-    lbl.textContent = DAY_LABELS[di];
-    decorateBlockHead(lbl, { day }, blockCtx);
+    lbl.setAttribute('aria-label', `${IS_AR ? 'الفترة' : 'Slot'} ${index + 1}${IS_AR ? '،' : ','} \u2066${slot.start}–${slot.end}\u2069`);
+    lbl.innerHTML = `<bdi class="tw-slot-time" dir="ltr"><span class="tw-slot-from">${esc(slot.start)}</span><span class="tw-slot-dash">–</span><span class="tw-slot-to">${esc(slot.end)}</span></bdi>`;
+    lbl.title = `\u2066${slot.start}–${slot.end}\u2069`;
+    // The English table's periods come from its meetings: none of their own.
+    if (kind !== 'english') decorateBlockHead(lbl, { start: slot.start, end: slot.end }, blockCtx);
     line.appendChild(lbl);
 
-    // Slot cells
-    slots.forEach((slot, index) => {
-      // A column an earlier one's cell covers (a week's English class).
-      const range = merged.find(([from, to]) => from <= index && index <= to) || [index, index];
+    // Its cell of each day
+    let used = false;
+    DAYS.forEach((day, di) => {
+      // A period an earlier one's cell covers (a week's English class).
+      const range = merged.get(day).find(([from, to]) => from <= index && index <= to) || [index, index];
+      if (range[1] > range[0]) used = true;
       if (index > range[0]) return;
       const parts = slots.slice(range[0], range[1] + 1);
       const cell = document.createElement('div');
       cell.className = 'tw-cell';
       cell.setAttribute('role', 'gridcell');
       if (parts.length > 1) {
-        cell.setAttribute('aria-colspan', String(parts.length));
+        cell.setAttribute('aria-rowspan', String(parts.length));
         cell.style.setProperty('--tw-span', String(parts.length));
         cell.dataset.parts = JSON.stringify(parts.map(part => [part.start, part.end]));
       }
       cell.dataset.day = day;
       cell.dataset.start = slot.start;
       cell.dataset.end = slot.end;
-      cell.dataset.uxCol = String(minutesOf(slot.start));
+      cell.dataset.uxCol = String(di);
       cell.dataset.focusKey = `cell:${secKey || '-'}:${kind}|${day}|${slot.start}`;
 
       cell.addEventListener('dragover', onDragOver);
@@ -5163,6 +5279,7 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
       const key = cellKey(day, slot.start);
       const cellPlacements = week ? parts.flatMap((_part, i) => inCell.get(`${day}|${index + i}`) || []).sort(parkOrder)
         : key && firstColumn.get(key) === index ? (inCell.get(key) || []) : [];
+      if (cellPlacements.length) used = true;
 
       if (cellPlacements.length === 1) {
         const p = cellPlacements[0];
@@ -5182,18 +5299,22 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
       }
 
       // A blocked cell (scenario.blocked_slots, keyed by its raw day and
-      // start, as the engines key it) is hatched. In block mode a click on an
-      // empty cell blocks or unblocks it (Enter: the board's activate); its
-      // hover toggle does so in any mode, a cell with meetings included.
+      // start, as the engines key it) is hatched, and an empty one says the
+      // word. In block mode a click on an empty cell blocks or unblocks it
+      // (Enter: the board's activate); its hover toggle does so in any mode,
+      // a cell with meetings included.
       const blockedPart = part => blockCtx.blocked.has(`${day}|${part.start}`);
       if (parts.some(blockedPart)) {
         cell.classList.add('tw-cell-blocked');
-        if (!cellPlacements.length) cell.title = BLOCK_WORDS.cellBlocked;
+        if (!cellPlacements.length) {
+          cell.title = BLOCK_WORDS.cellBlocked;
+          cell.dataset.blocked = BLOCK_WORDS.blocked;
+        }
       }
-      // A cell over several columns has each one's toggle, at that column.
+      // A cell over several periods has each one's toggle, beside that period.
       parts.forEach((part, i) => {
         const toggle = addBlockToggle(cell, { kind: 'cell', day, start: part.start, end: part.end }, blockedPart(part));
-        toggle?.style.setProperty('--tw-after', String(parts.length - 1 - i));
+        toggle?.style.setProperty('--tw-before', String(i));
       });
       if (!cellPlacements.length) {
         cell.addEventListener('click', event => {
@@ -5206,14 +5327,16 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
 
       line.appendChild(cell);
     });
+    // A period without a class takes less room.
+    line.toggleAttribute('data-thin', !used);
   });
 
   // The parking strip (6e, E13): the table's last row, only when it holds a
   // meeting; one gridcell per meeting (ordered by day, then start), each a
-  // `tw-cell` container for the card's anatomy and placed in time
-  // (`data-ux-col`), so ↓ from the last day lands on the nearest and ←/→ walk
-  // the strip. It is no drop target: a card leaves it by a drop on a cell or
-  // by M (Move).
+  // `tw-cell` container for the card's anatomy and placed under its day
+  // (`data-ux-col`), so ↓ from the last period lands on the nearest and ←/→
+  // walk the strip. It is no drop target: a card leaves it by a drop on a cell
+  // or by M (Move).
   if (parked.length) {
     const strip = row();
     strip.classList.add('tw-park-row');
@@ -5228,7 +5351,8 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
       const cell = document.createElement('div');
       cell.className = 'tw-park-cell';
       cell.setAttribute('role', 'gridcell');
-      cell.dataset.uxCol = String(timeMinutes(p.start_time) ?? PARK_NO_TIME);
+      const day = WEEK.indexOf(dayKey(p.day));
+      cell.dataset.uxCol = String(day < 0 ? WEEK.length : day);
       cell.dataset.focusKey = `park:${secKey || '-'}:${kind}|${p.id}`;
       cell.appendChild(createPlacementCard(p, { ...cardOptions(p), parked: true }));
       park.appendChild(cell);
@@ -5257,6 +5381,12 @@ function meetingRoomText(room, p = null) {
   return String(room || '').trim() || '—';
 }
 
+/* The week of an English section, "Morning 09:00–12:00": its hours stay on one line. */
+function englishWeekHtml(p, more = '') {
+  const [, words, hours] = /^(\D*?)\s?\u2066?([\d:–]*)\u2069?$/.exec(TimetableMeetingPolicy.label(p, IS_AR));
+  return safeHtml`<div class="tw-pattern-label">${words}${hours && safeHtml` <bdi class="tws-one" dir="ltr">${hours}</bdi>`}${more}</div>`;
+}
+
 /* A card. A parked one (6e) shows its day and time, since no row or column
    says them: `{parked: true}` puts them on a line of their own, which the
    card's words for assistive technology then need not repeat. `ownTime` does
@@ -5282,9 +5412,7 @@ function createPlacementCard(p, { parked = false, ownTime = false, clash = false
   card.dataset.twDraggable = 'true';
   card.dataset.twMovable = String(movable);
   card.dataset.placementId = p.id;
-  // The course's hue, not a fill: light mode shows the pastel, dark mode mixes
-  // it into the card surface so the board is not a wall of light tiles.
-  card.style.setProperty('--tw-card-hue', courseColor(p.course_key || p.course_code));
+  card.dataset.hue = courseHue(p.course_key || p.course_code);
   card.dataset.courseKey = courseColorKey(p.course_key || p.course_code);
   if (p.is_locked) card.classList.add('locked');
   if (overlay || away) {
@@ -5310,7 +5438,7 @@ function createPlacementCard(p, { parked = false, ownTime = false, clash = false
   const english = globalThis.TimetableMeetingPolicy?.isEnglish(p);
   const room = placementRoomText(p);
   const lockWords = IS_AR ? 'الوقت مقفل؛ القاعة قابلة للتغيير' : 'Time locked; its room can change';
-  const sharedWords = IS_AR ? 'يملكها سيناريو آخر' : 'Another scenario owns it';
+  const sharedWords = IS_AR ? 'يملكها جدول آخر' : 'Another timetable owns it';
   const marks = `<span class="tw-card-tone ux-tone-icon" role="img" hidden></span>`
     + (clash ? `<span class="ux-icon" data-icon="week-clash" role="img" aria-label="${esc(GROUP_WORDS.sameTime)}" title="${esc(GROUP_WORDS.sameTime)}"></span>` : '')
     + (p.is_locked ? `<span class="ux-icon" data-icon="lock" role="img" aria-label="${lockWords}" title="${lockWords}"></span>` : '')
@@ -5320,11 +5448,12 @@ function createPlacementCard(p, { parked = false, ownTime = false, clash = false
   const when = `${dayText(p.day, { long: true })} \u2066${p.start_time}–${p.end_time}\u2069`;
   // Parked: the day in the line's own direction and the time left to right,
   // as Selection, Issues and Move write a meeting's time.
-  const whenLine = parked || ownTime
-    ? `<div class="tw-card-when">${parked ? `${dayHtml(p.day)} ` : ''}<bdi dir="ltr">${esc(p.start_time)}–${esc(p.end_time)}</bdi></div>` : '';
+  const whenLine = (parked || ownTime
+    ? `<div class="tw-card-when">${parked ? `${dayHtml(p.day)} ` : ''}<bdi dir="ltr">${esc(p.start_time)}–${esc(p.end_time)}</bdi></div>` : '')
+    + (english ? englishWeekHtml(p) : '');
   card.innerHTML = `
     <div class="cc"><span class="tw-card-code">${esc(p.course_code)}</span>${TW.cardsShowSection === false ? '' : `<bdi class="tw-card-section">${esc(p.section)}</bdi>`}</div>
-    ${whenLine}${english ? `<div class="tw-pattern-label">${esc(TimetableMeetingPolicy.label(p, IS_AR))}</div>` : ''}
+    ${whenLine}
     ${showCourseName ? `<div class="tw-card-name" dir="auto">${esc(courseName)}</div>` : ''}
     <div class="ci">${room ? `<bdi class="tw-card-room"${roomState ? ` data-room-state="${roomState}"` : ''}>${esc(room)}</bdi>` : ''}${department ? `<bdi class="tw-card-department" title="${esc(TimetableDepartments.opened(p, IS_AR))}">${esc(department)}</bdi>` : ''}${teacher ? `<bdi class="tw-card-teacher">${esc(teacher)}</bdi>` : ''}<span class="tw-card-marks">${marks}</span></div>
     ${parked ? '' : `<span class="visually-hidden">${esc(when)}</span>`}
@@ -5412,7 +5541,7 @@ function boardLegendHtml({ parked = false } = {}) {
     + item(swatch('critical') + icon('tone', 'critical'), TONE_LEAD.critical)
     + item(swatch('warning') + icon('tone', 'warning'), TONE_LEAD.warning)
     + item(icon('icon', 'lock'), IS_AR ? 'الوقت مقفل؛ القاعة قابلة للتغيير' : 'Time locked; its room can change')
-    + item(icon('icon', 'shared'), IS_AR ? 'يملكها سيناريو آخر' : 'Another scenario owns it')
+    + item(icon('icon', 'shared'), IS_AR ? 'يملكها جدول آخر' : 'Another timetable owns it')
     + item(swatch('selected'), IS_AR ? 'الشعبة المحددة' : 'The selected section')
     + item(swatch('same'), IS_AR ? 'لقاءات المقرر نفسه الأخرى' : 'The same course’s other meetings')
     + (parked ? `<span class="ux-legend-item" id="twLegendPark">${swatch('park')}<span>${esc(PARK_WORDS.legend)}</span></span>` : '')
@@ -5447,7 +5576,7 @@ function renderUnplacedList() {
   }
 
   if (!items.length) {
-    list.innerHTML = `<p class="tw-pane-empty">${IS_AR ? 'لا توجد شعب متاحة تطابق البحث.' : 'No available sections match the filter.'}</p>`;
+    list.innerHTML = safeHtml`<p class="tw-pane-empty">${LIST_WORDS.noMatch}</p>`;
     setLeftCount(0);
     return;
   }
@@ -5463,10 +5592,12 @@ function renderUnplacedList() {
     div._twSection = s;
     const instructor = (s.meetings && s.meetings[0]) ? s.meetings[0].instructor : '';
     const meetingInfo = (s.meetings || []).map(m => saidWhen(m.day, m.start_time, m.end_time)).join(IS_AR ? '، ' : ', ');
-    div.innerHTML = `
-      <span class="code">${esc(s.course_code)} ${esc(s.section)}</span>
-      <span class="meta ux-meta">${[instructor, s.available_capacity ? (IS_AR ? `سعة ${s.available_capacity}` : `cap ${s.available_capacity}`) : ''].filter(Boolean).map(part => `<span>${esc(part)}</span>`).join('')}</span>
-      <span class="meta">${esc(meetingInfo)}</span>
+    hueRow(div, s.course_key || s.course_code);
+    const facts = [instructor, s.available_capacity ? (IS_AR ? `سعة ${s.available_capacity}` : `cap ${s.available_capacity}`) : ''].filter(Boolean);
+    div.innerHTML = safeHtml`
+      <span class="tw-section-head"><span class="code">${s.course_code} ${s.section}</span> ${courseNamePart(s)}</span>
+      ${facts.length ? safeHtml`<span class="meta line-of">${facts.map(part => safeHtml`<span>${part}</span>`)}</span>` : ''}
+      <span class="meta">${meetingInfo}</span>
     `;
     if (globalThis.TimetableMeetingPolicy?.isEnglish(s)) {
       const choose = document.createElement('button'); choose.type = 'button'; choose.className = 'tw-pattern-action'; choose.dataset.twMutation = '';
@@ -5512,11 +5643,13 @@ function renderUnplacedList() {
   setLeftCount(items.length);
 }
 
-/* The left pane's count: what is still to be placed. Shown in its header and
-   on its collapsed rail, so a hidden list never hides unfinished work. */
-function setLeftCount(count) {
+/* The left pane's head: how many sections the timetable needs, and how many of
+   them are still to be placed. The second stands on its collapsed rail too, so
+   a hidden list never hides unfinished work. */
+function setLeftCount(count, total = 0) {
   const text = Number.isFinite(count) && count > 0 ? count.toLocaleString('en-US') : '';
-  if ($('twLeftCount')) $('twLeftCount').textContent = text;
+  if ($('twLeftTotal')) $('twLeftTotal').textContent = total ? total.toLocaleString('en-US') : '';
+  if ($('twLeftCount')) $('twLeftCount').textContent = text ? LIST_WORDS.left(text) : '';
   if ($('twLeftRailCount')) $('twLeftRailCount').textContent = text;
 }
 
@@ -5728,15 +5861,14 @@ async function commitPlannedCreate(body, { dialog = null } = {}) {
   return { ...result, rows };
 }
 
-/* The column of a cell under the pointer: its own, or in a cell over several
+/* The period of a cell under the pointer: its own, or in a cell over several
    (a student group's English class) the one the card was dropped on. */
 function droppedColumn(e, cell) {
   const own = { start: cell.dataset.start, end: cell.dataset.end };
   if (!cell.dataset.parts) return own;
   const parts = JSON.parse(cell.dataset.parts);
   const box = cell.getBoundingClientRect();
-  const across = box.width ? (e.clientX - box.left) / box.width : 0;
-  const at = getComputedStyle(cell).direction === 'rtl' ? 1 - across : across;
+  const at = box.height ? (e.clientY - box.top) / box.height : 0;
   const [start, end] = parts[Math.min(parts.length - 1, Math.max(0, Math.floor(at * parts.length)))];
   return { start, end };
 }
@@ -6145,9 +6277,9 @@ function capacityFieldHtml(p) {
   if (!hasCapacity(p)) return '';
   const source = p.max_students_source === 'section' ? CAP_WORDS.section : CAP_WORDS.course;
   if (!capacityEditable(p)) {
-    return safeHtml`<dl class="tw-sel-fields tw-sel-cap"><div class="tw-sel-field tw-sel-field-stack" data-tw-capacity><dt>${CAP_WORDS.label}</dt><dd><span class="tw-sel-cap-n tnum">${p.max_students}</span> <span class="tw-sel-hint">${source}</span><span class="tw-sel-hint tw-sel-cap-note" data-tw-capacity-note>${p.max_students_lock === 'shared' ? CAP_WORDS.shared : CAP_WORDS.notOwned}</span></dd></div></dl>`;
+    return safeHtml`<dl class="tw-sel-fields tw-sel-cap"><div class="tw-sel-field" data-tw-capacity><dt>${CAP_WORDS.label}</dt><dd><span class="tw-sel-cap-n tnum">${p.max_students}</span> <span class="tw-sel-hint">${source}</span><span class="tw-sel-hint tw-sel-cap-note" data-tw-capacity-note>${p.max_students_lock === 'shared' ? CAP_WORDS.shared : CAP_WORDS.notOwned}</span></dd></div></dl>`;
   }
-  return safeHtml`<dl class="tw-sel-fields tw-sel-cap"><div class="tw-sel-field tw-sel-field-stack" data-tw-capacity><dt>${CAP_WORDS.label}</dt><dd><span class="tw-sel-cap-n tnum">${p.max_students}</span> <span class="tw-sel-hint">${source}</span><span class="tw-sel-lane-act"><button type="button" class="btn btn-sm btn-neutral" data-tw-action="capacity" data-tw-mutation data-placement-id="${p.id}" data-focus-key="capacity">${CAP_WORDS.change}</button></span></dd></div></dl>`;
+  return safeHtml`<dl class="tw-sel-fields tw-sel-cap"><div class="tw-sel-field" data-tw-capacity><dt>${CAP_WORDS.label}</dt><dd><span class="tw-sel-cap-n tnum">${p.max_students}</span> <span class="tw-sel-more"><span class="tw-sel-hint">${source}</span> <button type="button" class="btn btn-sm btn-ghost tw-sel-inline" data-tw-action="capacity" data-tw-mutation data-placement-id="${p.id}" data-focus-key="capacity">${CAP_WORDS.change}</button></span></dd></div></dl>`;
 }
 // Arabic-Indic digits are digits too; anything but 1..500 is not a number here.
 function parseCapacity(text) {
@@ -6284,9 +6416,9 @@ $('twLaneForm')?.addEventListener('submit', async event => {
   }
 });
 
-// The lane bar (programme lanes; display only): Group by, a lane shown
+// Group by, on the boards' line; the lane bar (display only): a lane shown
 // alone, Re-sort. One listener each, delegated, however often it is drawn.
-$('twLaneBar')?.addEventListener('change', event => {
+$('twGroupBy')?.addEventListener('change', event => {
   if (event.target?.name === 'twGroupBy') setGroupBy(event.target.value);
 });
 $('twLaneBar')?.addEventListener('click', event => {
@@ -6472,16 +6604,18 @@ function announceRoom(text) {
    where the action is not this section's; drawn off, with its reason in
    #twSelActionNote, while the gate holds it. Opening only reads, so a write in
    flight never holds it. */
-function valueActionHtml(kind, p, words, label) {
+function valueActionHtml(kind, p, words, label, icon = '') {
   const refusal = cardActionRefusal(kind, p);
   if (refusal && NOT_APPLICABLE.has(refusal.code)) return '';
-  return safeHtml` <button type="button" class="btn btn-sm btn-neutral tw-sel-inline" data-tw-action="${kind}" data-focus-key="${kind}" data-placement-id="${p.id}" aria-haspopup="dialog" aria-label="${label}"${refusal ? ' disabled data-tw-hold aria-describedby=twSelActionNote' : ''}>${words}</button>`;
+  return safeHtml`<button type="button" class="btn btn-sm ${icon ? 'btn-neutral' : 'btn-ghost tw-sel-inline'}" data-tw-action="${kind}" data-focus-key="${kind}" data-placement-id="${p.id}" aria-haspopup="dialog" aria-label="${label}"${refusal ? ' disabled data-tw-hold aria-describedby=twSelActionNote' : ''}>${icon && iconPart(icon)}${words}</button>`;
 }
+/* The drawing of a button (icons.js); a page without that script keeps its words. */
+const iconPart = (name, size = 14) => window.uiIcon?.(name, size) || '';
 function roomActionHtml(p) {
   const set = p.room_state ? p.room_state === 'assigned' : Boolean(String(p.room || '').trim()) && p.room !== 'UNASSIGNED';
-  return set ? valueActionHtml('room', p, ROOM_WORDS.change, ROOM_WORDS.changeLabel) : valueActionHtml('room', p, ROOM_WORDS.choose, ROOM_WORDS.chooseLabel);
+  return valueActionHtml('room', p, SELECTION_WORDS.room, set ? ROOM_WORDS.changeLabel : ROOM_WORDS.chooseLabel, 'room');
 }
-const timeActionHtml = p => (OWN_TIME ? valueActionHtml('time', p, ROOM_WORDS.change, window.TimetableOwnTime.WORDS.title) : '');
+const timeActionHtml = p => (OWN_TIME ? valueActionHtml('time', p, SELECTION_WORDS.time, window.TimetableOwnTime.WORDS.title, 'clock') : '');
 /* The teacher of a timetable that follows the Instructors page is named there, and the
    registrar's sections have the registrar's: no button for either. */
 function teacherActionHtml(p, named) {
@@ -6494,6 +6628,28 @@ const teachersKeptSign = () => (TW.scenario?.teachers_kept ? safeHtml` <button t
   ? 'يحتفظ هذا الجدول بمدرسيه: إسناد المقررات إلى غيرهم في صفحة هيئة التدريس لا يغيّره. غيّر مدرس كل شعبة من هنا.'
   : 'This timetable keeps its teachers: naming others on the Instructors page does not change it. Change each section’s teacher here.'}</span>` : '');
 
+/* Lock, Remove and an English section's pattern: a press each, no window of
+   the workspace's own. Their gate is the page's (data-tw-mutation). */
+const SELECTION_WORDS = IS_AR ? {
+  move: 'نقل', room: 'القاعة', time: 'الوقت', lock: 'قفل الوقت', unlock: 'فتح قفل الوقت', locked: 'الوقت مقفل',
+  remove: 'إزالة من الجدول', pattern: 'تغيير النمط', lockMeans: 'معنى القفل',
+  issues: 'مشاكل هذه الشعبة', meetings: 'جميع لقاءات الشعبة', programme: 'البرنامج',
+} : {
+  move: 'Move', room: 'Room', time: 'Time', lock: 'Lock time', unlock: 'Unlock time', locked: 'Time locked',
+  remove: 'Remove from timetable', pattern: 'Change pattern', lockMeans: 'What a lock keeps',
+  issues: 'This section’s issues', meetings: 'All meetings of this section', programme: 'Programme',
+};
+const SELECTION_DEEDS = {
+  lock: id => toggleLock(id),
+  remove: id => removePlacement(id),
+  pattern: id => chooseEnglishWorkspacePattern({ type: 'move', placement_id: id }),
+};
+function lockPart(p, editable) {
+  return safeHtml`<button type="button" class="btn btn-sm btn-ghost" data-tw-deed="lock" data-placement-id="${p.id}" data-focus-key="lock" data-tw-mutation title="${T.lockHelp}"${editable ? '' : ' disabled'}>${iconPart('lock')}${p.is_locked ? SELECTION_WORDS.unlock : SELECTION_WORDS.lock}</button><button type="button" class="ux-info" data-focus-key="lock-means" aria-label="${SELECTION_WORDS.lockMeans}" aria-describedby="twLockMeans">${iconPart('info', 16)}</button><span id="twLockMeans" hidden>${T.lockHelp}</span>`;
+}
+const removePart = (p, editable) => safeHtml`<button type="button" class="btn btn-sm btn-outline-danger btn-icon" data-tw-deed="remove" data-placement-id="${p.id}" data-focus-key="remove" data-tw-mutation aria-label="${SELECTION_WORDS.remove}"${editable ? '' : ' disabled'}>${iconPart('trash', 15)}</button>`;
+const patternPart = (p, editable) => safeHtml`<button type="button" class="btn btn-sm btn-neutral" data-tw-deed="pattern" data-placement-id="${p.id}" data-focus-key="pattern" data-tw-mutation aria-haspopup="dialog"${editable ? '' : ' disabled'}>${iconPart('calendar')}${SELECTION_WORDS.pattern}</button>`;
+
 /* Selection's action buttons follow the gate in place (a job starting, a
    board loading), and the note says each reason holding them once. */
 function syncSelectionActions() {
@@ -6502,9 +6658,8 @@ function syncSelectionActions() {
   const reasons = [];
   // Lock, Remove and the English pattern have no gate of their own: an overlay
   // card holds them, and a section of another department, in their words.
-  body.querySelectorAll('[data-focus-key="lock"], [data-focus-key="remove"], [data-focus-key="pattern"]').forEach(button => {
-    const id = /(\d+)\D*$/.exec(button.getAttribute('onclick') || '');
-    const p = id ? TW.placements.find(row => String(row.id) === id[1]) : null;
+  body.querySelectorAll('[data-tw-deed]').forEach(button => {
+    const p = TW.placements.find(row => String(row.id) === button.dataset.placementId) || null;
     const held = isOverlayPlacement(p) ? REFUSAL.overlay : viewOnlyScenario(p) ? REFUSAL.viewOnly : '';
     button.toggleAttribute('data-tw-hold', Boolean(held));
     button.disabled = Boolean(held) || !workspaceCanEdit(p);
@@ -6534,8 +6689,9 @@ function syncSelectionActions() {
 
 // One listener for Selection's actions, however often the panel is drawn.
 $('twRightBody').addEventListener('click', event => {
-  const button = event.target.closest && event.target.closest('[data-tw-action]');
+  const button = event.target.closest && event.target.closest('[data-tw-action], [data-tw-deed]');
   if (!button || button.disabled) return;
+  if (button.dataset.twDeed) { void SELECTION_DEEDS[button.dataset.twDeed]?.(Number(button.dataset.placementId)); return; }
   const kind = button.dataset.twAction;
   const p = TW.placements.find(row => String(row.id) === button.dataset.placementId);
   if (p && typeof TW.keyActions?.[kind] === 'function') TW.keyActions[kind](p, { origin: `sel:${kind}:${p.id}` });
@@ -7197,7 +7353,7 @@ function moveDetailHtml(item, boardId = MOVE.boardId) {
     parts.push(`${course}${elsewhere}`, when, students === '' ? '' : esc(effect ? MOVE_WORDS.blockedNoPair(students) : studentsNeedBoth(students)),
       esc(window.TimetableSectionTeacher.sameTimeWords(item)));
   }
-  return `${label}: ${parts.filter(Boolean).join(' · ')}`;
+  return `${label}: ${parts.filter(Boolean).join(String(factGapHtml()))}`;
 }
 /* At most three lines, then how many more the verdict holds. `lead(item)`
    opens a line (Place's: the meeting it belongs to). */
@@ -7529,8 +7685,7 @@ async function commitMove() {
 function moveActionHtml(p) {
   if (globalThis.TimetableMeetingPolicy?.isEnglish(p)) return '';
   const refusal = cardActionRefusal('move', p);
-  return `<button type="button" class="btn btn-sm btn-neutral" data-tw-action="move" data-focus-key="move" data-placement-id="${p.id}" aria-haspopup="dialog"`
-    + `${refusal ? ' disabled data-tw-hold aria-describedby="twSelActionNote"' : ''}>${esc(MOVE_WORDS.action)}</button>`;
+  return safeHtml`<button type="button" class="btn btn-sm btn-neutral" data-tw-action="move" data-focus-key="move" data-placement-id="${p.id}" aria-haspopup="dialog"${refusal ? ' disabled data-tw-hold aria-describedby=twSelActionNote' : ''}>${iconPart('swap')}${SELECTION_WORDS.move}</button>`;
 }
 
 /* ── Suggest moves (step 2 of the best seating) ──
@@ -7548,11 +7703,11 @@ function moveActionHtml(p) {
    something is written; Check again always reads afresh. */
 const SUGGEST_WORDS = IS_AR ? {
   loading: 'جارٍ وزن كل نقلة للقاء واحد… قد يستغرق ذلك نصف دقيقة.',
-  failed: 'تعذّر حساب الاقتراحات.', gone: 'لم يعد هذا السيناريو موجوداً.',
+  failed: 'تعذّر حساب الاقتراحات.', gone: 'لم يعد هذا الجدول موجوداً.',
   stale: 'تغيّر الجدول منذ وزن هذه النقلات.',
   reasons: {
-    no_placements: 'لا شيء موضوع في هذا السيناريو بعد.',
-    no_student_demand: 'لا يحتاج أي طالب إلى مقعد في مقررات هذا السيناريو.',
+    no_placements: 'لا شيء موضوع في هذا الجدول بعد.',
+    no_student_demand: 'لا يحتاج أي طالب إلى مقعد في مقررات هذا الجدول.',
     too_large: 'لا تُرتَّب أي نقلة: طرق التوزيع أكثر من أن تُفحص.',
     out_of_time: 'لم يُثبت أفضل توزيع لهذا الجدول في الوقت المتاح، فلم تُرتَّب أي نقلة.',
     not_proven: 'تعذّر إثبات أفضل توزيع لهذا الجدول، فلم تُرتَّب أي نقلة.',
@@ -7574,17 +7729,17 @@ const SUGGEST_WORDS = IS_AR ? {
   incomplete: 'انتهى الوقت قبل وزن كل النقلات: كل نقلة معروضة مُثبتة، لكن قد توجد نقلة أفضل.',
   weighed: (meetings, moves, seconds) => `وُزنت النقلات: اللقاءات ${suggestCount(meetings)} · النقلات ${suggestCount(moves)}${seconds ? ` · ${seconds} ث` : ''}.`,
   notWeighed: 'لقاءات لم تُوزن',
-  excluded: { policy: 'الإنجليزية (تُنقل بأنماطها)', external: 'لسيناريو آخر', shared_boards: 'على أكثر من لوحة', parked: 'خارج أيام الأسبوع' },
+  excluded: { policy: 'الإنجليزية (تُنقل بأنماطها)', external: 'لجدول آخر', shared_boards: 'على أكثر من لوحة', parked: 'خارج أيام الأسبوع' },
   goneNow: 'لم يعد هذا اللقاء في الجدول.',
   laneAlone: `هذا اللقاء غير معروض ما دام مسارٌ معروضاً وحده: اختر «${LANE_WORDS.all}» لرؤيته.`,
   notDrawn: 'هذا اللقاء غير معروض على اللوحة الآن.',
 } : {
   loading: 'Weighing every move of one meeting… This can take half a minute.',
-  failed: 'The suggestions could not be worked out.', gone: 'This scenario no longer exists.',
+  failed: 'The suggestions could not be worked out.', gone: 'This timetable no longer exists.',
   stale: 'The timetable changed since these moves were weighed.',
   reasons: {
-    no_placements: 'Nothing is placed in this scenario yet.',
-    no_student_demand: "No student needs a seat in this scenario's courses.",
+    no_placements: 'Nothing is placed in this timetable yet.',
+    no_student_demand: "No student needs a seat in this timetable's courses.",
     too_large: 'No move is ranked: there are too many ways to seat the students to check.',
     out_of_time: 'The best seating of this timetable was not proven in the time allowed, so no move is ranked.',
     not_proven: 'The best seating of this timetable could not be proven, so no move is ranked.',
@@ -7607,7 +7762,7 @@ const SUGGEST_WORDS = IS_AR ? {
   // The plural follows the number, never its digits in the browser's locale.
   weighed: (meetings, moves, seconds) => `Weighed ${suggestCount(meetings)} ${Number(meetings) === 1 ? 'meeting' : 'meetings'} and ${suggestCount(moves)} ${Number(moves) === 1 ? 'move' : 'moves'}${seconds ? ` in ${seconds} s` : ''}.`,
   notWeighed: 'Meetings not weighed',
-  excluded: { policy: 'English (moves by its patterns)', external: "another scenario's", shared_boards: 'on more than one board', parked: 'parked off the week' },
+  excluded: { policy: 'English (moves by its patterns)', external: "another timetable's", shared_boards: 'on more than one board', parked: 'parked off the week' },
   goneNow: 'This meeting is no longer in the timetable.',
   laneAlone: `This meeting is not drawn while a lane is shown alone: choose “${LANE_WORDS.all}” to see it.`,
   notDrawn: 'This meeting is not drawn on the board now.',
@@ -7901,7 +8056,7 @@ const PLACE_WORDS = IS_AR ? {
   failed: { patterns: 'تعذّر ترتيب الأنماط.', times: 'تعذّر ترتيب الأوقات.' },
   stale: { patterns: 'تغيّر الجدول منذ قراءة هذه الأنماط.', times: MOVE_WORDS.stale },
   progress: 'جارٍ وضع الشعبة…',
-  rooms: 'تُختار القاعات بعد الوضع (R على البطاقة). ولتغيير لقاء واحد لاحقاً استخدم «نقل…».',
+  rooms: 'تُختار القاعات بعد الوضع (R على البطاقة). ولتغيير لقاء واحد لاحقاً استخدم «نقل».',
   online: 'عن بُعد في هذه اللوحة: لا تُحجز قاعة.',
   needsPattern: n => `يحتاج هذا المقرر الآن إلى ${pluralAr(n, { one: 'لقاء واحد أسبوعياً', two: 'لقاءين أسبوعياً', few: '{n} لقاءات أسبوعياً', many: '{n} لقاءً أسبوعياً', other: '{n} لقاء أسبوعياً' })}؛ أُعيد ترتيب الأنماط.`,
   needsShape: lengths => `يجتمع هذا المقرر الآن بواقع ${lengths} أسبوعياً؛ أُعيد ترتيب الأنماط.`,
@@ -7926,7 +8081,7 @@ const PLACE_WORDS = IS_AR ? {
   failed: { patterns: 'The patterns could not be ranked.', times: 'The times could not be ranked.' },
   stale: { patterns: 'The timetable changed since these patterns were read.', times: MOVE_WORDS.stale },
   progress: 'Placing the section…',
-  rooms: 'Rooms are chosen afterwards (R on a card). To change one meeting later, use Move….',
+  rooms: 'Rooms are chosen afterwards (R on a card). To change one meeting later, use Move.',
   online: 'Online for this board: no room is booked.',
   needsPattern: n => `This course now needs ${n === 1 ? '1 meeting' : `${n} meetings`} a week; the patterns were ranked again.`,
   needsShape: lengths => `This course now meets ${lengths} a week; the patterns were ranked again.`,
@@ -8116,9 +8271,9 @@ function placeFilterHtml() {
    the budget, which is read again after every write. */
 function placeSubHtml() {
   const board = TW.boards.find(b => b.id === PLACE.boardId) || PLACE.answer?.board || {};
-  const shape = meetingShapeLabel(placeBudgetRow());
-  const name = `<bdi>${esc(boardName(board.label || ''))}</bdi>${shape ? ` · ${esc(shape)}` : ''}`;
-  return PLACE.meetings > 1 ? `${name} · ${esc(PLACE_WORDS.meetingsWeek(PLACE.meetings))} · ${esc(PLACE_WORDS.whole)}` : `${name} · ${esc(PLACE_WORDS.once)}`;
+  const often = PLACE.meetings > 1 ? [PLACE_WORDS.meetingsWeek(PLACE.meetings), PLACE_WORDS.whole] : [PLACE_WORDS.once];
+  const facts = [meetingShapeLabel(placeBudgetRow()), ...often].filter(Boolean);
+  return String(safeHtml`<bdi>${boardName(board.label || '')}</bdi>${facts.map(fact => safeHtml`${factGapHtml()}${fact}`)}`);
 }
 /* The body: the term note, the filter (kept drawn while the patterns are
    read again, so a keyboard in it stays there), then the patterns, best
@@ -8542,11 +8697,8 @@ async function placeRefused(result, { dialog, here, session, about, request, lab
 // Section → the mark being saved (the select shows it while it saves).
 const PROGRAMME_MARK_PENDING = new Map();
 function programmeMarkHtml(p) {
-  // Max students, then the section's student groups or its lane, lead the
-  // programme block.
-  const lane = String(capacityFieldHtml(p)) + String(boardStudentGroups() ? studentGroupsFieldHtml(p) : laneFieldHtml(p));
   const PM = window.TimetableProgrammeMark;
-  if (!PM || !PM.hasMark(p)) return lane;
+  if (!PM || !PM.hasMark(p)) return '';
   // `loading`: a quality read with the lens is out.
   const lens = TW.planLens;
   const key = String(p.term_section_id);
@@ -8562,7 +8714,7 @@ function programmeMarkHtml(p) {
   const unassessed = lens.loaded && lens.seating?.assessed === false;
   const sectionLens = lens.loaded ? sectionLensForPlacement(p) : null;
   const mix = !sectionLens || unassessed ? '—'
-    : (PM.mixHtml(sectionLens) || esc(IS_AR ? 'لا يُقعَد فيها طلاب هذا السيناريو' : 'No student of this scenario sits here'));
+    : (PM.mixHtml(sectionLens) || esc(IS_AR ? 'لا يُقعَد فيها طلاب هذا الجدول' : 'No student of this timetable sits here'));
   const unknown = unassessed ? `<span class="tw-sel-hint">${esc(seatingUnknownWords())}</span>` : '';
   const trade = lens.loaded ? PM.tradeHtml(lens.programme_grouping) : '';
   // A read again that failed keeps the mix it had: said, and how old it is.
@@ -8572,14 +8724,14 @@ function programmeMarkHtml(p) {
       : lens.failed ? [IS_AR ? 'تعذّرت قراءة توزيع البرامج مجدداً.' : 'The programme mix could not be read again.', stale].filter(Boolean).join(' ')
         : fresh ? '' : stale;
   const refresh = fresh ? ''
-    : `<button type="button" class="btn btn-sm btn-neutral" data-tw-lens-refresh data-focus-key="lens-refresh"${lens.loading ? ' disabled aria-busy="true"' : ''}>${IS_AR ? 'تحديث' : 'Refresh'}</button>`;
-  return lane + `<h3 class="tw-sel-subhead">${IS_AR ? 'البرنامج' : 'Programme'}</h3>
+    : `<button type="button" class="btn btn-sm btn-ghost tw-sel-inline" data-tw-lens-refresh data-focus-key="lens-refresh"${lens.loading ? ' disabled aria-busy="true"' : ''}>${IS_AR ? 'تحديث' : 'Refresh'}</button>`;
+  return `<section class="side-sec">${safeHtml`<h3 class="side-h">${SELECTION_WORDS.programme}</h3>`}
     <dl class="tw-sel-fields">
       <div class="tw-sel-field tw-sel-field-stack"><dt><label for="twSelProgramme">${esc(PM.words.label)}</label></dt>
         <dd><select id="twSelProgramme" class="form-select form-select-sm tw-programme-select" data-placement-id="${p.id}" data-tw-mutation${hold ? ' data-tw-hold' : ''}${disabled ? ' disabled' : ''}${pending ? ' aria-busy="true"' : ''}${nobody ? ' aria-describedby="twSelProgrammeNote"' : ''}>${PM.optionsHtml(shown, lens.plans)}</select>
           ${nobody ? `<span class="tw-sel-note" id="twSelProgrammeNote" data-tone="warning">${nobody}</span>` : ''}</dd></div>
       <div class="tw-sel-field tw-sel-field-stack"><dt>${esc(PM.words.seated)}</dt><dd>${mix}${unknown}${trade ? `<span class="tw-sel-hint">${trade}</span>` : ''}${state ? `<span class="tw-sel-hint">${esc(state)} ${refresh}</span>` : ''}</dd></div>
-    </dl>`;
+    </dl></section>`;
 }
 
 function redrawSelection() {
@@ -8685,7 +8837,7 @@ function renderRightPanel(tab) {
     // With no board open (a scenario with none yet), the tab has no board to
     // speak for; the scenario's own blockers are on Publish.
     if (!TW.boardId) {
-      draw(`<div class="tw-empty tw-empty-sm"><p>${IS_AR ? 'افتح لوحة لعرض مشاكلها.' : 'Open a board to see its issues.'}</p></div>`);
+      draw(String(safeHtml`<p class="tw-pane-empty">${IS_AR ? 'افتح لوحة لعرض مشاكلها.' : 'Open a board to see its issues.'}</p>`));
       return;
     }
     const note = text => `<p class="tw-issue-note">${text}</p>`;
@@ -8703,7 +8855,7 @@ function renderRightPanel(tab) {
     const listed = model.rows;
     if (!listed.length) {
       draw(model.known.conflicts
-        ? `<div class="tw-empty tw-empty-sm"><span class="ux-tone-icon" data-tone="ok" aria-hidden="true"></span><p>${IS_AR ? 'لا مشاكل في هذه اللوحة' : 'No issues on this board'}</p></div>${notes}`
+        ? `<p class="tw-pane-empty tw-pane-ok"><span class="ux-tone-icon" data-tone="ok" aria-hidden="true"></span>${IS_AR ? 'لا مشاكل في هذه اللوحة' : 'No issues on this board'}</p>${notes}`
         : notes);
       return;
     }
@@ -8740,7 +8892,7 @@ function renderRightPanel(tab) {
     draw(html);
   } else if (tab === 'selection') {
     if (!TW.selectedPlacementId) {
-      draw(`<div class="tw-empty tw-empty-sm"><p>${IS_AR ? 'اختر شعبة في الجدول لعرض تفاصيلها.' : 'Select a section on the grid to inspect it.'}</p></div>`);
+      draw(String(safeHtml`<p class="tw-pane-empty">${IS_AR ? 'اختر شعبة في الجدول لعرض تفاصيلها.' : 'Select a section on the grid to inspect it.'}</p>`));
       return;
     }
     const p = TW.placements.find(x => x.id === TW.selectedPlacementId);
@@ -8769,14 +8921,15 @@ function renderRightPanel(tab) {
     // before the last edit says so, as in Issues (the card does not ring for it).
     const ownRows = buildBoardIssues().rows.filter(row => row.tone !== 'info' && row.tone !== 'registration' && row.ids.includes(String(p.id)));
     const ownIssues = ownRows.length
-      ? `<h3 class="tw-sel-subhead">${IS_AR ? 'مشاكل هذه الشعبة' : 'This section’s issues'}</h3><ul class="tw-sel-issues">${ownRows.map(row =>
+      ? `<section class="side-sec">${safeHtml`<h3 class="side-h">${SELECTION_WORDS.issues} <span class="n">${ownRows.length}</span></h3>`}<ul class="tw-sel-issues">${ownRows.map(row =>
         `<li data-tone="${row.tone}"><span class="ux-tone-icon" data-tone="${row.tone}" role="img" aria-label="${esc(TONE_LEAD[row.tone])}"></span>`
-        + `<span><span class="tw-issue-kind">${esc(issueKindLabel(row.kind))}${row.pending ? ` · ${esc(issuePendingWord())}` : ''}</span> <bdi class="tw-sel-issue-subject">${isolateTimes(row.subject)}</bdi>${row.detail ? `<span class="tw-sel-hint"><bdi>${isolateTimes(row.detail)}</bdi></span>` : ''}</span></li>`).join('')}</ul>`
+        + `<span><span class="tw-issue-kind">${esc(issueKindLabel(row.kind))}${row.pending ? ` · ${esc(issuePendingWord())}` : ''}</span> <bdi class="tw-sel-issue-subject">${isolateTimes(row.subject)}</bdi>${row.detail ? `<span class="tw-sel-hint"><bdi>${isolateTimes(row.detail)}</bdi></span>` : ''}</span></li>`).join('')}</ul></section>`
       : '';
     // As the board has them while it has them all: the section's own list learns
     // of a move or a new time only at the next optimiser run.
     const placed = TW.placements.filter(row => row.term_section_id === p.term_section_id).sort(parkOrder);
-    const meetings = (placed.length >= (p.meetings || []).length ? placed : p.meetings).map(m => `<li class="ux-meta"><span>${dayHtml(m.day)}</span><bdi dir="ltr">${esc(m.start_time)}–${esc(m.end_time)}</bdi><bdi>${esc(english ? TimetableMeetingPolicy.roomLabel(p, IS_AR) : meetingRoomText(m.room, p))}</bdi></li>`).join('');
+    const own = placed.length >= (p.meetings || []).length ? placed : p.meetings;
+    const meetings = own.length < 2 ? '' : own.map(m => `<li><span>${dayHtml(m.day)}</span><bdi dir="ltr">${esc(m.start_time)}–${esc(m.end_time)}</bdi><bdi>${esc(english ? TimetableMeetingPolicy.roomLabel(p, IS_AR) : meetingRoomText(m.room, p))}</bdi></li>`).join('');
     const editable = workspaceCanEdit(p);
     // Change room (5c), Change time and Move… (5e); why each is held is written
     // into #twSelActionNote by syncSelectionActions, right after this draw.
@@ -8788,32 +8941,32 @@ function renderRightPanel(tab) {
     const moveAction = moveActionHtml(p);
     const registrarLabel = hasCapacity(p) ? CAP_WORDS.registrarCapacity : (IS_AR ? 'السعة' : 'Capacity');
     const registrarValue = Number.isFinite(Number(p.available_capacity)) && p.available_capacity !== null && p.available_capacity !== '' ? Number(p.available_capacity).toLocaleString('en-US') : '—';
+    const name = compactCourseName(p.course_name);
     draw(`
-      <div class="tw-sel-head">
-        <div class="tw-sel-title"><bdi>${esc(p.course_code)}</bdi> <bdi>${esc(p.section)}</bdi></div>
-        ${p.course_name ? `<div class="tw-sel-sub">${esc(compactCourseName(p.course_name))}</div>` : ''}
-        ${p.is_locked ? `<span class="pill-status pill-b">${IS_AR ? 'الوقت مقفل' : 'Time locked'}</span>` : ''}
-      </div>
+      <section class="side-sec">
+        ${safeHtml`<div class="tw-sel-head" data-hue="${courseHue(p.course_key || p.course_code)}">
+          <h3 class="tw-sel-title"><bdi>${p.course_code}</bdi> <bdi>${p.section}</bdi></h3>
+          <span class="tw-sel-lock">${lockPart(p, editable)}</span>
+          ${name ? safeHtml`<div class="tw-sel-sub"><bdi>${name}</bdi></div>` : ''}
+          ${p.is_locked ? safeHtml`<span class="pill-status pill-b">${SELECTION_WORDS.locked}</span>` : ''}
+          ${english ? englishWeekHtml(p, ` · ${['SUN', 'MON', 'WED', 'THU'].map(saidDay).join(' / ')}`) : ''}
+        </div>`}
+        <dl class="tw-sel-fields">
+          ${field(IS_AR ? 'اليوم' : 'Day', dayHtml(p.day))}
+          ${field(IS_AR ? 'الوقت' : 'Time', `<bdi>${esc(p.start_time)}–${esc(p.end_time)}</bdi>${safeHtml`${slotNote && safeHtml`<span class="tw-sel-hint">${slotNote}</span>`}`}`)}
+          ${field(IS_AR ? 'القاعة' : 'Room', `<bdi>${esc(placementRoomText(p) || (IS_AR ? 'لم تُحدَّد' : 'Not set'))}</bdi>`)}
+          ${safeHtml`<div class="tw-sel-field"><dt>${IS_AR ? 'المدرس' : 'Teacher'}${teachersKeptSign()}</dt><dd>${teacherSaid}${teacherAction && safeHtml` <span class="tw-sel-more">${teacherAction}</span>`}</dd></div>`}
+          ${department ? `<div class="tw-sel-field"><dt>${IS_AR ? 'القسم' : 'Department'}</dt><dd><bdi>${esc(department)}</bdi></dd></div>` : ''}
+          ${capacityEditable(p) || p.max_students_lock === 'shared' ? '' : `<div class="tw-sel-field"><dt>${esc(registrarLabel)}</dt><dd>${esc(registrarValue)}</dd></div>`}
+          ${field(IS_AR ? 'المسجلون' : 'Registered', count(p.registered_count))}
+        </dl>
+        ${safeHtml`${capacityFieldHtml(p)}${boardStudentGroups() ? studentGroupsFieldHtml(p) : laneFieldHtml(p)}
+        <div class="tw-sel-actions">${moveAction}${english ? patternPart(p, editable) : ''}${roomAction}${timeAction}${removePart(p, editable)}</div>`}
+        <p class="tw-sel-help" id="twSelActionNote" hidden></p>
+      </section>
       ${ownIssues}
-      ${english ? `<div class="tw-pattern-label">${esc(TimetableMeetingPolicy.label(p, IS_AR))} · ${esc(['SUN', 'MON', 'WED', 'THU'].map(saidDay).join(' / '))}</div><button type="button" class="tw-pattern-action" data-focus-key="pattern" data-tw-mutation ${editable ? '' : 'disabled'} onclick="chooseEnglishWorkspacePattern({type:'move',placement_id:${p.id}})">${IS_AR ? 'تغيير نمط الشعبة' : 'Change section pattern'}</button>` : ''}
-      <dl class="tw-sel-fields">
-        ${field(IS_AR ? 'اليوم' : 'Day', dayHtml(p.day))}
-        ${field(IS_AR ? 'الوقت' : 'Time', `<bdi>${esc(p.start_time)}–${esc(p.end_time)}</bdi>${safeHtml`${timeAction}${slotNote && safeHtml`<span class="tw-sel-hint">${slotNote}</span>`}`}`)}
-        ${field(IS_AR ? 'القاعة' : 'Room', `<bdi>${esc(placementRoomText(p) || (IS_AR ? 'لم تُحدَّد' : 'Not set'))}</bdi>${roomAction}`)}
-        ${safeHtml`<div class="tw-sel-field"><dt>${IS_AR ? 'المدرس' : 'Teacher'}${teachersKeptSign()}</dt><dd>${teacherSaid}${teacherAction}</dd></div>`}
-        ${department ? `<div class="tw-sel-field"><dt>${IS_AR ? 'القسم' : 'Department'}</dt><dd><bdi>${esc(department)}</bdi></dd></div>` : ''}
-        ${capacityEditable(p) || p.max_students_lock === 'shared' ? '' : `<div class="tw-sel-field"><dt>${esc(registrarLabel)}</dt><dd>${esc(registrarValue)}</dd></div>`}
-        ${field(IS_AR ? 'المسجلون' : 'Registered', count(p.registered_count))}
-      </dl>
-      ${roomAction || timeAction || teacherAction || moveAction || isOverlayPlacement(p) ? '<p class="tw-sel-help" id="twSelActionNote" hidden></p>' : ''}
       ${programmeMarkHtml(p)}
-      ${meetings ? `<h3 class="tw-sel-subhead">${IS_AR ? 'جميع لقاءات الشعبة' : 'All meetings of this section'}</h3><ul class="tw-sel-meetings">${meetings}</ul>` : ''}
-      <div class="tw-sel-actions">
-        ${moveAction}
-        <button type="button" class="btn btn-sm btn-neutral" data-focus-key="lock" data-tw-mutation ${editable ? '' : 'disabled'} title="${esc(T.lockHelp)}" onclick="toggleLock(${p.id})">${p.is_locked ? (IS_AR ? 'فتح قفل الوقت' : 'Unlock time') : (IS_AR ? 'قفل الوقت' : 'Lock time')}</button>
-        <button type="button" class="btn btn-sm btn-outline-danger" data-focus-key="remove" data-tw-mutation ${editable ? '' : 'disabled'} onclick="removePlacement(${p.id})">${IS_AR ? 'إزالة من الجدول' : 'Remove from timetable'}</button>
-      </div>
-      <p class="tw-sel-help">${esc(T.lockHelp)}</p>
+      ${meetings ? `<section class="side-sec">${safeHtml`<h3 class="side-h">${SELECTION_WORDS.meetings}</h3>`}<ul class="tw-sel-meetings">${meetings}</ul></section>` : ''}
     `);
     // A redraw of the same content leaves the nodes as they were: bring the
     // actions in line with the gate now.
@@ -8821,26 +8974,22 @@ function renderRightPanel(tab) {
   } else if (tab === 'capacity') {
     const courses = (TW.capacityData && TW.capacityData.courses) || [];
     if (courses.length === 0) {
-      body.innerHTML = `<div class="tw-empty" style="padding:24px"><p>${IS_AR ? 'لا توجد بيانات سعة' : 'No capacity data'}</p></div>`;
+      body.innerHTML = safeHtml`<p class="tw-pane-empty">${IS_AR ? 'لا توجد بيانات سعة' : 'No capacity data'}</p>`;
       return;
     }
-    const t = (TW.capacityData && TW.capacityData.totals) || {};
-    let html = `<dl class="tw-cap-totals">
-      <div><dt>${IS_AR ? 'الطلب' : 'Demand'}</dt><dd class="tnum">${esc((t.demand || 0).toLocaleString('en-US'))}</dd></div>
-      <div><dt>${IS_AR ? 'السعة' : 'Seats'}</dt><dd class="tnum">${esc((t.raw_capacity || 0).toLocaleString('en-US'))}</dd></div>
-      <div${(t.deficit || 0) > 0 ? ' data-tone="critical"' : ''}><dt>${IS_AR ? 'العجز' : 'Short'}</dt><dd class="tnum">${esc((t.deficit || 0).toLocaleString('en-US'))}</dd></div>
-    </dl>`;
+    const totals = (TW.capacityData && TW.capacityData.totals) || {};
+    const number = value => (Number(value) || 0).toLocaleString('en-US');
+    const total = (label, value, tone) => safeHtml`<div data-tone="${tone || ''}"><dt>${label}</dt><dd class="tnum">${number(value)}</dd></div>`;
     // Most constrained first: the courses short of seats lead.
     const ordered = [...courses].sort((a, b) => (b.deficit || 0) - (a.deficit || 0) || (b.demand || 0) - (a.demand || 0));
-    ordered.slice(0, 30).forEach(c => {
-      const pct = c.demand > 0 ? Math.min(100, Math.round((c.raw_capacity / c.demand) * 100)) : 100;
-      html += `<div class="tw-cap-row"${c.deficit > 0 ? ' data-tone="critical"' : ''}>
-        <div class="tw-cap-line"><bdi class="fw-semibold">${esc(c.course_code)}</bdi><span class="tnum">${c.raw_capacity} / ${c.demand}${c.deficit > 0 ? ` <strong>−${c.deficit}</strong>` : ''}</span></div>
-        <div class="tw-cap-bar"><i style="width:${pct}%"></i></div>
-      </div>`;
-    });
-    if (courses.length > 30) html += `<p class="tw-pane-note">${IS_AR ? `مقررات أخرى في تبويب الطلب: ${courses.length - 30}.` : `${courses.length - 30} more courses in the Demand tab.`}</p>`;
-    body.innerHTML = html;
+    const more = courses.length - 30;
+    const seats = c => (IS_AR ? `المقاعد ${number(c.raw_capacity)} · الطلب ${number(c.demand)}` : `${number(c.raw_capacity)} seats · demand ${number(c.demand)}`);
+    body.innerHTML = safeHtml`<dl class="tw-cap-totals">${total(IS_AR ? 'الطلب' : 'Demand', totals.demand)}${total(IS_AR ? 'السعة' : 'Seats', totals.raw_capacity)}${total(IS_AR ? 'العجز' : 'Short', totals.deficit, totals.deficit > 0 && 'critical')}</dl>
+      ${ordered.slice(0, 30).map(c => safeHtml`<div class="tw-cap-row" data-tone="${c.deficit > 0 ? 'critical' : ''}">
+        <div class="tw-cap-line"><bdi>${c.course_code}</bdi><span class="tnum">${seats(c)}</span>${c.deficit > 0 ? safeHtml`<strong class="tnum" dir="ltr">−${number(c.deficit)}</strong>` : ''}</div>
+        ${c.deficit > 0 ? safeHtml`<progress class="tw-cap-bar" max="${Number(c.demand) || 1}" value="${Number(c.raw_capacity) || 0}" aria-hidden="true"></progress>` : ''}
+      </div>`)}
+      ${more > 0 ? safeHtml`<p class="tw-pane-empty">${IS_AR ? `مقررات أخرى في تبويب الطلب: ${more}.` : `${more} more courses in the Demand tab.`}</p>` : ''}`;
   } else if (tab === 'demand') {
     renderDemandTable(body);
   }
@@ -8943,7 +9092,7 @@ function updateValidationBadge() {
   badge.hidden = !TW.scenario;
   if (!TW.scenario) return;
   const published = TW.scenario.status === 'published';
-  badge.className = `pill-status ${published ? 'pill-g' : 'pill-a'}`;
+  badge.className = published ? 'pill-status pill-g' : 'pill';
   badge.textContent = published ? T.published : T.draft;
 }
 
@@ -8978,7 +9127,7 @@ async function refreshWorkspaceQuality(force = false, { lens = lensWanted() } = 
     return qualityRead.promise;
   }
   const revision = ++qualityLoadRevision;
-  if ($('twQualityStatus')) $('twQualityStatus').textContent = IS_AR ? 'جاري تقييم جودة السيناريو…' : 'Evaluating scenario quality…';
+  if ($('twQualityStatus')) $('twQualityStatus').textContent = IS_AR ? 'جاري تقييم جودة الجدول…' : 'Evaluating the timetable…';
   const read = { scenarioId, version, lens, lanes, promise: null };
   read.promise = (async () => {
     let data;
@@ -9112,8 +9261,8 @@ function renderWorkspaceQuality() {
   // With the tiered objective off this one number is every unseated request.
   const flexibleLabel = $('twStatFlexibleRow')?.querySelector?.('dt');
   if (flexibleLabel) flexibleLabel.textContent = seats?.assessed && !tiered
-    ? (IS_AR ? 'بلا مقعد' : 'Unseated')
-    : (IS_AR ? 'مرنة بلا مقعد' : 'Flexible unseated');
+    ? (IS_AR ? 'الطلبات' : 'Requests')
+    : (IS_AR ? 'مرنة' : 'Flexible');
   const flexible = tiered ? seats.flexible : seats?.assessed ? seats.total
     : quality?.soft_seats?.assessed ? quality.soft_seats.unresolved : null;
   put('twQualityUnplaced', flexible, { tone: flexible > 0 ? 'warning' : flexible === 0 ? 'ok' : null, danger: flexible > 0,
@@ -9177,9 +9326,9 @@ function renderWorkspaceQuality() {
   const instructor = quality?.instructor;
   const counted = instructor?.assessed ? instructor.instructors : null;
   if ($('twStatInstructorCount')) $('twStatInstructorCount').textContent = Number.isFinite(counted)
-    ? (IS_AR ? `· المحسوب منهم: ${counted.toLocaleString('en-US')}` : `· ${counted.toLocaleString('en-US')} counted`) : '';
+    ? counted.toLocaleString('en-US') : '';
   const noData = instructor?.assessed && counted === 0;
-  const noDataTitle = IS_AR ? 'لا توجد بيانات مدرسين لهذا السيناريو.' : 'No instructor data for this scenario.';
+  const noDataTitle = IS_AR ? 'لا توجد بيانات مدرسين لهذا الجدول.' : 'No instructor data for this timetable.';
   put('twQualityInstructorDays', instructor?.assessed && !noData ? instructor.working_days : null,
     { title: noData ? noDataTitle : `${IS_AR ? 'مجموع أيام الحضور لكل مدرس. يُحتفظ بيوم راحة واحد على الأقل.' : 'Each instructor’s days on campus, summed. At least one day off is kept.'} ${lowerIsBetter}.` });
   put('twQualityInstructorIdle', instructor?.assessed && !noData ? instructor.idle_minutes : null,
@@ -9201,7 +9350,7 @@ function renderWorkspaceQuality() {
   renderSeatingToggle();
   const status = $('twQualityStatus');
   if (!status) return;
-  if (!TW.scenarioId) { status.textContent = IS_AR ? 'اختر سيناريو لعرض جودة الجدول.' : 'Select a scenario to view timetable quality.'; return; }
+  if (!TW.scenarioId) { status.textContent = IS_AR ? 'اختر جدولاً لعرض جودته.' : 'Select a timetable to see its quality.'; return; }
   if (!quality) { status.textContent = IS_AR ? 'التقييم غير متاح؛ — تعني غير معروف.' : 'Assessment unavailable; — means unknown.'; return; }
   status.textContent = applied
     ? (IS_AR ? 'تم تحديث مؤشرات الجودة؛ أعداد المقاعد من أفضل توزيع.' : 'Quality figures updated; the seat counts are the best seating’s.')
@@ -9286,29 +9435,15 @@ async function loadCapacity() {
 function renderDemandTable(body) {
   const courses = (TW.capacityData && TW.capacityData.courses) || [];
   if (courses.length === 0) {
-    body.innerHTML = `<div class="tw-empty tw-empty-sm"><p>${IS_AR ? 'لا توجد بيانات طلب بعد.' : 'No demand data yet.'}</p></div>`;
+    body.innerHTML = safeHtml`<p class="tw-pane-empty">${IS_AR ? 'لا توجد بيانات طلب بعد.' : 'No demand data yet.'}</p>`;
     return;
   }
-  const t = (TW.capacityData && TW.capacityData.totals) || {};
-  const rows = courses.map(c => `<tr${c.deficit > 0 ? ' data-tone="critical"' : ''}>
-      <th scope="row"><bdi>${esc(c.course_code)}</bdi></th>
-      <td>${c.demand}</td><td>${c.raw_capacity}</td><td>${c.placed_sections}</td>
-      <td>${c.deficit > 0 ? `−${c.deficit}` : '0'}</td>
-    </tr>`).join('');
-  body.innerHTML = `<table class="tw-table tnum">
-    <thead><tr>
-      <th scope="col">${IS_AR ? 'المقرر' : 'Course'}</th>
-      <th scope="col">${IS_AR ? 'الطلب' : 'Demand'}</th>
-      <th scope="col">${IS_AR ? 'المقاعد' : 'Seats'}</th>
-      <th scope="col">${IS_AR ? 'الشعب' : 'Sections'}</th>
-      <th scope="col">${IS_AR ? 'العجز' : 'Short'}</th>
-    </tr></thead>
-    <tbody>${rows}</tbody>
-    <tfoot><tr${(t.deficit || 0) > 0 ? ' data-tone="critical"' : ''}>
-      <th scope="row">${IS_AR ? 'الإجمالي' : 'Total'}</th>
-      <td>${t.demand || 0}</td><td>${t.raw_capacity || 0}</td><td>${t.course_count || 0}</td>
-      <td>${(t.deficit || 0) > 0 ? `−${t.deficit}` : '0'}</td>
-    </tr></tfoot>
+  const totals = (TW.capacityData && TW.capacityData.totals) || {};
+  const short = value => (value > 0 ? `−${value}` : '0');
+  body.innerHTML = safeHtml`<table class="tw-table tnum">
+    <thead><tr>${(IS_AR ? ['المقرر', 'الطلب', 'المقاعد', 'الشعب', 'العجز'] : ['Course', 'Demand', 'Seats', 'Sections', 'Short']).map(head => safeHtml`<th scope="col">${head}</th>`)}</tr></thead>
+    <tbody>${courses.map(c => safeHtml`<tr data-tone="${c.deficit > 0 ? 'critical' : ''}"><th scope="row"><bdi>${c.course_code}</bdi></th><td>${c.demand}</td><td>${c.raw_capacity}</td><td>${c.placed_sections}</td><td><bdi dir="ltr">${short(c.deficit)}</bdi></td></tr>`)}</tbody>
+    <tfoot><tr data-tone="${totals.deficit > 0 ? 'critical' : ''}"><th scope="row">${IS_AR ? 'الإجمالي' : 'Total'}</th><td>${totals.demand || 0}</td><td>${totals.raw_capacity || 0}</td><td>${courses.reduce((sum, c) => sum + (Number(c.placed_sections) || 0), 0)}</td><td><bdi dir="ltr">${short(totals.deficit || 0)}</bdi></td></tr></tfoot>
   </table>`;
 }
 
@@ -9344,7 +9479,7 @@ const ISSUE_KINDS = {
   roomUnsuitable:  { tone: 'warning',  en: 'Room unsuitable',                    ar: 'القاعة غير مناسبة' },
   roomElsewhere:   { tone: 'warning',  en: 'Room also booked on another board',  ar: 'القاعة محجوزة في لوحة أخرى' },
   crossBoard:      { tone: 'warning',  en: 'Overlap with another board',         ar: 'تداخل مع لوحة أخرى' },
-  offGrid:         { tone: 'warning',  en: 'Outside the grid’s columns',         ar: 'خارج أعمدة الجدول' },
+  offGrid:         { tone: 'warning',  en: 'Outside the grid’s times',         ar: 'خارج أوقات الجدول' },
   crossBoardMinor: { tone: 'info',     en: 'Possible overlap with another board', ar: 'تداخل محتمل مع لوحة أخرى' },
   // The Move dialog's verdict only (5e), as softOverlap, crossBoard and
   // crossBoardMinor are: the board's model has no such row.
@@ -9480,11 +9615,20 @@ function englishAccessRows(fresh) {
 const seatsNeeded = n => (IS_AR
   ? pluralAr(n, { one: 'يحتاج مقعداً واحداً', two: 'يحتاج مقعدين', few: 'يحتاج {n} مقاعد', many: 'يحتاج {n} مقعداً', other: 'يحتاج {n} مقعد' })
   : `needs ${n} ${n === 1 ? 'seat' : 'seats'}`);
-/* Escaped text with every time range isolated left to right: inside an
+/* Two facts in one line of text: the eye gets a gap, so that nothing hangs where the line
+   breaks; a screen reader, and who copies the line, gets the dot. */
+const factGapHtml = () => safeHtml`<span class="tw-gap"> ·</span> `;
+function factGap() {
+  const gap = document.createElement('span');
+  gap.className = 'tw-gap';
+  gap.textContent = ' ·';
+  return [gap, ' '];
+}
+/* Escaped text with its facts apart and every time range isolated left to right: inside an
    Arabic line "09:00–10:15" is otherwise painted "10:15–09:00". In Arabic, what stands
    between marks (inLine) becomes a <bdi>, too: the line takes its direction from its first
    letter, and a browser passes over an element there, but not over marks. */
-const isolateTimes = text => (IS_AR ? esc(text).replace(/\u2066([^\u2066\u2069]*)\u2069/g, '<bdi dir="ltr">$1</bdi>') : esc(text)).replace(/(\d{1,2}:\d{2})–(\d{1,2}:\d{2})/g, '<bdi dir="ltr">$1–$2</bdi>');
+const isolateTimes = text => (IS_AR ? esc(text).replace(/\u2066([^\u2066\u2069]*)\u2069/g, '<bdi dir="ltr">$1</bdi>') : esc(text)).replace(/(\d{1,2}:\d{2})–(\d{1,2}:\d{2})/g, '<bdi dir="ltr">$1–$2</bdi>').replaceAll(' · ', String(factGapHtml()));
 
 /* The grid's rule (timetable_slot_config.is_on_grid): a teaching day and a
    column start of the meeting's kind — a lab runs more than 80 minutes —
@@ -9646,6 +9790,8 @@ function applyCardTones() {
     const entry = byPlacement.get(card.dataset.placementId);
     card.classList.toggle('critical', entry?.tone === 'critical');
     card.classList.toggle('warning', entry?.tone === 'warning');
+    // A missing room alone is said in its own words on the card: no ring.
+    card.toggleAttribute('data-room-only', Boolean(entry) && entry.kinds.every(kind => kind === 'noRoom'));
     const reason = entry ? `${TONE_LEAD[entry.tone]}: ${entry.kinds.map(issueKindLabel).join(', ')}` : '';
     const mark = card.querySelector('.tw-card-tone');
     if (mark) {
@@ -9701,14 +9847,14 @@ function setIssuesCount(total, critical) {
    draft (page memory) until a save lands, and the next open offers it —
    saying so when the saved columns changed since the draft began. */
 const SLOT_WORDS = IS_AR ? {
-  noScenario: 'اختر سيناريو أولا',
+  noScenario: 'اختر جدولاً أولاً',
   progress: 'جارٍ حفظ الأعمدة…',
   notSaved: 'لم تُحفظ الأعمدة.',
   kept: 'تعود تعديلاتك عند فتح «تعديل الفترات الزمنية» مرة أخرى.',
   saved: (lectures, labs) => `حُفظت الأعمدة: المحاضرات ${lectures}، المعامل ${labs}.`,
   parked: (lectures, labs, n) => `حُفظت الأعمدة: المحاضرات ${lectures}، المعامل ${labs}؛ أسفل جداولها الآن خارج الأعمدة: ${meetingsCount(n)}.`,
 } : {
-  noScenario: 'Select a scenario first',
+  noScenario: 'Select a timetable first',
   progress: 'Saving the columns…',
   notSaved: 'The columns were not saved.',
   kept: 'Your edits come back when you open “Edit time slots” again.',
@@ -9724,9 +9870,7 @@ const SLOT_LISTS = ['slot_config', 'lab_slot_config'];
 const SLOT_TABLES = { slot_config: 'twSlotLectures', lab_slot_config: 'twSlotLabs' };
 const SLOT_FIELDS = ['label', 'start', 'end'];
 const SLOT_ICONS = {
-  up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 15 12 9 18 15"/></svg>',
-  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>',
-  remove: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  up: iconPart('chevron-up', 16), down: iconPart('chevron-down', 16), remove: iconPart('close', 16),
 };
 /* Scenario id → its draft: the unsaved rows ({slot_config, lab_slot_config})
    and `base`, the saved columns they started from (slotSignature), so a
@@ -10161,9 +10305,9 @@ async function slotsSaved(data, { dialog, session, scenarioId }) {
   dialog.addEventListener('ux-dialog-close', () => answerSlotReview(false));
 })();
 
-/* ── Elective courses ── of the open scenario's term when there is one: the scope
-   fields can have been moved on to prepare another term. */
-$('twMapElectives').addEventListener('click', () => {
+/* ── Elective courses ── of the open timetable's term or, in the list, of the one it is
+   narrowed to, else the term that is planned. */
+['twMapElectives', 'twListElectives'].forEach(id => $(id)?.addEventListener('click', () => {
   const open = TW.scenario || {};
   const year = String(open.academic_year || $('twYear').value).trim();
   const term = String(open.term || $('twTerm').value).trim();
@@ -10171,13 +10315,13 @@ $('twMapElectives').addEventListener('click', () => {
     notify.error(IS_AR ? 'أدخل السنة والفصل أولا' : 'Enter the year and term first');
     return;
   }
-  ELECTIVES?.open({ year, term, programme: open.programs?.[0], side: open.gender }, () => $('twMoreMenu'));
-});
+  ELECTIVES?.open({ year, term, programme: open.programs?.[0], side: open.gender }, () => $(TW.scenario ? 'twMoreMenu' : 'twListElectives'));
+}));
 
 /* ── V2 Optimiser ── */
 async function runOptimiseV2(mode = 'current') {
-  if (!TW.scenarioId) { notify.error(IS_AR ? 'اختر سيناريو' : 'No scenario selected'); return; }
-  if (!workspaceCanEdit()) { notify.warning(IS_AR ? 'السيناريو غير متاح للتعديل حاليا.' : 'This scenario cannot be edited right now.'); return; }
+  if (!TW.scenarioId) { notify.error(IS_AR ? 'اختر جدولاً' : 'No timetable selected'); return; }
+  if (!workspaceCanEdit()) { notify.warning(IS_AR ? 'الجدول غير متاح للتعديل حاليا.' : 'This timetable cannot be edited right now.'); return; }
   const token = beginWorkspaceOperation('optimise');
   if (!token) return;
 
@@ -10212,8 +10356,8 @@ async function runOptimiseV2(mode = 'current') {
 
     if (TW.scenarioId !== scenarioAtStart) {
       notify.warning(IS_AR
-        ? 'تغيّر السيناريو أثناء التحسين؛ لم يتم عرض النتائج.'
-        : 'Scenario changed while optimising — results not applied to the current view.');
+        ? 'تغيّر الجدول أثناء التحسين؛ لم يتم عرض النتائج.'
+        : 'Timetable changed while optimising — results not applied to the current view.');
       return;
     }
 
@@ -10255,180 +10399,13 @@ async function runOptimiseV2(mode = 'current') {
     }
 
     const o = data.optimisation;
-    const score = o.final_score;
-    const assigned = o.total_students - o.unresolved_students;
-
-    // Layout-aware score decode — mirrors timetable_student_assignment.decode_score.
-    // Legacy 6/7-tuple keeps today's meaning; the tiered 9-tuple ranks by course
-    // tier. `unresolved`/`clashes`/`gap` are the cross-layout fields the summary
-    // rows and before/after deltas read, so both layouts render correct numbers.
-    // For the tiered layout, position 4 is the BLENDED student-cost
-    // (real_gap + budget*soft); recover the pure gap using the server-sent budget.
-    const softBudget = Number(o.tiered_soft_gap_budget) || 0;
-    const decodeScore = (sc) => {
-      const s = Array.isArray(sc) ? sc : [];
-      if (s.length === 9) {
-        return {
-          tiered: true,
-          highrisk: s[0], clashes: s[1], t1: s[2], t2Over: s[3],
-          cost: s[4], gap: (s[4] || 0) - softBudget * (s[5] || 0),
-          soft: s[5], reserve: s[6], spread: s[7], instrIdle: s[8],
-          unresolved: (s[2] || 0) + (s[3] || 0) + (s[5] || 0),
-        };
-      }
-      return {
-        tiered: false,
-        highrisk: s[0] || 0, unresolved: s[1] || 0, unassigned: s[2] || 0,
-        clashes: s[3] || 0, gap: s[4] || 0, reserve: s[5] || 0,
-      };
-    };
-
-    // Build results dialog
-    let body = `<div style="font-size:.82rem;line-height:1.6">`;
-    body += renderRunSeed(o) + renderInstructorOutcome(o) + renderSecondaryRecoveryOutcome(o);
-    if (o.own_times_put_back > 0) {
-      body += String(safeHtml`<p class="mb-2">${window.TimetableOwnTime?.WORDS.afterRun(o.own_times_put_back)}</p>`);
-    }
-    body += String(safeHtml`${[...(window.TimetableDepartments?.weekSaid(o, IS_AR) || []), RESULT_WORDS.late(o)].filter(Boolean).map(said => safeHtml`<p class="mb-2">${said}</p>`)}`);
-    if (o.safety_blocked) {
-      body += `<div style="padding:10px;margin-bottom:10px;color:var(--danger)">${IS_AR ? 'لم تُطبق النتيجة: أعيد الجدول لحماية التسجيل والقيود وأيام المدرسين.' : 'Result not applied: the board was restored to protect enrolment, hard constraints and instructor days.'}</div>`;
-    }
-
-    // Summary cards
-    body += `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px">`;
-    body += `<div class="text-center" style="padding:10px; border-radius:var(--radius-sm); background:rgba(10,142,110,.08)">`;
-    body += `<div class="text-t4 text-caps" style="font-size:.68rem">${IS_AR ? 'تم تعيينهم' : 'Assigned'}</div>`;
-    body += `<div class="fw-bold text-teal" style="font-size:1.3rem">${assigned}<span class="fs-12 text-t3" style="font-weight:400">/${o.total_students}</span></div></div>`;
-    body += `<div class="text-center" style="padding:10px; border-radius:var(--radius-sm); background:rgba(217,119,6,.08)">`;
-    body += `<div class="text-t4 text-caps" style="font-size:.68rem">${IS_AR ? 'غير محلول' : 'Unresolved'}</div>`;
-    body += `<div class="fw-bold" style="font-size:1.3rem; color:var(--amber)">${o.unresolved_students}</div></div>`;
-    body += `<div class="text-center" style="padding:10px; border-radius:var(--radius-sm); background:rgba(99,102,241,.08)">`;
-    body += `<div class="text-t4 text-caps" style="font-size:.68rem">${IS_AR ? 'الوقت' : 'Time'}</div>`;
-    body += `<div class="fw-bold" style="font-size:1.3rem; color:var(--royal)">${esc(secondsSaid(o.elapsed_seconds || '?'))}</div></div>`;
-    body += `</div>`;
-
-    // Candidate comparison table
-    if (o.all_scores && o.all_scores.length > 1) {
-      body += `<div style="margin-bottom:10px"><span class="fs-sm fw-bold text-caps" style="color:var(--royal)">${IS_AR ? 'مقارنة المرشحين' : 'Candidate Comparison'} (${esc(IS_AR ? `عدد الطرق: ${o.candidates_evaluated}` : `${o.candidates_evaluated} strategies`)})</span>`;
-      body += `<table class="w-100 fs-sm" style="border-collapse:collapse; margin-top:4px">`;
-      body += `<tr class="text-t4" style="border-bottom:1px solid var(--line)"><th style="text-align:start;padding:3px 4px">${IS_AR ? RESULT_WORDS.strategy : 'Strategy'}</th><th class="text-end" style="padding:3px 4px">${IS_AR ? RESULT_WORDS.tierA : 'Tier-A'}</th><th class="text-end" style="padding:3px 4px">${IS_AR ? RESULT_WORDS.unresolvedShort : 'Unresolved'}</th><th class="text-end" style="padding:3px 4px">${IS_AR ? RESULT_WORDS.clash : 'Clashes'}</th><th class="text-end" style="padding:3px 4px">${IS_AR ? RESULT_WORDS.gapsShort : 'Gaps'}</th><th class="text-end" style="padding:3px 4px">${IS_AR ? RESULT_WORDS.quality : 'Quality'}</th></tr>`;
-      o.all_scores.forEach(s => {
-        const d = decodeScore(s.score);
-        const isBest = s.id === o.best_candidate_id;
-        const style = isBest ? 'background:rgba(10,142,110,.06);font-weight:600' : '';
-        body += `<tr style="border-bottom:1px solid var(--line);${style}">`;
-        body += `<td style="padding:3px 4px">${esc(RESULT_WORDS.way(s.id))}${isBest ? ' ★' : ''}</td>`;
-        body += `<td class="font-mono" style="text-align:end; padding:3px 4px">${d.highrisk}</td>`;
-        body += `<td class="font-mono" style="text-align:end; padding:3px 4px">${d.unresolved}</td>`;
-        body += `<td class="font-mono" style="text-align:end; padding:3px 4px; color:${d.clashes>0?'var(--danger)':'var(--teal)'}">${d.clashes}</td>`;
-        body += `<td class="font-mono" style="text-align:end; padding:3px 4px">${esc(d.gap.toLocaleString('en-US'))}</td>`;
-        body += `<td class="font-mono" style="text-align:end; padding:3px 4px">${esc(Number(s.quality_penalty || 0).toLocaleString('en-US'))}</td>`;
-        body += `</tr>`;
-      });
-      body += `</table></div>`;
-    }
-
-    // Final score breakdown
-    const scoreLabel = o.mode === 'current'
-      ? (IS_AR ? 'النتيجة بعد التحسين' : 'Score After Optimisation')
-      : `${IS_AR ? 'النتيجة النهائية' : 'Final Score'} (${esc(RESULT_WORDS.way(o.best_candidate_id))}${o.local_search_applied ? RESULT_WORDS.localSearch : ''})`;
-    body += `<div style="margin-bottom:10px"><span class="fs-sm fw-bold text-caps text-teal">${scoreLabel}</span>`;
-    body += `<table class="w-100 fs-md" style="border-collapse:collapse; margin-top:4px">`;
-    if (score && score.length === 9) {
-      // Tiered objective breakdown (course-tier-aware).
-      const trow = (label, val, danger) => {
-        const clr = danger && val > 0 ? 'color:var(--danger)' : (danger ? 'color:var(--teal)' : '');
-        body += `<tr style="border-bottom:1px solid var(--line)"><td class="text-t3" style="padding:3px 0">${label}</td><td class="fw-semibold font-mono" style="text-align:end; ${clr}">${esc(val.toLocaleString('en-US'))}</td></tr>`;
-      };
-      trow(IS_AR ? 'طلاب الخطر (الفئتان 1 و2)' : 'High-risk unresolved (T1/T2)', score[0], true);
-      trow(IS_AR ? 'تعارضات زمنية' : 'Time clashes', score[1], true);
-      trow(IS_AR ? 'مقررات أساسية غير معينة (الفئة 1)' : 'Tier-1 unassigned (core)', score[2], true);
-      trow(IS_AR ? 'الفئة 2 فوق الحد المسموح' : 'Tier-2 over tolerance', score[3], true);
-      trow(IS_AR ? 'تكلفة الطالب (فراغ + عام)' : 'Student cost (gap + gen-ed)', score[4], false);
-      trow(IS_AR ? 'غير محلول (اختياري/ضمن الحد)' : 'Soft unresolved (T3 / within-tol)', score[5], false);
-      trow(IS_AR ? 'احتياط مستخدم' : 'Reserve used', score[6], false);
-      trow(IS_AR ? 'تشتّت أقسام المقرر' : 'Same-course spread', score[7], false);
-    } else {
-      const labels = [
-        IS_AR ? 'طلاب الخطر A' : 'Tier-A unresolved',
-        IS_AR ? 'طلاب غير محلولين' : 'Unresolved students',
-        IS_AR ? 'مقررات غير معينة' : 'Unassigned courses',
-        IS_AR ? 'تعارضات زمنية' : 'Time clashes',
-        IS_AR ? 'دقائق فراغ' : 'Gap minutes',
-        IS_AR ? 'احتياط مستخدم' : 'Reserve used',
-      ];
-      for (let i = 0; i < 6; i++) {
-        const val = i === 4 ? score[i].toLocaleString('en-US') : score[i];
-        const clr = (i === 3 && score[i] > 0) ? 'color:var(--danger)' : (i === 3 ? 'color:var(--teal)' : '');
-        body += `<tr style="border-bottom:1px solid var(--line)"><td class="text-t3" style="padding:3px 0">${labels[i]}</td><td class="fw-semibold font-mono" style="text-align:end; ${clr}">${val}</td></tr>`;
-      }
-    }
-    body += `</table></div>`;
-
-    // Before → After summary (current mode only)
-    const quality = o.quality_score || {};
-    if (quality.penalty != null) {
-      const rows = Object.entries(quality.components || {})
-        .filter(([, value]) => Number(value || 0) > 0)
-        .sort((a, b) => Number(b[1] || 0) - Number(a[1] || 0))
-        .map(([name, value]) => `<span style="padding:2px 8px;border-radius:999px;background:rgba(80,104,240,.08);color:var(--royal);font-size:11px">${esc(RESULT_WORDS.part(name))}: ${esc(Number(value || 0).toLocaleString('en-US'))}</span>`)
-        .join('');
-      body += `<div style="margin-bottom:10px"><span class="fs-sm fw-bold text-caps" style="color:var(--royal)">${IS_AR ? 'جودة الجدول' : 'Timetable quality'}</span>`;
-      body += `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"><span style="padding:2px 8px;border-radius:999px;background:rgba(10,142,110,.08);color:var(--teal);font-size:11px">${IS_AR ? 'العقوبة' : 'Penalty'}: ${esc(Number(quality.penalty || 0).toLocaleString('en-US'))}</span>${rows}</div></div>`;
-    }
-
-    if (o.mode === 'current' && o.baseline_score) {
-      const bs = decodeScore(o.baseline_score);
-      const fs = decodeScore(o.final_score);
-      const gotBetter = !o.safety_blocked && (instructorScheduleImproved(o) || secondaryRecoveryImproved(o) || RESULT_WORDS.fewerLate(o) || fs.unresolved < bs.unresolved || fs.clashes < bs.clashes || fs.gap < bs.gap);
-      if (gotBetter) {
-        body += `<div class="fs-md mb-2" style="padding:8px 10px; border-radius:var(--radius-sm); background:rgba(10,142,110,.1); border:1px solid rgba(10,142,110,.2)">`;
-        body += `<div class="fw-bold text-teal" style="margin-bottom:4px">&#x2714; ${IS_AR ? 'تم التحسين' : 'Board Improved'}</div>`;
-        body += `<div>${RESULT_WORDS.unresolved}: <b>${bs.unresolved}</b> ${RESULT_WORDS.arrow} <b class="text-teal">${fs.unresolved}</b></div>`;
-        if (bs.clashes !== fs.clashes) body += `<div>${RESULT_WORDS.clashes}: <b>${bs.clashes}</b> ${RESULT_WORDS.arrow} <b class="text-teal">${fs.clashes}</b></div>`;
-        body += `<div>${IS_AR ? RESULT_WORDS.gaps : 'Gap minutes'}: <b>${esc(bs.gap.toLocaleString('en-US'))}</b> ${RESULT_WORDS.arrow} <b>${esc(fs.gap.toLocaleString('en-US'))}</b></div>`;
-        body += `</div>`;
-      } else {
-        body += `<div class="fs-md mb-2" style="padding:8px 10px; border-radius:var(--radius-sm); background:rgba(99,102,241,.06)">`;
-        body += `<span class="fw-semibold" style="color:var(--royal)">&#x2501; ${IS_AR ? 'لم يتم العثور على تحسين تلقائي' : 'No automatic improvement was found'}</span>`;
-        body += `</div>`;
-      }
-    }
-
-    // Local search improvement indicator
-    if (o.local_search_applied && o.score_before_local_search) {
-      const before = decodeScore(o.score_before_local_search);
-      const after = decodeScore(o.final_score);
-      const improved = before.unresolved !== after.unresolved || before.gap !== after.gap;
-      if (improved) {
-        body += `<div class="fs-12 mb-2" style="padding:6px 10px; border-radius:var(--radius-sm); background:rgba(10,142,110,.08)">`;
-        body += `<span class="text-teal fw-semibold">${IS_AR ? 'مؤشرات الطلاب أثناء التحسين' : 'Student metrics during optimisation'}:</span> `;
-        body += IS_AR
-          ? `طلاب غير محلولين ${before.unresolved} ← ${after.unresolved}، دقائق الفراغ ${before.gap.toLocaleString('en-US')} ← ${after.gap.toLocaleString('en-US')}`
-          : `unresolved ${before.unresolved} → ${after.unresolved}, gaps ${before.gap.toLocaleString('en-US')} → ${after.gap.toLocaleString('en-US')}`;
-        body += `</div>`;
-      } else {
-        body += `<div class="fs-12 mb-2" style="padding:6px 10px; border-radius:var(--radius-sm); background:rgba(99,102,241,.06)">`;
-        body += `<span class="text-royal">&#x2501; ${IS_AR ? 'مؤشرات الطلاب لم تتغير أثناء التحسين' : 'Student metrics unchanged during optimisation'}</span>`;
-        body += `</div>`;
-      }
-    }
-
-    // Courses that left students without a section (shared with split view).
-    body += window.TimetableHotspots?.html(o, IS_AR) || '';
-
-    // Reserve-heavy sections
-    body += reservePressureHtml(o);
-
-    body += `</div>`;
-
     const dlgTitle = mode === 'full'
       ? (IS_AR ? 'نتائج إعادة البناء' : 'Full Rebuild Results')
       : (IS_AR ? 'نتائج التحسين' : 'Optimise Current Results');
 
     await dlg.confirm({
       title: dlgTitle,
-      body,
+      body: optimiseResultHtml(o),
       confirmText: IS_AR ? 'إغلاق' : 'Close',
       kind: 'info',
     });
@@ -10473,11 +10450,139 @@ async function runOptimiseV2(mode = 'current') {
   }
 }
 
-/* The Optimise result's reserve-pressure chips. A section label is data, so
-   it goes through safeHtml; nothing when no section leans on reserve seats. */
+/* What a run of Optimise came to, for its window: whether the timetable is better, who has a
+   seat, what changed for the teachers, then the numbers the run was judged by. */
+function optimiseResultHtml(o) {
+  const score = o.final_score;
+  const number = value => Number(value || 0).toLocaleString('en-US');
+
+  // Layout-aware score decode — mirrors timetable_student_assignment.decode_score.
+  // Legacy 6/7-tuple keeps today's meaning; the tiered 9-tuple ranks by course
+  // tier. `unresolved`/`clashes`/`gap` are the cross-layout fields the summary
+  // rows and before/after deltas read, so both layouts render correct numbers.
+  // For the tiered layout, position 4 is the BLENDED student-cost
+  // (real_gap + budget*soft); recover the pure gap using the server-sent budget.
+  const softBudget = Number(o.tiered_soft_gap_budget) || 0;
+  const decodeScore = (sc) => {
+    const s = Array.isArray(sc) ? sc : [];
+    if (s.length === 9) {
+      return {
+        tiered: true,
+        highrisk: s[0], clashes: s[1], t1: s[2], t2Over: s[3],
+        cost: s[4], gap: (s[4] || 0) - softBudget * (s[5] || 0),
+        soft: s[5], reserve: s[6], spread: s[7], instrIdle: s[8],
+        unresolved: (s[2] || 0) + (s[3] || 0) + (s[5] || 0),
+      };
+    }
+    return {
+      tiered: false,
+      highrisk: s[0] || 0, unresolved: s[1] || 0, unassigned: s[2] || 0,
+      clashes: s[3] || 0, gap: s[4] || 0, reserve: s[5] || 0,
+    };
+  };
+
+  const verdict = (tone, text, lines = []) => safeHtml`<section class="tw-result-part"><p class="tw-result-verdict"><span class="ux-tone-icon" data-tone="${tone}" aria-hidden="true"></span><span>${text}</span></p>${lines.filter(Boolean).map(line => safeHtml`<p>${line}</p>`)}</section>`;
+  const facts = (title, rows) => safeHtml`<section class="tw-result-part"><h3>${title}</h3><dl class="facts at-end">${rows.map(([name, value, bad]) => safeHtml`<div><dt>${name}</dt><dd data-tone="${bad && value > 0 ? 'critical' : ''}">${number(value)}</dd></div>`)}</dl></section>`;
+  const parts = [];
+
+  if (o.safety_blocked) {
+    parts.push(verdict('warning', IS_AR
+      ? 'لم تُطبق النتيجة: أعيد الجدول لحماية التسجيل والقيود وأيام المدرسين.'
+      : 'Result not applied: the board was restored to protect enrolment, hard constraints and instructor days.'));
+  } else if (o.mode === 'current' && o.baseline_score) {
+    const bs = decodeScore(o.baseline_score);
+    const fs = decodeScore(o.final_score);
+    const gotBetter = instructorScheduleImproved(o) || secondaryRecoveryImproved(o) || RESULT_WORDS.fewerLate(o) || fs.unresolved < bs.unresolved || fs.clashes < bs.clashes || fs.gap < bs.gap;
+    parts.push(gotBetter
+      ? verdict('ok', IS_AR ? 'تم التحسين' : 'Board Improved', [
+        resultChange(RESULT_WORDS.unresolved, bs.unresolved, fs.unresolved),
+        bs.clashes !== fs.clashes && resultChange(RESULT_WORDS.clashes, bs.clashes, fs.clashes),
+        resultChange(IS_AR ? RESULT_WORDS.gaps : 'Gap minutes', number(bs.gap), number(fs.gap)),
+      ])
+      : verdict('info', IS_AR ? 'لم يتم العثور على تحسين تلقائي' : 'No automatic improvement was found'));
+  }
+  parts.push(safeHtml`<dl class="tw-result-figures"><div><dt>${IS_AR ? 'تم تعيينهم' : 'Assigned'}</dt><dd>${o.total_students - o.unresolved_students}<small>/${o.total_students}</small></dd></div><div><dt>${IS_AR ? 'غير محلول' : 'Unresolved'}</dt><dd>${o.unresolved_students}</dd></div><div><dt>${IS_AR ? 'الوقت' : 'Time'}</dt><dd>${secondsSaid(o.elapsed_seconds || '?')}</dd></div></dl>`);
+
+  // Who teaches what and when, the seats and the rooms, and what the run says in a sentence.
+  parts.push(renderInstructorOutcome(o), renderSecondaryRecoveryOutcome(o));
+  const sentences = [
+    o.own_times_put_back > 0 && window.TimetableOwnTime?.WORDS.afterRun(o.own_times_put_back),
+    ...(window.TimetableDepartments?.weekSaid(o, IS_AR) || []), RESULT_WORDS.late(o),
+  ];
+  if (sentences.some(Boolean)) parts.push(resultPart('', sentences));
+
+  // Courses that left students without a section (shared with split view), and the sections
+  // that lean on their reserve seats.
+  parts.push(window.TimetableHotspots?.html(o, IS_AR) || '', reservePressureHtml(o));
+
+  // The ways that were tried, in a rebuild.
+  if (o.all_scores && o.all_scores.length > 1) {
+    const heads = IS_AR
+      ? [RESULT_WORDS.strategy, RESULT_WORDS.tierA, RESULT_WORDS.unresolvedShort, RESULT_WORDS.clash, RESULT_WORDS.gapsShort, RESULT_WORDS.quality]
+      : ['Strategy', 'Tier-A', 'Unresolved', 'Clashes', 'Gaps', 'Quality'];
+    const rows = o.all_scores.map(one => {
+      const d = decodeScore(one.score);
+      const isBest = one.id === o.best_candidate_id;
+      return safeHtml`<tr class="${isBest ? 'is-best' : ''}"><td>${RESULT_WORDS.way(one.id)}${isBest ? ' ★' : ''}</td><td>${d.highrisk}</td><td>${d.unresolved}</td><td data-tone="${d.clashes > 0 ? 'critical' : ''}">${d.clashes}</td><td>${number(d.gap)}</td><td>${number(one.quality_penalty)}</td></tr>`;
+    });
+    parts.push(safeHtml`<section class="tw-result-part"><h3>${IS_AR ? 'مقارنة المرشحين' : 'Candidate Comparison'} (${IS_AR ? `عدد الطرق: ${o.candidates_evaluated}` : `${o.candidates_evaluated} strategies`})</h3><div class="tw-result-wide"><table class="tw-table"><thead><tr>${heads.map(head => safeHtml`<th scope="col">${head}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div></section>`);
+  }
+
+  // What the final score is made of.
+  const scoreLabel = o.mode === 'current'
+    ? (IS_AR ? 'النتيجة بعد التحسين' : 'Score After Optimisation')
+    : `${IS_AR ? 'النتيجة النهائية' : 'Final Score'} (${RESULT_WORDS.way(o.best_candidate_id)}${o.local_search_applied ? RESULT_WORDS.localSearch : ''})`;
+  if (score && score.length === 9) {
+    // Tiered objective breakdown (course-tier-aware).
+    parts.push(facts(scoreLabel, [
+      [IS_AR ? 'طلاب الخطر (الفئتان 1 و2)' : 'High-risk unresolved (T1/T2)', score[0], true],
+      [IS_AR ? 'تعارضات زمنية' : 'Time clashes', score[1], true],
+      [IS_AR ? 'مقررات أساسية غير معينة (الفئة 1)' : 'Tier-1 unassigned (core)', score[2], true],
+      [IS_AR ? 'الفئة 2 فوق الحد المسموح' : 'Tier-2 over tolerance', score[3], true],
+      [IS_AR ? 'تكلفة الطالب (فراغ + عام)' : 'Student cost (gap + gen-ed)', score[4]],
+      [IS_AR ? 'غير محلول (اختياري/ضمن الحد)' : 'Soft unresolved (T3 / within-tol)', score[5]],
+      [IS_AR ? 'احتياط مستخدم' : 'Reserve used', score[6]],
+      [IS_AR ? 'تشتّت أقسام المقرر' : 'Same-course spread', score[7]],
+    ]));
+  } else {
+    parts.push(facts(scoreLabel, [
+      [IS_AR ? 'طلاب الخطر A' : 'Tier-A unresolved', score[0]],
+      [IS_AR ? 'طلاب غير محلولين' : 'Unresolved students', score[1]],
+      [IS_AR ? 'مقررات غير معينة' : 'Unassigned courses', score[2]],
+      [IS_AR ? 'تعارضات زمنية' : 'Time clashes', score[3], true],
+      [IS_AR ? 'دقائق فراغ' : 'Gap minutes', score[4]],
+      [IS_AR ? 'احتياط مستخدم' : 'Reserve used', score[5]],
+    ]));
+  }
+
+  const quality = o.quality_score || {};
+  if (quality.penalty != null) {
+    const components = Object.entries(quality.components || {})
+      .filter(([, value]) => Number(value || 0) > 0)
+      .sort((a, b) => Number(b[1] || 0) - Number(a[1] || 0))
+      .map(([name, value]) => [RESULT_WORDS.part(name), value]);
+    parts.push(safeHtml`<section class="tw-result-part"><h3>${IS_AR ? 'جودة الجدول' : 'Timetable quality'}</h3><p class="tw-result-list">${[[IS_AR ? 'العقوبة' : 'Penalty', quality.penalty], ...components].map(([name, value]) => safeHtml`<span>${name}: <b>${number(value)}</b></span>`)}</p></section>`);
+  }
+
+  if (o.local_search_applied && o.score_before_local_search) {
+    const before = decodeScore(o.score_before_local_search);
+    const after = decodeScore(o.final_score);
+    parts.push(before.unresolved !== after.unresolved || before.gap !== after.gap
+      ? resultPart(IS_AR ? 'مؤشرات الطلاب أثناء التحسين' : 'Student metrics during optimisation', [
+        resultChange(IS_AR ? 'طلاب غير محلولين' : 'unresolved', before.unresolved, after.unresolved),
+        resultChange(IS_AR ? 'دقائق الفراغ' : 'gaps', number(before.gap), number(after.gap)),
+      ])
+      : resultPart('', [IS_AR ? 'مؤشرات الطلاب لم تتغير أثناء التحسين' : 'Student metrics unchanged during optimisation']));
+  }
+  parts.push(renderRunSeed(o));
+  return ['<div class="tw-result">', ...parts, '</div>'].join('');
+}
+
+/* The sections that lean on their reserve seats. A section's label is data, so it goes through
+   safeHtml; nothing when there is none. */
 function reservePressureHtml(o) {
   const heavy = o.reserve_heavy_sections;
   if (!heavy || !(heavy.length > 0)) return safeHtml``;
-  return safeHtml`<div><span class="fs-sm fw-bold text-caps" style="color:var(--amber)">${IS_AR ? 'ضغط احتياطي' : 'Reserve Pressure'}</span><div class="d-flex flex-wrap" style="gap:4px; margin-top:4px">${heavy.slice(0, 8).map(s => safeHtml`<span class="fs-sm fw-semibold" style="padding:2px 8px; border-radius:999px; background:rgba(217,119,6,.1); color:var(--amber)">${saidHtml(RESULT_WORDS.section(s.section))} ${Math.round(s.ratio*100)}%</span>`)}</div></div>`;
+  return safeHtml`<section class="tw-result-part"><h3>${IS_AR ? 'ضغط احتياطي' : 'Reserve Pressure'}</h3><p class="tw-result-list">${heavy.slice(0, 8).map(s => safeHtml`<span>${saidHtml(RESULT_WORDS.section(s.section))} ${Math.round(s.ratio * 100)}%</span>`)}</p></section>`;
 }
 /* End V2 optimiser. */

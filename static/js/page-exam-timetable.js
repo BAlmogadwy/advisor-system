@@ -6149,7 +6149,7 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
 const findIcon = safeHtml`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>`;
 function onlineMarkMarkup(course) {
   const label = IS_AR ? 'مقرر عن بُعد' : 'Online course';
-  return course?.is_online ? safeHtml`<span class="et-mark et-course-online" role="img" aria-label="${label}" title="${label}">${uiIcon('globe', 12)}</span>` : '';
+  return course?.is_online ? safeHtml`<span class="et-sign et-course-online" role="img" aria-label="${label}" title="${label}">${uiIcon('globe', 12)}</span>` : '';
 }
 
 // A card of the board: the exam's code, small marks of what it is and what holds
@@ -6557,7 +6557,7 @@ function renderScheduleGrid(schedule, slots) {
       locked,
       open: inspected,
       named: agenda,
-      marks: [pinned && safeHtml`<span class="et-mark et-pin-mark" aria-hidden="true">${uiIcon('pin', 12)}</span>`, linkLabelMarkup(partners)],
+      marks: [pinned && safeHtml`<span class="et-sign et-pin-mark" aria-hidden="true">${uiIcon('pin', 12)}</span>`, linkLabelMarkup(partners)],
       notes: [pinned && INSPECTOR_TEXT.pinned.toLocaleLowerCase(), locked && LOCK_TEXT.locked.toLocaleLowerCase(), moved && MOVED_SINCE_SAVE_NOTE],
     });
   };
@@ -6663,7 +6663,7 @@ function renderScheduleGrid(schedule, slots) {
         return safeHtml`<tr role="row" data-board-row="W${number}|${period}"><th role="rowheader" scope="row" class="${columnLocked ? 'et-locked' : ''}">${boardPeriodLabel(period)}${columnLockMarkup(period, columnLocked, number)}</th>${WORK_DAYS.map(name => (days.has(name)
           ? cellMarkup(days.get(name), period, locks.days.has(days.get(name))) : safeHtml`<td role="cell" class="et-no-day"></td>`))}</tr>`;
       });
-      return safeHtml`<table role="table" class="et-grid et-week-grid" data-week="${number}"><caption class="visually-hidden">${caption}</caption><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col" class="et-week-corner"><span class="et-week-label">${weekName}</span></th>${heads}</tr></thead><tbody role="rowgroup">${rows}</tbody></table>`;
+      return safeHtml`<table role="table" class="et-grid et-week-grid" data-week="${number}"><caption class="visually-hidden">${caption}</caption><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col" class="et-week-corner"><span class="et-week-name">${weekName}</span></th>${heads}</tr></thead><tbody role="rowgroup">${rows}</tbody></table>`;
     });
   } else {
     // A few days, or a saved run's own day names: a row a day, periods across.
@@ -8346,7 +8346,7 @@ function linkLabelMarkup(partners) {
   if (!partners.length) return '';
   const said = IS_AR ? 'اختبار مرتبط مع' : 'Linked exam, with';
   const comma = IS_AR ? '، ' : ', ';
-  return safeHtml`<span class="et-mark et-link-label" title="${said} ${partners.join(comma)}">${uiIcon('link', 12)}<span class="visually-hidden">${said} ${partners.map((code, index) => safeHtml`${index ? comma : ''}<bdi dir="ltr">${code}</bdi>`)}</span></span>`;
+  return safeHtml`<span class="et-sign et-link-label" title="${said} ${partners.join(comma)}">${uiIcon('link', 12)}<span class="visually-hidden">${said} ${partners.map((code, index) => safeHtml`${index ? comma : ''}<bdi dir="ltr">${code}</bdi>`)}</span></span>`;
 }
 
 function linkGroupLabel(codes) {

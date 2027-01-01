@@ -5,8 +5,8 @@
 {% endcomment %}
     <div id="student" class="panel app-fill" data-fill="viewport" role="region" aria-labelledby="currentModule"{% if recommendations is not None %} data-recommended="{{ recommendations|join:' ' }}"{% endif %}>
       <div class="sd-line">
-        <dl class="db-figs" id="sdFigures" hidden>
-          <div class="sd-person"><dt><bdi id="sdNumber"></bdi><span id="sdProgram"></span><span id="sdStanding" class="pill-status pill-a" hidden></span></dt><dd id="sdName" dir="auto"></dd></div>
+        <dl class="fig-line" id="sdFigures" hidden>
+          <div class="sd-person"><dt><bdi id="sdNumber"></bdi><span id="sdProgram"></span><span id="sdStanding" class="pill-status pill-a" hidden></span></dt><dd><bdi id="sdName"></bdi></dd></div>
           <div><dt>{% if LANGUAGE_CODE == 'ar' %}المعدل{% else %}GPA{% endif %}</dt><dd id="sdGpa"></dd></div>
           <div><dt>{% if LANGUAGE_CODE == 'ar' %}الساعات المجتازة{% else %}Earned hours{% endif %}</dt><dd><span id="sdEarned"></span> <small>{% if LANGUAGE_CODE == 'ar' %}من{% else %}of{% endif %} <span id="sdHours"></span></small></dd></div>
           <div><dt>{% if LANGUAGE_CODE == 'ar' %}ساعات الفصل{% else %}Term hours{% endif %}</dt><dd id="sdRegistered"></dd></div>
@@ -14,10 +14,7 @@
         </dl>
         <div class="sd-ask fb-fit">
           {% include "core/partials/dashboard/_term.html" with term_id="sdTerm" year_id="sdYear" form="sdForm" %}
-          <span class="ux-seg" id="sdMode" role="radiogroup" aria-label="{% if LANGUAGE_CODE == 'ar' %}ما الذي يتيح المقرر{% else %}What opens a course{% endif %}">
-            <label class="ux-seg-item"><input type="radio" name="mode" value="strict" form="sdForm"{% if recommendation_mode == "strict" %} checked{% endif %}>{% if LANGUAGE_CODE == 'ar' %}المجتازة فقط{% else %}Passed only{% endif %}</label>
-            <label class="ux-seg-item"><input type="radio" name="mode" value="relaxed" form="sdForm"{% if recommendation_mode == "relaxed" %} checked{% endif %}>{% if LANGUAGE_CODE == 'ar' %}المجتازة والمسجّلة{% else %}Passed and studying{% endif %}</label>
-          </span>{% info "sdModeInfo" %}{% if LANGUAGE_CODE == 'ar' %}ما الذي يتيح المقرر: المقررات المجتازة والساعات المكتسبة فقط، أو معها أيضًا مقررات هذا الفصل وساعاته.{% else %}What opens a course: only what is passed and the hours earned, or this term's courses and hours as well.{% endif %}{% endinfo %}
+          {% include "core/partials/dashboard/_mode.html" with mode_id="sdMode" mode_now=recommendation_mode form="sdForm" %}
         </div>
         <ul id="sdAlerts" class="sd-alerts" aria-label="{% if LANGUAGE_CODE == 'ar' %}تنبيهات{% else %}Warnings{% endif %}" hidden></ul>
       </div>
@@ -72,7 +69,7 @@
         <aside class="work-side" aria-label="{% if LANGUAGE_CODE == 'ar' %}الفصل القادم والمقرر المختار{% else %}Next term and the chosen course{% endif %}">
           <section class="side-sec" aria-labelledby="sdNextTitle">
             <h2 class="side-h" id="sdNextTitle">{% if LANGUAGE_CODE == 'ar' %}الفصل القادم{% else %}Next term{% endif %}<span id="sdNextHours" class="n sd-end"></span></h2>
-            <svg id="sdMeter" class="db-bar sd-meter" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="is-full" x="0" y="0" width="0" height="4"/></svg>
+            <svg id="sdMeter" class="bar-of sd-meter" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="0" height="10"/></svg>
             <div class="sd-how fb-fit">
               <label class="fb-search"><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}طريقة الاختيار{% else %}How they are chosen{% endif %}</span><select id="spTargetStrategy">
                 <option value="recommended" selected>{% if LANGUAGE_CODE == 'ar' %}الموصى بها{% else %}Recommended{% endif %}</option>

@@ -48,8 +48,6 @@
     const box = document.createElement('div');
     box.id = 'twSessionEnded';
     box.className = 'ux-toast error';
-    // In a window whose fields scroll it keeps its height, and they give way.
-    box.style.flex = 'none';
     box.setAttribute('role', 'alert');
     const text = document.createElement('div');
     text.className = 'ux-toast-body';
@@ -58,7 +56,6 @@
     title.textContent = words().ended;
     const link = document.createElement('a');
     link.className = 'btn btn-sm btn-primary';
-    link.style.marginTop = '8px';
     link.href = `/login/?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
     link.textContent = words().signIn;
     text.append(title, link);

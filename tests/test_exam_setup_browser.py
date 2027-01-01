@@ -16,7 +16,13 @@ export fixture's registrations. Nothing leaves the machine (tests/browser_isolat
 from __future__ import annotations
 
 from core.models import ExamTimetableRun
-from tests.exam_page_browser_case import LABEL, ExamPageBrowserCase, expect, playwright_api
+from tests.exam_page_browser_case import (
+    FADED,
+    LABEL,
+    ExamPageBrowserCase,
+    expect,
+    playwright_api,
+)
 from tests.test_design_contrast_browser import MEASURE
 from tests.test_timetable_request_browser import SMALL_TARGETS
 
@@ -126,8 +132,6 @@ return [...document.querySelectorAll('#examBuildPanel *, .et-part-name, .et-part
   .filter(node => shown(node) && ownText(node) && !node.closest('.visually-hidden, .ux-info, :disabled')).map(node => [label(node), contrastOf(node)]);
 }"""
 )
-#: A button that has just been switched on fades into its colour.
-SETTLED = "() => Promise.all(document.getAnimations().map(one => one.finished.catch(() => null))).then(() => null)"
 #: Where the keyboard is, and whether that is in the window and not under anything.
 AT = """() => {
   const node = document.activeElement, r = node.getBoundingClientRect();
@@ -266,7 +270,7 @@ class ExamSetupBrowserTests(ExamPageBrowserCase):
                     expect(page.locator("#examBuildProblem")).to_be_visible(
                         visible=state == "check"
                     )
-                    page.evaluate(SETTLED)
+                    page.evaluate(FADED)
                     measured = page.evaluate(CONTRAST)
                     self.assertGreater(len(measured), 20, where)
                     low = [one for one in measured if one[1] is None or one[1] < READABLE]

@@ -8,7 +8,7 @@
 {% block main_attrs %}data-exam-builder="true" data-view="setup" data-run="none" data-can-delete-exam-timetable="{{ can_delete_exam_timetable|yesno:'true,false' }}" data-can-edit-exam-timetable="{{ can_edit_exam_timetable|yesno:'true,false' }}"{% endblock %}
 {% block main_padding %}exam-builder-page{% endblock %}
 {% block content_fill %} data-fill="viewport"{% endblock %}
-{% block extra_css %}<link href="{% static 'css/page-exam-timetable.css' %}?v=49" rel="stylesheet"><link href="{% static 'css/page-exam-rosters.css' %}?v=7" rel="stylesheet">{% endblock %}
+{% block extra_css %}<link href="{% static 'css/page-exam-timetable.css' %}?v=49" rel="stylesheet"><link href="{% static 'css/page-exam-rosters.css' %}?v=8" rel="stylesheet">{% endblock %}
 
 {% block page_heading %}<a class="et-parent" href="{% url 'exam_timetable_page' %}">{% if LANGUAGE_CODE == 'ar' %}جدول الاختبارات{% else %}Exam Timetable{% endif %}</a> <span class="et-parent-slash" aria-hidden="true">/</span> <bdi id="examRunTitle" data-empty="{% if LANGUAGE_CODE == 'ar' %}جدول جديد{% else %}New timetable{% endif %}">{% if LANGUAGE_CODE == 'ar' %}جدول جديد{% else %}New timetable{% endif %}</bdi>{% endblock %}
 
@@ -54,7 +54,7 @@
     </div>
   </div>
   <div id="examExportAnchor" class="ux-menu-anchor">
-    <button id="examExportBtn" type="button" class="btn btn-outline-secondary" aria-haspopup="menu" aria-controls="examExportMenu">{% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export{% endif %}{% icon "chevron-down" 14 %}</button>
+    <button id="examExportBtn" type="button" class="btn btn-export" aria-haspopup="menu" aria-controls="examExportMenu">{% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export{% endif %}{% icon "chevron-down" 14 %}</button>
     <div id="examExportMenu" class="ux-menu" role="menu" aria-labelledby="examExportBtn" data-align="end" style="display:none">
       <a id="exportXlsx" href="#" role="menuitem" tabindex="-1" class="ux-menu-item d-none" aria-describedby="examExcelReason" title="{% if LANGUAGE_CODE == 'ar' %}تحميل جدول الاختبارات المحفوظ كملف إكسل{% else %}Download the saved timetable as Excel{% endif %}"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}ملف إكسل{% else %}Excel{% endif %}</span><span id="examExcelReason" class="ux-menu-desc" data-menu-reason aria-hidden="true" hidden></span></a>
       <button id="departmentFilesBtn" type="button" role="menuitem" class="ux-menu-item d-none" aria-haspopup="dialog" aria-controls="examDepartmentDialog" aria-describedby="examDepartmentReason"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}ملفات الأقسام{% else %}Department files{% endif %}</span><span id="examDepartmentReason" class="ux-menu-desc" data-menu-reason aria-hidden="true" hidden></span></button>
@@ -209,7 +209,7 @@
     <section id="examScheduleWorkspace" class="et-board" aria-labelledby="examScheduleHeading">
       <h2 id="examScheduleHeading" class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}جدول الاختبارات{% else %}Exam Schedule{% endif %}</h2>
       <div class="filter-bar et-tools">
-        <label class="fb-search et-find" for="schedFilter">{% icon "search" 16 %}<input id="schedFilter" type="search" autocomplete="off" spellcheck="false" aria-label="{% if LANGUAGE_CODE == 'ar' %}إبراز اختبارات برنامج أو رمز مقرر{% else %}Highlight the exams of a program or course code{% endif %}" aria-keyshortcuts="/" placeholder="{% if LANGUAGE_CODE == 'ar' %}البرنامج أو رمز المقرر{% else %}Program or course code{% endif %}"><kbd aria-hidden="true">/</kbd></label>
+        <label class="fb-search et-search" for="schedFilter">{% icon "search" 16 %}<input id="schedFilter" type="search" autocomplete="off" spellcheck="false" aria-label="{% if LANGUAGE_CODE == 'ar' %}إبراز اختبارات برنامج أو رمز مقرر{% else %}Highlight the exams of a program or course code{% endif %}" aria-keyshortcuts="/" placeholder="{% if LANGUAGE_CODE == 'ar' %}البرنامج أو رمز المقرر{% else %}Program or course code{% endif %}"><kbd aria-hidden="true">/</kbd></label>
         {# What the colours of the exams say. #}
         <section id="examReviewPanel" class="et-colours" aria-labelledby="examReviewHeading">
           <h3 id="examReviewHeading" class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}ألوان الاختبارات{% else %}Colours of the exams{% endif %}</h3>
@@ -415,7 +415,7 @@
 </script>
 <script src="{% static 'js/exam-review.js' %}?v=12"></script>
 <script src="{% static 'js/page-exam-timetable.js' %}?v=52"></script>
-<script src="{% static 'js/exam-student-export.js' %}?v=7"></script>
-<script src="{% static 'js/exam-roster.js' %}?v=3"></script>
-<script src="{% static 'js/exam-roster-drawer.js' %}?v=5"></script>
+<script src="{% static 'js/exam-student-export.js' %}?v=8"></script>
+<script src="{% static 'js/exam-roster.js' %}?v=4"></script>
+<script src="{% static 'js/exam-roster-drawer.js' %}?v=6"></script>
 {% endblock %}

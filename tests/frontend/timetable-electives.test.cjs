@@ -41,7 +41,7 @@ function page(t, { arabic = false } = {}) {
   w.addEventListener('error', event => errors.push(event.error));
   t.after(() => { w.close(); assert.deepEqual(errors, []); });
   const h = { w, d, reads: [], writes: [], said: [], hold: '' };
-  for (const name of ['shared-utils', 'ux-controls', 'timetable-electives']) w.eval(read(`static/js/${name}.js`));
+  for (const name of ['shared-utils', 'icons', 'ux-controls', 'timetable-electives']) w.eval(read(`static/js/${name}.js`));
   const asked = known => (url, body) => new Promise(resolve => known.push({ url, body: body && copy(body), reply: async value => { resolve(copy(value)); await settle(); await settle(); } }));
   h.api = w.TimetableElectives.start({
     read: asked(h.reads), write: asked(h.writes), hold: () => h.hold, say: (words, bad) => h.said.push([plain(words), bad]),
@@ -477,7 +477,7 @@ test('in Arabic', async t => {
 
 const PAGES = {
   classic: { open: classic.open, button: '#twMapElectives', back: h => h.$('#twMoreMenu'), busy: (h, on) => { h.own('TW_ACTIVITY').owner = on ? {} : null; h.w.syncWorkspaceControls(); } },
-  split: { open: split.open, button: '#twsElectives', back: h => h.$('#twsMoreMenu > summary'), busy: (h, on) => { h.own('COPY_ACTIVITY').pending = on ? {} : null; h.w.syncCopyScenarioControl(); } },
+  split: { open: split.open, button: '#twsElectives', back: h => h.$('#twsMore'), busy: (h, on) => { h.own('COPY_ACTIVITY').pending = on ? {} : null; h.w.syncCopyScenarioControl(); } },
 };
 for (const [name, at] of Object.entries(PAGES)) {
   test(`${name}: the window starts from the open timetable, saves, and the page says so`, async t => {

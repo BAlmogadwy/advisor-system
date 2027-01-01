@@ -105,7 +105,7 @@ test('word for word, where the check above cannot tell: each name and count in i
   await h.leave();
 
   // Students without a programme, in the reason of a lane.
-  await h.click('#twLaneBar input[value="programme"]');
+  await h.click('#twGroupBy input[value="programme"]');
   await h.pick(20);
   assert.ok(reads(h.$('.tw-sel-lane:last-of-type')).includes('معظم طلابها من بلا برنامج'), reads(h.$('.tw-sel-lane:last-of-type')));
 

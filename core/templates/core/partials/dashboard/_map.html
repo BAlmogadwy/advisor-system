@@ -1,0 +1,6 @@
+{% comment %}
+  What comes before what in a plan: the map (prereq-graph.js), and at its foot the chosen course and
+  the longest chain. Takes map_id; page-dashboard.js (prereqMap) fills both.
+{% endcomment %}
+<div id="{{ map_id }}" class="pq-map" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}خريطة المتطلبات{% else %}Map of the prerequisites{% endif %}"></div>
+<div class="pane-foot pq-foot"><p class="pq-said" aria-live="polite"></p><p class="pq-chain"></p></div>

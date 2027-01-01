@@ -54,11 +54,12 @@ def test_the_page_of_a_section_as_it_is_used(tmp_path: Path, language: str) -> N
             keep(page.select_one(link)["href"])
 
     second = ".mv-list tbody tr:nth-of-type(2) a"
-    keep(section, second, "#mvGroup-lose", "#mvGroup-cannot", ".mv-list .mv-more a", ".mv-else a")
+    keep(section, second, "#mvGroup-lose", "#mvGroup-cannot", ".mv-more a", ".mv-else a")
     keep(f"{section}?limit=9", second)
+    keep(f"{section}?limit=abc")
     keep(f"{section}?to={world.sections['CS901 M3'].pk}")
     keep(f"{section}?need=x", "#mvNeedClear")
-    keep(f"{section}?limit=9&need={mv.FITS_M1}", "#mvSay a", second)
+    keep(f"{section}?limit=9&need={mv.FITS_M1}", "#mvSay > a", second)
     keep(f"{section}?limit=2&need={mv.FITS_ANY}", "#mvWay-3", "#mvBar a")
     keep(f"{section}?limit=2&need={mv.FITS_ANY}&show=leave")
 

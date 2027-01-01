@@ -1,104 +1,134 @@
+/* page-sections-import.js: a file of sections, what reading it would change, and writing it
+   (sections_import.html).
+
+   The server tells two kinds of file apart. The college's page (`kind: 'college_page'`) says its own
+   term and side, and its teachers are matched with the people who are known here. The Oracle report
+   takes the term and the programs that are chosen beside the file.
+   Nothing is written without a preview, and another file or another choice takes the preview back.
+   The server compares once more before it writes, and refuses what has changed since. */
 (function () {
   'use strict';
 
   const IS_AR = document.documentElement.lang === 'ar';
   const CONFIG = window.sectionsImportConfig || {};
-  const TABLE_COLUMNS = 11;
   const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
   const ALLOWED_SUFFIXES = ['.html', '.htm', '.mhtml', '.mht'];
+  const COMMA = IS_AR ? '، ' : ', ';
+  const WEEK = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+  const DAYS = IS_AR
+    ? ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']
+    : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  const figure = (value) => number(value).toLocaleString('en');
+  const sections = (count) => `${figure(count)} ${count === 1 ? 'section' : 'sections'}`;
 
   const T = {
-    noAction: IS_AR ? 'لا يوجد إجراء بعد.' : 'No action yet.',
     requestFailed: IS_AR ? 'تعذر الاتصال بالخادم. حاول مرة أخرى.' : 'Could not reach the server. Please try again.',
-    chooseFileFirst: IS_AR ? 'اختر ملف Oracle HTML أولاً.' : 'Choose an Oracle HTML file first.',
+    chooseFileFirst: IS_AR ? 'اختر ملفًا أولًا.' : 'Choose a file first.',
     invalidFileType: IS_AR ? 'يجب أن يكون الملف صفحة محفوظة: HTML أو HTM أو MHTML.' : 'The file must be a saved page: HTML, HTM or MHTML.',
     emptyFile: IS_AR ? 'الملف المحدد فارغ.' : 'The selected file is empty.',
     fileTooLarge: IS_AR ? 'حجم الملف أكبر من الحد المسموح (10 ميجابايت).' : 'The file exceeds the 10 MB upload limit.',
-    noFile: IS_AR ? 'لم يتم اختيار ملف' : 'No file selected',
-    parsing: IS_AR ? 'جارٍ تحليل الملف وحساب الأثر على قاعدة البيانات…' : 'Parsing the file and calculating database impact…',
-    parseButton: IS_AR ? 'تحليل ومعاينة الأثر' : 'Parse and preview impact',
-    parseFailed: IS_AR ? 'تعذر إنشاء المعاينة.' : 'Could not create the preview.',
-    stalePreview: IS_AR ? 'تغيّر الملف أو المصدر أو الفصل أو البرامج. شغّل المعاينة مرة أخرى.' : 'The file, source, term, or programme selection changed. Run Preview again.',
-    chooseProgramme: IS_AR ? 'اختر برنامجًا واحدًا على الأقل، ثم شغّل المعاينة مجددًا. الإدخال محظور حاليًا.' : 'Choose at least one programme, then run Preview again. Insert is currently blocked.',
-    selectionCollege: IS_AR ? 'صفحة الكلية لا تحتاج إلى برامج: تُؤخذ من الخطط الدراسية.' : 'The college\'s page needs no programmes: they come from the study plans.',
-    selectionNone: IS_AR ? 'لم يتم اختيار أي برنامج. ملف Oracle يحتاج إلى برنامج واحد على الأقل.' : 'No programme selected. An Oracle file needs at least one.',
-    selectionCount: (count, values) => IS_AR
-      ? `تم اختيار ${count}: ${values.join('، ')}`
-      : `${count} selected: ${values.join(', ')}`,
+    noFile: IS_AR ? 'اختر ملفًا أو أسقطه هنا' : 'Choose a file or drop it here',
+    size: (bytes) => (bytes >= 1024 * 1024
+      ? `${(bytes / 1024 / 1024).toFixed(1)} ${IS_AR ? 'ميجابايت' : 'MB'}`
+      : `${Math.max(1, Math.round(bytes / 1024))} ${IS_AR ? 'كيلوبايت' : 'KB'}`),
     noPreview: IS_AR ? 'لا توجد معاينة بعد' : 'No preview yet',
-    noRows: IS_AR ? 'لم يتم تحليل أي صف بعد.' : 'No rows parsed yet.',
-    rowSummary: (shown, total) => IS_AR
-      ? `عرض ${shown} من أصل ${total} صفًا محللًا.`
-      : `Showing ${shown} of ${total} parsed rows.`,
-    noFilterResults: IS_AR ? 'لا توجد صفوف مطابقة للتصفية.' : 'No rows match the current filters.',
-    previewReady: (term, sections, meetings) => IS_AR
-      ? `المعاينة جاهزة للفصل ${term}: ${sections} شعبة و${meetings} لقاء. راجع الأثر ثم أكّد الإدخال.`
-      : `Preview ready for term ${term}: ${sections} sections and ${meetings} meetings. Review the impact, then confirm Insert.`,
-    unassignedBlocked: (count) => IS_AR
-      ? `الإدخال محظور لأن ${count} شعبة ستبقى بلا برنامج. حدّث اختيار البرامج وأعد المعاينة.`
-      : `Insert is blocked because ${count} sections would remain unassigned. Update the programme selection and preview again.`,
-    cannotImport: IS_AR ? 'لا يمكن إدخال هذه المعاينة بأمان. حدّث الخيارات وأعد المعاينة.' : 'This preview cannot be imported safely. Update the options and preview again.',
-    impactInitial: IS_AR ? 'شغّل المعاينة لرؤية الشعب الجديدة والموجودة وتغييرات ارتباط البرامج.' : 'Run Preview to see new and existing sections and programme membership changes.',
-    impactDetails: (adds, removes, promotions, assignments) => IS_AR
-      ? `ارتباطات فعلية بعد الدمج: ${assignments} · إضافات: ${adds} · إزالة: ${removes} · ترقية إلى مصدر مستورد: ${promotions}`
-      : `Effective assignments after merge: ${assignments} · adds: ${adds} · removals: ${removes} · promoted to imported source: ${promotions}`,
-    confirmTitle: IS_AR ? 'تأكيد دمج الشعب' : 'Confirm section merge',
-    confirmBody: (term, sections, programs, phrase) => IS_AR
-      ? `سيتم دمج <strong>${sections}</strong> شعبة في الفصل <strong dir="ltr">${esc(term)}</strong> وربطها بالبرامج <strong>${programs}</strong>. ستُستبدل لقاءات الشعب المطابقة، لذلك لا يُدمج شيء دون نسخة احتياطية حديثة.<br><br>اكتب <code dir="ltr">${phrase}</code> تمامًا للمتابعة.`
-      : `This will merge <strong>${sections}</strong> sections of term <strong>${esc(term)}</strong> for <strong>${programs}</strong>. Meetings on matching sections will be replaced, so nothing is merged without a fresh backup.<br><br>Type <code>${phrase}</code> exactly to continue.`,
-    exactConfirmation: (phrase) => IS_AR ? `اكتب ${phrase} بالحروف والمسافات نفسها.` : `Type ${phrase} with the exact letters and spacing.`,
-    insert: IS_AR ? 'إدخال الشعب' : 'Insert sections',
-    inserting: IS_AR ? 'جارٍ دمج الشعب…' : 'Merging sections…',
-    insertFailed: IS_AR ? 'تعذر إدخال الشعب.' : 'Could not insert the sections.',
-    inserted: (sections, meetings, backup) => IS_AR
-      ? `تم الدمج بنجاح: ${sections} شعبة و${meetings} لقاء.${backup ? ` النسخة الاحتياطية: ${backup}.` : ''}`
-      : `Merge completed: ${sections} sections and ${meetings} meetings.${backup ? ` Backup: ${backup}.` : ''}`,
+    reading: IS_AR ? 'جارٍ قراءة الملف…' : 'Reading the file…',
+    // Words by which shared-ux.js knows a button at work.
+    loading: IS_AR ? 'جارٍ القراءة...' : 'Loading...',
+    inserting: IS_AR ? 'جارٍ الإدخال...' : 'Inserting...',
+    preview: IS_AR ? 'معاينة' : 'Preview',
+    previewAgain: IS_AR ? 'معاينة من جديد' : 'Preview again',
+    previewReady: (count) => (IS_AR ? `المعاينة جاهزة. الشعب: ${figure(count)}` : `The preview is ready: ${sections(count)}`),
+    previewFailed: IS_AR ? 'تعذر إنشاء المعاينة.' : 'Could not create the preview.',
+    stalePreview: IS_AR ? 'تغيّر أحد الاختيارات. أعد المعاينة.' : 'A choice has changed. Preview again.',
+    chooseProgram: IS_AR ? 'لا يمكن الإدخال: اختر برنامجًا واحدًا على الأقل، ثم أعد المعاينة.' : 'Nothing can be inserted yet: choose at least one program, then preview again.',
+    unassignedBlocked: (count) => (IS_AR
+      ? `لا يمكن الإدخال: ستبقى شعب بلا برنامج، وعددها ${figure(count)}. اختر برامجها ثم أعد المعاينة.`
+      : `Nothing can be inserted: ${sections(count)} would be left without a program. Choose the programs, then preview again.`),
+    cannotImport: IS_AR ? 'لا يمكن إدخال هذه المعاينة بأمان. غيّر الاختيارات ثم أعد المعاينة.' : 'This preview cannot be inserted safely. Change the choices, then preview again.',
+
+    // what the file holds
+    oracleReport: IS_AR ? 'تقرير Oracle' : 'Oracle report',
+    collegePage: IS_AR ? 'صفحة الكلية' : 'College page',
+    departmentPage: IS_AR ? 'صفحة قسم واحد' : 'Page of one department',
+    term: IS_AR ? 'الفصل' : 'Term',
+    termName: (year, term) => (IS_AR ? `الفصل ${term}، ${year}` : `Term ${term}, ${year}`),
+    side: IS_AR ? 'الشطر' : 'Students',
+    men: IS_AR ? 'طلاب' : 'Men',
+    women: IS_AR ? 'طالبات' : 'Women',
     department: IS_AR ? 'القسم' : 'Department',
-    other: IS_AR ? 'أخرى' : 'Other',
-    technicalShow: IS_AR ? 'التفاصيل التقنية' : 'Technical details',
-    technicalHide: IS_AR ? 'إخفاء التفاصيل التقنية' : 'Hide technical details',
-    collegeReady: (sections, meetings) => IS_AR
-      ? `صفحة الكلية جاهزة: ${sections} شعبة و${meetings} لقاء. راجع الأسماء ثم أكّد الإدخال.`
-      : `The college's page is ready: ${sections} sections and ${meetings} meetings. Check the names, then confirm Insert.`,
-    collegePage: (page) => {
-      const side = page.side === 'M' ? (IS_AR ? 'طلاب' : 'men') : (IS_AR ? 'طالبات' : 'women');
-      const when = `${page.year}/${page.term} · ${side}`;
-      if (page.department) return IS_AR ? `صفحة قسم واحد · ${when} · ${page.department}` : `Page of one department · ${when} · ${page.department}`;
-      return IS_AR ? `صفحة الكلية · ${when}` : `College page · ${when}`;
-    },
-    collegeDetails: (page, impact) => {
-      const parts = IS_AR
-        ? [`صفوف فارغة تُركت: ${page.empty_rows}`, `شعب تتغير أوقاتها: ${page.times_changed}`, `شعب يتغير أستاذها: ${page.teachers_replaced}`,
-          `شعب بلا أستاذ في الصفحة: ${page.without_teacher}`, `${page.department ? 'شعب من هذه المقررات عندنا وليست في الصفحة (الصفحة لقسم واحد، فتبقى كما هي)' : 'شعب عندنا وليست في الصفحة (تبقى كما هي)'}: ${page.not_on_page}`,
-          `شعب مقررها ليس في أي خطة: ${impact.predicted_fully_unassigned_sections}`]
-        : [`empty rows left out: ${page.empty_rows}`, `sections whose times change: ${page.times_changed}`, `sections whose teacher changes: ${page.teachers_replaced}`,
-          `sections without a teacher on the page: ${page.without_teacher}`, `${page.department ? 'sections of these courses that are not on the page (it is one department\'s page, so they stay)' : 'sections we have that are not on the page (they stay)'}: ${page.not_on_page}`,
-          `sections of a course in no study plan: ${impact.predicted_fully_unassigned_sections}`];
-      if (page.unreadable_rows) parts.push(IS_AR ? `صفوف لم تُقرأ: ${page.unreadable_rows}` : `rows that could not be read: ${page.unreadable_rows}`);
-      if (page.other_side_rows) parts.push(IS_AR ? `صفوف من الشطر الآخر تُركت: ${page.other_side_rows}` : `rows of the other side left out: ${page.other_side_rows}`);
-      if (page.seats_unknown) parts.push(IS_AR ? `شعب لن تُعرف مقاعدها الشاغرة بعد الإدخال: ${page.seats_unknown}` : `sections whose free seats will not be known any more: ${page.seats_unknown}`);
-      if (page.contradictions) parts.push(IS_AR ? `شعب طُبعت مرتين باختلاف (تُؤخذ الأولى): ${page.contradictions}` : `sections printed twice in two ways (the first is taken): ${page.contradictions}`);
-      return parts.join(' · ');
-    },
-    closedTitle: (count) => IS_AR ? `شعب مغلقة في الصفحة: لا تُعرض في التخطيط (${count})` : `Closed on the page: the planners do not show them (${count})`,
-    openedTitle: (count) => IS_AR ? `شعب عادت مفتوحة في الصفحة: تُعرض في التخطيط من جديد (${count})` : `Open again on the page: the planners show them again (${count})`,
-    closedStudents: (count) => IS_AR ? ` · طلاب مسجلون عندنا: ${count}` : ` · students registered here: ${count}`,
-    namesSummary: (known, fresh, questions) => IS_AR
+    meetings: IS_AR ? 'اللقاءات' : 'Meetings',
+    linksAdded: IS_AR ? 'ارتباطات برامج تُضاف' : 'Program links added',
+    linksRemoved: IS_AR ? 'ارتباطات برامج تُزال' : 'Program links removed',
+    linksPromoted: IS_AR ? 'ارتباطات تُثبت من الملف' : 'Links now from the file',
+    linksAfter: IS_AR ? 'ارتباطات البرامج بعد الإدخال' : 'Program links afterwards',
+    withoutTeacher: IS_AR ? 'شعب بلا أستاذ في الصفحة' : 'Sections without a teacher',
+    emptyRows: IS_AR ? 'صفوف فارغة تُركت' : 'Empty rows, left out',
+    otherSide: IS_AR ? 'صفوف الشطر الآخر تُركت' : 'Rows of the other side, left out',
+    unreadable: IS_AR ? 'صفوف لم تُقرأ' : 'Rows that could not be read',
+    contradictions: IS_AR ? 'شعب طُبعت مرتين باختلاف، تُؤخذ الأولى' : 'Printed twice in two ways, the first is taken',
+    seatsUnknown: IS_AR ? 'شعب لن تُعرف مقاعدها الشاغرة بعد الإدخال' : 'Sections whose free seats will not be known any more',
+    noPlan: IS_AR ? 'مقررها ليس في أي خطة' : 'In no study plan',
+    noProgram: IS_AR ? 'بلا برنامج' : 'Without a program',
+    stays: (count, oneDepartment) => (IS_AR
+      ? `شعب موجودة وليست في الصفحة${oneDepartment ? ' لأنها لقسم واحد' : ''}، تبقى كما هي: ${figure(count)}`
+      : `${sections(count)} here ${count === 1 ? 'is' : 'are'} not on the page${oneDepartment ? ' of this one department' : ''} and stay${count === 1 ? 's as it is' : ' as they are'}.`),
+
+    // the sections
+    section: IS_AR ? 'الشعبة' : 'Section',
+    times: IS_AR ? 'الأوقات' : 'Times',
+    room: IS_AR ? 'القاعة' : 'Room',
+    registered: IS_AR ? 'المسجلون' : 'Registered',
+    teacher: IS_AR ? 'الأستاذ' : 'Teacher',
+    programs: IS_AR ? 'البرامج' : 'Programs',
+    result: IS_AR ? 'النتيجة' : 'Result',
+    of: (limit) => (IS_AR ? `من ${limit}` : `of ${limit}`),
+    was: IS_AR ? 'كان' : 'was',
+    isNew: IS_AR ? 'جديدة' : 'New',
+    isChanged: IS_AR ? 'متغيرة' : 'Changed',
+    allPrograms: IS_AR ? 'كل البرامج' : 'All programs',
+    none: IS_AR ? 'لا شيء' : 'None',
+    found: (shown, all) => (IS_AR ? `الشعب: ${figure(shown)} من ${figure(all)}` : `${figure(shown)} of ${sections(all)}`),
+    firstRows: (shown, all) => (IS_AR ? `تُعرض أول اللقاءات: ${figure(shown)} من ${figure(all)}` : `The first ${figure(shown)} of ${figure(all)} meetings are shown`),
+
+    // the lists of the college's page
+    closedTitle: (count) => (IS_AR ? `شعب مغلقة في الصفحة: لا تُعرض في التخطيط (${count})` : `Closed on the page: the planners do not show them (${count})`),
+    openedTitle: (count) => (IS_AR ? `شعب عادت مفتوحة في الصفحة: تُعرض في التخطيط من جديد (${count})` : `Open again on the page: the planners show them again (${count})`),
+    studentsHere: (count) => (IS_AR ? `طلاب مسجلون عندنا: ${count}` : `students registered here: ${count}`),
+    namesSummary: (known, fresh, questions) => (IS_AR
       ? `معروفون: ${known} · جدد: ${fresh} · أسئلة: ${questions}`
-      : `Known: ${known} · new: ${fresh} · questions: ${questions}`,
-    namesNew: (count) => IS_AR ? `أسماء جديدة تُضاف عند التأكيد (${count})` : `New names, added when you confirm (${count})`,
-    similarTo: (names) => IS_AR ? `قريب من: ${names}` : `close to: ${names}`,
-    collegeConfirm: (sections, people, waiting, phrase) => {
-      const wait = waiting ? (IS_AR ? ` ${waiting} اسمًا بلا جواب: تبقى شعبهم بلا تغيير في الأستاذ.` : ` ${waiting} names have no answer: the teacher of their sections stays as it is.`) : '';
-      return IS_AR
-        ? safeHtml`سيُدخل <strong>${sections}</strong> شعبة ويُضاف <strong>${people}</strong> شخصًا جديدًا.${wait}<br><br>اكتب <code dir="ltr">${phrase}</code> تمامًا للمتابعة.`
-        : safeHtml`This writes <strong>${sections}</strong> sections and adds <strong>${people}</strong> new people.${wait}<br><br>Type <code>${phrase}</code> exactly to continue.`;
+      : `Known: ${known} · new: ${fresh} · questions: ${questions}`),
+    namesNew: (count) => (IS_AR ? `أسماء جديدة تُضاف عند التأكيد (${count})` : `New names, added when you confirm (${count})`),
+    similarTo: (names) => (IS_AR ? `قريب من: ${names}` : `close to: ${names}`),
+    waiting: (count) => (IS_AR ? `أسماء بلا جواب: ${count}` : `${count} ${count === 1 ? 'name' : 'names'} without an answer`),
+
+    // writing it
+    insert: (count) => (IS_AR ? `إدخال الشعب: ${figure(count)}` : `Insert ${sections(count)}`),
+    insertFailed: IS_AR ? 'تعذر إدخال الشعب.' : 'Could not insert the sections.',
+    cancel: IS_AR ? 'إلغاء' : 'Cancel',
+    exactConfirmation: (phrase) => (IS_AR ? `اكتب ${phrase} بالحروف والمسافات نفسها.` : `Type ${phrase} with the exact letters and spacing.`),
+    confirmTitle: IS_AR ? 'إدخال الشعب' : 'Insert sections',
+    confirmReport: (term, count, programs) => String(IS_AR
+      ? safeHtml`سيتم دمج <strong>${count}</strong> شعبة في الفصل <strong dir="ltr">${term}</strong> وربطها بالبرامج <strong>${programs}</strong>. ستُستبدل لقاءات الشعب المطابقة، لذلك لا يُدمج شيء دون نسخة احتياطية حديثة.`
+      : safeHtml`This will merge <strong>${count}</strong> sections of term <strong>${term}</strong> for <strong>${programs}</strong>. Meetings on matching sections will be replaced, so nothing is merged without a fresh backup.`),
+    confirmCollege: (count, people, waiting) => {
+      const wait = !waiting ? '' : IS_AR
+        ? ` أسماء بلا جواب: ${waiting}. تبقى شعبهم بلا تغيير في الأستاذ.`
+        : waiting === 1 ? ' 1 name has no answer: its sections keep the teacher they have.' : ` ${waiting} names have no answer: their sections keep the teacher they have.`;
+      return String(IS_AR
+        ? safeHtml`سيُدخل <strong>${count}</strong> شعبة ويُضاف <strong>${people}</strong> شخصًا جديدًا.${wait}`
+        : safeHtml`This writes <strong>${count}</strong> sections and adds <strong>${people}</strong> new people.${wait}`);
     },
-    collegeInserted: (impact, people, page) => (IS_AR
+    insertedReport: (count, meetings, backup) => (IS_AR
+      ? `تم الدمج بنجاح: ${count} شعبة و${meetings} لقاء.${backup ? ` النسخة الاحتياطية: ${backup}.` : ''}`
+      : `Merge completed: ${count} sections and ${meetings} meetings.${backup ? ` Backup: ${backup}.` : ''}`),
+    insertedCollege: (impact, people, page) => (IS_AR
       ? `تم: ${impact.sections_new} شعبة جديدة و${impact.sections_existing} موجودة، و${people.teachers} أستاذًا، منهم ${people.new_people} أشخاص جدد.${people.waiting.length ? ` أسماء تنتظر جوابًا: ${people.waiting.length}.` : ''}`
       : `Done: ${impact.sections_new} new sections and ${impact.sections_existing} existing ones, ${people.teachers} teachers, ${people.new_people} of them new people.${people.waiting.length ? ` Names still waiting for an answer: ${people.waiting.length}.` : ''}`)
       + (page.closed.length ? ` ${T.closedTitle(page.closed.length)}.` : '')
       + (page.opened.length ? ` ${T.openedTitle(page.opened.length)}.` : ''),
+
     unexpectedHtml: IS_AR
       ? 'أعاد الخادم صفحة HTML بدلاً من البيانات المطلوبة. قد تكون الجلسة منتهية؛ حدّث الصفحة وسجّل الدخول مجددًا.'
       : 'The server returned an HTML page instead of the requested data. Your session may have expired; refresh and sign in again.',
@@ -110,34 +140,31 @@
     },
   };
 
-  const state = {
+  const NOTHING = {
     token: null,
-    rows: [],
-    totalRows: 0,
+    shown: false,
+    done: false,
+    kind: '',
     term: '',
-    sourceTag: '',
     defaultPrograms: [],
     isDepartment: false,
     canImport: false,
     confirmationPhrase: '',
     impact: {},
-    kind: '',
     newPeople: 0,
-    requestVersion: 0,
-    isParsing: false,
+    sections: [],
+    sentRows: 0,
+    totalRows: 0,
   };
+  const state = { ...NOTHING, requestVersion: 0, isParsing: false };
 
-  function safe(value) {
-    return esc(value == null ? '' : value);
-  }
+  const tabs = Array.from(document.querySelectorAll('#previewTabs [data-show]'));
+  const checkboxes = Array.from(document.querySelectorAll('.si-program-checkbox'));
+  const isDepartment = () => q('dept').getAttribute('aria-checked') === 'true';
 
   function number(value) {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : 0;
-  }
-
-  function displayValue(value) {
-    return value == null || String(value).trim() === '' ? '—' : value;
   }
 
   async function readApiResponse(response) {
@@ -168,21 +195,21 @@
     };
   }
 
-  function setStatus(kind, text) {
-    const el = q('status');
-    el.className = `alert alert-${kind} si-status`;
-    el.textContent = text;
+  /* What happened: 'critical', 'warning' or 'done' in a line over the preview. 'quiet' is for a
+     screen reader only, where the page shows the same. */
+  function say(tone, text) {
+    q('status').textContent = text;
+    q('statusNote').dataset.tone = tone;
+    q('statusNote').classList.toggle('visually-hidden', tone === 'quiet');
   }
 
-  function setInsertEnabled(enabled) {
-    const button = q('insertBtn');
-    button.disabled = !enabled;
-    button.classList.toggle('btn-danger', enabled);
-    button.classList.toggle('btn-outline-danger', !enabled);
+  function answered(data) {
+    q('out').textContent = JSON.stringify(data, null, 2);
+    q('toggleTech').hidden = false;
   }
 
   function selectedPrograms() {
-    return Array.from(document.querySelectorAll('.si-program-checkbox:checked'))
+    return checkboxes.filter((checkbox) => checkbox.checked)
       .map((checkbox) => String(checkbox.value || '').trim().toUpperCase())
       .filter(Boolean)
       .sort();
@@ -192,174 +219,215 @@
     return left.length === right.length && left.every((value, index) => value === right[index]);
   }
 
-  function programmeTags(programs, emptyLabel) {
-    if (!Array.isArray(programs) || !programs.length) {
-      return `<span class="si-program-empty">${safe(emptyLabel || '—')}</span>`;
+  // ── what is on the screen ──
+
+  /* The parts of a preview, or the word that there is none. */
+  function showPreview() {
+    const { shown, kind } = state;
+    q('noPreview').hidden = shown;
+    q('noPreviewSaid').textContent = state.isParsing ? T.reading : T.noPreview;
+    q('figures').hidden = !shown;
+    q('fileFacts').hidden = !shown;
+    q('oracleOptions').hidden = shown && kind === 'college_page';
+    q('parseBtn').textContent = state.isParsing ? T.loading : shown ? T.previewAgain : T.preview;
+    q('parseBtn').classList.toggle('btn-primary', !shown);
+    q('parseBtn').classList.toggle('btn-outline-secondary', shown);
+    const open = tabs.filter((tab) => !tab.hidden);
+    q('previewTabs').hidden = !shown || open.length < 2;
+    openTab('all');
+  }
+
+  function openTab(name) {
+    const chosen = tabs.find((tab) => tab.dataset.show === name);
+    for (const tab of tabs) tab.classList.toggle('active', tab === chosen);
+    for (const id of ['rowsBox', 'closedBox', 'openedBox', 'namesPanel']) {
+      q(id).hidden = !state.shown || id !== chosen.getAttribute('aria-controls');
     }
-    return programs.map((program) => `<span class="si-program-tag" dir="ltr">${safe(program)}</span>`).join('');
+    q('rowsBox').scrollTop = 0;
+    showRows();
   }
 
-  function updateSelectionStatus() {
-    const programs = selectedPrograms();
-    const status = q('programSelectionStatus');
-    if (state.kind === 'college_page') {
-      status.textContent = T.selectionCollege;
-      status.classList.remove('is-blocked');
-      return;
+  /* The sections of the open tab that the field finds: every word of it, anywhere in the row. */
+  function showRows() {
+    const open = tabs.find((tab) => tab.classList.contains('active')).dataset.show;
+    const words = foldSearch(q('rowFind').value).split(' ').filter(Boolean);
+    let count = 0;
+    for (const one of state.sections) {
+      const inTab = open === 'new' ? one.change?.new : open === 'changed' ? one.change && !one.change.new : true;
+      const found = Boolean(inTab) && words.every((word) => one.said.includes(word));
+      one.row.hidden = !found;
+      count += found;
     }
-    status.textContent = programs.length ? T.selectionCount(programs.length, programs) : T.selectionNone;
-    status.classList.toggle('is-blocked', programs.length === 0);
+    q('noRows').hidden = count > 0;
+    const all = number(state.impact.sections_unique);
+    q('rowSummary').textContent = words.length ? T.found(count, all)
+      : state.totalRows > state.sentRows ? T.firstRows(state.sentRows, state.totalRows) : '';
+    showFoot();
   }
 
-  function clearImpact() {
-    ['kSections', 'kMeetings', 'kNew', 'kExisting', 'kMembership', 'kUnassigned']
-      .forEach((id) => { q(id).textContent = '0'; });
-    q('impactDetails').textContent = T.impactInitial;
-    q('effectivePrograms').textContent = T.noPreview;
-    q('previewPanel').classList.remove('has-preview', 'has-risk');
-    q('namesPanel').hidden = true;
-    q('closedBox').hidden = true;
-    q('openedBox').hidden = true;
+  function unanswered() {
+    return Array.from(q('namesQuestions').querySelectorAll('.nq-answer')).filter((field) => !field.value).length;
   }
 
-  function emptyTable(title, hint) {
-    q('tbody').innerHTML = `<tr><td colspan="${TABLE_COLUMNS}"><div class="empty-state"><div class="empty-title">${safe(title)}</div>${hint ? `<div class="empty-hint">${safe(hint)}</div>` : ''}</div></td></tr>`;
+  function showFoot() {
+    const waiting = state.shown && !state.done ? unanswered() : 0;
+    q('namesWaiting').hidden = waiting === 0;
+    q('namesWaiting').textContent = T.waiting(waiting);
+    q('insertBtn').hidden = state.done;
+    q('insertRow').hidden = !state.shown || (state.done && !q('rowSummary').textContent);
   }
 
-  function clearPreviewVisuals() {
-    state.rows = [];
-    state.totalRows = 0;
-    clearImpact();
-    emptyTable(IS_AR ? 'لا توجد بيانات بعد' : 'No preview data yet', IS_AR ? 'شغّل المعاينة لعرض الصفوف.' : 'Run Preview to display rows.');
-    q('rowSummary').textContent = T.noRows;
+  function setInsertEnabled(enabled) {
+    q('insertBtn').disabled = !enabled;
+    q('insertBtn').textContent = T.insert(number(state.impact.sections_unique));
   }
 
   function invalidatePreview(announce) {
-    const hadPreview = Boolean(state.token || state.rows.length);
-    const wasParsing = state.isParsing;
-    state.requestVersion += 1;
-    state.isParsing = false;
-    state.token = null;
-    state.sourceTag = '';
-    state.defaultPrograms = [];
-    state.isDepartment = false;
-    state.canImport = false;
-    state.confirmationPhrase = '';
-    state.kind = '';
-    state.newPeople = 0;
-    state.impact = {};
+    const hadPreview = state.shown || state.isParsing;
+    Object.assign(state, NOTHING, { requestVersion: state.requestVersion + 1, isParsing: false });
+    q('tbody').replaceChildren();
+    q('rowFind').value = '';
+    window.NameQuestion?.show(q('namesQuestions'), []);
     setInsertEnabled(false);
-    clearPreviewVisuals();
-    updateSelectionStatus();
-    if (announce && (hadPreview || wasParsing)) setStatus('warning', T.stalePreview);
+    showPreview();
+    if (announce && hadPreview) say('warning', T.stalePreview);
   }
 
-  function rowKey(row) {
-    return [row.course_key, row.section, row.day, row.start_time, row.end_time, row.room, row.instructor]
-      .map((value) => String(value || '').trim().toUpperCase())
-      .join('|');
-  }
+  // ── the sections ──
 
-  function dedupeRows(rows) {
-    const seen = new Set();
-    return rows.filter((row) => {
-      const key = rowKey(row);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
+  /* [[day, start, end], …]: each time with its days, "Sun, Tue 09:00–10:15". */
+  function timesOf(meetings) {
+    const place = (one) => WEEK.indexOf(one[0]);
+    const groups = new Map();
+    [...meetings].sort((a, b) => place(a) - place(b) || String(a[1]).localeCompare(String(b[1]))).forEach(([day, start, end]) => {
+      if (!day && !start) return;
+      const time = start ? `${start}–${end}` : '';
+      const name = DAYS[WEEK.indexOf(day)] || day;
+      const days = groups.get(time) || [];
+      if (!days.includes(name)) days.push(name);
+      groups.set(time, days);
     });
+    return [...groups].map(([time, days]) => safeHtml`<span class="si-time">${days.join(COMMA)} <bdi dir="ltr">${time}</bdi></span>`);
   }
 
-  function filteredRows(rows) {
-    const code = String(q('fCode').value || '').trim().toUpperCase();
-    const section = String(q('fSection').value || '').trim().toUpperCase();
-    const day = String(q('fDay').value || '').trim().toUpperCase();
-    return rows.filter((row) => {
-      const course = String(row.course_key || `${row.course_code || ''}${row.course_number || ''}`).toUpperCase();
-      return (!code || course.includes(code))
-        && (!section || String(row.section || '').toUpperCase().includes(section))
-        && (!day || String(row.day || '').toUpperCase().includes(day));
-    });
-  }
-
-  function renderTable(rows) {
-    const tbody = q('tbody');
-    tbody.innerHTML = '';
-    if (!rows.length) {
-      if (state.rows.length) emptyTable(T.noFilterResults, '');
-      else emptyTable(IS_AR ? 'لا توجد بيانات بعد' : 'No preview data yet', IS_AR ? 'شغّل المعاينة لعرض الصفوف.' : 'Run Preview to display rows.');
-      return;
+  /* One of each section: the server sends a row for each of its meetings. */
+  function sectionsOf(rows, changes) {
+    const found = new Map();
+    for (const row of rows) {
+      const course = String(row.course_key || `${row.course_code || ''}${row.course_number || ''}`);
+      const key = `${course} ${row.section || ''}`;
+      if (!found.has(key)) found.set(key, { course, sent: row, change: changes[key] || null, meetings: [], rooms: new Set(), teachers: new Set() });
+      const one = found.get(key);
+      one.meetings.push([String(row.day || '').toUpperCase(), row.start_time || '', row.end_time || '']);
+      if (row.room) one.rooms.add(String(row.room));
+      if (row.instructor) one.teachers.add(String(row.instructor));
     }
+    return [...found.values()];
+  }
 
-    rows.forEach((row) => {
-      const courseKey = row.course_key || `${row.course_code || ''}${row.course_number || ''}`;
-      const effectivePrograms = Array.isArray(row.effective_programs) ? row.effective_programs : state.defaultPrograms;
-      const sourceLabel = row.source_tag === 'department' ? T.department
-        : row.source_tag === 'college_page' ? (IS_AR ? 'صفحة الكلية' : 'College page') : T.other;
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td><strong class="si-course-code" dir="ltr">${safe(courseKey)}</strong></td>
-        <td>${safe(row.course_name || '—')}</td>
-        <td><span dir="ltr">${safe(row.section || '—')}</span></td>
-        <td><div class="si-program-tags">${programmeTags(effectivePrograms, IS_AR ? 'بلا برنامج' : 'Unassigned')}</div></td>
-        <td>${safe(row.day || '—')}</td>
-        <td><span class="si-time" dir="ltr">${safe(row.start_time || '—')} – ${safe(row.end_time || '—')}</span></td>
-        <td>${safe(displayValue(row.available_capacity))}</td>
-        <td>${safe(displayValue(row.registered_count))}</td>
-        <td><span dir="ltr">${safe(row.room || '—')}</span></td>
-        <td>${safe(row.instructor || '—')}</td>
-        <td><span class="si-source-tag">${safe(sourceLabel)}</span></td>`;
-      tbody.appendChild(tr);
+  function programsSaid(programs) {
+    if (!programs.length) return safeHtml`<span class="pill-status pill-r">${T.none}</span>`;
+    if (programs.length > 1 && programs.length === checkboxes.length) return T.allPrograms;
+    return safeHtml`<bdi dir="ltr">${programs.join(', ')}</bdi>`;
+  }
+
+  function seatsSaid({ registered_count: taken, available_capacity: limit }) {
+    const known = (value) => value !== null && value !== undefined && String(value).trim() !== '';
+    return safeHtml`${known(taken) ? taken : '–'}${known(limit) ? safeHtml` <small>${T.of(limit)}</small>` : ''}`;
+  }
+
+  function rowOf(one) {
+    const { sent, change } = one;
+    const programs = Array.isArray(sent.effective_programs) ? sent.effective_programs : state.defaultPrograms;
+    const times = timesOf(one.meetings);
+    const served = programsSaid(programs);
+    const seats = seatsSaid(sent);
+    // `.si-more` is for a narrow window, whose table has no room for the columns of their own.
+    return safeHtml`<tr role="row">
+      <th scope="row" role="rowheader" class="si-course"><bdi dir="ltr">${one.course}</bdi>${sent.course_name ? safeHtml`<small><bdi>${courseDisplayName(sent.course_name)}</bdi></small>` : ''}<small class="si-more">${served}</small></th>
+      <td role="cell" class="si-section" data-label="${T.section}"><bdi dir="ltr">${sent.section || '–'}</bdi><small class="si-more">${seats}</small></td>
+      <td role="cell" class="si-times" data-label="${T.times}">${times.length ? times : '–'}${change?.times_were ? safeHtml`<small>${T.was} ${timesOf(change.times_were).map((time, index) => safeHtml`${index ? COMMA : ''}${time}`)}</small>` : ''}</td>
+      <td role="cell" class="si-room" data-label="${T.room}"><bdi dir="ltr">${[...one.rooms].join(', ') || '–'}</bdi></td>
+      <td role="cell" class="si-seats" data-label="${T.registered}"><span>${seats}</span></td>
+      <td role="cell" class="si-teacher" data-label="${T.teacher}"><bdi>${[...one.teachers].join(COMMA) || '–'}</bdi>${change?.teacher_was ? safeHtml`<small>${T.was} <bdi>${change.teacher_was}</bdi></small>` : ''}</td>
+      <td role="cell" class="si-for" data-label="${T.programs}">${served}</td>
+      <td role="cell" class="si-result${change ? '' : ' mc-hide'}" data-label="${T.result}">${change ? safeHtml`<span class="pill-status ${change.new ? 'pill-g' : 'pill-b'}">${change.new ? T.isNew : T.isChanged}</span>` : ''}</td>
+    </tr>`;
+  }
+
+  function renderRows(data) {
+    const rows = Array.isArray(data.preview_rows) ? data.preview_rows : [];
+    state.sentRows = rows.length;
+    state.totalRows = number(data.total_rows);
+    state.sections = sectionsOf(rows, data.changes || {});
+    q('tbody').innerHTML = String(safeHtml`${state.sections.map(rowOf)}`);
+    state.sections.forEach((one, index) => {
+      one.row = q('tbody').rows[index];
+      const days = one.meetings.map(([day]) => `${day} ${DAYS[WEEK.indexOf(day)] || ''}`).join(' ');
+      one.said = foldSearch(`${one.course} ${one.sent.course_name || ''} ${one.sent.section || ''} ${[...one.rooms].join(' ')} ${[...one.teachers].join(' ')} ${days}`);
     });
+    const table = q('tbody').closest('table');
+    table.classList.toggle('no-result', !state.sections.some((one) => one.change));
+    table.classList.toggle('no-room', !state.sections.some((one) => one.rooms.size));
   }
 
-  function renderCurrentRows() {
-    const rows = filteredRows(state.rows);
-    renderTable(rows);
-    q('rowSummary').textContent = state.rows.length
-      ? T.rowSummary(rows.length, state.totalRows)
-      : T.noRows;
+  function countTabs(counts) {
+    for (const tab of tabs) {
+      const count = number(counts[tab.dataset.show]);
+      tab.hidden = tab.dataset.show !== 'all' && count === 0;
+      tab.querySelector('.ux-tab-count').textContent = figure(count);
+    }
   }
 
-  function renderImpact(data) {
-    const impact = data.impact || {};
-    const sections = number(impact.sections_unique);
-    const meetings = number(impact.meeting_rows_unique);
-    const additions = number(impact.membership_adds);
-    const removals = number(impact.membership_removes);
-    const sourceChanges = number(impact.membership_source_changes || impact.membership_promotions);
-    const promotions = number(impact.membership_promotions);
+  // ── the figures, and what the file holds ──
+
+  function renderFigures(impact, kind, more) {
+    q('kSections').textContent = figure(impact.sections_unique);
+    q('kNew').textContent = figure(impact.sections_new);
+    q('kExisting').textContent = figure(impact.sections_existing);
+    for (const [id, value] of Object.entries(more)) q(id).textContent = figure(value);
+    for (const one of document.querySelectorAll('#figures [data-of]')) one.hidden = one.dataset.of !== kind;
     const unassigned = number(impact.predicted_fully_unassigned_sections);
-    const assignments = number(impact.programme_assignments_effective);
+    q('unassigned').hidden = unassigned === 0;
+    q('unassigned').dataset.tone = kind === 'college_page' ? 'warning' : 'critical';
+    q('unassignedName').textContent = kind === 'college_page' ? T.noPlan : T.noProgram;
+    q('kUnassigned').textContent = figure(unassigned);
+  }
 
-    q('kSections').textContent = String(sections);
-    q('kMeetings').textContent = String(meetings);
-    q('kNew').textContent = String(number(impact.sections_new));
-    q('kExisting').textContent = String(number(impact.sections_existing));
-    q('kMembership').textContent = String(additions + removals + sourceChanges);
-    q('kUnassigned').textContent = String(unassigned);
-    q('impactDetails').textContent = T.impactDetails(additions, removals, promotions, assignments);
-    q('effectivePrograms').innerHTML = programmeTags(data.default_programs || [], IS_AR ? 'لم يُعيّن برنامج' : 'No programme assigned');
-    q('previewPanel').classList.add('has-preview');
-    q('previewPanel').classList.toggle('has-risk', unassigned > 0);
+  /* A name and its value; a number only where there is something to count. */
+  function renderFacts(name, facts) {
+    q('effectivePrograms').textContent = name;
+    q('impactDetails').replaceChildren(...facts.filter(([, value]) => value).map(([label, value]) => {
+      const line = document.createElement('div');
+      const what = document.createElement('dt');
+      const said = document.createElement('dd');
+      what.textContent = label;
+      said.dir = 'auto';
+      said.textContent = typeof value === 'number' ? figure(value) : value;
+      line.append(what, said);
+      return line;
+    }));
   }
 
   /* A named list of sections: the `closed` ones of the page, or the ones `opened` again. */
-  function renderSections(kind, title, sections) {
-    q(`${kind}Title`).textContent = title(sections.length);
-    q(`${kind}List`).replaceChildren(...sections.map((one) => {
-      const item = document.createElement('li');
-      const code = document.createElement('bdi');
-      code.textContent = `${one.course_key} ${one.section}`;
-      const course = document.createElement('bdi');
-      course.textContent = one.course_name;
-      const more = document.createElement('small');
-      more.append(' ', course, one.students ? T.closedStudents(one.students) : '');
-      item.append(code, more);
-      return item;
-    }));
-    q(`${kind}Box`).hidden = sections.length === 0;
-    q(`${kind}Box`).open = sections.length > 0;
+  function renderSections(kind, title, list) {
+    q(`${kind}Title`).textContent = title(list.length);
+    q(`${kind}List`).replaceChildren(...list.map((one) => lineOf(`${one.course_key} ${one.section}`, one.course_name, one.students ? T.studentsHere(one.students) : '')));
+  }
+
+  function lineOf(code, name, end) {
+    const item = document.createElement('li');
+    item.className = 'row-in';
+    for (const [className, text, tag] of [['row-code', code, 'bdi'], ['row-name', name, 'bdi'], ['row-end', end, 'span']]) {
+      if (!text) continue;
+      const part = document.createElement('span');
+      const words = document.createElement(tag);
+      part.className = className;
+      words.textContent = text;
+      part.append(words);
+      item.append(part, ' ');
+    }
+    return item;
   }
 
   /* The teachers of the college's page: how many we know, the new names, the questions. */
@@ -370,46 +438,55 @@
     window.NameQuestion.show(q('namesQuestions'), questions, { later: true });
     q('namesQuestionsBox').hidden = questions.length === 0;
     q('namesNewTitle').textContent = T.namesNew(fresh.length);
-    q('namesNew').replaceChildren(...fresh.map((one) => {
-      const item = document.createElement('li');
-      const name = document.createElement('bdi');
-      name.textContent = one.name;
-      item.append(name);
-      if (one.similar.length) {
-        const hint = document.createElement('small');
-        hint.textContent = ` ${T.similarTo(one.similar.join(IS_AR ? '، ' : ', '))}`;
-        item.append(hint);
-      }
-      return item;
-    }));
+    q('namesNew').replaceChildren(...fresh.map((one) => lineOf('', one.name, one.similar.length ? T.similarTo(one.similar.join(COMMA)) : '')));
     q('namesNewBox').hidden = fresh.length === 0;
-    q('namesNewBox').open = fresh.some((one) => one.similar.length);
-    q('namesPanel').hidden = false;
   }
 
+  // ── the preview ──
+
   function applyCollegePreview(data) {
-    const impact = data.impact || {};
-    state.kind = 'college_page';
-    state.token = data.token || null;
-    state.rows = dedupeRows(data.preview_rows);
-    state.totalRows = number(data.total_rows);
-    state.canImport = data.can_import === true;
-    state.confirmationPhrase = String(data.confirmation_phrase || '');
-    state.impact = impact;
-    state.newPeople = data.names.new.length;
-    renderImpact(data);
-    q('previewPanel').classList.remove('has-risk');
-    q('effectivePrograms').textContent = T.collegePage(data.page);
-    q('impactDetails').textContent = T.collegeDetails(data.page, impact);
-    renderSections('closed', T.closedTitle, data.page.closed);
-    renderSections('opened', T.openedTitle, data.page.opened);
-    renderNames(data.names);
-    updateSelectionStatus();
-    renderCurrentRows();
+    const { page, names, impact = {} } = data;
+    Object.assign(state, {
+      kind: 'college_page',
+      token: data.token || null,
+      shown: true,
+      canImport: data.can_import === true,
+      confirmationPhrase: String(data.confirmation_phrase || ''),
+      impact,
+      newPeople: names.new.length,
+    });
+    renderRows(data);
+    renderFigures(impact, 'college_page', { kTimes: page.times_changed, kTeachers: page.teachers_replaced });
+    renderFacts(page.department ? T.departmentPage : T.collegePage, [
+      [T.department, page.department],
+      [T.term, T.termName(page.year, page.term)],
+      [T.side, page.side === 'M' ? T.men : T.women],
+      [T.meetings, number(impact.meeting_rows_unique)],
+      [T.linksAdded, number(impact.membership_adds)],
+      [T.withoutTeacher, number(page.without_teacher)],
+      [T.emptyRows, number(page.empty_rows)],
+      [T.otherSide, number(page.other_side_rows)],
+      [T.unreadable, number(page.unreadable_rows)],
+      [T.contradictions, number(page.contradictions)],
+      [T.seatsUnknown, number(page.seats_unknown)],
+    ]);
+    q('mergeOnly').textContent = page.not_on_page ? T.stays(page.not_on_page, Boolean(page.department)) : MERGE_ONLY;
+    renderSections('closed', T.closedTitle, page.closed);
+    renderSections('opened', T.openedTitle, page.opened);
+    renderNames(names);
+    countTabs({
+      all: impact.sections_unique,
+      new: state.sections.filter((one) => one.change?.new).length,
+      changed: state.sections.filter((one) => one.change && !one.change.new).length,
+      closed: page.closed.length,
+      opened: page.opened.length,
+      names: names.new.length + names.questions.length,
+    });
+    showPreview();
     const canInsert = Boolean(state.token && state.canImport);
     setInsertEnabled(canInsert);
-    if (canInsert) setStatus('success', T.collegeReady(number(impact.sections_unique), number(impact.meeting_rows_unique)));
-    else setStatus('danger', T.cannotImport);
+    if (canInsert) say('quiet', T.previewReady(number(impact.sections_unique)));
+    else say('critical', T.cannotImport);
   }
 
   function applyPreview(data, captured) {
@@ -417,39 +494,45 @@
       applyCollegePreview(data);
       return;
     }
-    const rows = dedupeRows(Array.isArray(data.preview_rows) ? data.preview_rows : []);
-    const responsePrograms = Array.isArray(data.default_programs)
+    const programs = Array.isArray(data.default_programs)
       ? data.default_programs.map((value) => String(value).trim().toUpperCase()).filter(Boolean).sort()
       : captured.programs;
+    const impact = data.impact || {};
+    Object.assign(state, {
+      kind: 'oracle',
+      token: data.token || null,
+      shown: true,
+      term: String(data.term || ''),
+      defaultPrograms: programs,
+      isDepartment: captured.isDepartment,
+      canImport: data.can_import === true,
+      confirmationPhrase: String(data.confirmation_phrase || data.expected_confirmation || ''),
+      impact,
+    });
+    const added = number(impact.membership_adds);
+    const removed = number(impact.membership_removes);
+    const moved = number(impact.membership_source_changes || impact.membership_promotions);
+    renderRows(data);
+    renderFigures(impact, 'oracle', { kMembership: added + removed + moved });
+    renderFacts(T.oracleReport, [
+      [T.meetings, number(impact.meeting_rows_unique)],
+      [T.linksAdded, removed + moved ? added : 0],
+      [T.linksRemoved, removed],
+      [T.linksPromoted, number(impact.membership_promotions)],
+      [T.linksAfter, number(impact.programme_assignments_effective)],
+    ]);
+    q('mergeOnly').textContent = MERGE_ONLY;
+    countTabs({ all: impact.sections_unique });
+    showPreview();
 
-    state.token = data.token || null;
-    state.term = String(data.term || '');
-    state.rows = rows;
-    state.totalRows = number(data.total_rows);
-    state.sourceTag = data.source_tag || (captured.isDepartment ? 'department' : 'other');
-    state.defaultPrograms = responsePrograms;
-    state.isDepartment = captured.isDepartment;
-    state.canImport = data.can_import === true;
-    state.confirmationPhrase = String(data.confirmation_phrase || data.expected_confirmation || '');
-    state.impact = data.impact || {};
-
-    renderImpact(data);
-    renderCurrentRows();
-
-    const unassigned = number(state.impact.predicted_fully_unassigned_sections);
-    const sections = number(state.impact.sections_unique);
-    const meetings = number(state.impact.meeting_rows_unique);
-    const canInsert = Boolean(state.token && state.canImport && responsePrograms.length && sections > 0);
+    const unassigned = number(impact.predicted_fully_unassigned_sections);
+    const count = number(impact.sections_unique);
+    const canInsert = Boolean(state.token && state.canImport && programs.length && count > 0);
     setInsertEnabled(canInsert);
-    if (!responsePrograms.length || data.program_selection_required) {
-      setStatus('warning', T.chooseProgramme);
-    } else if (unassigned > 0) {
-      setStatus('danger', T.unassignedBlocked(unassigned));
-    } else if (!canInsert) {
-      setStatus('danger', T.cannotImport);
-    } else {
-      setStatus('success', T.previewReady(state.term, sections, meetings));
-    }
+    if (!programs.length || data.program_selection_required) say('warning', T.chooseProgram);
+    else if (unassigned > 0) say('critical', T.unassignedBlocked(unassigned));
+    else if (!canInsert) say('critical', T.cannotImport);
+    else say('quiet', T.previewReady(count));
   }
 
   function validateFile(file) {
@@ -461,30 +544,21 @@
     return '';
   }
 
-  function restoreParseButton() {
-    q('parseBtn').disabled = false;
-    q('parseBtn').textContent = T.parseButton;
-  }
-
   async function parsePreview() {
     const file = q('oracleFile').files[0];
     const validationError = validateFile(file);
     if (validationError) {
-      notify.warning(validationError);
-      setStatus('warning', validationError);
+      say('warning', validationError);
       return;
     }
 
     invalidatePreview(false);
     const requestVersion = ++state.requestVersion;
     state.isParsing = true;
-    const captured = {
-      programs: selectedPrograms(),
-      isDepartment: q('dept').checked,
-    };
+    const captured = { programs: selectedPrograms(), isDepartment: isDepartment() };
+    showPreview();
     q('parseBtn').disabled = true;
-    q('parseBtn').textContent = IS_AR ? 'جارٍ التحليل…' : 'Parsing…';
-    setStatus('info', T.parsing);
+    say('quiet', T.reading);
 
     const form = new FormData();
     form.append('oracle_file', file);
@@ -501,47 +575,58 @@
       const data = await readApiResponse(response);
       if (requestVersion !== state.requestVersion) return;
       state.isParsing = false;
-      q('out').textContent = JSON.stringify(data, null, 2);
+      answered(data);
       if (!response.ok || data.error || !Array.isArray(data.preview_rows)) {
-        setStatus('danger', data.error || T.parseFailed);
+        showPreview();
+        say('critical', data.error || T.previewFailed);
         return;
       }
       applyPreview(data, captured);
+      // On a narrow window the preview stands under the file.
+      if (window.matchMedia?.('(max-width: 1024px)').matches) q('previewPanel').scrollIntoView({ block: 'start' });
     } catch (_error) {
       if (requestVersion === state.requestVersion) {
-        state.isParsing = false;
-        setStatus('danger', T.requestFailed);
+        // Also what was drawn of it until then: half a preview says something wrong.
+        invalidatePreview(false);
+        say('critical', T.requestFailed);
       }
     } finally {
-      restoreParseButton();
+      q('parseBtn').disabled = false;
     }
   }
+
+  // ── writing it ──
 
   function backupLabel(backup) {
     if (!backup || typeof backup !== 'object') return '';
     return String(backup.backup_file || backup.backup_made?.[IS_AR ? 'ar' : 'en'] || '');
   }
 
-  async function insertCollegePage() {
-    const phrase = state.confirmationPhrase;
-    const answers = window.NameQuestion.answers(q('namesQuestions'));
-    const asked = Array.from(q('namesQuestions').querySelectorAll('.nq-answer'));
-    const waiting = asked.filter((field) => !field.value).length;
-    const another = asked.filter((field) => field.value === 'another').length;
-    const confirmation = await dlg.confirm({
+  /* The phrase as it was typed, or nothing: the dialog forgives capitals, the server does not. */
+  async function confirmed(body, phrase) {
+    const typed = await dlg.confirm({
       title: T.confirmTitle,
-      body: T.collegeConfirm(number(state.impact.sections_unique), state.newPeople + another, waiting, phrase),
+      body,
       kind: 'warning',
-      confirmText: T.insert,
-      cancelText: IS_AR ? 'إلغاء' : 'Cancel',
+      confirmText: T.insert(number(state.impact.sections_unique)),
+      cancelText: T.cancel,
       typed: phrase,
     });
-    if (!confirmation) return;
-    if (confirmation !== phrase) {
+    if (!typed) return '';
+    if (typed !== phrase) {
       notify.warning(T.exactConfirmation(phrase));
-      return;
+      return '';
     }
-    await sendInsert({ token: state.token, confirmation, answers }, (data) => T.collegeInserted(data.impact, data.people, data.page));
+    return typed;
+  }
+
+  async function insertCollegePage() {
+    const answers = window.NameQuestion.answers(q('namesQuestions'));
+    const another = Object.values(answers).filter((value) => value === 'another').length;
+    const body = T.confirmCollege(number(state.impact.sections_unique), state.newPeople + another, unanswered());
+    const confirmation = await confirmed(body, state.confirmationPhrase);
+    if (!confirmation) return;
+    await sendInsert({ token: state.token, confirmation, answers }, (data) => T.insertedCollege(data.impact, data.people, data.page));
   }
 
   async function insertPreview() {
@@ -549,33 +634,19 @@
       if (state.token && state.canImport) await insertCollegePage();
       return;
     }
-    const currentPrograms = selectedPrograms();
     if (!state.token || !state.canImport) {
-      notify.warning(T.chooseProgramme);
+      notify.warning(T.chooseProgram);
       return;
     }
-    if (!samePrograms(currentPrograms, state.defaultPrograms) || q('dept').checked !== state.isDepartment) {
+    if (!samePrograms(selectedPrograms(), state.defaultPrograms) || isDepartment() !== state.isDepartment) {
       invalidatePreview(true);
-      notify.warning(T.stalePreview);
       return;
     }
 
-    const sections = number(state.impact.sections_unique);
-    const phrase = state.confirmationPhrase || `IMPORT ${sections}`;
-    const programsHtml = state.defaultPrograms.map(safe).join(IS_AR ? '، ' : ', ');
-    const confirmation = await dlg.confirm({
-      title: T.confirmTitle,
-      body: T.confirmBody(state.term, sections, programsHtml, safe(phrase)),
-      kind: 'warning',
-      confirmText: T.insert,
-      cancelText: IS_AR ? 'إلغاء' : 'Cancel',
-      typed: phrase,
-    });
+    const count = number(state.impact.sections_unique);
+    const body = T.confirmReport(state.term, count, state.defaultPrograms.join(COMMA));
+    const confirmation = await confirmed(body, state.confirmationPhrase || `IMPORT ${count}`);
     if (!confirmation) return;
-    if (confirmation !== phrase) {
-      notify.warning(T.exactConfirmation(phrase));
-      return;
-    }
 
     await sendInsert({
       token: state.token,
@@ -583,18 +654,20 @@
       default_programs: state.defaultPrograms,
       confirmation,
     }, (data) => {
-      const finalImpact = data.impact || state.impact;
-      const finalSections = number(finalImpact.sections_unique || data.rows_total);
-      const finalMeetings = number(finalImpact.meeting_rows_unique || data.meetings_total);
-      return T.inserted(finalSections, finalMeetings, backupLabel(data.backup));
+      const impact = data.impact || state.impact;
+      return T.insertedReport(
+        number(impact.sections_unique || data.rows_total),
+        number(impact.meeting_rows_unique || data.meetings_total),
+        backupLabel(data.backup),
+      );
     });
   }
 
   async function sendInsert(payload, doneText) {
     q('insertBtn').disabled = true;
     q('parseBtn').disabled = true;
-    q('insertBtn').textContent = IS_AR ? 'جارٍ الإدخال…' : 'Inserting…';
-    setStatus('info', T.inserting);
+    q('insertBtn').textContent = T.inserting;
+    say('quiet', T.inserting);
     try {
       const response = await fetch(CONFIG.insertUrl || '/ops/sections-import/insert/', {
         method: 'POST',
@@ -605,147 +678,93 @@
         body: JSON.stringify(payload),
       });
       const data = await readApiResponse(response);
-      q('out').textContent = JSON.stringify(data, null, 2);
+      answered(data);
       if (!response.ok || data.error) {
-        setStatus('danger', data.error || T.insertFailed);
         if (['preview_changed', 'preview_stale', 'preview_expired'].includes(data.code)) invalidatePreview(false);
         else setInsertEnabled(state.canImport);
+        say('critical', data.error || T.insertFailed);
         return;
       }
 
       state.token = null;
       state.canImport = false;
+      state.done = true;
       setInsertEnabled(false);
-      setStatus('success', doneText(data));
+      showFoot();
+      say('done', doneText(data));
     } catch (_error) {
-      setStatus('danger', T.requestFailed);
+      say('critical', T.requestFailed);
       setInsertEnabled(state.canImport);
     } finally {
-      q('insertBtn').textContent = T.insert;
       q('parseBtn').disabled = false;
     }
   }
 
-  function initFilters() {
-    ['fCode', 'fSection', 'fDay'].forEach((id) => {
-      q(id).addEventListener('input', renderCurrentRows);
-    });
+  // ── the file and the choices ──
 
-    const ids = ['fCode', 'fSection', 'fDay'];
-    function closeAll() {
-      ids.forEach((id) => {
-        q(`${id}Pop`).classList.remove('open');
-        q(`${id}Icon`).setAttribute('aria-expanded', 'false');
-      });
-    }
-    function syncIcon(id) {
-      const active = q(id).value.trim().length > 0;
-      q(`${id}Icon`).classList.toggle('active', active);
-      q(`${id}Clear`).classList.toggle('visible', active);
-    }
-    ids.forEach((id) => {
-      const header = q(`${id}Icon`).closest('.si-filterable');
-      header.addEventListener('click', (event) => {
-        if (event.target.closest('.si-filter-pop')) return;
-        event.stopPropagation();
-        const popover = q(`${id}Pop`);
-        const open = popover.classList.contains('open');
-        closeAll();
-        if (!open) {
-          popover.classList.add('open');
-          q(`${id}Icon`).setAttribute('aria-expanded', 'true');
-          q(id).focus();
-        }
-      });
-      q(`${id}Pop`).addEventListener('click', (event) => event.stopPropagation());
-      q(id).addEventListener('input', () => syncIcon(id));
-      q(id).addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') {
-          closeAll();
-          q(`${id}Icon`).focus();
-        }
-      });
-      q(`${id}Clear`).addEventListener('click', () => {
-        q(id).value = '';
-        syncIcon(id);
-        renderCurrentRows();
-        closeAll();
-      });
-    });
-    document.addEventListener('click', closeAll);
-  }
-
-  function initUpload() {
-    const dropzone = q('siDropzone');
-    const fileInput = q('oracleFile');
-    const openPicker = () => fileInput.click();
-    dropzone.addEventListener('click', openPicker);
-    dropzone.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        openPicker();
-      }
-    });
-    dropzone.addEventListener('dragover', (event) => {
-      event.preventDefault();
-      dropzone.classList.add('dragover');
-    });
-    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
-    dropzone.addEventListener('drop', (event) => {
-      event.preventDefault();
-      dropzone.classList.remove('dragover');
-      if (!event.dataTransfer.files.length) return;
-      fileInput.files = event.dataTransfer.files;
-      fileInput.dispatchEvent(new Event('change'));
-    });
-    fileInput.addEventListener('change', () => {
-      const file = fileInput.files[0];
-      q('oracleFileName').textContent = file ? file.name : T.noFile;
-      dropzone.classList.toggle('has-file', Boolean(file));
-      invalidatePreview(true);
-      if (file) {
-        const error = validateFile(file);
-        setStatus(error ? 'warning' : 'info', error || (IS_AR ? 'الملف جاهز. شغّل المعاينة. ملف Oracle القديم يحتاج أيضًا إلى اختيار البرامج.' : 'File ready. Run Preview. The older Oracle report also needs programmes.'));
-      }
-    });
-  }
-
-  function initProgrammes() {
-    const checkboxes = Array.from(document.querySelectorAll('.si-program-checkbox'));
-    checkboxes.forEach((checkbox) => checkbox.addEventListener('change', () => {
-      updateSelectionStatus();
-      invalidatePreview(true);
-    }));
-    q('selectAllPrograms').disabled = checkboxes.length === 0;
-    q('clearPrograms').disabled = checkboxes.length === 0;
-    q('selectAllPrograms').addEventListener('click', () => {
-      checkboxes.forEach((checkbox) => { checkbox.checked = true; });
-      updateSelectionStatus();
-      invalidatePreview(true);
-    });
-    q('clearPrograms').addEventListener('click', () => {
-      checkboxes.forEach((checkbox) => { checkbox.checked = false; });
-      updateSelectionStatus();
-      invalidatePreview(true);
-    });
-    updateSelectionStatus();
-  }
-
-  q('dept').addEventListener('change', () => invalidatePreview(true));
-  q('fileTerm').addEventListener('change', () => invalidatePreview(true));
-  q('parseBtn').addEventListener('click', parsePreview);
-  q('insertBtn').addEventListener('click', insertPreview);
-  q('toggleTech').addEventListener('click', () => {
-    const wrap = q('techWrap');
-    const willOpen = wrap.classList.contains('d-none');
-    wrap.classList.toggle('d-none', !willOpen);
-    q('toggleTech').setAttribute('aria-expanded', String(willOpen));
-    q('toggleTech').textContent = willOpen ? T.technicalHide : T.technicalShow;
+  const MERGE_ONLY = q('mergeOnly').textContent;
+  const box = q('siDropzone');
+  const file = q('oracleFile');
+  box.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    box.classList.add('dragover');
+  });
+  box.addEventListener('dragleave', () => box.classList.remove('dragover'));
+  box.addEventListener('drop', (event) => {
+    event.preventDefault();
+    box.classList.remove('dragover');
+    if (!event.dataTransfer.files.length) return;
+    file.files = event.dataTransfer.files;
+    file.dispatchEvent(new Event('change'));
+  });
+  file.addEventListener('change', () => {
+    const chosen = file.files[0];
+    q('oracleFileName').textContent = chosen ? chosen.name : T.noFile;
+    q('oracleFileSize').textContent = chosen ? T.size(chosen.size) : '';
+    q('oracleFileSize').hidden = !chosen;
+    q('oracleFileHint').hidden = Boolean(chosen);
+    q('oracleFileClear').hidden = !chosen;
+    box.classList.toggle('has-file', Boolean(chosen));
+    invalidatePreview(false);
+    const error = chosen ? validateFile(chosen) : '';
+    say(error ? 'warning' : 'quiet', error);
+  });
+  q('oracleFileClear').addEventListener('click', () => {
+    file.value = '';
+    file.dispatchEvent(new Event('change'));
+    file.focus();
   });
 
-  initFilters();
-  initUpload();
-  initProgrammes();
-  clearImpact();
-  setInsertEnabled(false);
+  const tickAll = (on) => {
+    checkboxes.forEach((checkbox) => { checkbox.checked = on; });
+    invalidatePreview(true);
+  };
+  checkboxes.forEach((checkbox) => checkbox.addEventListener('change', () => invalidatePreview(true)));
+  q('selectAllPrograms').disabled = checkboxes.length === 0;
+  q('clearPrograms').disabled = checkboxes.length === 0;
+  q('selectAllPrograms').addEventListener('click', () => tickAll(true));
+  q('clearPrograms').addEventListener('click', () => tickAll(false));
+  q('dept').addEventListener('click', () => {
+    q('dept').setAttribute('aria-checked', String(!isDepartment()));
+    invalidatePreview(true);
+  });
+  q('fileTerm').addEventListener('change', () => invalidatePreview(true));
+
+  q('parseBtn').addEventListener('click', parsePreview);
+  q('insertBtn').addEventListener('click', insertPreview);
+  for (const tab of tabs) tab.addEventListener('click', () => openTab(tab.dataset.show));
+  q('namesWaiting').addEventListener('click', () => {
+    openTab('names');
+    q('namesQuestions').querySelector('.nq-answer')?.focus();
+  });
+  q('namesQuestions').addEventListener('change', showFoot);
+  q('rowFind').addEventListener('input', () => {
+    if (q('rowsBox').hidden) openTab('all');
+    showRows();
+  });
+  q('toggleTech').addEventListener('click', () => {
+    UXControls.dialog.open(q('techWrap'), { returnFocus: () => q('toggleTech') });
+  });
+
+  invalidatePreview(false);
 })();

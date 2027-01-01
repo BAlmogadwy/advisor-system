@@ -91,17 +91,18 @@ WINDOW = r"""() => {
 PLACE = """() => ['ownTimeStart', 'ownTimeSave'].map(id => Math.round(document.getElementById(id).getBoundingClientRect().top))"""
 
 #: How a class is drawn on the workspace: for each of its cards the day and the
-#: column it stands under, its time line, and what is wrong with it.
+#: row it stands in, its time line, and what is wrong with it.
 DRAWN = r"""id => [...document.querySelectorAll(`#twGrid .tw-card[data-placement-id="${id}"]`)].filter(card => card.getClientRects().length).map(card => {
   const at = card.getBoundingClientRect(), line = card.querySelector('.tw-card-when'), text = line?.getBoundingClientRect(), bad = [];
-  const under = [...card.closest('[role="grid"]').querySelectorAll('.tw-grid-header')].slice(1)
-    .find(head => { const edge = head.getBoundingClientRect(); return at.left + at.width / 2 > edge.left && at.left + at.width / 2 < edge.right; });
+  const middle = at.top + at.height / 2;
+  const beside = [...card.closest('[role="grid"]').querySelectorAll('.tw-grid-slot-label')]
+    .find(label => { const edge = label.getBoundingClientRect(); return middle > edge.top && middle < edge.bottom; });
   if (line && line.scrollWidth > line.clientWidth + 1) bad.push('its time is cut');
   if (line && (text.left < at.left - 1 || text.right > at.right + 1 || text.bottom > at.bottom + 1)) bad.push('its time is outside the card');
-  return [card.closest('.tw-cell').dataset.day, /\d\d:\d\d/.exec(under?.textContent || '')?.[0], line?.textContent.trim() || '', ...bad];
+  return [card.closest('.tw-cell').dataset.day, /\d\d:\d\d/.exec(beside?.textContent || '')?.[0], line?.textContent.trim() || '', ...bad];
 })"""
 
-#: The same in split view, where the columns are the days and a time is a row.
+#: The same in split view.
 DRAWN_SPLIT = r"""id => [...document.querySelectorAll(`.tws-pane .cell.filled[data-placement-id="${id}"]`)].map(card => {
   const at = card.getBoundingClientRect(), line = card.querySelector('.ctime'), text = line?.getBoundingClientRect(), bad = [];
   const beside = [...card.closest('.block-grid').querySelectorAll('.slbl')]

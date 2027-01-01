@@ -100,7 +100,12 @@ const week = (h, idx = 0) => pane(h, idx).querySelector('.week-grid');
 const card = (h, id, idx = 0) => week(h, idx).querySelector(`.cell[data-placement-id="${id}"]`);
 const cards = (h, idx = 0) => [...week(h, idx).querySelectorAll('.cell.filled')].map(cell => `${plain(cell.querySelector('.cid').textContent)} ${cell.dataset.day} ${cell.dataset.start}`).sort();
 const free = (h, day, start, idx = 0) => week(h, idx).querySelector(`.cell:not(.filled)[data-day="${day}"][data-start="${start}"]`);
-const words = (h, idx = 0) => plain(pane(h, idx).querySelector('.pane-status').textContent);
+// What a pane says of the group it shows: whose it is, in its head how many sections and
+// whether they clash, and behind that number the classes and the board's students.
+const about = (h, idx = 0) => plain(pane(h, idx).dataset.about);
+const facts = (h, idx = 0) => plain(pane(h, idx).querySelector('.pane-facts').textContent);
+const counted = (h, idx = 0) => plain(pane(h, idx).querySelector('.pane-count').title);
+const clashes = (h, idx = 0) => pane(h, idx).querySelectorAll('.pane-facts .pill-status[data-tone="critical"]').length;
 const choosing = (h, idx = 0) => plain(pane(h, idx).querySelector('.pane-groups')?.textContent);
 const reads = h => h.requests.filter(url => url.endsWith('/student-groups/')).length;
 const viewButton = (h, value) => h.d.querySelector(`#twsGroupByToggle [data-group-by="${value}"]`);
@@ -165,15 +170,14 @@ test('a pane opens on its board’s first group: one whole week, with lectures, 
   // No table of English apart; the lab times stay folded below, the group's lab at its own.
   assert.equal(pane(h).querySelectorAll('.english-grid').length, 0);
   const labs = pane(h).querySelector('.lab-block');
-  assert.deepEqual([labs.classList.contains('collapsed'), plain(labs.querySelector('.lab-tag').textContent)], [true, '▣ Lab times']);
+  assert.deepEqual([labs.classList.contains('collapsed'), plain(labs.querySelector('.lab-tag').textContent)], [true, 'Lab times']);
   assert.deepEqual([...labs.querySelectorAll('.filled')].map(cell => `${cell.dataset.placementId} ${cell.dataset.day} ${cell.dataset.start}`), ['14 WED 14:45']);
-  assert.match(words(h), /^Term 2 · AI2 2-1 14 regular students 30 st/);
-  assert.doesNotMatch(words(h), /more groups/, 'every tab is in sight');
+  assert.deepEqual([about(h), facts(h), counted(h)], ['Term 2 · AI2 2-1', '4 sections1 clash', '5 classes · 30 students']);
   assert.equal(choosing(h), '');
   choose(h, 1);
   assert.deepEqual(cards(h), ['CS112 S2 MON 10:30', 'ENG102 S1 MON 13:00', 'GS104 S1 WED 14:45']);
   choose(h, 3);
-  assert.deepEqual([cards(h), words(h).startsWith('Term 2 · Other sections 30 st')], [['STAT103 S3 THU 09:00'], true], 'every section of the board is somewhere');
+  assert.deepEqual([cards(h), about(h), facts(h)], [['STAT103 S3 THU 09:00'], 'Term 2 · Other sections', '1 sectionNo clash'], 'every section of the board is somewhere');
   assert.equal(reads(h), 1);
   assert.deepEqual(h.writes, [], 'looking writes nothing');
 });
@@ -183,13 +187,12 @@ test('two classes of a group at the same time, and a course without a time, are 
   assert.deepEqual(notes(h), [CLASH, 'Not placed yet: STAT101']);
   assert.deepEqual([...week(h).querySelectorAll('.week-clash')].map(cell => cell.dataset.placementId), ['14', '80']);
   assert.match(plain(card(h, 14).title), /^GS104 S1 · Room R1 · 30 seats · 14:45–16:25 · At the same time as another class of this group$/);
-  assert.equal(plain(pane(h).querySelector('.kpis').textContent), 'Placed 5 1 clash');
+  assert.deepEqual([facts(h), clashes(h)], ['4 sections1 clash', 1]);
   assert.deepEqual([...pane(h).querySelectorAll('.gtab')].map(tab => tab.querySelectorAll('.clash-dot').length), [1, 0, 0, 0]);
-  assert.ok(pane(h).querySelector('.pane-status .dot.warn'));
   // Only in that group: the lab is in the second one too.
   choose(h, 1);
   assert.deepEqual([notes(h), week(h).querySelectorAll('.week-clash').length], [[], 0]);
-  assert.equal(pane(h).querySelector('.pane-status .dot.warn'), null);
+  assert.equal(clashes(h), 0);
   choose(h, 3);
   assert.deepEqual(notes(h), []);
   // Moved apart, the words and the marks go; two clashes are said one after the other.
@@ -425,7 +428,7 @@ test('groups that cannot be shown say why and leave the programme lanes', async 
   answer = GROUPS();
   pane(failed).querySelector('[data-action="refresh-groups"]').focus();
   click(failed, failed.d.activeElement);
-  assert.ok(failed.d.activeElement.matches('.tws-pane[data-idx="0"] .icons button'), 'a pane without a group’s tab has its buttons');
+  assert.ok(failed.d.activeElement.matches('.tws-pane[data-idx="0"] .gtab-lane.on'), 'the open tab, a lane’s');
   await wait(() => choosing(failed) === '');
   assert.deepEqual([openTab(failed), reads(failed)], ['AI2 2-1', 2]);
   assert.ok(failed.d.activeElement.matches('.tws-pane[data-idx="0"] .gtab.on'));
@@ -609,7 +612,7 @@ test('a selected lab’s suggestions stand in the rows of the week; the second c
   assert.deepEqual([...h.d.querySelectorAll('.cell.selected')].map(cell => cell.closest('.week-labs, .week-grid').classList.contains('week-grid')), [true, false], 'here and at its lab time');
   const row = free(h, 'TUE', '16:00');
   assert.equal(row.dataset.slotAssistKey, h.w.slotAssistKey('lab', 'TUE', '16:30'));
-  assert.match(row.title, /^TUE 16:30-18:10 \| /);
+  assert.match(row.title, /^Tue 16:30–18:10 · /);
   assert.equal(free(h, 'TUE', '10:50').dataset.slotAssistKey, h.w.slotAssistKey('lab', 'TUE', '10:45'), 'the row the lab time is drawn in');
   assert.equal(free(h, 'TUE', '10:30').dataset.slotAssistKey, undefined, 'one row for each lab time');
   assert.deepEqual(await wrote(h, () => click(h, row)), [], 'the first click shows it');
@@ -624,7 +627,7 @@ test('a selected lab’s suggestions stand in the rows of the week; the second c
 test('the lens, read again after an edit, draws the panes anew and keeps the class selected, its suggestions and the keyboard', async t => {
   const h = await splitView(t);
   const drawn = () => pane(h).querySelector('.lect-grid [data-placement-id="11"]');
-  for (const [view, button] of [['groups', '.gtab.on'], ['programme', '.icons button']]) {
+  for (const [view, button] of [['groups', '.gtab.on'], ['programme', '.gtab-lane.on']]) {
     click(h, viewButton(h, view));
     click(h, drawn());
     await idle(h);
@@ -818,7 +821,7 @@ test('the plan lens and the search leave the groups that have a match, and count
   h.state.planLens.active = 'DS2';
   h.w.renderPane(0);
   assert.deepEqual([tabs(h), cards(h)], [['AI2 2-2 · 13 regular students', 'DS2 2-1 · 1 regular student'], ['CS112 S2 MON 10:30']]);
-  assert.match(words(h), / 5 hidden by lens$/);
+  assert.equal(plain(pane(h).querySelector('.pane-hidden').textContent), '5 hidden by the plan');
 });
 
 test('a programme has its colour before the lanes are in, and one the lanes do not hold', async t => {

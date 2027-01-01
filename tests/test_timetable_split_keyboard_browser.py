@@ -133,13 +133,13 @@ MARKS = r"""() => {
 
 WORDS = {
     "en": {
-        "failed": "The scenarios could not be loaded. The server answered with error 500. Try again.",
+        "failed": "The timetables could not be loaded. The server answered with error 500. Try again.",
         "again": "Try again",
         "ended": "Your session has ended. Sign in again.",
         "sign in": "Sign in",
     },
     "ar": {
-        "failed": "تعذّر تحميل السيناريوهات. ردّ الخادم بالخطأ 500. حاول مرة أخرى.",
+        "failed": "تعذّر تحميل الجداول. ردّ الخادم بالخطأ 500. حاول مرة أخرى.",
         "again": "حاول مرة أخرى",
         "ended": "انتهت جلستك. سجّل الدخول من جديد.",
         "sign in": "تسجيل الدخول",
@@ -193,7 +193,7 @@ class SplitKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
         return page, sent, errors
 
     def _into_the_timetable(self, page) -> dict:
-        page.locator(f"{PANE} .pane-hd button").last.focus()
+        page.locator(f"{PANE} :is(.pane-hd, .gtabs) button").last.focus()
         page.keyboard.press("Tab")
         return page.evaluate(AT)
 
@@ -251,15 +251,16 @@ class SplitKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
             for node in cdp.send("Accessibility.getFullAXTree")["nodes"]
             if not node.get("ignored")
         ]
+        # (Chrome lists them by their depth in the page.)
         self.assertEqual(
-            [name for role, name in nodes if role == "grid"],
+            sorted(name for role, name in nodes if role == "grid"),
             ["Term 2 · AI2 2-1 · Week", "Term 8 · AI2 · Lectures"],
         )
         for role, name in (
-            ("gridcell", "CS112 S1, Sunday 09:00–10:15, room B12"),
+            ("button", "CS112 S1, Sunday 09:00–10:15, room B12"),
             ("gridcell", "Thursday 09:00–10:15, free"),
             ("button", "ENG102 S1, Monday 13:00–16:00, No room required"),
-            ("gridcell", "AI201 S1, Sunday 16:00–17:15, on Term 8"),
+            ("button", "AI201 S1, Sunday 16:00–17:15, on Term 8"),
         ):
             self.assertIn((role, name), nodes)
         # In block mode a day's or a period's name is a button inside its heading,
@@ -285,6 +286,7 @@ class SplitKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
             for node in nodes
             if node.get("role", {}).get("value") in ("columnheader", "rowheader")
             for part in (parts[child] for child in node["childIds"])
+            if not part.get("ignored")
         }
         for role, name in (
             ("columnheader", "Whole day: Sun"),
@@ -313,7 +315,7 @@ class SplitKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
             page.keyboard.press("Enter")
             self._rest(page)
             pale = "[...document.querySelectorAll('.week-grid .cell')].some(cell => getComputedStyle(cell).opacity < 1)"
-            self.assertEqual(page.evaluate(pale), selected == lab, "times without a suggestion")
+            self.assertTrue(page.evaluate(pale), "the other classes are pale")
             page.evaluate("css => document.querySelector(css).focus()", self._card(lecture))
             on = "ArrowLeft" if language == "ar" else "ArrowRight"
             back = "ArrowRight" if language == "ar" else "ArrowLeft"

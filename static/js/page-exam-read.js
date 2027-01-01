@@ -8,6 +8,10 @@
   const button = form.querySelector('button[type="submit"]');
   const arabic = (document.documentElement.lang || '').toLowerCase().startsWith('ar');
   const say = (en, ar) => (arabic ? ar : en);
+  const tell = (words, wrong = false) => {
+    status.textContent = words;
+    if (wrong) status.dataset.tone = 'critical'; else delete status.dataset.tone;
+  };
   const chosen = name => [...form.querySelectorAll(`input[name="${name}"]:checked`)].map(box => box.value);
 
   async function refusal(response) {
@@ -19,11 +23,13 @@
     const departments = chosen('departments');
     const genders = chosen('genders');
     if (!departments.length || !genders.length) {
-      status.textContent = say('Choose at least one department and one student group.', 'اختر قسماً واحداً وفئة طلاب واحدة على الأقل.');
+      tell(say('Choose at least one department and one student group.', 'اختر قسماً واحداً وفئة طلاب واحدة على الأقل.'), true);
       return;
     }
+    // A button that is switched off loses the focus: it has it back when the files are there.
+    const held = document.activeElement === button;
     button.disabled = true;
-    status.textContent = say('Preparing the files…', 'جارٍ تجهيز الملفات…');
+    tell(say('Preparing the files…', 'جارٍ تجهيز الملفات…'));
     try {
       const response = await fetch(form.dataset.url, {
         method: 'POST',
@@ -43,13 +49,14 @@
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      status.textContent = say('The download has started.', 'بدأ التنزيل.');
+      tell(say('The download has started.', 'بدأ التنزيل.'));
     } catch (error) {
-      status.textContent = error.message && !(error instanceof TypeError)
+      tell(error.message && !(error instanceof TypeError)
         ? error.message
-        : say('The files could not be downloaded. Try again.', 'تعذّر تنزيل الملفات. أعد المحاولة.');
+        : say('The files could not be downloaded. Try again.', 'تعذّر تنزيل الملفات. أعد المحاولة.'), true);
     } finally {
       button.disabled = false;
+      if (held && document.activeElement === document.body) button.focus({ preventScroll: true });
     }
   });
 })();

@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 
 from tests.planner_board_support import (
+    FILLED,
     NO_FORECAST,
     OVERFLOWS,
     REG_FORECAST,
@@ -31,21 +32,6 @@ AI331_ROOMY = (11, "AI331", "M1", 5, 40)
 LATE_MORNING = (["MON", "WED"], "10:00", "11:15")
 NOON = (["SUN", "TUE"], "11:30", "12:45")
 AFTERNOON = (["MON", "WED"], "14:00", "15:15")
-FILLED = """() => {
-  const alpha = (c) => {
-    if (c === 'transparent') return 0;
-    const body = c.slice(c.indexOf('(') + 1, c.lastIndexOf(')'));
-    if (body.includes('/')) return Number(body.split('/')[1]);
-    const parts = body.split(',');
-    return parts.length === 4 ? Number(parts[3]) : 1;
-  };
-  const read = (id) => {
-    const node = document.getElementById(id);
-    const style = getComputedStyle(node);
-    return { filled: alpha(style.backgroundColor) >= 0.95, disabled: node.disabled, text: node.textContent.trim() };
-  };
-  return { build: read('plbBuild'), review: read('plbReview') };
-}"""
 GUIDE_FIT = """() => {
   const guide = document.getElementById('plbGuide');
   const box = guide.getBoundingClientRect();
@@ -103,9 +89,17 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
 
     @staticmethod
     def _buttons(page) -> dict:
-        """The two buttons' fill, read once no transition is still running."""
+        """The two buttons and whether each is filled, once no transition is still running."""
         page.wait_for_function("() => document.getAnimations().length === 0")
-        return page.evaluate(FILLED)
+        filled = page.evaluate(FILLED)
+        assert set(filled) <= {"plbBuild", "plbReview"}, filled
+        return {
+            key: page.eval_on_selector(
+                f"#{node}", "n => ({disabled: n.disabled, text: n.textContent.trim()})"
+            )
+            | {"filled": node in filled}
+            for key, node in (("build", "plbBuild"), ("review", "plbReview"))
+        }
 
     def _more_names(self, page) -> list[str]:
         return page.eval_on_selector_all(
@@ -132,7 +126,7 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
     # ── 1. One order for the options ─────────────────────────────────────────────────────
     def _order(self, options, **kwargs) -> list[str]:
         page, _fake = self._board(options, **kwargs)
-        return self._tab_names(page)[:-1]
+        return self._options(page)
 
     def test_each_key_of_the_order_decides_when_the_ones_before_it_tie(self) -> None:
         both = (MORNING, LATE_MORNING)
@@ -197,8 +191,8 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
             week_option("B2", (["SUN"], "08:00", "09:15"), (["MON"], "08:00", "09:15")),
             week_option("C1", (["SUN"], "08:00", "09:15"), (["SUN"], "10:00", "11:15")),
         ]
-        page, _fake = self._board(options)
-        self.assertEqual(self._tab_names(page), ["C1", "B2", "B1", "(registered)"])
+        page, _fake = self._board(options, width=1920)
+        self.assertEqual(self._tab_names(page), ["(registered)", "C1", "B2", "B1"])
         self.assertEqual(self._more_names(page), ["A2", "A1"])
         self.assertEqual(page.get_attribute("#plbTab_C1", "aria-selected"), "true")
         self.assertEqual(self._text(page, "#plbWeekName"), "Option C1 · Mornings only")
@@ -219,17 +213,17 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
                 "B3": forecast([15, 18, 18, 15], delta=-1),
             },
         )
-        page, fake = self._board(options, projection=reply, hold_projection=True)
+        page, fake = self._board(options, projection=reply, hold_projection=True, width=1920)
         # First paint: no forecast, so the order has no terms key: B2 (one day) leads, and stays selected.
         self._wait_for(page, lambda: len(fake.pending_projection) == 1)
-        self.assertEqual(self._tab_names(page), ["B2", "B1", "B3", "(registered)"])
+        self.assertEqual(self._tab_names(page), ["(registered)", "B2", "B1", "B3"])
         self.assertEqual(self._suggested_tab(page), ["B2"])
         self.assertTrue(self._guide_rows(page)["Suggested"].startswith("B2"))
         # The forecast arrives: B3 finishes in fewer terms. Only the label and the guidance move.
         fake.pending_projection.pop().fulfill(json=reply)
         expect(page.locator("#plbGradLine")).to_be_hidden()
         self.assertEqual(self._suggested_tab(page), ["B3"])
-        self.assertEqual(self._tab_names(page), ["B2", "B1", "B3", "(registered)"])
+        self.assertEqual(self._tab_names(page), ["(registered)", "B2", "B1", "B3"])
         self.assertEqual(page.get_attribute("#plbTab_B2", "aria-selected"), "true")
         self.assertTrue(self._guide_rows(page)["Suggested"].startswith("B3"))
         self.assertEqual(self._sentences(page)[0], "Fewer terms than B2: 4 against 5.")
@@ -362,7 +356,7 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
         page, _fake = self._board(same)
         self.assertEqual(page.locator("#plbTabs [data-opt] .plb-tab-cr").count(), 0)
         self.assertEqual(
-            self._text(page, "#plbTabCredits"), "9 cr"
+            self._text(page, "#plbTabCredits"), "9 hours"
         )  # the Registered tab keeps its own
         differ = [week_option("B1", MORNING, LATE_MORNING), week_option("B2", NOON)]
         page, _fake = self._board(differ)
@@ -370,7 +364,7 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
             page.eval_on_selector_all(
                 "#plbTabs [data-opt] .plb-tab-cr", "n => n.map(x => x.textContent)"
             ),
-            ["6 cr", "3 cr"],
+            ["6 hours", "3 hours"],
         )
 
     def test_more_options_say_their_names_and_suggested(self) -> None:
@@ -399,8 +393,9 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
         # All four read "Mornings only": A1, with the most days, takes its days; the others
         # go without but one.
         suggested = self._text(page, "#plbMoreList [data-more='A1']")
-        self.assertTrue(suggested.startswith("A1 Five lighter days · 4 terms · 5 days"), suggested)
-        self.assertTrue(suggested.endswith("Suggested"), suggested)
+        self.assertEqual(
+            suggested, "A1 Five lighter days · Suggested 4 terms · 5 days · no free day"
+        )
         self.assertEqual(self._suggested_tab(page), [])  # the suggested one is not on a tab
 
     # ── 3. Why this one ─────────────────────────────────────────────────────────────────
@@ -638,7 +633,7 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
         ]
         page, _ = self._suggest(options, catalog=catalog)
         rows = self._guide_rows(page)
-        self.assertIn("AI342 §M1 has 4 seats left", rows["Watch"])
+        self.assertIn("AI342 M1 has 4 seats left", rows["Watch"])
         self.assertEqual(self._sentences(page)[1], "A1 is the fallback: Thu free, ends 09:15.")
         self.assertEqual(self._text(page, "#plbGuideFallback"), "View A1")
         page.click("#plbGuideFallback")
@@ -672,7 +667,7 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
             ),
         ]
         page, _ = self._suggest(options, catalog=catalog)
-        self.assertEqual(self._tab_names(page)[:3], ["B1", "B2", "A1"])
+        self.assertEqual(self._options(page), ["B1", "B2", "A1"])
         self.assertEqual(self._text(page, "#plbGuideFallback"), "View A1")
         self.assertTrue(self._sentences(page)[1].startswith("A1 is the fallback:"))
 
@@ -713,7 +708,7 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
             ],
             catalog=catalog,
         )
-        self.assertIn("AI342 §M1 has 5 seats left", self._guide_rows(page)["Watch"])
+        self.assertIn("AI342 M1 has 5 seats left", self._guide_rows(page)["Watch"])
 
     def test_watch_in_arabic(self) -> None:
         catalog = catalog_with(
@@ -737,7 +732,7 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
         ]
         page, _ = self._suggest(options, catalog=catalog, language="ar")
         watch = self._guide_rows(page)["انتبه"]
-        self.assertIn("AI342 §M1: 4 مقاعد متبقية", watch)
+        self.assertIn("AI342 M1: 4 مقاعد متبقية", watch)
         self.assertIn("A1 هو البديل:", watch)
         self.assertIn("عرض A1", watch)
 
@@ -749,30 +744,37 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
         two = week_option("A1", (["SUN", "TUE"], "08:30", "09:45"), (["THU"], "11:00", "12:15"))
         page, _ = self._board([clean, left, one, two], ignore=False)
         status = lambda: self._guide_rows(page)["Status"]  # noqa: E731
-        page.click("#plbTab_B1")
+        self._pick(page, "B1")
         self.assertEqual(status(), "2 of 2 courses scheduled · no conflicts")
         self.assertEqual(page.locator("#plbGuide .plb-okl").get_attribute("data-kind"), "ok")
         self._pick(page, "B2")
-        self.assertEqual(status(), "1 of 2 scheduled · not scheduled: AI342")
+        # Which one is left out is said once, in "Changes", with its reason.
+        self.assertEqual(status(), "1 of 2 scheduled")
         self.assertEqual(page.locator("#plbGuide .plb-okl").get_attribute("data-kind"), "warn")
-        page.click("#plbTab_B3")
+        out = page.locator("#plbSecs .plb-sr[data-kind='notPlaced']")
+        self.assertEqual(out.evaluate_all("ns => ns.map(n => n.dataset.code)"), ["AI342"])
+        self.assertIn("Not placed", out.inner_text())
+        self._pick(page, "B3")
         self.assertEqual(
             status(), "2 of 2 courses scheduled · 1 class clashes with a registered one"
         )
-        page.click("#plbTab_A1")
+        self._pick(page, "A1")
         self.assertEqual(
             status(), "2 of 2 courses scheduled · 2 classes clash with registered ones"
         )
+        # The registered timetable is as it is: its hours are among the figures, and nothing of it
+        # was scheduled here.
         page.click("#plbTabRegistered")
-        self.assertEqual(status(), "3 courses · 9 cr")
-        self.assertEqual(page.locator("#plbGuide .plb-okl").get_attribute("data-kind"), "ok")
+        self.assertNotIn("Status", self._guide_rows(page))
+        self.assertEqual(self._facts(page)["Hours"], "9 of 18")
 
     def test_status_in_arabic(self) -> None:
         left = week_option("B1", (["THU"], "09:00", "10:15"))
         page, _ = self._board([left], ignore=False, language="ar")
-        self.assertEqual(self._guide_rows(page)["الحالة"], "1 من 2 مجدولة · غير مجدولة: AI342")
+        self.assertEqual(self._guide_rows(page)["الحالة"], "1 من 2 مجدولة")
+        self.assertEqual(self._text(page, "#plbSecs [data-kind='notPlaced'] .plb-kind"), "لم يوضع")
         page.click("#plbTabRegistered")
-        self.assertEqual(self._guide_rows(page)["الحالة"], "3 مقررات · 9 ساعات")
+        self.assertNotIn("الحالة", self._guide_rows(page))
 
     # ── 6. When the guidance is there ───────────────────────────────────────────────────
     def test_the_guidance_follows_the_build(self) -> None:
@@ -821,27 +823,15 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
             (state["build"]["filled"], state["review"]["filled"]), (False, False), state
         )
         self.assertTrue(state["review"]["disabled"])
-        # Out of date: Rebuild is the outline in the brand colour and Review is disabled.
-        page.click("#plbTab_B1")
+        # Out of date: a rebuild is the next step, so Rebuild is the filled one and Review is off.
+        self._pick(page, "B1")
         self._remove(page, "AI342")
         state = self._buttons(page)
         self.assertEqual(
-            (state["build"]["filled"], state["review"]["filled"]), (False, False), state
+            (state["build"]["filled"], state["review"]["filled"]), (True, False), state
         )
+        self.assertEqual(state["build"]["text"], "Rebuild options")
         self.assertTrue(state["review"]["disabled"])
-        self.assertEqual(
-            page.evaluate("() => getComputedStyle(document.getElementById('plbBuild')).color"),
-            page.evaluate(
-                """() => {
-                  const probe = document.createElement('span');
-                  probe.style.color = 'var(--text-brand)';
-                  document.body.append(probe);
-                  const colour = getComputedStyle(probe).color;
-                  probe.remove();
-                  return colour;
-                }"""
-            ),
-        )
         # Rebuilding gives the fill back to Review and apply. A rebuild retires the old build when it
         # starts, so wait for its end (Rebuild again, enabled), not only for the stale mark to go.
         page.click("#plbBuild")

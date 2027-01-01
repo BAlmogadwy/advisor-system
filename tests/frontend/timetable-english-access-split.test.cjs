@@ -99,13 +99,13 @@ test('after the apply, the held, the skipped and the forced moves are listed in 
   const listed = await confirmAndApply(h);
   assert.deepEqual(listed, ['CS101-S1', 'PHYS101-S1'], 'the confirm dialog lists the offered moves only');
   assert.equal(h.posts().length, 1);
-  assert.deepEqual(h.notices.map(n => [n.kind, n.message]), [['success', 'Auto-fix applied 2 move(s)']]);
+  assert.deepEqual(h.notices.map(n => [n.kind, n.message]), [['success', 'Auto-fix applied 2 moves']]);
   assert.deepEqual(h.modal(), { open: true, title: 'English access', sub: 'Term 2' });
   assert.match(h.d.querySelector('#twsModalBody p.note').textContent, /^Auto-fix does not make a move that would block English access, except to clear an instructor clash\./);
   assert.deepEqual(h.lines(), [
-    ['not_moved', `${ISO('STAT103-S2')} to ${ISO('MON 14:45-16:00')}: not moved, because it would block English access (${ISO('+27')}).`],
-    ['not_moved', `${ISO('STAT103-S1')} to ${ISO('WED 13:00-14:15')}: not moved, because it would block English access (${ISO('+100')}).`],
-    ['moved', `${ISO('PHYS101-S1')} to ${ISO('SUN 13:00-14:15')}: moved to clear an instructor clash; it blocks English access (${ISO('+5')}).`],
+    ['not_moved', `${ISO('STAT103-S2')} to Mon 14:45–16:00: not moved, because it would block English access (${ISO('+27')}).`],
+    ['not_moved', `${ISO('STAT103-S1')} to Wed 13:00–14:15: not moved, because it would block English access (${ISO('+100')}).`],
+    ['moved', `${ISO('PHYS101-S1')} to Sun 13:00–14:15: moved to clear an instructor clash; it blocks English access (${ISO('+5')}).`],
   ]);
   // Text only: the box, its note and one paragraph per row; no element is made from a row.
   assert.equal(h.d.querySelectorAll('#twsModalBody *').length, 5);
@@ -131,7 +131,7 @@ test('the apply’s own held rows win over the preview’s (the board may have c
   const fresh = row(25, 'STAT103-S3', 'MON', '13:00', '14:15', { reason: 'english_access', english_access_delta: 9 });
   const h = await splitHarness(t, { preview: previewWith([CS]), result: applied([CS], { held: [fresh] }) });
   await confirmAndApply(h);
-  assert.deepEqual(h.lines(), [['not_moved', `${ISO('STAT103-S3')} to ${ISO('MON 13:00-14:15')}: not moved, because it would block English access (${ISO('+9')}).`]]);
+  assert.deepEqual(h.lines(), [['not_moved', `${ISO('STAT103-S3')} to Mon 13:00–14:15: not moved, because it would block English access (${ISO('+9')}).`]]);
   const old = await splitHarness(t, { preview: previewWith([CS]), result: applied([CS]) });
   await confirmAndApply(old);
   assert.deepEqual(old.lines().map(([kind]) => kind), ['not_moved']);
@@ -153,7 +153,7 @@ test('no English access row: Auto-fix ends as it always did, with no dialog', as
   delete plain.held;
   const h = await splitHarness(t, { preview: plain, result: applied([CS], { skipped: [OTHER_SKIP], skipped_count: 1 }) });
   await confirmAndApply(h);
-  assert.deepEqual(h.notices.map(n => [n.kind, n.message]), [['success', 'Auto-fix applied 1 move(s)']]);
+  assert.deepEqual(h.notices.map(n => [n.kind, n.message]), [['success', 'Auto-fix applied 1 move']]);
   assert.equal(h.modal().open, false);
   const none = await splitHarness(t, { preview: { ...plain, moves: [] } });
   await none.w.autoFixOneBoard();

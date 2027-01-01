@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from core.models import ProgrammeRequirement
 from core.services.exam_timetable import build_enrolled_sets_with_meta, build_exam_timetable
-from tests.exam_page_browser_case import ExamPageBrowserCase, expect
+from tests.exam_page_browser_case import FADED, ExamPageBrowserCase, expect
 from tests.exam_source_factory import EXAM_TERM
 from tests.exam_student_export_fixture import DAYS, PERIODS, PINS, build_population
 from tests.test_design_contrast_browser import MEASURE
@@ -263,6 +263,7 @@ class ExamLinkedBrowserTests(ExamPageBrowserCase):
             page.context.close()
 
     def _assert_legible(self, page, where) -> None:
+        page.evaluate(FADED)
         measured = page.evaluate(CONTRAST)
         self.assertGreaterEqual(len({code for code, _, _ in measured}), 2, where)
         low = [one for one in measured if one[2] is None or one[2] < 4.5]

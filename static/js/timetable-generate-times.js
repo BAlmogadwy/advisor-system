@@ -27,11 +27,11 @@
 
   const count = (n, english, arabic) => (AR ? pluralAr(n, arabic) : `${n} ${english}${n === 1 ? '' : 's'}`);
   const WORDS = AR ? {
-    default: 'الأوقات الافتراضية', open: 'أوقات السيناريو المفتوح', draft: 'أوقات لهذه المسودة فقط',
+    default: 'الأوقات الافتراضية', open: 'أوقات الجدول المفتوح', draft: 'أوقات لهذه المسودة فقط',
     lectures: n => count(n, '', { zero: 'لا محاضرات', one: 'محاضرة واحدة', two: 'محاضرتان', few: '{n} محاضرات', many: '{n} محاضرةً', other: '{n} محاضرة' }),
     labs: n => count(n, '', { zero: 'لا معامل', one: 'معمل واحد', two: 'معملان', few: '{n} معامل', many: '{n} معملاً', other: '{n} معمل' }),
     by: name => `حفظها ${name}`, loading: 'جاري تحميل الأوقات المحفوظة…', failed: 'تعذّر تحميل الأوقات المحفوظة.', retry: 'إعادة المحاولة',
-    lecture: 'محاضرات', lab: 'معامل', online: 'عن بُعد', listed: { slot_config: 'المحاضرات', lab_slot_config: 'المعامل', online: 'عن بُعد فقط' },
+    lecture: 'المحاضرات', lab: 'المعامل', online: 'عن بُعد', listed: { slot_config: 'المحاضرات', lab_slot_config: 'المعامل', online: 'عن بُعد فقط' },
     newTitle: 'أوقات جديدة', editTitle: 'تعديل الأوقات', copyOf: name => `تبدأ من نسخة من: ${name}`, editSub: 'الجداول التي أُنشئت بها سابقاً لا تتغير.',
     start: { slot_config: n => `بداية المحاضرة ${n}`, lab_slot_config: n => `بداية المعمل ${n}` },
     end: { slot_config: n => `نهاية المحاضرة ${n}`, lab_slot_config: n => `نهاية المعمل ${n}` },
@@ -39,6 +39,7 @@
     add: { slot_config: 'محاضرة أخرى', lab_slot_config: 'معمل آخر' },
     locked: 'أوقات ثابتة لا تتغير هنا:', lockedKind: { online_only: 'المقررات عن بُعد', policy_only: 'مقررات لها أوقات خاصة' },
     none: { slot_config: 'أضف وقت محاضرة واحداً على الأقل.', lab_slot_config: 'أضف وقت معمل واحداً على الأقل.' },
+    edit: 'تعديل', editThese: name => `تعديل الأوقات: ${name}`, deleteThese: name => `حذف الأوقات: ${name}`,
     name: 'اكتب اسماً لهذه الأوقات.', taken: 'هذا الاسم مستخدم لأوقات أخرى محفوظة. اختر اسماً آخر.', long: 'الاسم أطول من 60 حرفاً.',
     changed: 'غيّر شخص آخر هذه الأوقات أثناء تعديلك. لم يُحفظ شيء: اكتب اسماً جديداً لحفظ أوقاتك منفصلة.',
     gone: 'حُذفت هذه الأوقات أثناء تعديلك. احفظها باسم إن أردت الاحتفاظ بها.',
@@ -49,7 +50,7 @@
     askLeave: 'لم تُحفظ تغييراتك.', yesLeave: 'خروج دون حفظ', noLeave: 'متابعة التعديل',
     comma: '، ',
   } : {
-    default: 'Default times', open: 'Times of the open scenario', draft: 'Times for this draft only',
+    default: 'Default times', open: 'Times of the open timetable', draft: 'Times for this draft only',
     lectures: n => count(n, 'lecture'), labs: n => count(n, 'lab'),
     by: name => `saved by ${name}`, loading: 'Loading the saved times…', failed: 'The saved times could not be loaded.', retry: 'Try again',
     lecture: 'Lectures', lab: 'Labs', online: 'Online', listed: { slot_config: 'Lectures', lab_slot_config: 'Labs', online: 'Online only' },
@@ -60,6 +61,7 @@
     add: { slot_config: 'Add a lecture', lab_slot_config: 'Add a lab' },
     locked: 'Fixed times, not changed here:', lockedKind: { online_only: 'online courses', policy_only: 'courses with times of their own' },
     none: { slot_config: 'Add at least one lecture time.', lab_slot_config: 'Add at least one lab time.' },
+    edit: 'Edit', editThese: name => `Edit the times: ${name}`, deleteThese: name => `Delete the times: ${name}`,
     name: 'Give these times a name.', taken: 'Other saved times have this name. Choose another.', long: 'The name is longer than 60 characters.',
     changed: 'Someone else changed these times while you were editing. Nothing was saved: give yours a new name to keep them apart.',
     gone: 'These times were deleted while you were editing. Save them under a name to keep them.',
@@ -136,8 +138,8 @@
         : `These columns must stay as they are, ${parts.join('; ')}. Choose other times.`;
     }
     if (error?.code === 'SLOTS_NEED_CLASSIC') {
-      return AR ? 'المحرك الجديد يبني على شبكته الثابتة: اختر الأوقات الافتراضية أو المولد الحالي.'
-        : 'The new scheduler engine builds on its own fixed grid: choose the default times or the current generator.';
+      return AR ? 'الطريقة الجديدة تبني على شبكتها الثابتة: اختر الأوقات الافتراضية أو الطريقة الحالية.'
+        : 'The new method builds on its own fixed grid: choose the default times or the current method.';
     }
     return '';
   }
@@ -151,19 +153,13 @@
       else if (name === 'style') Object.entries(value).forEach(([property, to]) => node.style.setProperty(property, to));
       else node.setAttribute(name, value === true ? '' : value);
     });
-    node.append(...inside.filter(one => one !== null && one !== undefined && one !== ''));
+    node.append(...inside.filter(one => one !== null && one !== undefined && one !== false && one !== ''));
     return node;
   }
-  const SVG = 'http://www.w3.org/2000/svg';
-  const PATHS = { plus: 'M12 5v14M5 12h14', bin: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13' };
   function icon(name) {
-    const svg = document.createElementNS(SVG, 'svg');
-    Object.entries({ viewBox: '0 0 24 24', width: 15, height: 15, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })
-      .forEach(([attribute, value]) => svg.setAttribute(attribute, value));
-    const path = document.createElementNS(SVG, 'path');
-    path.setAttribute('d', PATHS[name]);
-    svg.append(path);
-    return svg;
+    const holder = document.createElement('template');
+    holder.innerHTML = safeHtml`${uiIcon(name, 15)}`;
+    return holder.content.firstElementChild;
   }
   const ltr = text => el('bdi', { dir: 'ltr' }, text);
   const spans = slots => slots.map(slot => ({ from: SC().minutes(slot.start), to: SC().minutes(slot.end), slot }))
@@ -194,18 +190,6 @@
     };
   };
 
-  /* A day as two thin lines, lectures over labs, to tell the lists apart at a glance. */
-  function strip(lists, range) {
-    const { lecture, lab } = kinds(lists);
-    const percent = value => `${(value / (range.to - range.from)) * 100}%`;
-    const line = (slots, kind) => el('span', { class: 'gen-strip-line', 'data-kind': kind }, ...lanes(spans(slots)).map(one => el('span', {
-      class: 'gen-strip-bar',
-      style: { 'inset-inline-start': percent(one.from - range.from), 'inline-size': percent(one.to - one.from),
-        'inset-block-start': `${(one.lane / one.of) * 100}%`, 'block-size': `${100 / one.of}%` },
-    })));
-    return el('span', { class: 'gen-strip', 'aria-hidden': 'true' }, line(lecture, 'lecture'), line(lab, 'lab'));
-  }
-
   /* The day itself: lectures, labs and the online windows beside the hours. */
   function dayPicture(lists) {
     const of = kinds(lists);
@@ -214,23 +198,22 @@
     const from = Math.min(8 * 60, ...all.map(one => Math.floor(one.from / 60) * 60));
     const to = Math.max(17 * 60, ...all.map(one => one.to)) + 5;
     const at = value => `${((value - from) / (to - from)) * 100}%`;
-    const tall = one => `calc(${((one.to - one.from) / (to - from)) * 100}% - 1px)`;
+    const tall = one => `calc(${((one.to - one.from) / (to - from)) * 100}% - 2px)`;
     const hours = [];
-    for (let hour = Math.ceil(from / 60) + 1; hour * 60 < to; hour++) hours.push(hour);
+    for (let hour = Math.ceil(from / 60); hour * 60 < to; hour++) hours.push(hour);
     const block = kind => one => el('span', {
       class: 'gen-block', 'data-kind': one.slot.policy_only ? 'fixed' : kind, title: isolate(`${clock(one.from)}–${clock(one.to)}`),
       style: { 'inset-block-start': at(one.from), 'block-size': tall(one),
         'inset-inline-start': `calc(${(one.lane / one.of) * 100}% + 3px)`, 'inline-size': `calc(${100 / one.of}% - ${one.of > 1 ? 5 : 6}px)` },
-    }, el('span', {}, clock(one.from)), el('span', {}, clock(one.to)));
+    }, el('span', { dir: 'ltr' }, el('span', {}, clock(one.from)), el('span', {}, clock(one.to))));
     // A column whose times meet gets more of the width.
     const drawn = Object.fromEntries(shown.map(kind => [kind, lanes(spans(of[kind]))]));
     const width = kind => `minmax(0, ${8 + 5 * Math.max(1, ...drawn[kind].map(one => one.of))}fr)`;
-    const picture = el('div', { class: 'gen-day', style: { 'grid-template-columns': ['42px', ...shown.map(width)].join(' ') }, 'aria-hidden': 'true' },
+    const picture = el('div', { class: 'gen-day', style: { 'grid-template-columns': ['44px', ...shown.map(width)].join(' ') }, 'aria-hidden': 'true' },
       el('span', { class: 'gen-day-head' }), ...shown.map(kind => el('span', { class: 'gen-day-head' }, WORDS[kind])),
-      el('span', { class: 'gen-hours' }, ...hours.filter(hour => hour % 2).map(hour => el('span', { style: { 'inset-block-start': at(hour * 60) } }, `${PAD(hour)}:00`))),
+      el('span', { class: 'gen-hours' }, ...hours.map(hour => el('span', { style: { 'inset-block-start': at(hour * 60) } }, `${PAD(hour)}:00`))),
       ...shown.map(kind => el('span', { class: 'gen-track' },
-        ...hours.map(hour => el('span', { class: 'gen-line', style: { 'inset-block-start': at(hour * 60) } })),
-        el('span', { class: 'gen-prayer', style: { 'inset-block-start': at(PRAYER[0]), 'block-size': `${((PRAYER[1] - PRAYER[0]) / (to - from)) * 100}%` } }),
+        kind === 'lecture' && el('span', { class: 'gen-prayer', style: { 'inset-block-start': at(PRAYER[0]), 'block-size': `${((PRAYER[1] - PRAYER[0]) / (to - from)) * 100}%` } }),
         ...drawn[kind].map(block(kind)))));
     // The same in words, for who does not see it.
     const said = [[of.lecture, 'slot_config'], [of.lab, 'lab_slot_config'], [of.online, 'online']].filter(([slots]) => slots.length)
@@ -240,7 +223,7 @@
 
   /* ── The dialog's part ──
      page: { defaults() -> both lists, setDefaults(both), read() -> the saved lists' answer or null,
-     write(url, body, refused(error)) -> the answer or null, changed() } */
+     write(url, body, refused(error)) -> the answer or null } */
   function start(page) {
     const $ = id => document.getElementById(id);
     const dialog = $('twGenerateDialog');
@@ -271,29 +254,33 @@
     const first = () => (state.own ? choices().find(one => signature(one.lists) === signature(state.own))?.key : '') || 'default';
 
     /* ── Choosing ── */
-    function row(choice, range) {
+    function row(choice) {
       const { lecture, lab } = kinds(choice.lists);
       const input = el('input', { type: 'radio', name: 'twGenTimes', value: choice.key });
       input.checked = choice.key === state.chosen;
       input.disabled = state.onlyDefault && choice.key !== 'default';
-      const meta = [`${WORDS.lectures(lecture.length)} · ${WORDS.labs(lab.length)}`];
-      if (choice.saved?.created_by) meta.push(' · ', WORDS.by(isolate(choice.saved.created_by)));
-      return el('label', { class: 'gen-set' }, input, el('span', { class: 'gen-dot', 'aria-hidden': 'true' }),
-        el('span', { class: 'gen-set-words' }, el('span', { class: 'gen-set-name' }, choice.typed ? el('bdi', {}, choice.name) : choice.name), el('span', { class: 'gen-set-meta' }, ...meta)),
-        strip(choice.lists, range));
+      const meta = [WORDS.lectures(lecture.length), WORDS.labs(lab.length)];
+      if (choice.saved?.created_by) meta.push(WORDS.by(isolate(choice.saved.created_by)));
+      const label = el('label', {}, input, el('span', { class: 'gen-set-words' },
+        el('span', { class: 'gen-set-name' }, choice.typed ? el('bdi', {}, choice.name) : choice.name),
+        el('span', { class: 'gen-set-meta' }, meta.join(WORDS.comma))));
+      if (!choice.saved?.can_edit || state.onlyDefault) return el('div', { class: 'gen-set' }, label);
+      const edit = el('button', { type: 'button', class: 'btn btn-sm btn-ghost', 'data-gen-edit': choice.key, 'aria-label': WORDS.editThese(isolate(choice.name)) }, WORDS.edit);
+      const bin = el('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-icon', 'data-gen-delete': choice.key, 'aria-label': WORDS.deleteThese(isolate(choice.name)) }, icon('trash'));
+      edit.addEventListener('click', () => startEditing(choice));
+      bin.addEventListener('click', () => askDelete(choice));
+      return el('div', { class: 'gen-set' }, label, edit, bin);
     }
     function drawList() {
       const list = $('twGenTimesList');
       const held = list.contains(document.activeElement);
       const all = choices();
       if (!all.some(one => one.key === state.chosen)) state.chosen = first();
-      const ends = all.flatMap(one => { const { lecture, lab } = kinds(one.lists); return spans([...lecture, ...lab]); });
-      const range = { from: Math.min(8 * 60, ...ends.map(one => one.from)), to: Math.max(18 * 60, ...ends.map(one => one.to)) };
-      list.replaceChildren(...all.map(one => row(one, range)));
+      list.replaceChildren(...all.map(row));
       if (held) list.querySelector('input:checked')?.focus();
       const note = $('twGenTimesNote');
       if (state.failed) {
-        const again = el('button', { type: 'button', class: 'gen-link' }, WORDS.retry);
+        const again = el('button', { type: 'button', class: 'btn btn-sm btn-ghost' }, WORDS.retry);
         again.addEventListener('click', load);
         note.replaceChildren(`${WORDS.failed} `, again);
       } else note.textContent = state.saved ? '' : WORDS.loading;
@@ -301,12 +288,8 @@
     }
     function drawChosen() {
       const now = chosen();
-      const mine = Boolean(now.saved?.can_edit) && !state.onlyDefault;
-      $('twGenTimesEdit').hidden = !mine;
-      $('twGenTimesDelete').hidden = !mine;
       $('twGenTimesNew').disabled = state.onlyDefault;
       if (state.editing) drawEdited(); else drawDay(now.lists, now.name);
-      page.changed?.();
     }
     function drawDay(lists, name) {
       $('twGenDay').replaceChildren(...dayPicture(lists));
@@ -348,10 +331,11 @@
     }
     function tell(text) { if ($('twGenTimesStatus').textContent !== text) $('twGenTimesStatus').textContent = text; }
 
-    function askDelete() {
-      const now = chosen();
-      if (!now.saved || state.pending) return;
-      ask({ text: WORDS.askDelete(isolate(now.name)), yes: WORDS.yesDelete, no: WORDS.noDelete, tone: 'danger', back: $('twGenTimesDelete'), then: () => remove(now.saved) });
+    function askDelete({ key: of, name, saved }) {
+      if (state.pending) return;
+      ask({ text: WORDS.askDelete(isolate(name)), yes: WORDS.yesDelete, no: WORDS.noDelete, tone: 'danger', then: () => remove(saved),
+        // (The list may have been drawn again meanwhile.)
+        back: () => $('twGenTimesList').querySelector(`[data-gen-delete="${of}"]`) });
     }
     async function remove(saved) {
       let code = '';
@@ -370,9 +354,10 @@
 
     /* ── The editor ── */
     let serial = 0;
-    function startEditing(saved) {
+    /* One of the saved lists (its Edit), or a new list that begins as the chosen one. */
+    function startEditing(from, saved = from.saved) {
       if (state.pending) return;
-      const from = chosen();
+      stopAsking();
       const lists = {};
       const locked = {};
       LISTS.forEach(list => {
@@ -390,8 +375,8 @@
       drawEdited();
       $('twGenTimesName').focus();
     }
-    const TITLE = { title: $('twGenTitle').textContent, sub: $('twGenSub').textContent };
-    function heads(title, sub) { $('twGenTitle').textContent = title; $('twGenSub').textContent = sub; }
+    const TITLE = $('twGenTitle').textContent;
+    function heads(title, sub) { $('twGenTitle').textContent = title; $('twGenSub').textContent = sub; $('twGenSub').hidden = !sub; }
     function show(editing) {
       stopAsking();
       alert('');
@@ -404,7 +389,7 @@
     function stopEditing() {
       if (!state.editing) return;
       state.editing = null;
-      heads(TITLE.title, TITLE.sub);
+      heads(TITLE, '');
       show(false);
       drawList();
     }
@@ -420,7 +405,7 @@
     const box = list => $(list === 'slot_config' ? 'twGenLectures' : 'twGenLabs');
     function drawRows(list) {
       const rows = state.editing.lists[list];
-      const add = el('button', { type: 'button', class: 'gen-link', 'data-gen-add': list }, icon('plus'), WORDS.add[list]);
+      const add = el('button', { type: 'button', class: 'gen-add', 'data-gen-add': list }, icon('plus'), WORDS.add[list]);
       add.addEventListener('click', () => addRow(list));
       box(list).replaceChildren(...rows.map((one, index) => editRow(list, one, index + 1)), add, el('p', { class: 'ux-field-error', id: `twGenError-${list}`, hidden: true }));
       $(list === 'slot_config' ? 'twGenLecturesCount' : 'twGenLabsCount').textContent = String(rows.length);
@@ -428,7 +413,7 @@
     function editRow(list, one, number) {
       const length = el('span', { class: 'gen-length' }, SC().lengthText(one.start, one.end));
       const field = side => {
-        const input = el('input', { type: 'text', inputmode: 'numeric', class: 'gen-time', dir: 'ltr', autocomplete: 'off', spellcheck: 'false', 'data-gen-field': side,
+        const input = el('input', { type: 'text', inputmode: 'numeric', class: 'form-control gen-time', dir: 'ltr', autocomplete: 'off', spellcheck: 'false', 'data-gen-field': side,
           'aria-label': WORDS[side][list](number), 'aria-describedby': `twGenError-${one.key}` });
         input.value = one[side];
         const set = value => { one[side] = value; length.textContent = SC().lengthText(one.start, one.end); clearRow(list, one); drawEdited(); };
@@ -444,7 +429,7 @@
         });
         return input;
       };
-      const bin = el('button', { type: 'button', class: 'btn btn-sm btn-neutral btn-icon gen-remove', 'aria-label': WORDS.remove[list](number), title: WORDS.remove[list](number) }, icon('bin'));
+      const bin = el('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-icon gen-remove', 'aria-label': WORDS.remove[list](number), title: WORDS.remove[list](number) }, icon('trash'));
       bin.addEventListener('click', () => removeRow(list, one));
       return el('div', { class: 'gen-row', 'data-gen-row': one.key },
         el('span', { class: 'gen-times', dir: 'ltr' }, field('start'), el('span', { 'aria-hidden': 'true' }, '–'), field('end')), length, bin,
@@ -634,9 +619,7 @@
       stopAsking();
       drawChosen();
     });
-    $('twGenTimesNew').addEventListener('click', () => { stopAsking(); startEditing(null); });
-    $('twGenTimesEdit').addEventListener('click', () => { if (chosen().saved) startEditing(chosen().saved); });
-    $('twGenTimesDelete').addEventListener('click', askDelete);
+    $('twGenTimesNew').addEventListener('click', () => startEditing(chosen(), null));
     $('twGenTimesBack').addEventListener('click', back);
     $('twGenTimesOnce').addEventListener('click', useOnce);
     $('twGenTimesName').addEventListener('input', () => { nameError(''); drawEdited(); });
@@ -675,7 +658,6 @@
       },
       /* What goes with the request: nothing for the default times. */
       values: () => (state.chosen === 'default' ? null : { slot_config: chosen().lists.slot_config, lab_slot_config: chosen().lists.lab_slot_config }),
-      name: () => chosen().name,
       editing: () => Boolean(state.editing),
       save, leave,
     };

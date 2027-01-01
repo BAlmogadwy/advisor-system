@@ -1,0 +1,9 @@
+{% load icons %}{% comment %}
+  The two files of a report, behind one button. Takes files_id, xlsx_id and csv_id.
+{% endcomment %}<span class="ux-menu-anchor">
+  <button type="button" id="{{ files_id }}" class="btn btn-export" aria-haspopup="menu" aria-controls="{{ files_id }}Menu" aria-expanded="false">{% icon "download" 16 %}<span class="db-word">{% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export{% endif %}</span></button>
+  <span id="{{ files_id }}Menu" class="ux-menu" role="menu" aria-labelledby="{{ files_id }}" data-align="end" style="display:none">
+    <a id="{{ xlsx_id }}" role="menuitem" tabindex="-1" class="ux-menu-item" href="#">XLSX</a>
+    <a id="{{ csv_id }}" role="menuitem" tabindex="-1" class="ux-menu-item" href="#">CSV</a>
+  </span>
+</span>

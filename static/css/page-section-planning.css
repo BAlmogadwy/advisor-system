@@ -1,0 +1,316 @@
+/* page-section-planning.css: how many sections each course needs (section_planning.html,
+   page-section-planning.js).
+
+   What the plan is for stands in a column at the start; beside it the plan, and the two lists of
+   what is saved, each under its tab. The bar, the tabs, the tables, the fields and the notes are the
+   shared ones (global.css), and so is the table of a review before a save (.sp-limit-review), which
+   database administration shows too. */
+
+/* ── the two panes ── */
+.sp-page { display: grid; grid-template-columns: 260px minmax(0, 1fr); margin-inline: calc(-1 * var(--page-pad)); }
+.sp-scope { display: flex; flex-direction: column; min-inline-size: 0; border-inline-end: 1px solid var(--line); }
+.sp-pane { display: flex; flex-direction: column; min-inline-size: 0; }
+.sp-tabs { margin-inline: 0; }
+.sp-tabs > .ux-overflow { flex: 1 1 auto; }
+/* The plan's own tabs, and at the end of the line the two lists. */
+#spToggleAdv { margin-inline-start: auto; }
+.sp-view { display: flex; flex-direction: column; min-inline-size: 0; }
+.sp-view > .table-wrap { max-height: none; margin-inline: 0; }
+.sp-pane > .table-wrap, .sp-view > .table-wrap { border-block-end: 0; }
+.sp-view > .empty-state { min-height: 300px; }
+
+/* ── what the plan is for ── */
+.sp-fields { flex: 1; padding: 12px var(--page-pad); }
+.sp-field { margin-block-end: 12px; }
+.sp-field .form-control, .sp-field .form-select { inline-size: 100%; }
+.sp-term { display: grid; grid-template-columns: minmax(0, 1fr) 72px; gap: 8px; }
+.sp-field .ux-seg-item { flex: 1; }
+.sp-field .ux-seg[aria-invalid="true"] { border-color: var(--dot-critical); }
+.sp-section-msg { margin: 5px 0 0; color: var(--sev-critical); line-height: 1.45; }
+.sp-section-msg:empty { display: none; }
+.sp-sizes { margin: 16px calc(-1 * var(--page-pad)) 0; padding: 12px var(--page-pad) 0; border-block-start: 1px solid var(--line); }
+.sp-size { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-block-size: 38px; color: var(--t2); }
+.sp-size > label { margin: 0; line-height: 1.4; }
+.sp-size > .form-control { flex: none; inline-size: 56px; text-align: center; font-variant-numeric: tabular-nums; }
+.sp-scope-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px var(--page-pad); border-block-start: 1px solid var(--line); background: var(--card); }
+.sp-scope-foot > .btn-ghost { margin-inline-start: calc(-1 * var(--control-px)); }
+/* A button whose words say that it works: the ring stands before them, once. */
+.sp-works::after { content: none; }
+.sp-works.sp-works { padding-inline-start: 22px !important; opacity: 1; }
+.sp-works::before { inset-inline-start: 0; }
+
+/* ── the plan ── */
+#spPane[aria-busy="true"] > .sp-view { opacity: .55; }
+.sp-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; padding-inline-end: var(--page-pad); border-block-end: 1px solid var(--line); }
+.sp-top > .fig-line { flex: 1 1 auto; margin: 0; border: 0; }
+/* The numbers stand in line, also beside a name of two lines. */
+.sp-top > .fig-line > div { display: flex; flex-direction: column; }
+.sp-top > .fig-line > div > dd { margin-block-start: auto; }
+.sp-find { flex: none; inline-size: 170px; }
+.sp-note { position: relative; margin: 0; padding: 7px var(--page-pad); padding-inline-start: calc(var(--page-pad) + 15px); border-block-end: 1px solid var(--line-soft); color: var(--t1); line-height: 1.5; }
+.sp-note::before { content: ''; position: absolute; inset-block-start: calc(7px + .75em); inset-inline-start: var(--page-pad); box-sizing: border-box; inline-size: 7px; block-size: 7px; margin-block-start: -3.5px; border: 3.5px solid var(--dot-warning); border-radius: 50%; }
+.sp-note > summary { display: flex; align-items: center; gap: 6px; margin-block: -7px; padding-block: 7px; list-style: none; cursor: pointer; }
+.sp-note > summary::-webkit-details-marker { display: none; }
+.sp-note > summary > svg { color: var(--t4); transition: transform var(--dur-fast) var(--ease); }
+.sp-note[open] > summary > svg { transform: rotate(180deg); }
+.sp-note > ul { display: grid; gap: 3px; margin: 7px 0 3px; padding: 0; color: var(--t2); list-style: none; }
+
+.sp-plan-table, .sp-adv-table, .sp-meet-table { inline-size: 100%; }
+.sp-page thead .ux-info { margin-block: -6px; vertical-align: middle; }
+@media (pointer: coarse) { .sp-page thead .ux-info { margin-inline-start: -9px; } }
+/* The name has what the others leave. A width here is the least a column has: what it holds may make
+   it wider, in another language or another font. */
+.sp-page thead .sp-c-code { inline-size: 104px; }
+.sp-page thead .sp-c-hours { inline-size: 64px; }
+.sp-page thead :is(.sp-c-demand, .sp-c-sections, .sp-c-max) { inline-size: 80px; }
+.sp-page thead .sp-c-avg { inline-size: 92px; }
+.sp-page thead .sp-c-fill { inline-size: 1px; }
+.sp-page tbody .sp-c-code { color: var(--t0); font-weight: 600; white-space: nowrap; }
+.sp-page tbody .sp-c-code > .cr-id { color: inherit; font-weight: inherit; }
+.sp-page tbody .sp-c-name { color: var(--t2); overflow-wrap: break-word; }
+/* What a row is when it is no course with classes: with its name, and as long as it has to be. */
+.sp-c-name > .pill-status { color: var(--t2); font-size: var(--text-xs); font-weight: 400; white-space: normal; }
+.sp-page tbody .sp-c-hours, .sp-page tbody .sp-c-avg, .sp-page tbody .sp-c-default { color: var(--t2); }
+.sp-page tbody .sp-c-sections strong { color: var(--t0); font-weight: 600; }
+/* The elective slot a course fills, and the programs whose students are in a row. */
+.sp-slot { color: var(--t3); font-weight: 400; white-space: nowrap; }
+.sp-of { display: inline-block; color: var(--t3); font-size: var(--text-xs); }
+.sp-page .sp-cell-sub { line-height: 1.4; }
+.sp-said, .sp-no-match { margin: 0; padding: 24px var(--page-pad) !important; color: var(--t3) !important; }
+
+/* A limit that is typed in its row: of the course itself. In grey, the one that holds without it. */
+.sp-page tbody td.sp-c-max { padding-block: 3px; font-variant-numeric: tabular-nums; }
+.form-control.sp-limit, .form-control.adv-input { inline-size: 58px; padding-inline: 4px !important; text-align: center; font-variant-numeric: tabular-nums; }
+.sp-page .sp-limit:not(:hover, :focus, [aria-invalid="true"], .is-draft) { border-color: var(--btn-neutral-border) !important; }
+.form-control.sp-limit.is-draft, .sp-adv-draft .form-control.adv-input { border-color: var(--teal) !important; background-color: var(--sel) !important; }
+/* The plan counts with another limit than the one that is in the field now: until Generate is pressed
+   again its figures are of before. */
+.sp-was > :is(.sp-c-sections, .sp-c-avg, .sp-c-fill), .sp-was > .sp-c-sections strong { color: var(--t4); }
+.sp-was .bar-of { opacity: .4; }
+
+.sp-fill { display: flex; align-items: center; gap: 2px 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sp-fill > .bar-of { order: -1; flex: none; inline-size: 78px; fill: var(--dot-none); }
+.sp-fill > .bar-of[data-tone="warning"] { fill: var(--dot-warning); }
+.sp-fill > .sp-share { min-inline-size: 36px; text-align: end; }
+.sp-fill > .pill-status { color: var(--t2); font-weight: 400; }
+
+/* ── by department ── */
+.sp-sum-table { inline-size: 100%; }
+.sp-sum-table :is(td, thead th:not(:first-child)) { inline-size: 128px; text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sp-sum-table tr > th:first-child { inline-size: 190px; text-align: start; }
+/* What is left of the width stays at the end of the row, not between a name and its numbers. */
+.sp-sum-table tr::after { content: ''; display: table-cell; border-block-end: 1px solid var(--line-soft); }
+.sp-sum-table thead tr::after { border-color: var(--line); }
+.sp-sum-table .table-group-row::after { background: var(--surface); }
+.sp-sum-table tbody th[scope="row"] { color: var(--t0); font-weight: 600; }
+@media (hover: hover) { .sp-sum-table tbody tr:hover > th[scope="row"] { background: var(--surface); } }
+.sp-sum-table tbody [data-col="sections"] { color: var(--t0); font-weight: 600; }
+.sp-sum-table tbody .sp-sum-sub > * { color: var(--t2); font-weight: 500; }
+/* What is not on the timetable follows after it: the line and the height say that the count ends here. */
+.sp-sum-table .sp-sum-total > :is(th, td) { block-size: 40px; color: var(--t0); font-weight: 600; }
+.sp-sum-table .sp-sum-total > :is(th, td), .sp-sum-table .sp-sum-total::after { border-block: 1px solid var(--line); }
+
+/* ── by program: a row each, its own table behind it ── */
+.sp-prog { border-block-end: 1px solid var(--line); }
+.sp-prog > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; box-sizing: border-box; min-block-size: 44px; padding: 5px var(--page-pad); list-style: none; cursor: pointer; }
+.sp-prog > summary::-webkit-details-marker { display: none; }
+.sp-prog > summary:hover { background: var(--surface); }
+.sp-prog > summary:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
+.sp-prog h2 { min-inline-size: 48px; margin: 0; color: var(--t0); font-size: var(--text-sm); font-weight: 600; line-height: 1.5; }
+.sp-prog-count { color: var(--t2); font-variant-numeric: tabular-nums; }
+.sp-prog > summary::before { content: ''; flex: none; inline-size: 7px; block-size: 7px; margin-inline-start: 2px; border-right: 1.75px solid var(--t4); border-bottom: 1.75px solid var(--t4); transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease); }
+html[dir="rtl"] .sp-prog > summary::before { transform: rotate(135deg); }
+html[dir] .sp-prog[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.sp-prog[open] > summary { border-block-end: 1px solid var(--line); }
+.sp-prog > :last-child { border-block-end: 0; }
+
+/* ── the two lists ── */
+.sp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; box-sizing: border-box; min-block-size: 48px; padding: 7px var(--page-pad); border-block-end: 1px solid var(--line); }
+.sp-adv-table thead .sp-c-max { inline-size: 250px; }
+.sp-page thead .sp-c-default { inline-size: 84px; }
+.sp-page thead .sp-c-all { inline-size: 104px; }
+.sp-page thead .sp-c-act { inline-size: 92px; }
+.sp-page .sp-c-act { text-align: end; }
+.sp-set { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.sp-adv-src { color: var(--t3); font-size: var(--text-xs); }
+.sp-adv-state { color: var(--text-brand); font-size: var(--text-xs); font-weight: 500; }
+.sp-adv-state:empty { display: none; }
+.sp-adv-invalid .sp-adv-state { color: var(--sev-critical); }
+.sp-adv-sub > .sp-c-code { padding-inline-start: 40px; }
+.sp-adv-all { display: inline-flex; align-items: center; gap: 7px; margin: 0; vertical-align: middle; cursor: pointer; }
+.sp-adv-all > .adv-all, .sp-adv-all > .meet-all { flex: none; margin: 0; }
+/* The head of the column says it; on a phone, which has no heads, each tick does. */
+@media (min-width: 769px) { .sp-adv-all > span { display: none; } }
+.sp-page thead .sp-m-course { inline-size: 30%; }
+.sp-page thead .sp-m-programs { inline-size: 20%; }
+.sp-page thead .sp-m-choice { inline-size: 24%; }
+.sp-page tbody .sp-m-course > .cr-id { color: var(--t0); font-weight: 600; }
+.sp-meet-table tbody td { padding-block: 6px; }
+.sp-meet-table .sp-cell-sub { overflow-wrap: break-word; }
+.sp-meet-prog > bdi { color: var(--t0); font-weight: 500; }
+.sp-meet-prog { color: var(--t2); }
+.sp-m-choice > .form-select { inline-size: 100%; max-inline-size: 220px !important; }
+.sp-m-choice > :is(div, .sp-adv-state):not(:empty) { display: block; margin-block-start: 3px; }
+.sp-meet-owners > bdi { color: var(--t1); font-weight: 500; }
+:is(.sp-m-choice, .sp-m-all) > div { color: var(--t3); font-size: var(--text-xs); line-height: 1.45; }
+.sp-m-all > .sp-adv-all { float: inline-start; margin-inline-end: 9px; }
+.sp-m-all > .sp-meet-owners { overflow: hidden; }
+
+/* ── what is not saved ── */
+.sp-foot { display: none; }
+[data-view="courses"] > #spAdvFoot, [data-view="limits"] > #spAdvFoot, [data-view="meetings"] > #spMeetFoot { display: flex; }
+.sp-foot { position: sticky; z-index: 3; inset-block-end: 0; flex: none; color: var(--t2); font-size: var(--text-sm); }
+.sp-foot > .sp-count { color: var(--t3); font-variant-numeric: tabular-nums; }
+.sp-foot > .sp-count:empty { display: none; }
+.sp-foot > p { flex: 1 1 120px; }
+/* The round button back to the top would stand on the foot's own buttons. */
+body:has(.sp-foot:not([data-idle])) .back-to-top { display: none; }
+@media (min-width: 769px) { body:has(:is([data-view="limits"], [data-view="meetings"]) > .sp-foot) .back-to-top { display: none; } }
+/* Under the plan only once there is something to save. Its words stay where a screen reader hears
+   them change. */
+[data-view="courses"] > #spAdvFoot[data-idle] { position: absolute; inline-size: 1px; block-size: 1px; min-height: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+[data-view="courses"] > #spAdvFoot[data-idle] > .btn { display: none; }
+
+/* The width of the pane decides what a row has room for. */
+@container list-pane (max-width: 940px) {
+  .sp-plan-table .sp-c-avg { display: none; }
+}
+@container list-pane (max-width: 860px) {
+  .sp-fill > .bar-of { display: none; }
+}
+@container list-pane (max-width: 800px) {
+  .sp-adv-table thead .sp-c-max { inline-size: 130px; }
+}
+@container list-pane (max-width: 700px) {
+  .sp-page .sp-c-hours { display: none; }
+  .sp-page thead .sp-c-code { inline-size: 84px; }
+  .sp-page tbody .sp-c-code > .sp-slot { display: block; }
+  .sp-fill { display: grid; justify-items: start; }
+  .sp-fill > .sp-share { min-inline-size: 0; }
+  .sp-page thead .sp-c-all { inline-size: 1px; }
+  .sp-page thead .sp-c-act { inline-size: 1px; }
+  .sp-top { padding-block-end: 12px; }
+  .sp-top > .fig-line { flex-basis: 100%; }
+  .sp-top > .sp-find { margin-inline-start: var(--page-pad); }
+}
+/* The least a table gets: every number stays in view, and a long word of a name may break. */
+@container list-pane (max-width: 640px) {
+  .sp-pane .table-wrap { --cell-x: 6px; }
+  .sp-page thead .sp-c-default { inline-size: 1px; }
+  .sp-page thead .sp-m-course { inline-size: 24%; }
+  .sp-page thead .sp-m-choice { inline-size: 40%; }
+  .sp-m-all > .sp-adv-all { float: none; }
+  .sp-m-all > .sp-meet-owners { overflow: visible; }
+  .sp-page tbody .sp-c-name, .sp-meet-table .sp-cell-sub { overflow-wrap: anywhere; }
+}
+/* The smallest phones. The groups of the departments say what their rows are: the head over them is
+   only heard. */
+@container list-pane (max-width: 350px) {
+  .sp-pane .table-wrap { --cell-x: 4px; }
+  .sp-sum-table thead th > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sp-page .sp-adv-table .sp-set { max-inline-size: 96px; }
+}
+
+@media (min-width: 1025px) and (min-height: 640px) {
+  .sp-page { grid-template-rows: minmax(0, 1fr); min-height: 0; }
+  .sp-scope, .sp-pane { min-height: 0; }
+  .sp-pane { overflow: hidden; }
+  .sp-view { flex: 1; min-height: 0; }
+  .sp-pane > .table-wrap { flex: 1; min-height: 0; }
+  .sp-view > :is(.table-wrap, .empty-state) { flex: 1; min-height: 0; }
+  .sp-programs { overflow-y: auto; scrollbar-width: thin; }
+  .sp-programs > .sp-prog { flex: none; }
+}
+@media (min-width: 1181px) and (min-height: 640px) {
+  .sp-fields { overflow-y: auto; scrollbar-width: thin; }
+}
+
+/* Without the width for two panes, what the plan is for stands in two lines above it. */
+@media (max-width: 1180px) {
+  .sp-page { display: flex; flex-direction: column; }
+  .sp-pane { flex: 1; }
+  .sp-scope { flex-flow: row wrap; align-items: flex-end; gap: 10px 16px; padding: 10px var(--page-pad); border-inline-end: 0; border-block-end: 1px solid var(--line); }
+  .sp-fields { display: contents; }
+  .sp-field { margin: 0; }
+  .sp-field-program { flex: 1 1 170px; max-inline-size: 320px; }
+  .sp-field-term { flex: 0 0 190px; }
+  .sp-field-side { flex: 0 0 170px; }
+  .sp-scope-foot { flex: none; margin-inline-start: auto; padding: 0; border: 0; }
+  .sp-sizes { order: 1; flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin: 0; padding: 0; border: 0; }
+  .sp-sizes > .side-h { margin: 0; }
+  .sp-size { min-block-size: 32px; }
+}
+@media (max-width: 960px) {
+  .sp-sizes { flex: 1 1 300px; }
+  .sp-scope-foot { order: 2; }
+}
+@media (max-width: 1024px) {
+  .sp-view > .empty-state { min-height: 220px; }
+}
+
+@media (max-width: 768px) {
+  .sp-page { display: block; }
+  .sp-scope { display: block; padding: 0; border: 0; }
+  .sp-fields { display: block; padding-block: 14px 8px; }
+  .sp-field { max-inline-size: none; margin-block-end: 14px; }
+  .sp-term { grid-template-columns: minmax(0, 1fr) 96px; }
+  .sp-sizes { display: block; margin: 0 calc(-1 * var(--page-pad)); padding: 8px var(--page-pad) 0; border-block-start: 8px solid var(--surface); }
+  .sp-size { min-block-size: 52px; }
+  .sp-size > .form-control { inline-size: 76px; min-block-size: 44px; }
+  .sp-scope-foot { display: grid; grid-template-columns: auto minmax(0, 1fr); padding: 8px var(--page-pad) 16px; border-block-end: 8px solid var(--surface); }
+  .sp-scope-foot > .btn-ghost { margin: 0; }
+  .sp-top { display: block; padding: 0 0 14px; }
+  .sp-find { inline-size: auto; max-inline-size: none; min-block-size: 44px; }
+  .sp-top > .sp-find { margin-inline: var(--page-pad); }
+  .sp-bar > .sp-find { flex: 1; }
+  .sp-note > summary { min-block-size: 44px; }
+  .sp-note:has(> summary)::before { inset-block-start: 22px; }
+  .sp-prog > summary { min-block-size: 56px; }
+
+  /* A row is a block: the code and the name of the course, at its end the limit, and under them what
+     is counted of it. */
+  .sp-page .mobile-cards tbody tr { gap: 0 14px; padding-block: 12px; border-block-end-color: var(--line); }
+  .sp-page .mobile-cards tbody td { order: 0; }
+  .sp-page .mobile-cards tbody tr:hover > td { background: none; }
+  .sp-page .mobile-cards tbody td.mc-primary { display: block; }
+  .sp-page .mobile-cards tbody td.mc-primary::before { content: none; }
+  .sp-page .mobile-cards tbody td.sp-c-name { color: var(--t2); font-size: var(--text-sm); font-weight: 400; }
+  .sp-page .mobile-cards tbody td.sp-c-max { grid-row: 1 / span 2; }
+  .sp-page :is(.sp-limit, .adv-input) { inline-size: 76px; min-block-size: 44px; }
+  .sp-plan-table.mobile-cards tbody tr { grid-template: auto 1fr auto / minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr); }
+  .sp-plan-table.mobile-cards tbody td.mc-primary { grid-column: 1 / span 2; }
+  .sp-plan-table.mobile-cards tbody td.sp-c-max { grid-column: 3; gap: 2px; }
+  .sp-plan-table tbody td:is(.sp-c-demand, .sp-c-sections, .sp-c-fill) { margin-block-start: 10px; }
+  .sp-share { min-inline-size: 0 !important; }
+
+  .sp-adv-table.mobile-cards tbody tr { grid-template: auto 1fr auto / auto minmax(0, 1fr) auto; }
+  .sp-adv-table.mobile-cards tbody td.mc-primary { grid-column: 1 / span 2; }
+  .sp-adv-table.mobile-cards tbody td.sp-c-max { grid-column: 3; }
+  .sp-adv-table.mobile-cards tbody td.sp-c-max::before { content: none; }
+  .sp-adv-table .sp-set { flex-direction: column; align-items: flex-end; max-inline-size: 130px; text-align: end; }
+  .sp-adv-table tbody td:is(.sp-c-default, .sp-c-all, .sp-c-act) { justify-content: center; margin-block: 4px -6px; }
+  .sp-adv-table.mobile-cards tbody td.sp-c-default { flex-direction: row; justify-content: flex-start; align-items: center; gap: 6px; }
+  .sp-adv-table.mobile-cards tbody td.sp-c-act { grid-column: 3; align-items: flex-end; }
+  .sp-adv-sub > .sp-c-code { padding-inline-start: 0; }
+  .sp-adv-all { min-block-size: 44px; }
+
+  .sp-meet-table.mobile-cards tbody tr { grid-template-columns: minmax(0, 1fr); }
+  .sp-meet-table.mobile-cards tbody td::before { content: none; }
+  .sp-meet-table .sp-cell-sub { font-size: var(--text-sm); font-weight: 400; }
+  .sp-m-choice { margin-block-start: 8px; }
+  .sp-m-choice > .form-select { max-inline-size: none !important; min-block-size: 44px; }
+  .sp-m-all > .sp-adv-all { float: none; }
+  .sp-page .mobile-cards tbody td:is(.sp-m-all, .sp-c-act):empty { display: none; }
+
+  .sp-foot > p { flex-basis: 100%; }
+  html body .sp-foot > .btn.btn-sm { flex: 1 1 auto; min-height: 44px; }
+  html body .sp-c-act > .btn.btn-sm { min-inline-size: 44px; min-height: 44px; margin-inline-end: calc(-1 * var(--control-px-sm)); }
+  /* Nothing to save: the rows have the height of it. */
+  .sp-page .sp-foot[data-idle] { position: absolute; inline-size: 1px; block-size: 1px; min-height: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+  .sp-page .sp-foot[data-idle] > .btn { display: none; }
+
+  .sp-sum-table tr::after { content: none; }
+  .sp-sum-table.sp-sum-table :is(td, thead th:not(:first-child)), .sp-sum-table.sp-sum-table tr > th:first-child { inline-size: auto; }
+  .sp-sum-table.sp-sum-table thead th:not(:first-child) { white-space: normal; }
+  .sp-sum-table thead th { vertical-align: bottom; }
+}

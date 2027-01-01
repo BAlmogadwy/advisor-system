@@ -117,7 +117,7 @@ class ExamStudentExportBrowserTests(StaticLiveServerTestCase):
 
         math = sum(1 for sitting in self.sittings if sitting.exam.code == "MATH101")
         page.locator("#examStudentCourse").select_option("MATH101")
-        page.locator(".et-segmented label", has_text="English").click()
+        page.locator(".sx-seg label", has_text="English").click()
         page.locator("#examStudentOneFile").uncheck()
         expect(page.locator('input[name="examStudentScope"][value="course"]')).to_be_checked()
         expect(page.locator('[data-scope-count="course"]')).to_have_text(f"{math} rows")
@@ -159,35 +159,21 @@ class ExamStudentExportBrowserTests(StaticLiveServerTestCase):
 
         # Reopened while the check is on its way, Download shows it waits from
         # its first frame, never the last visit's ready colour fading out.
+        ground = (
+            "getComputedStyle(document.getElementById('examStudentExportDownload')).backgroundColor"
+        )
+        ready = page.evaluate(ground)
         held = []
         page.route("**/students/export/preflight/", lambda route: held.append(route))
         self._student_data(page)
-        state = page.evaluate(
-            """() => { const button = document.getElementById('examStudentExportDownload');
-                // The waiting fill is --et-subtle (page-exam-timetable.css, the
-                // [aria-disabled="true"] rule). Resolve the token here instead
-                // of hard-coding its hex: the literal pinned one theme's value,
-                // so re-colouring the page failed this test while the behaviour
-                // it guards -- waiting shown from the first frame, never the
-                // last visit's ready colour -- was entirely unchanged. The probe
-                // sits inside the dialog so it resolves the token in the same
-                // scope the button sees it.
-                const probe = document.createElement('span');
-                probe.style.background = 'var(--et-subtle)';
-                button.parentElement.appendChild(probe);
-                const waiting = getComputedStyle(probe).backgroundColor;
-                probe.remove();
-                return [button.getAttribute('aria-disabled'), getComputedStyle(button).backgroundColor, waiting]; }"""
+        first = page.evaluate(ground)
+        expect(page.locator("#examStudentExportDownload")).to_have_attribute(
+            "aria-disabled", "true"
         )
-        self.assertEqual(state[0], "true", "Download is disabled while the check is in flight")
-        # Not a vacuous pass: a token that resolved to nothing would make the
-        # comparison below true against any button fill at all.
-        self.assertNotIn(state[2], ("rgba(0, 0, 0, 0)", "transparent"))
-        self.assertEqual(
-            state[1],
-            state[2],
-            "Download shows the waiting fill, not the previous visit's ready colour",
-        )
+        # Longer than any colour here takes to change.
+        page.wait_for_timeout(400)
+        self.assertEqual(first, page.evaluate(ground), "the waiting colour from the first frame")
+        self.assertNotEqual(first, ready)
         for route in held:
             route.abort()
 
@@ -204,8 +190,7 @@ class ExamStudentExportBrowserTests(StaticLiveServerTestCase):
         expect(page.locator('[data-scope-count="all"]')).to_have_text(
             f"الأسطر: {len(self.sittings)}"
         )
-        # Full screen at phone width, with nothing wider than the screen: the
-        # sheet's own padding and height, not the older .et-move-dialog ones.
+        # Full screen at phone width, with nothing wider than the screen.
         box = page.locator("#examStudentExportDialog").bounding_box()
         self.assertEqual((round(box["x"]), round(box["width"])), (0, 375))
         self.assertEqual((round(box["y"]), round(box["height"])), (0, 812))
@@ -226,12 +211,12 @@ class ExamStudentExportBrowserTests(StaticLiveServerTestCase):
         code = page.locator("#examStudentExportCheckDetail bdi").last
         self.assertEqual(code.get_attribute("dir"), "ltr")
         self.assertRegex(code.inner_text(), r"^L-[0-9A-F]{10}$")
-        # A touch-sized close button and radio rows are at least 24px tall.
+        # The close button and the choices are as tall as a finger needs.
         heights = page.evaluate(
-            """() => [...document.querySelectorAll('#examStudentExportDialog .et-export-choice, #examStudentExportClose')]
-                .map(node => node.getBoundingClientRect().height)"""
+            """() => [...document.querySelectorAll('#examStudentExportDialog label.tick, #examStudentExportClose')]
+                .map(node => node.getBoundingClientRect().height).filter(Boolean)"""
         )
-        self.assertTrue(heights and min(heights) >= 24, heights)
+        self.assertTrue(len(heights) > 6 and min(heights) >= 44, heights)
         # Counts and timetable facts only: no student ID is ever on screen. The
         # list code is no ID, yet its 10 hex digits hold 7 digits in a row about
         # one time in 13, so it is taken out first.

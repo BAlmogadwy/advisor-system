@@ -62,7 +62,6 @@
       const rows = checks.filter(check => check.code === code);
       if (!rows.length) return null;
       const items = node('ul');
-      items.style.cssText = 'margin:4px 0 0;padding-inline-start:18px';
       items.append(...rows.map(check => node('li', '', said(check))));
       return section(title, items);
     }).filter(Boolean);
@@ -77,27 +76,19 @@
   /* `rows`: the cells of each row, the first one its header. A cell is what it says, or a
      list: the first line, then the smaller ones under it. */
   function table(caption, heads, rows) {
-    const line = 'padding:5px 8px;text-align:start;vertical-align:top;border-bottom:1px solid var(--line)';
-    const wrap = node('div');
-    wrap.style.cssText = 'overflow-x:auto';
+    const wrap = node('div', 'tw-departments-wide');
     wrap.tabIndex = 0;
     wrap.setAttribute('role', 'region');
     wrap.setAttribute('aria-label', caption);
-    const made = node('table');
-    made.style.cssText = 'width:100%;border-collapse:collapse;font-size:var(--text-sm);font-variant-numeric:tabular-nums';
+    const made = node('table', 'tw-departments-table');
     const add = (group, cells, scope) => {
       const row = node('tr');
       cells.forEach((said, i) => {
         const cell = node(scope || !i ? 'th' : 'td');
-        cell.style.cssText = `${line};font-weight:${scope || !i ? 600 : 400};color:var(${scope ? '--t2' : '--t1'})${scope ? ';font-size:var(--text-xs)' : ''}${scope && !i ? ';width:30%' : ''}`;
         if (cell.tagName === 'TH') cell.scope = scope || 'row';
         // Words in a cell are read a line at a time: on a phone the table scrolls sideways.
-        if (i && Array.isArray(said)) cell.style.minWidth = '9.5em';
-        [].concat(said).filter(Boolean).forEach((text, at) => {
-          const part = node('div', '', text);
-          if (at) part.style.cssText = 'color:var(--t2);font-size:var(--text-xs);font-weight:400';
-          cell.append(part);
-        });
+        if (i && Array.isArray(said)) cell.className = 'is-words';
+        [].concat(said).filter(Boolean).forEach(text => cell.append(node('div', '', text)));
         row.append(cell);
       });
       group.append(row);
@@ -146,14 +137,12 @@
       number(row.students), number(row.sections), number(row.seats), number(row.away), number(row.free),
     ]))));
     if (checks.length) {
-      const side = node('div');
-      side.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px';
+      const side = node('div', 'tw-departments-checks');
       side.append(...checks);
       body.append(side);
     }
     const reads = node('p', 'ux-field-hint', t('Sections × most students in each, then the department’s own students.',
       'عدد الشعب × الحد الأقصى للطلاب في كل شعبة، ثم طلاب القسم نفسه.'));
-    reads.style.margin = '0';
     body.append(section(eachCourse, reads, table(eachCourse, [t('Course', 'المقرر'), ...list.map(row => apart(row.short))],
       report.courses.map(row => {
         const of = new Map(row.departments.map(its => [its.department, its]));
@@ -178,7 +167,7 @@
     const status = node('p', '', t('Loading…', 'جارٍ التحميل…'));
     status.setAttribute('role', 'status');
     body.append(status);
-    const close = node('button', 'btn btn-sm btn-neutral', t('Close', 'إغلاق'));
+    const close = node('button', 'btn btn-neutral', t('Close', 'إغلاق'));
     close.type = 'button';
     close.onclick = () => dialog.close();
     const foot = node('div', 'ux-dialog-foot');

@@ -41,7 +41,8 @@ def test_dashboard_visibility_matrix() -> None:
     assert 'data-target="advisoradmin"' in html
     assert "Advisor Portfolio" in html
     assert "DB Admin Panel" in html
-    assert "Access scope:" in html
+    # Whoever sees a part of the college reads which part; who sees all of it has nothing to read.
+    assert "ph-chip-scope" not in html
 
     _login_as("role-general", ROLE_GENERAL_ADVISOR, departments="AI,CS")
     r = client.get("/")
@@ -51,14 +52,17 @@ def test_dashboard_visibility_matrix() -> None:
     assert 'data-target="advisoradmin"' not in html
     assert "Advisor Portfolio" in html
     assert "DB Admin Panel" not in html
+    assert ">Department scope: AI, CS</span>" in html
 
     _login_as("role-advisor", ROLE_ADVISOR, advisor_id="A001")
     r = client.get("/")
     html = r.content.decode("utf-8")
     assert r.status_code == 200
     assert 'data-target="advisoradmin"' not in html
-    assert "Advisor Portfolio" in html
+    # The portfolio of an advisor is of their own students, and is called so.
+    assert 'href="/advisor-portfolio/"' in html and ">My students</span>" in html
     assert "DB Admin Panel" not in html
+    assert ">Advisor scope: A001</span>" in html
 
 
 def test_super_admin_full_access_summary(monkeypatch: MonkeyPatch) -> None:

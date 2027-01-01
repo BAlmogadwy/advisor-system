@@ -32,23 +32,24 @@ _EXPORT_WORDS = re.compile(r"\b(?:CSV|XLSX|Excel|Export|Download|Copy)\b|تصد�
 
 #: Export-worded controls that are deliberately NOT `btn-export`, and why.
 EXEMPT = {
-    # Each is its screen's or dialog's single main action, drawn as the one
-    # filled button: the Student lists page's Export to Excel and the Download
-    # of the student-data and department-files dialogs.
-    ("core/templates/core/exam_rosters.html", "examRostersExport"),
+    # Each is its dialog's single main action, drawn as the one filled button:
+    # the Download of the student-data and department-files dialogs.
     ("core/templates/core/partials/exam_student_export.html", "examStudentExportDownload"),
     ("core/templates/core/partials/exam_department_export.html", "downloadExamDepartments"),
     # Starts a scrape job that produces a CSV; it is the panel's Run, not a download.
     ("core/templates/core/partials/dashboard/_panel_scrape.html", "oracleStudentsBtn"),
-    # One of the Timetable Workspace toolbar's split buttons, which share one
-    # neutral look (pinned in test_design_system_buttons).
+    # In the bar of the two workspace pages the commands share one neutral look
+    # (pinned in test_design_system_buttons), and a word is all they have.
     ("core/templates/core/timetable_workspace.html", "twExport"),
+    ("core/templates/core/timetable_workspace_split.html", "twsExport"),
     # Not exports at all: the two answers to a stale save in the teaching-times
     # dialog. Their Arabic says «نسخة» ("version": "load their version", "save
     # mine instead"), which contains «نسخ» ("copy"). Nothing leaves the screen.
     ("core/templates/core/instructor_management.html", "imRulesLoadTheirs"),
     ("core/templates/core/instructor_management.html", "imRulesSaveMine"),
-    # The same word: it shows when the last backup («نسخة احتياطية») was made.
+    # The same word: they make a backup of the database («نسخ احتياطي»), or say when the last one
+    # was made.
+    ("core/templates/core/db_admin.html", "bNow"),
     ("core/templates/core/db_admin.html", "bSnapshot"),
 }
 
@@ -130,19 +131,17 @@ def test_the_scan_still_sees_the_controls_it_was_written_for():
     started this, plus one of each other kind it has to catch."""
     found = {key for key, _ in _export_controls()}
     for key in (
-        ("core/templates/core/partials/dashboard/_panel_batch.html", "batchCsv"),
-        ("core/templates/core/partials/dashboard/_panel_batch.html", "batchXlsx"),
-        ("core/templates/core/partials/dashboard/_panel_debug.html", "dbgXlsx"),
+        # The button over the two files of a report of the dashboard.
+        ("core/templates/core/partials/dashboard/_files.html", "{{ files_id }}"),
         ("core/templates/core/advisor_portfolio.html", "apCsvLink"),
         ("core/templates/core/user_management.html", "umExport"),
         ("core/templates/core/section_planning.html", "spExportRosters"),
-        ("core/templates/core/partials/dashboard/_panel_exports.html", "exHighPriorityXlsx"),
+        ("core/templates/core/partials/dashboard/_take.html", "{{ link_id }}"),
         # The copy-out controls the owner's second screenshot showed.
         ("core/templates/core/partials/dashboard/_panel_eligibility.html", "elCopyIds"),
         ("core/templates/core/advisor_portfolio.html", "apCopyIds"),
         ("core/templates/core/advisor_portfolio.html", "apCopySelected"),
         ("core/templates/core/partials/dashboard/_bar.html", "sdCsv"),
-        ("core/templates/core/partials/dashboard/_panel_exports.html", "copy:exStudentCsv"),
-        ("core/templates/core/partials/dashboard/_panel_exports.html", "copy:exHighPriorityXlsx"),
+        ("core/templates/core/partials/dashboard/_take.html", "copy:{{ link_id }}"),
     ):
         assert key in found, key

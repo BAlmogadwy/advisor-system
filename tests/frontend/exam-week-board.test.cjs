@@ -161,7 +161,7 @@ test('a run of more than five week days is one table per week: days across, peri
   tables.forEach((table, index) => {
     const week = index + 1;
     assert.equal(text(table.querySelector('caption')), TEXT.caption(week));
-    assert.equal(text(table.querySelector('thead .et-week-label')), TEXT.week(week));
+    assert.equal(text(table.querySelector('thead .et-week-name')), TEXT.week(week));
     assert.deepEqual(Array.from(table.querySelectorAll('thead .et-grid-day-label'), text), TEXT.days);
     const rows = Array.from(table.querySelectorAll('tbody tr'));
     assert.deepEqual(rows.map(row => row.dataset.boardRow), PERIODS.map(period => `W${week}|${period}`));

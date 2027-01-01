@@ -29,7 +29,7 @@
       ? counted(n, { one: 'ساعة', two: 'ساعتان', few: '{n} ساعات', other: '{n} ساعة' })
       : `${n} hour${n === 1 ? '' : 's'}`),
     pgGateTip: n => (AR ? `بعد ${n} ساعة` : `After ${n} hours`),
-    pgGateShort: n => (AR ? `بعد ${n} ساعة` : `After ${n} h`),
+    pgGateShort: n => (AR ? `بعد ${n} س` : `After ${n} h`),
     pgPassed: AR ? 'مجتاز' : 'Passed',
     pgStudying: AR ? 'قيد الدراسة' : 'Studying',
     pgOpen: AR ? 'متطلباته مستوفاة' : 'Requirements met',
@@ -242,7 +242,7 @@
         for (const run of runs) for (const slot of run.slots) y[slot.id] = Math.max(top, run.sum / run.weight) + slot.offset;
       }
     }
-    const top = Math.min(0, ...slots.flat().map(slot => y[slot.id] - half(slot)));
+    const top = Math.min(...slots.flat().map(slot => y[slot.id] - half(slot)));
     for (const slot of slots.flat()) y[slot.id] -= top;
     return { y, foot: slots.map(list => Math.max(0, ...list.map(slot => y[slot.id] + half(slot)))) };
   }
@@ -328,6 +328,7 @@
       const columns = count <= most ? count : Math.ceil(count / Math.ceil(count / most));
       map.style.setProperty('--pg-cols', columns);
       map.classList.toggle('is-narrow', room < 560);
+      if (typeof partLongWords === 'function') partLongWords([...map.querySelectorAll('.pg-name')]);
     };
     size();
     if (typeof ResizeObserver === 'function') new ResizeObserver(size).observe(map);
@@ -360,7 +361,6 @@
       // Beside "+2" stands the name of the first; the bar of the chosen one names them all.
       const said = el('span', lines ? 'pg-name visually-hidden' : 'pg-name', more ? name.split(' / ')[0] : name);
       said.dir = 'auto';
-      // The browser parts a long word by the rules of its language.
       said.lang = /[\u0600-\u06ff]/.test(name) ? 'ar' : 'en';
       box.append(said);
       if (lines) box.title = name;
@@ -470,7 +470,7 @@
       choose(null);
     });
 
-    const said = new Map([...boxes].map(([code, box]) => [code, folded(`${code} ${box.textContent}`)]));
+    const said = new Map([...boxes].map(([code, box]) => [code, folded(`${code} ${box.textContent.replaceAll(PARTS, '')}`)]));
     /* Puts aside every course that is not looked for, and gives back the first that is. */
     function find(text) {
       const wanted = folded(text);

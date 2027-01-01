@@ -274,7 +274,7 @@ forBoth('all the meetings of the section are listed as the board has them', asyn
   // The section's own list, as the last optimiser run left it.
   const listed = ['SUN', 'TUE'].map(day => ({ day, start_time: '09:00', end_time: '10:15', room: 'R1', instructor: 'Dr A' }));
   const h = await openPage(t, page, { change: boards => boards[2].slice(0, 2).forEach(row => { row.meetings = listed; }) });
-  const meetings = () => (h.split ? [...h.d.querySelectorAll('#twsDrawerBody .meeting-row .t')] : [...panel(h).querySelectorAll('li.ux-meta bdi[dir="ltr"]')]).map(line => plain(line.textContent));
+  const meetings = () => (h.split ? [...h.d.querySelectorAll('#twsDrawerBody .meeting-row .t')] : [...panel(h).querySelectorAll('.tw-sel-meetings li bdi[dir="ltr"]')]).map(line => plain(line.textContent));
   await select(h, 10);
   if (h.split) h.w.openDrawer(0, 10);
   assert.deepEqual(meetings(), Array(2).fill('09:00–10:15'));
@@ -336,7 +336,7 @@ forBoth('T opens it for the class that has the keyboard; one whose time cannot c
   assert.equal(h.toasts.length, 3, h.toasts.join());
   assert.match(h.toasts[0], /locked/);
   assert.equal(h.toasts[1], 'An English section moves only by its weekly patterns.');
-  assert.match(h.toasts[2], /^Another scenario owns/);
+  assert.match(h.toasts[2], /^Another timetable owns/);
   // An English class has no button for it at all.
   await select(h, 15);
   assert.equal(opener(h), null);
@@ -413,7 +413,7 @@ test('split: a class with its own time is suggested, protected, dragged and carr
   const protect = () => panel(h).querySelector('.tws-protect-btn[data-protect="time"]');
   protect().click();
   await idle(h);
-  assert.deepEqual([protect().classList.contains('on'), plain(panel(h).querySelector('.tws-protect-panel .tws-protect-note').textContent)], [true, 'protected time SUN 09:00']);
+  assert.deepEqual([protect().classList.contains('on'), plain(panel(h).querySelector('.tws-protect-panel .tws-protect-note').textContent)], [true, 'protected time Sun 09:00']);
   protect().click();
   await idle(h);
   // Let go in the slot it is drawn in, in a week and in a plain table: it stays.

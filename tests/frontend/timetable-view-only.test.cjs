@@ -39,7 +39,7 @@ function open(t, template, canEdit, extra) {
     else if (url.includes('/plan-lens/')) body = { plan_lens: { plans: [], courses: {}, sections: {} } };
     return { ok: true, status: 200, json: async () => body };
   };
-  for (const file of ['shared-utils', 'timetable-access', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-course-editor']) w.eval(read(`static/js/${file}.js`));
+  for (const file of ['shared-utils', 'icons', 'timetable-access', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-course-editor']) w.eval(read(`static/js/${file}.js`));
   return { w, d, notices, scenario, saves: () => requests.filter(one => one.method !== 'GET').map(one => one.url) };
 }
 
@@ -82,10 +82,11 @@ for (const [name, step] of Object.entries(SPLIT_STEPS)) {
 test('split view: what would be refused is not offered', async t => {
   const offered = async canEdit => {
     const h = await split(t, canEdit);
+    h.w.syncSplitScenarioActions();
     const off = selector => h.d.querySelector(selector).disabled;
     return [h.d.querySelector('.cell[data-placement-id="10"]').getAttribute('draggable') === 'false',
       off('#twsDrawerLock'), off('#twsDrawerRemove'), off('[data-protect="section"]'),
-      !h.d.getElementById('twsSelRepair'), !h.d.body.textContent.includes('click a highlighted empty slot')];
+      !h.d.getElementById('twsSelRepair'), h.d.querySelector('#twsGridKeys [data-changes]').hidden];
   };
   assert.deepEqual(await offered(false), Array(6).fill(true));
   assert.deepEqual(await offered(true), Array(6).fill(false));

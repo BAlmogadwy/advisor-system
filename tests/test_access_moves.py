@@ -52,7 +52,7 @@ def f1(world) -> str:
 
 def courses(user: User) -> set[str]:
     page = read(user, LIST)
-    return {words(link) for link in page.select("#mvRoot a[href*='/ops/section-moves/']")}
+    return {words(link) for link in page.select(".mv-links a")}
 
 
 @pytest.mark.parametrize(
@@ -81,7 +81,7 @@ def test_an_advisor_of_single_students_is_turned_away(world):
         answer = client_of(user).get(address, headers={"accept": "text/html"})
         assert answer.status_code == 403
         assert "Your roles do not include this." in answer.content.decode()
-        assert "SAMPLE" not in answer.content.decode()
+        assert "sample" not in answer.content.decode().lower()
     assert AuditLog.objects.filter(action="access.refused", status="deny").count() == 2
     assert f'href="{LIST}"' not in client_of(user).get("/profile/").content.decode()
 
@@ -107,7 +107,7 @@ def test_the_names_are_those_of_the_side_of_the_role(world):
             assert words(page.select_one("#mvNobody")) == plain(
                 copy.text("none_covered", language, section=label)
             )
-            assert "SAMPLE" not in str(page) and not page.select(".mv-list")
+            assert "sample" not in str(page).lower() and not page.select(".mv-list")
     # How many sit in each section is told, as it is of other programmes.
     assert list(strip(read(men, f1(world)))) == ["F1", "F2"]
 
@@ -134,8 +134,7 @@ def test_a_record_without_a_side_is_for_who_has_both(world):
 @pytest.mark.parametrize("language", ["en", "ar"])
 def test_somebody_elses_student_is_answered_like_a_number_nobody_has(world, language):
     def answer(user: User, number: int) -> str:
-        html = str(read(user, m1(world), language, need=number).select_one("#mvRoot"))
-        return html.replace(str(number), "N")
+        return str(read(user, m1(world), language, need=number).main).replace(str(number), "N")
 
     men = person("men", role("head", department("MVD", "M")))
     unused = answer(men, mv.NOBODY)

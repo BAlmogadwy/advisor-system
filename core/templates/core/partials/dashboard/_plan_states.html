@@ -1,0 +1,4 @@
+{% load icons %}
+{% comment %}What stands under the bar of a panel about a plan while there is no plan to show.{% endcomment %}
+<div class="page-note db-note" data-tone="critical" role="alert" hidden><p class="page-note-words"></p><button type="button" class="btn btn-sm btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}إعادة المحاولة{% else %}Try again{% endif %}</button></div>
+<div class="empty-state db-before"><span class="empty-icon">{% icon "book" 28 %}</span><p class="empty-title">{% if programs %}{% if LANGUAGE_CODE == 'ar' %}اختر البرنامج{% else %}Choose a program{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}لا يوجد برنامج ضمن نطاقك{% else %}There is no program in your scope{% endif %}{% endif %}</p></div>

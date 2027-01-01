@@ -20,6 +20,8 @@ const SCRIPTS = [
   ['exam-roster.js', H.read('exam-roster.js')],
   ['exam-roster-drawer.js', H.read('exam-roster-drawer.js')],
 ];
+const SUN = say('Sun', 'الأحد');
+const MON = say('Mon', 'الاثنين');
 const SAVE_FIRST = say('Unsaved changes. Save changes or Optimize before exporting.', 'توجد تغييرات غير محفوظة. احفظ التغييرات أو حسّن الجدول قبل التصدير.');
 const MATH_ROWS = () => fixture.rosters['{"exam": "MATH101", "kind": "course"}'].rows;
 
@@ -177,11 +179,16 @@ test('the link opens the drawer on its heading with the saved run named, then it
   assert.equal(ui.drawer.getAttribute('aria-labelledby'), 'examRosterDrawerTitle');
   assert.equal(ui.drawer.getAttribute('aria-describedby'), 'examRosterDrawerSource');
   assert.equal(ui.document.activeElement, ui.$('examRosterDrawerTitle'));
-  assert.equal(ui.text('examRosterDrawerTitle'), 'MATH101 · Calculus I');
-  assert.equal(ui.text('examRosterDrawerMeta'), say('Sun 08:00-10:00 · Students: 43 · Rooms: 3', 'Sun 08:00-10:00 · عدد الطلاب: 43 · عدد القاعات: 3'));
+  assert.equal(ui.text('examRosterDrawerTitle'), 'MATH101 Calculus I');
+  assert.equal(ui.text('examRosterDrawerMeta'), say('Sun 08:00-10:00 · Students: 43 · Rooms: 3', 'الأحد 08:00-10:00 · عدد الطلاب: 43 · عدد القاعات: 3'));
   assert.match(ui.text('examRosterDrawerSource'), say(
-    new RegExp(`^Saved timetable #${RUN} “${fixture.index.run.label}” · saved \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d · Lists checked \\d\\d:\\d\\d:\\d\\d · ✓ Lists match the saved timetable$`),
-    new RegExp(`^الجدول المحفوظ رقم ${RUN} «${fixture.index.run.label}» · حُفظ \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d · وقت مطابقة القوائم: \\d\\d:\\d\\d:\\d\\d · ✓ القوائم مطابقة للجدول المحفوظ$`)));
+    /^Lists checked \d\d:\d\d:\d\d Lists match the saved timetable$/, /^وقت مطابقة القوائم: \d\d:\d\d:\d\d القوائم مطابقة للجدول المحفوظ$/));
+  // Which saved timetable it is stands behind the sign beside the heading,
+  // before what the flags cover: the same words however often a list is opened.
+  const about = say(
+    new RegExp(`^Saved timetable #${RUN} “${fixture.index.run.label}”, saved \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\\. Flags cover exams in this timetable only\\. Rooms are filled in student ID order\\.$`),
+    new RegExp(`^الجدول المحفوظ رقم ${RUN} «${fixture.index.run.label}»، حُفظ في \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\\. تشمل التنبيهات اختبارات هذا الجدول فقط\\. تُملأ القاعات بترتيب الأرقام الجامعية\\.$`));
+  assert.match(ui.text('examRosterDrawerLegend'), about);
   assert.deepEqual(ui.server.bodies('roster'), [{ scope: { kind: 'course', exam: 'MATH101' } }]);
   assert.equal(ui.server.requests('roster')[0].options.method, 'POST');
   assert.equal(ui.rows().length, 43);
@@ -196,6 +203,9 @@ test('the link opens the drawer on its heading with the saved run named, then it
   ui.drawer.dispatchEvent(cancel);
   assert.equal(ui.drawer.open, false);
   assert.equal(ui.document.activeElement, ui.link('MATH101'));
+  await openDrawer(ui, 'CS101');
+  assert.match(ui.text('examRosterDrawerLegend'), about);
+  ui.$('examRosterDrawerClose').click();
   // Nothing of the list stays in the page once the drawer is closed.
   assert.equal(ui.rows().length, 0);
   const left = ui.drawer.textContent;
@@ -221,13 +231,13 @@ test('with a move unsaved the drawer shows the saved run, says so and where the 
   dropExam(ui, 'CS101', 'Mon', '08:00-10:00');
   await idle();
   await openDrawer(ui, 'CS101');
-  assert.equal(ui.text('examRosterDrawerMeta').split(' · ')[0], 'Sun 13:00-15:00', 'the saved placement, not the draft');
+  assert.equal(ui.text('examRosterDrawerMeta').split(' · ')[0], `${SUN} 13:00-15:00`, 'the saved placement, not the draft');
   assert.equal(ui.$('examRosterDrawerNotice').hidden, false);
   assert.equal(ui.text('examRosterDrawerUnsaved'), say(
     'Showing the saved timetable. Your unsaved move is not included, and downloads wait until you save.',
     'يُعرض الجدول المحفوظ دون تعديلك غير المحفوظ، ويتوقف التنزيل حتى الحفظ.'));
   assert.equal(ui.$('examRosterDrawerDraft').hidden, false);
-  assert.equal(ui.text('examRosterDrawerDraft'), say('In your draft this exam is at Mon 08:00-10:00.', 'هذا الاختبار في مسودتك في Mon 08:00-10:00.'));
+  assert.equal(ui.text('examRosterDrawerDraft'), say('In your draft this exam is at Mon 08:00-10:00.', `هذا الاختبار في مسودتك في ${MON} 08:00-10:00.`));
   const download = ui.$('examRosterDrawerDownload');
   assert.equal(download.getAttribute('aria-disabled'), 'true');
   assert.equal(download.getAttribute('aria-describedby'), 'examRosterDrawerReason');
@@ -264,7 +274,7 @@ test('a flag opens the other exam in the drawer; Back returns to the list alread
   assert.equal(ui.follow(clash), false);
   await idle();
   assert.deepEqual(ui.server.bodies('roster').map(body => body.scope.exam), ['MATH101', other]);
-  assert.equal(ui.text('examRosterDrawerTitle').split(' · ')[0], other);
+  assert.equal(ui.$('examRosterDrawerTitle').querySelector('bdi').textContent, other);
   assert.equal(ui.document.activeElement, ui.$('examRosterDrawerTitle'));
   const back = ui.$('examRosterDrawerBack');
   assert.equal(back.hidden, false);
@@ -272,7 +282,7 @@ test('a flag opens the other exam in the drawer; Back returns to the list alread
   assert.equal(back.querySelector('.et-back-glyph').getAttribute('aria-hidden'), 'true');
   back.click();
   await idle();
-  assert.equal(ui.text('examRosterDrawerTitle').split(' · ')[0], 'MATH101');
+  assert.equal(ui.$('examRosterDrawerTitle').querySelector('bdi').textContent, 'MATH101');
   assert.equal(back.hidden, true);
   assert.equal(ui.server.requests('roster').length, 2, 'Back re-shows the list it had');
   assert.equal(ui.rows().length, 43);
@@ -451,13 +461,13 @@ test('the drawer says the whole run\'s check from its own build, and this exam\'
   assert.ok(cs101.sections.every(section => section.membership === 'matches' && section.program_mix === 'matches'));
   assert.equal(cs101.check.status, 'changed');
   await openDrawer(ui, 'CS101');
-  assert.ok(source().endsWith(say('· ≠ Sections changed since saving: 2', '· ≠ الشعب المتغيرة بعد الحفظ: 2')), source());
+  assert.ok(source().endsWith(say('Sections changed since saving: 2', 'الشعب المتغيرة بعد الحفظ: 2')), source());
   assert.equal(ui.$('examRosterDrawerSource').querySelector('[data-check]').dataset.check, 'changed');
   assert.equal(ui.$('examRosterDrawerSource').querySelector('.et-check-own'), null, 'nothing of CS101 itself changed');
   assert.ok(source().includes(ui.window.ExamRoster.clock(cs101.checked_at)), 'the check and its time are one build');
   ui.$('examRosterDrawerClose').click();
   await openDrawer(ui, 'MATH101');
-  assert.ok(source().endsWith(say('· ≠ Sections changed since saving: 2 · Changed in this exam: 2', '· ≠ الشعب المتغيرة بعد الحفظ: 2 · المتغيرة في هذا الاختبار: 2')), source());
+  assert.ok(source().endsWith(say('Sections changed since saving: 2 · Changed in this exam: 2', 'الشعب المتغيرة بعد الحفظ: 2 · المتغيرة في هذا الاختبار: 2')), source());
 });
 
 test('a drag that selects a name and ends over the backdrop keeps the drawer open; a press and a click on the backdrop close it', async t => {
@@ -519,7 +529,7 @@ test('the same-day card and its pair detail work beside the card links: Find lan
   // The link opens that exam's drawer; closing it leaves the detail as it was.
   await openDrawer(ui, code);
   assert.equal(ui.drawer.open, true);
-  assert.equal(ui.text('examRosterDrawerTitle').split(' · ')[0], code);
+  assert.equal(ui.$('examRosterDrawerTitle').querySelector('bdi').textContent, code);
   assert.equal(ui.rows().length, H.rosterOf({ kind: 'course', exam: code }).rows.length);
   ui.drawer.dispatchEvent(new ui.window.Event('cancel', { cancelable: true }));
   assert.equal(ui.drawer.open, false);

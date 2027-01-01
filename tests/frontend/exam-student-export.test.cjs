@@ -24,6 +24,7 @@ const SOURCES = [
   ['shared-utils.js', read('shared-utils.js')],
   ['icons.js', read('icons.js')],
   ['exam-review.js', read('exam-review.js')],
+  ['exam-roster.js', read('exam-roster.js')],
 ];
 const PAGE = read('page-exam-timetable.js');
 const EXPORTER = read('exam-student-export.js');
@@ -35,6 +36,8 @@ const idle = async () => { await pause(2); for (let i = 0; i < 6; i++) await set
 
 const PERIODS = ['08:00-10:00', '10:30-12:30', '13:00-15:00'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'];
+// A period in a picker: the weekday in the page's language, and the time isolated left to right.
+const slotOption = (day, period) => `${{ Sun: say('Sun', 'الأحد'), Mon: say('Mon', 'الاثنين') }[day]} \u2066${period}\u2069`;
 const FINGERPRINT = 'a'.repeat(64);
 const group = (key, gender, section, count, status = 'mapped') => ({
   section_key: key, gender, section, mapping_status: status, student_count: count,
@@ -393,8 +396,8 @@ test('the dialog opens on its heading with the saved run in its pickers and save
   assert.equal(dialog.getAttribute('aria-labelledby'), 'examStudentExportTitle');
   assert.equal(ui.text('examStudentExportTitle'), say('Export student data to Excel', 'تصدير بيانات الطلاب إلى Excel'));
   assert.equal(ui.text('examStudentExportSource'), say(
-    'Timetable #17 “Final v3” · saved 2026-09-23 21:10 · 1448 term 1',
-    'الجدول رقم 17 «Final v3» · حُفظ 2026-09-23 21:10 · الفصل 1 من عام 1448'));
+    'Timetable #17 “Final v3” · saved 2026-09-23 21:10 · Term 1, 1448',
+    'الجدول رقم 17 «Final v3» · حُفظ 2026-09-23 21:10 · الفصل 1، 1448'));
 
   assert.equal(ui.$('examStudentExportCheck').dataset.state, 'checking');
   assert.equal(ui.text('examStudentExportCheckTitle'), say('Checking student lists…', 'جارٍ مطابقة قوائم الطلاب…'));
@@ -413,11 +416,12 @@ test('the dialog opens on its heading with the saved run in its pickers and save
   assert.deepEqual([ui.$('examStudentCourse').dir, ui.$('examStudentSectionExam').dir], ['ltr', 'ltr']);
   assert.deepEqual(labels(ui.$('examStudentSection')), ['M1', 'F1']);
   assert.deepEqual(values(ui.$('examStudentPeriod')), ['0', '2', '4', '5']);
-  assert.deepEqual(labels(ui.$('examStudentPeriod')), ['Sun 08:00-10:00', 'Sun 13:00-15:00', 'Mon 10:30-12:30', 'Mon 13:00-15:00']);
+  assert.deepEqual(labels(ui.$('examStudentPeriod')), [['Sun', '08:00-10:00'], ['Sun', '13:00-15:00'], ['Mon', '10:30-12:30'], ['Mon', '13:00-15:00']].map(item => slotOption(...item)));
   assert.deepEqual(values(ui.$('examStudentRoomPeriod')), values(ui.$('examStudentPeriod')));
   assert.deepEqual(values(ui.$('examStudentRoom')), ['F-A', 'M-A', 'M-B']);
   assert.deepEqual(labels(ui.$('examStudentRoom')), ['F-A', 'M-A', 'M-B'].map((room, i) => `${room} · ${i ? say('Male', 'طلاب') : say('Female', 'طالبات')}`));
   assert.deepEqual(values(ui.$('examStudentDay')), DAYS);
+  assert.deepEqual(labels(ui.$('examStudentDay')), say(DAYS, ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس']));
   assert.equal(ui.radio('examStudentScope', 'all').checked, true);
   assert.equal(ui.radio('examStudentLanguage', 'ar').checked, true, 'Arabic files on first use, as Department files');
   assert.equal(ui.radio('examStudentContents', 'full').checked, true);
@@ -470,7 +474,6 @@ test('saved figures are offered only for the options they were saved for', async
 test('a matching check fills every count, the groups, the file list and a plain Download', async t => {
   const ui = await opened(t);
   assert.equal(ui.$('examStudentExportCheck').dataset.state, 'matches');
-  assert.equal(ui.$('examStudentExportCheckMark').textContent, '✓');
   assert.equal(ui.text('examStudentExportCheckTitle'), say('Student lists match this timetable', 'قوائم الطلاب مطابقة لهذا الجدول'));
   assert.equal(ui.text('examStudentExportCheckDetail'), say('6 of 6 sections identical · Lists L-3F9A2C1D0B', 'الشعب المطابقة: 6 من 6 · رمز القوائم L-3F9A2C1D0B'));
   assert.equal(ui.$('examStudentExportCheckDetail').querySelector('bdi:last-child').dir, 'ltr');
@@ -484,7 +487,7 @@ test('a matching check fills every count, the groups, the file list and a plain 
   assert.equal(groupCount(ui, 'M'), rows(45));
   assert.equal(groupCount(ui, 'F'), rows(12));
   assert.equal(ui.text('examStudentExportSummary'), say('2 files in one .zip · 57 rows · downloads now', 'ملفان في ملف مضغوط واحد · الأسطر: 57 · يُنزَّل الآن'));
-  assert.deepEqual(Array.from(ui.$('examStudentExportFiles').querySelectorAll('.et-export-file-name'), node => [node.textContent, node.dir]), [
+  assert.deepEqual(Array.from(ui.$('examStudentExportFiles').querySelectorAll('.sx-file-name'), node => [node.textContent, node.dir]), [
     ['exam_students_all_r17_ar_M_….xlsx', 'ltr'], ['exam_students_all_r17_ar_F_….xlsx', 'ltr'],
   ]);
   assert.equal(ui.text('examStudentExportPrivacyText'), say(
@@ -522,7 +525,6 @@ test('a changed check lists what changed, who has no seat, and marks the downloa
   } })));
   const ui = await opened(t, { server });
   assert.equal(ui.$('examStudentExportCheck').dataset.state, 'changed');
-  assert.equal(ui.$('examStudentExportCheckMark').textContent, '≠');
   assert.equal(ui.text('examStudentExportCheckTitle'), say('Student lists changed since this timetable was saved', 'تغيّرت قوائم الطلاب بعد حفظ هذا الجدول'));
   assert.equal(ui.text('examStudentExportCheckDetail'), say('7 of 12 sections differ. Every affected row is marked in the file.', 'الشعب المختلفة: 7 من 12. كل سطر متأثر مُعلَّم في الملف.'));
   assert.deepEqual(Array.from(ui.$('examStudentExportChanges').children, li => li.textContent), say(
@@ -532,7 +534,7 @@ test('a changed check lists what changed, who has no seat, and marks the downloa
       'CS9 M8: غير موجودة الآن (−2)', 'CS10 الشعبة غير محددة: 2 → 3', 'شعب أخرى: 2', 'اختبارات لم تعد في القوائم: CS9 · GS104']));
   assert.ok(Array.from(ui.$('examStudentExportChanges').querySelectorAll('bdi')).every(bdi => bdi.dir === 'ltr'));
   assert.equal(ui.text('examStudentExportCheckNote'), say(
-    'Rooms were sized for the saved counts; 2 students will have No seat. To resize rooms: Check changes, then Save Changes.',
+    'Rooms were sized for the saved counts; 2 students will have No seat. To resize rooms: Check changes, then Save changes.',
     'حُسبت القاعات على الأعداد المحفوظة. الطلاب بلا مقعد: 2. لإعادة توزيع القاعات: افحص التغييرات ثم احفظها.'));
   assert.equal(ui.$('examStudentExportDownload').textContent, say('Download with changes marked', 'تنزيل مع إبراز التغييرات'));
   assert.equal(ui.$('examStudentExportDownload').getAttribute('aria-disabled'), 'false');
@@ -543,7 +545,7 @@ test('a changed check lists what changed, who has no seat, and marks the downloa
   ui.tick(ui.$('examStudentOneFile'), false);
   await idle();
   assert.equal(ui.text('examStudentExportCheckNote'), say(
-    'Rooms were sized for the saved counts; 1 student will have No seat. To resize rooms: Check changes, then Save Changes.',
+    'Rooms were sized for the saved counts; 1 student will have No seat. To resize rooms: Check changes, then Save changes.',
     'حُسبت القاعات على الأعداد المحفوظة. الطلاب بلا مقعد: 1. لإعادة توزيع القاعات: افحص التغييرات ثم احفظها.'));
 });
 
@@ -552,8 +554,8 @@ test('a programme change alone says to update the saved program counts, and anyt
   const mix = { exam: 'PHYS103 (2)', section: 'M5', mapping_status: 'mapped', gender: 'M', saved: 5, now: 5, membership: 'matches', program_mix: 'changed' };
   const moved = { exam: 'MATH101', section: 'M1', mapping_status: 'mapped', gender: 'M', saved: 30, now: 30, membership: 'changed', program_mix: 'matches' };
   const changed = check => json(matches({ check: { ...matches().check, status: 'changed', sections_matching: 5, program_mix_changed: 1, ...check } }));
-  const refresh = say('To update the saved program counts: Check changes, then Save Changes.', 'لتحديث أعداد البرامج المحفوظة: افحص التغييرات ثم احفظها.');
-  const resize = say('To resize rooms: Check changes, then Save Changes.', 'لإعادة توزيع القاعات: افحص التغييرات ثم احفظها.');
+  const refresh = say('To update the saved program counts: Check changes, then Save changes.', 'لتحديث أعداد البرامج المحفوظة: افحص التغييرات ثم احفظها.');
+  const resize = say('To resize rooms: Check changes, then Save changes.', 'لإعادة توزيع القاعات: افحص التغييرات ثم احفظها.');
   server.queue('preflight', changed({ changed: [mix] }));
   const ui = await opened(t, { server });
   assert.equal(ui.$('examStudentExportCheck').dataset.state, 'changed');
@@ -647,14 +649,13 @@ test('a refused run says why, shows no counts, and never downloads', async t => 
       say('This saved timetable does not say which term it is of, so its student lists cannot be read. Build a new timetable.',
         'لا يذكر هذا الجدول المحفوظ الفصل الذي أُعدّ له، فلا يمكن قراءة قوائم طلابه. ابنِ جدولاً جديداً.')],
     [json({ ok: false, code: 'lists_unavailable', error: 'x', term: ['1448', '1'] }),
-      say('No student timetables have been imported for 1448 term 1.', 'لم تُستورد الجداول الدراسية للطلاب في الفصل 1 من عام 1448.')],
+      say('No student timetables have been imported for Term 1, 1448.', 'لم تُستورد الجداول الدراسية للطلاب في الفصل 1، 1448.')],
     [json({ ok: false, code: 'not_found', error: 'Run not found' }, 404), say('This saved timetable was deleted.', 'حُذف هذا الجدول المحفوظ.')],
   ]) {
     const server = exportServer();
     server.queue('preflight', answer);
     const ui = await opened(t, { server });
     assert.equal(ui.$('examStudentExportCheck').dataset.state, 'refused');
-    assert.equal(ui.$('examStudentExportCheckMark').textContent, '✕');
     assert.equal(ui.text('examStudentExportCheckDetail'), message);
     assert.equal(ui.text('examStudentExportReason'), message);
     assert.equal(ui.$('examStudentExportDownload').getAttribute('aria-disabled'), 'true');
@@ -865,7 +866,7 @@ test('Download posts the chosen options and saves the file under the name and re
   assert.equal(download.textContent, say('Preparing…', 'جارٍ التجهيز…'));
   assert.equal(download.getAttribute('aria-busy'), 'true');
   assert.equal(download.getAttribute('aria-disabled'), 'true');
-  assert.ok(Array.from(ui.window.document.querySelectorAll('.et-export-step')).every(fieldset => fieldset.disabled));
+  assert.ok(Array.from(ui.window.document.querySelectorAll('.sx-step')).every(fieldset => fieldset.disabled));
   download.click();
   await idle();
   assert.equal(server.requests('export').length, 1, 'a second click while preparing sends nothing');
@@ -886,7 +887,7 @@ test('Download posts the chosen options and saves the file under the name and re
   assert.equal(ui.window.document.querySelector('a[download]'), null);
   assert.equal(download.textContent, say('Download', 'تنزيل'));
   assert.equal(download.getAttribute('aria-disabled'), 'false');
-  assert.ok(Array.from(ui.window.document.querySelectorAll('.et-export-step')).every(fieldset => !fieldset.disabled));
+  assert.ok(Array.from(ui.window.document.querySelectorAll('.sx-step')).every(fieldset => !fieldset.disabled));
 
   server.queue('export', file('exam_students_all_r17_ar_0A1B2C3D.zip', 'EXR-0A1B2C3D', 'application/zip'));
   download.click();
@@ -1046,9 +1047,8 @@ test('a refused date names its day and marks its input, offers no Try again, and
   await idle();
   const refused = say(
     "Check the date for Mon: it must fall on that day's weekday and follow the order of the days.",
-    'راجع تاريخ Mon: يجب أن يوافق يوم الأسبوع في تسميته، وأن يتبع ترتيب الأيام.');
+    'راجع تاريخ الاثنين: يجب أن يوافق يوم الأسبوع في تسميته، وأن يتبع ترتيب الأيام.');
   assert.equal(ui.text('examStudentExportErrorText'), refused);
-  assert.deepEqual(Array.from(ui.$('examStudentExportErrorText').querySelectorAll('bdi'), bdi => [bdi.textContent, bdi.dir]), [['Mon', 'ltr']]);
   assert.equal(ui.$('examStudentExportRetry').hidden, true, 'the same dates again cannot succeed');
   assert.equal(ui.$('examStudentDatesDetails').open, true);
   assert.equal(input('Mon').getAttribute('aria-invalid'), 'true');
@@ -1361,18 +1361,18 @@ test('every sentence comes from the template in the page language, codes stay le
   // The label is the user's text: isolated, in its own direction.
   const label = Array.from(ui.$('examStudentExportSource').querySelectorAll('bdi')).find(bdi => bdi.textContent === 'Final v3');
   assert.equal(label.hasAttribute('dir'), false);
-  const legends = Array.from(dialog.querySelectorAll('.et-export-step > legend'), legend => legend.textContent.trim());
-  assert.deepEqual(legends, AR ? ['1أي الاختبارات؟', '2أي الطلاب؟', '3الملف'] : ['1Which exams?', '2Which students?', '3File']);
+  const legends = Array.from(dialog.querySelectorAll('.sx-step > legend'), legend => legend.textContent.trim());
+  assert.deepEqual(legends, say(['Which exams?', 'Which students?', 'File'], ['أي الاختبارات؟', 'أي الطلاب؟', 'الملف']));
   const scripts = /[؀-ۿ]/;
   const visible = Array.from(dialog.querySelectorAll('legend, label, button, p, li'))
-    .filter(node => !node.closest('[hidden]') && node.textContent.trim() && !node.closest('.et-segmented'));
+    .filter(node => !node.closest('[hidden]') && node.textContent.trim() && !node.querySelector('span[lang]'));
   for (const node of visible) {
     const words = node.textContent.replace(/[A-Z]{2,}[\w()\- ]*|\d[\d,:.\- →+−]*|L-[0-9A-F]+|exam_students\S*|Excel|Final v3|Sun|Mon|Tue|Wed|Thu|M-[ABC]|F-A|[MF]\d/g, '').trim();
     if (!words.replace(/[·:.,()…“”«»#✓≠✕\s-]/g, '')) continue;
     assert.equal(scripts.test(words), AR, `"${node.textContent.trim()}" is in the page language`);
   }
   // The file-language choice names each language in itself.
-  assert.deepEqual(Array.from(dialog.querySelectorAll('.et-segmented span[lang]'), span => [span.lang, span.dir, span.textContent]),
+  assert.deepEqual(Array.from(dialog.querySelectorAll('.sx-seg span[lang]'), span => [span.lang, span.dir, span.textContent]),
     [['ar', 'rtl', 'العربية'], ['en', 'ltr', 'English']]);
 });
 
@@ -1387,10 +1387,10 @@ test('groups, rows and scopes are radio and checkbox groups whose legends and la
   }
   const rows = Array.from(dialog.querySelectorAll('input[name="examStudentRows"]'));
   assert.equal(rows[0].closest('fieldset').querySelector('legend').textContent, say('Rows', 'الأسطر'));
-  assert.deepEqual(rows.map(input => input.closest('label').textContent), say(
+  assert.deepEqual(rows.map(input => input.closest('label').textContent.trim()), say(
     ['Every student', 'Only students with a clash or same-day exam'],
     ['جميع الطلاب', 'الطلاب الذين لديهم تعارض أو اختبار آخر في اليوم نفسه فقط']));
   const groups = Array.from(dialog.querySelectorAll('input[name="examStudentGroup"]')).filter(input => !input.closest('[hidden]'));
-  assert.deepEqual(groups.map(input => input.closest('label').textContent), say(['Male45 rows', 'Female12 rows'], ['طلابالأسطر: 45', 'طالباتالأسطر: 12']));
+  assert.deepEqual(groups.map(input => input.closest('label').textContent.trim()), say(['Male 45 rows', 'Female 12 rows'], ['طلاب الأسطر: 45', 'طالبات الأسطر: 12']));
   assert.equal(ui.$('examStudentGroups').querySelector('legend').textContent, say('Groups', 'الفئات'));
 });

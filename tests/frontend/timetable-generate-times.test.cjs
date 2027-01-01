@@ -49,14 +49,18 @@ async function dialog(t, { times = [], own = null, language = 'en', before = () 
   });
 }
 const SAVES = /slot-templates\//;
+/* The Edit and the Delete of a saved list stand on its row. */
+const EDIT = id => `[data-gen-edit="saved-${id}"]`, DELETE = id => `[data-gen-delete="saved-${id}"]`;
+const deeds = h => [...h.d.querySelectorAll('#twGenTimesList button')].map(one => one.dataset.genEdit || one.dataset.genDelete);
 
 test('the default times are chosen first and send nothing; the saved ones follow by name', async t => {
   const h = await dialog(t, { times: [saved(2, 'Winter'), saved(1, 'autumn 10'), saved(3, 'Autumn 9')] });
   assert.deepEqual(h.names(), ['Default times', 'Autumn 9', 'autumn 10', 'Winter']);
   assert.equal(h.chosen(), 'default');
-  assert.deepEqual([h.shown('twGenTimesEdit'), h.shown('twGenTimesDelete')], [false, false]);
-  assert.match(h.$('.gen-set-meta').textContent, /^5 lectures · 5 labs$/);
-  assert.match(h.d.querySelectorAll('.gen-set-meta')[1].textContent, new RegExp(`^1 lecture · 5 labs · saved by ${FSI}Dr. One${PDI}$`));
+  assert.deepEqual(deeds(h), ['saved-3', 'saved-3', 'saved-1', 'saved-1', 'saved-2', 'saved-2'], 'the default times are nobody’s to change');
+  assert.equal(h.$('.gen-set-meta').textContent, '5 lectures, 5 labs');
+  assert.equal(h.d.querySelectorAll('.gen-set-meta')[1].textContent, `1 lecture, 5 labs, saved by ${FSI}Dr. One${PDI}`);
+  assert.deepEqual([EDIT(3), DELETE(3)].map(one => h.$(one).getAttribute('aria-label')), [`Edit the times: ${FSI}Autumn 9${PDI}`, `Delete the times: ${FSI}Autumn 9${PDI}`]);
   const body = await h.generate();
   assert.ok(body && !('slot_config' in body) && !('lab_slot_config' in body));
 });
@@ -64,22 +68,20 @@ test('the default times are chosen first and send nothing; the saved ones follow
 test('saved times go with the request whole: a list without labs has the default ones, the online windows keep their rule', async t => {
   const h = await dialog(t, { times: [saved(1, 'Ramadan')] });
   await h.choose('saved-1');
-  assert.deepEqual([h.shown('twGenTimesEdit'), h.shown('twGenTimesDelete')], [true, true]);
   assert.equal(h.text('twGenDayName'), 'Ramadan');
   assert.match(h.text('twGenDay'), /Lectures: .07:30–08:45.\. Labs: .*Online only: .17:40–19:20., .19:30–21:10.\./);
   const body = await h.generate();
   assert.deepEqual([body.slot_config, body.lab_slot_config], [EARLY, LABS]);
 });
 
-test('what will be generated is said beside the button, as it is chosen', async t => {
+test('what is chosen is what is asked for; without a program nothing is', async t => {
   const h = await dialog(t, { times: [saved(1, 'Ramadan')] });
-  assert.equal(h.text('twGenSummary'), 'Choose a programme · Male (M) · Default times');
-  const box = h.$('input[name="twGenProgramme"]');
-  box.value = 'AI';
-  await h.click(box);
-  await h.click('input[name="twGenSection"][value="F"]');
   await h.choose('saved-1');
-  assert.equal(h.text('twGenSummary'), `${LRI}AI${PDI} · Female (F) · Ramadan`);
+  await h.click('input[name="twGenSection"][value="F"]');
+  h.$('#twGenerateForm').dispatchEvent(new h.w.Event('submit', { cancelable: true }));
+  assert.deepEqual([h.text('twGenError'), h.$('#twGenerateDialog').open, h.posts(/generate-workspace/)], ['Choose at least one program.', true, []]);
+  const { section, slot_config: lectures } = await h.generate();
+  assert.deepEqual([section, lectures], ['F', EARLY]);
 });
 
 /* ── Whom a draft is for: the men or the women, never both ── */
@@ -127,20 +129,11 @@ test('late classes are avoided only where the tick is set: never by itself, and 
   assert.ok(!('avoid_late_classes' in await h.generate()));
 });
 
-test('the tick is said beside the button like the other choices, by its own name', async t => {
-  const h = await dialog(t);
-  await h.click('#twGenAvoidLate');
-  assert.equal(h.text('twGenSummary'), 'Choose a programme · Male (M) · Default times · Avoid late classes');
-  await h.click('#twGenAvoidLate');
-  assert.equal(h.text('twGenSummary'), 'Choose a programme · Male (M) · Default times');
-});
-
-test('the new engine cannot avoid late classes: the tick goes out and waits for the current generator', async t => {
+test('the new method cannot avoid late classes: the tick goes out and waits for the current one', async t => {
   const h = await dialog(t);
   await h.click('#twGenAvoidLate');
   await h.engine('scheduler');
   assert.deepEqual([late(h).checked, late(h).disabled], [false, true]);
-  assert.equal(h.text('twGenSummary'), 'Choose a programme · Male (M) · Default times');
   const body = await h.generate();
   assert.ok(body.engine === 'scheduler' && !('avoid_late_classes' in body));
   await h.click('#twGenerate');
@@ -163,7 +156,7 @@ test('what the tick means stands behind a sign, and is read with both', async t 
 
 test('the open timetable’s own times are offered and chosen, by their saved name when they have one', async t => {
   const h = await dialog(t, { times: [saved(1, 'Other', { slots: slots('08:00-09:15') })], own: { slot_config: EARLY } });
-  assert.deepEqual([h.names(), h.chosen()], [['Default times', 'Times of the open scenario', 'Other'], 'open']);
+  assert.deepEqual([h.names(), h.chosen()], [['Default times', 'Times of the open timetable', 'Other'], 'open']);
   const body = await h.generate();
   assert.deepEqual([body.slot_config, body.lab_slot_config], [EARLY, LABS]);
 
@@ -221,7 +214,7 @@ test('the new engine takes the default times only, says so, and gives the choice
   await h.engine('scheduler');
   assert.equal(h.chosen(), 'default');
   assert.deepEqual([...h.d.querySelectorAll('input[name="twGenTimes"]')].map(one => one.disabled), [false, true]);
-  assert.deepEqual([h.$('#twGenTimesNew').disabled, h.shown('twGenTimesEdit')], [true, false]);
+  assert.deepEqual([h.$('#twGenTimesNew').disabled, deeds(h)], [true, []]);
   assert.equal(h.text('twGenSlotsEngineNote'), h.$('#twGenSlotsEngineNote').dataset.message);
   assert.equal(h.text('twGenTimesStatus'), h.text('twGenSlotsEngineNote'), 'spoken too');
   await h.leave();
@@ -273,7 +266,7 @@ test('new times start as a copy; they are saved in the order of the day, their l
 test('labs with names of their own keep them, and a new one is called by its time', async t => {
   const h = await dialog(t, { times: [saved(1, 'Ramadan', { lab_slots: [{ ...lab(1, '09:00-10:40'), label: 'Robotics' }, ...WINDOWS] })] });
   await h.choose('saved-1');
-  await h.click('#twGenTimesEdit');
+  await h.click(EDIT(1));
   await h.click('[data-gen-add="lab_slot_config"]');
   await h.type(h.time('twGenLabs', 0, 'end'), '10:30');
   await h.click('#twGenTimesSave');
@@ -283,7 +276,7 @@ test('labs with names of their own keep them, and a new one is called by its tim
 test('an edit is saved over the list it was read from', async t => {
   const h = await dialog(t, { times: [saved(7, 'Ramadan', { revision: 4 })] });
   await h.choose('saved-7');
-  await h.click('#twGenTimesEdit');
+  await h.click(EDIT(7));
   assert.deepEqual([h.text('twGenTitle'), h.$('#twGenTimesName').value], ['Edit times', 'Ramadan']);
   await h.type(h.time('twGenLectures', 0, 'end'), '08:20');
   await h.click('#twGenTimesSave');
@@ -391,7 +384,7 @@ for (const [code, words] of [['TEMPLATE_CHANGED', /Someone else changed/], ['TEM
     h.on(/\/7\/update\/$/, refusal('x', 409, code));
     h.times = [saved(7, 'Theirs', { revision: 2 })];
     await h.choose('saved-7');
-    await h.click('#twGenTimesEdit');
+    await h.click(EDIT(7));
     await h.type(h.time('twGenLectures', 0, 'end'), '08:20');
     await h.click('#twGenTimesSave');
     assert.match(h.text('twGenError'), words);
@@ -423,16 +416,16 @@ test('times used without saving are sent, stay in the list, and are not saved', 
 test('a list is deleted only after the question', async t => {
   const h = await dialog(t, { times: [saved(7, 'Ramadan', { revision: 4 }), saved(8, 'Summer', { slots: slots('08:00-09:15') })] });
   await h.choose('saved-7');
-  await h.click('#twGenTimesDelete');
+  await h.click(DELETE(7));
   assert.match(h.text('twGenAsk'), new RegExp(`Delete the times ${FSI}Ramadan${PDI}\\?`));
   assert.equal(h.d.activeElement.textContent, 'Keep them');
   assert.equal(await h.escape(), false, 'Escape answers no, and the dialog stays');
-  assert.deepEqual([h.shown('twGenAsk'), h.d.activeElement.id, h.posts(SAVES)], [false, 'twGenTimesDelete', []]);
-  await h.click('#twGenTimesDelete');
+  assert.deepEqual([h.shown('twGenAsk'), h.d.activeElement.dataset.genDelete, h.posts(SAVES)], [false, 'saved-7', []]);
+  await h.click(DELETE(7));
   await h.choose('saved-8');
   assert.equal(h.shown('twGenAsk'), false, 'another list: the question is gone');
   await h.choose('saved-7');
-  await h.click('#twGenTimesDelete');
+  await h.click(DELETE(7));
   await h.click('#twGenAsk button');
   assert.deepEqual(h.posts(SAVES), [['7/delete/', { revision: 4 }]]);
   assert.deepEqual([h.names(), h.chosen()], [['Default times', 'Summer'], 'default']);
@@ -444,9 +437,9 @@ test('a choice made while a delete is on its way stays, and so does the new engi
     const h = await dialog(t, { times: [saved(7, 'Ramadan'), saved(8, 'Summer', { slots: slots('08:00-09:15') })], own: { slot_config: slots('08:00-09:15') } });
     await h.choose('saved-7');
     const held = h.hold(/\/7\/delete\/$/);
-    await h.click('#twGenTimesDelete');
+    await h.click(DELETE(7));
     await h.click('#twGenAsk button');
-    await h.click('#twGenTimesEdit');
+    await h.click(EDIT(7));
     assert.equal(h.shown('twGenChoose'), true, 'a list on its way out is not opened');
     if (scheduler) await h.engine('scheduler'); else await h.choose('default');
     h.times = h.times.slice(1);
@@ -489,7 +482,7 @@ test('a list someone changed meanwhile is not deleted: it is read again', async 
   await h.choose('saved-7');
   h.on(/\/7\/delete\/$/, refusal('x', 409, 'TEMPLATE_CHANGED'));
   h.times = [saved(7, 'Ramadan 2', { revision: 2 })];
-  await h.click('#twGenTimesDelete');
+  await h.click(DELETE(7));
   await h.click('#twGenAsk button');
   assert.match(h.text('twGenError'), /Someone else changed these times/);
   assert.deepEqual(h.names(), ['Default times', 'Ramadan 2']);
@@ -498,10 +491,10 @@ test('a list someone changed meanwhile is not deleted: it is read again', async 
 test('leaving the editor asks only when something would be lost', async t => {
   const h = await dialog(t, { times: [saved(7, 'Ramadan')] });
   await h.choose('saved-7');
-  await h.click('#twGenTimesEdit');
+  await h.click(EDIT(7));
   await h.click('#twGenTimesBack');
   assert.deepEqual([h.shown('twGenAsk'), h.shown('twGenChoose'), h.chosen()], [false, true, 'saved-7']);
-  await h.click('#twGenTimesEdit');
+  await h.click(EDIT(7));
   await h.type(h.time('twGenLectures', 0, 'end'), '08:20');
   assert.equal(await h.escape(), false);
   assert.match(h.text('twGenAsk'), /Your changes are not saved\./);
@@ -541,9 +534,22 @@ test('another person’s list can be used and copied, not changed; its name is o
   const h = await dialog(t, { times: [saved(1, name, { can_edit: false, created_by: '<b>Huda</b>' })] });
   await h.choose('saved-1');
   assert.deepEqual([h.names()[1], h.d.querySelectorAll('#twGenerateDialog img, #twGenerateDialog b').length], [name, 0]);
-  assert.deepEqual([h.shown('twGenTimesEdit'), h.shown('twGenTimesDelete')], [false, false]);
+  assert.deepEqual(deeds(h), []);
   await h.click('#twGenTimesNew');
   assert.deepEqual([h.$('#twGenTimesName').value, h.rows('twGenLectures')], ['', [['07:30', '08:45']]]);
+});
+
+test('a list is opened or deleted from its own row, whichever is chosen; the choice stays', async t => {
+  const h = await dialog(t, { times: [saved(7, 'Ramadan'), saved(8, 'Summer', { slots: slots('08:00-09:15') })] });
+  await h.choose('saved-7');
+  await h.click(EDIT(8));
+  assert.deepEqual([h.$('#twGenTimesName').value, h.rows('twGenLectures')], ['Summer', [['08:00', '09:15']]]);
+  await h.click('#twGenTimesBack');
+  assert.equal(h.chosen(), 'saved-7');
+  assert.match(h.text('twGenDay'), /07:30–08:45/, 'the day is the chosen one’s again');
+  await h.click(DELETE(8));
+  await h.click('#twGenAsk button');
+  assert.deepEqual([h.posts(SAVES).map(([address]) => address), h.names(), h.chosen()], [['8/delete/'], ['Default times', 'Ramadan'], 'saved-7']);
 });
 
 test('arrow keys move a time by five minutes, within the day', async t => {
@@ -561,7 +567,7 @@ test('arrow keys move a time by five minutes, within the day', async t => {
 });
 
 for (const [code, details, words] of [
-  ['SLOTS_NEED_CLASSIC', {}, 'The new scheduler engine builds on its own fixed grid: choose the default times or the current generator.'],
+  ['SLOTS_NEED_CLASSIC', {}, 'The new method builds on its own fixed grid: choose the default times or the current method.'],
   ['VALIDATION_SLOTS', { errors: [{ list: 'slot_config', index: 1, field: 'end', message: 'must be after the start' }] }, 'Some times are not valid: Lectures column 2: End: must be after the start'],
   ['SLOT_FLAGS_DROPPED', { dropped_flags: [{ list: 'lab_slot_config', label: 'Online 1', start: '15:50', end: '17:30', flags: ['online_only'] }, { list: 'slot_config', label: 'English', start: '09:00', end: '12:00', flags: ['policy_only'] }] },
     `These columns must stay as they are, the online windows: ${LRI}Online 1 (15:50–17:30)${PDI}; the policy display columns: ${LRI}English (09:00–12:00)${PDI}. Choose other times.`],

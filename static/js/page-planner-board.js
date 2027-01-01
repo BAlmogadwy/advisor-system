@@ -1,5 +1,5 @@
-/* The new staff planner screen, part one: load a student, the rules, the courses
-   table and the registered week. No build, no options, no apply yet.
+/* The staff's timetable builder: load a student, set the rules, choose the
+   courses, build options, compare their weeks and apply one.
 
    Every node is made with createElement and textContent: nothing here writes
    markup, so the HTML-sink allow-list does not grow. Every visible string has an
@@ -28,25 +28,19 @@
       : "The student's plan could not be loaded, so no extra courses are listed.",
     sectionsFailed: IS_AR ? 'تعذّر تحميل بيانات الشُعب.' : 'Section data could not be loaded.',
     unnamed: IS_AR ? 'طالب بلا اسم' : 'Unnamed student',
-    noStudentTitle: IS_AR ? 'لم يتم تحميل بيانات طالب' : 'No student loaded',
-    noStudentHint: IS_AR ? 'أدخل رقم الطالب أعلاه واضغط جلب.' : 'Enter a student ID above and press Fetch.',
-    gpa: IS_AR ? 'المعدل التراكمي' : 'GPA',
-    registeredCredits: IS_AR ? 'مسجّل هذا الفصل' : 'Registered this term',
-    advisory: (max) => (max ? (IS_AR ? `إرشادي · الأقصى ${max}` : `advisory · max ${max}`) : (IS_AR ? 'إرشادي' : 'advisory')),
-    programme: IS_AR ? 'البرنامج' : 'Programme',
+    pageName: IS_AR ? 'خطة الفصل القادم' : 'Plan next term',
+    gpa: IS_AR ? 'المعدل' : 'GPA',
     registered: IS_AR ? 'المسجّل' : 'Registered',
-    blocked: IS_AR ? 'غير مؤهل' : 'Blocked',
-    missing: IS_AR ? 'ناقص:' : 'Missing:',
+    needs: IS_AR ? 'يتطلب ' : 'needs ',
     inThisPlan: IS_AR ? '(ضمن هذه الخطة)' : '(in this plan)',
-    prereqNotMet: IS_AR ? 'المتطلبات غير مستوفاة' : 'Prerequisites not met',
+    any: IS_AR ? 'أي شعبة' : 'Any',
     anySection: IS_AR ? 'أي شعبة' : 'Any section',
+    newTag: IS_AR ? 'جديد' : 'New',
     noRegistered: IS_AR ? 'لا مقررات مسجلة في هذا الفصل.' : 'No registered courses this term.',
-    loadFirstCourses: IS_AR ? 'حمّل طالبًا لعرض مقرراته.' : 'Load a student to see their courses.',
     loadingPlan: IS_AR ? 'جارٍ تحميل خطة الطالب…' : "Loading the student's plan…",
     noSections: IS_AR ? 'لا شُعب هذا الفصل' : 'No sections this term',
     allFull: IS_AR ? 'كل الشُعب ممتلئة' : 'All sections full',
     unknown: '—',
-    loadFirstWeek: IS_AR ? 'حمّل طالبًا لعرض أسبوعه.' : 'Load a student to see the week.',
     noClassesAtAll: IS_AR ? 'لا محاضرات مسجلة في هذا الفصل.' : 'No registered classes this term.',
     noGap: IS_AR ? 'بلا فجوات' : 'no gap',
     noFreeDay: IS_AR ? 'لا يوم فارغ' : 'no free day',
@@ -61,7 +55,6 @@
     removed: (code) => (IS_AR ? ['أُزيل ', bdi(code), ' من الخطة.'] : ['Removed ', bdi(code), ' from the plan.']),
     noMatch: IS_AR ? 'لا مقرر مطابق' : 'No course matches',
     free2: IS_AR ? 'متاحة' : 'free',
-    over: IS_AR ? 'زيادة' : 'over',
     dayWord: (n) => (IS_AR
       ? pluralAr(n, forms('يوم واحد', 'يومان', '{n} أيام', '{n} يومًا'))
       : `${n} ${n === 1 ? 'day' : 'days'}`),
@@ -80,7 +73,7 @@
     // "2 registered courses have no timetable slots (CS340, CS341)."
     untimed: (codes) => {
       const n = codes.length;
-      const list = codes.flatMap((c, i) => (i ? [IS_AR ? '، ' : ', ', bdi(c)] : [bdi(c)]));
+      const list = codes.flatMap((c, i) => (i ? [T.comma, bdi(c)] : [bdi(c)]));
       const lead = IS_AR
         ? `${pluralAr(n, forms('مقرر مسجّل واحد', 'مقرران مسجّلان', '{n} مقررات مسجّلة', '{n} مقررًا مسجّلًا'))} بلا مواعيد في الجدول`
         : `${n} registered ${n === 1 ? 'course has' : 'courses have'} no timetable slots`;
@@ -94,31 +87,28 @@
       if (!list.length) return [IS_AR ? 'غير مرتبط ببرنامج' : 'Unassigned'];
       return [IS_AR ? (list.length === 1 ? 'لبرنامج ' : 'لبرامج ') : 'For ', bdi(list.join(' / '))];
     },
-    // The course picker (zone 02)
-    srcRecommended: (n) => (IS_AR ? `مقترحة لهذا الطالب (${n})` : `Recommended for this student (${n})`),
-    srcPlan: (n) => (IS_AR ? `خطة هذا الطالب (${n})` : `This student's plan (${n})`),
-    srcEligible: (n) => (IS_AR ? `كل ما يمكنه تسجيله (${n})` : `Everything they can register (${n})`),
-    srcAll: (n) => (n === null ? (IS_AR ? 'مقررات كل البرامج' : "All programmes' courses") : (IS_AR ? `مقررات كل البرامج (${n})` : `All programmes' courses (${n})`)),
-    mustTake: IS_AR ? 'إلزامي' : 'Must-take',
-    tabAvail: (n) => (IS_AR ? `المتاحة · ${n}` : `Available · ${n}`),
-    tabPlan: (n) => (IS_AR ? `خطتك · ${n}` : `Your plan · ${n}`),
+    // Where the available courses come from.
+    source: IS_AR
+      ? { recommended: 'المقترحة', plan: 'خطة الطالب', eligible: 'ما يمكنه تسجيله', all: 'كل البرامج' }
+      : { recommended: 'Recommended', plan: "Student's plan", eligible: 'Can register', all: 'All programs' },
+    available: IS_AR ? 'المتاحة' : 'Available',
+    plan: IS_AR ? 'الخطة' : 'Plan',
     addCourse: (code, secs) => {
       if (!secs.length) return IS_AR ? `إضافة ${code}` : `Add ${code}`;
       const list = IS_AR ? secs.join(' و') : (secs.length > 1 ? `${secs.slice(0, -1).join(', ')} and ${secs[secs.length - 1]}` : secs[0]);
       return IS_AR ? `إضافة ${code}، الشُعب ${list}` : `Add ${code}, section${secs.length > 1 ? 's' : ''} ${list}`;
     },
-    phoneSum: (n, load) => `${T.courseWord(n)} · ${load}`,
-    availHead: (n) => [IS_AR ? 'المتاحة' : 'Available', T.courseWord(n)],
-    planHead: (n) => [IS_AR ? 'خطتك' : 'Your plan', T.courseWord(n)],
-    tickedLine: (k, cr) => (IS_AR ? `${k} محدد · ${cr} ${T.creditUnit(cr)}` : `${k} ticked · ${cr} cr`),
+    tickedLine: (k, cr) => (IS_AR
+      ? `${pluralAr(k, forms('مقرر محدد', 'مقرران محددان', '{n} مقررات محددة', '{n} مقررًا محددًا'))} · ${T.credits(cr).replace(' ', '\u00a0')}`
+      : `${k} selected · ${T.credits(cr).replace(' ', '\u00a0')}`),
     plannedN: (n) => (IS_AR ? `${n} مخطَّطة` : `${n} planned`),
     registeredN: (n) => (IS_AR ? `${n} مسجّلة` : `${n} registered`),
-    overLimitN: (n) => (IS_AR ? `${n} ${T.creditUnit(n)} فوق الحد` : `${n} cr over the limit`),
+    overLimitN: (n) => (IS_AR ? `${T.credits(n)} فوق الحد` : `${T.credits(n)} over the limit`),
     tagRecommended: IS_AR ? 'مقترح' : 'Recommended',
     tagCompare: IS_AR ? 'للمقارنة فقط' : 'Compare only',
     // A course mapped this term to an elective of the plan, and an elective nothing is mapped to.
-    electiveOf: (slots) => [IS_AR ? 'اختياري ' : 'Elective ', ...slots.flatMap((slot, i) => (i ? [IS_AR ? '، ' : ', ', bdi(slot)] : [bdi(slot)]))],
-    canBe: (codes) => [...(codes.length > 1 ? [IS_AR ? 'أحد هذه: ' : 'One of: '] : []), ...codes.flatMap((code, i) => (i ? [IS_AR ? '، ' : ', ', bdi(code)] : [bdi(code)]))],
+    electiveOf: (slots) => [IS_AR ? 'اختياري ' : 'Elective ', ...slots.flatMap((slot, i) => (i ? [T.comma, bdi(slot)] : [bdi(slot)]))],
+    canBe: (codes) => [...(codes.length > 1 ? [IS_AR ? 'أحد هذه: ' : 'One of: '] : []), ...codes.flatMap((code, i) => (i ? [T.comma, bdi(code)] : [bdi(code)]))],
     electiveChip: IS_AR ? 'اختياري' : 'Elective',
     electiveUnnamed: IS_AR ? 'لم يحدد القسم المقرر بعد' : 'the department has not named the course yet',
     electiveUsed: IS_AR ? 'مقرراته مجتازة أو قيد الدراسة' : 'its courses are all passed or being taken',
@@ -128,31 +118,26 @@
       : [bdi(code), ' (registered) likely counts for it']),
     compareWhy: IS_AR
       ? 'لا شعبة من برنامج هذا الطالب: يمكن بناؤه فقط مع «الشُعب من: أي برنامج».'
-      : "No section of this student's programme: it can be built only with Sections from: Any programme.",
+      : "No section of this student's program: it can be built only with Sections from: Any program.",
     tagFewSeats: IS_AR ? 'مقاعد قليلة' : 'Few seats',
-    creditsUnknown: IS_AR ? '؟ ساعة' : '? cr',
-    skippedUnknown: (codes, added) => [...(added ? [IS_AR ? `أُضيفت ${T.courseWord(added)}. ` : `Added ${added}. `] : []), IS_AR ? 'لم تُضف لأن ساعاتها غير معروفة: ' : 'Not added, their credits are not known: ', ...codes.flatMap((c, i) => (i ? [IS_AR ? '، ' : ', ', bdi(c)] : [bdi(c)]))],
-    creditsUnknownWhy: IS_AR ? 'عدد ساعات المقرر غير معروف، لذا لا يمكن إضافته.' : 'The credits of this course are not known, so it cannot be added.',
+    creditsUnknown: IS_AR ? 'عدد الساعات غير معروف' : 'hours not known',
+    skippedUnknown: (codes, added) => [...(added ? [IS_AR ? `أُضيفت ${T.courseWord(added)}. ` : `Added ${added}. `] : []), IS_AR ? 'لم تُضف لأن ساعاتها غير معروفة: ' : 'Not added, their hours are not known: ', ...codes.flatMap((c, i) => (i ? [T.comma, bdi(c)] : [bdi(c)]))],
+    creditsUnknownWhy: IS_AR ? 'عدد ساعات المقرر غير معروف، لذا لا يمكن إضافته.' : 'The hours of this course are not known, so it cannot be added.',
     leftTag: (n) => (IS_AR ? `${n} متبقٍ` : `${n} left`),
-    secHead: IS_AR ? 'الشعبة' : 'Sec',
-    meetsHead: IS_AR ? 'اللقاء' : 'Meets',
-    seatsHead: IS_AR ? 'المقاعد' : 'Seats',
-    addOnly: (n) => (IS_AR ? `أضف ${T.sectionWord(n)} فقط` : `Add only these ${T.sectionWord(n)}`),
+    addOnly: (n) => (IS_AR ? `أضف ${T.sectionWord(n)} فقط` : `Add only ${n === 1 ? 'this section' : `these ${T.sectionWord(n)}`}`),
     showAll: (n) => (IS_AR ? `عرض الكل ${n}` : `Show all ${n}`),
-    blockedFold: (n) => (IS_AR ? `${n} لا يمكن تسجيلها بعد · متطلبات سابقة ناقصة` : `${n} can't be registered yet · prerequisites missing`),
+    blockedFold: (n) => (IS_AR ? `متطلبات سابقة ناقصة ${n}` : `Prerequisites missing ${n}`),
     // A course with no section this term (the section list is in): a build cannot place it.
-    noSectionFold: (n) => (IS_AR ? `${n} لا يمكن إضافتها · لا شُعب هذا الفصل` : `${n} can't be added · no section this term`),
-    noSectionChip: IS_AR ? 'لا شُعب' : 'No section',
-    noSectionRest: IS_AR ? 'هذا الفصل' : 'this term',
-    sectionsOf: (code) => (IS_AR ? `شُعب ${code}` : `Sections of ${code}`),
+    noSectionFold: (n) => (IS_AR ? `لا شُعب هذا الفصل ${n}` : `No section this term ${n}`),
+    sections: IS_AR ? 'الشُعب' : 'Sections',
     tickCourse: (code) => (IS_AR ? `تحديد ${code}` : `Tick ${code}`),
     tickSection: (code, label) => (IS_AR ? `تحديد الشعبة ${label} من ${code}` : `Tick section ${label} of ${code}`),
     tickPlanned: (code) => (IS_AR ? `اختيار ${code} في الخطة` : `Select ${code} in the plan`),
     nothingHere: IS_AR ? 'لا مقررات لإضافتها من هذه القائمة.' : 'Nothing to add from this list.',
     // The "Recommended" source when it has nothing to show: there was nothing to recommend, or the
-    // adviser has already moved every recommended course into Your plan (Fetch adds none itself).
+    // adviser has already moved every recommended course into the plan (a load adds none itself).
     noRecs: IS_AR ? 'لا مقررات مقترحة لهذا الطالب.' : 'Nothing is recommended for this student.',
-    recsAllPlanned: IS_AR ? 'كل المقررات المقترحة موجودة في خطتك.' : 'Every recommended course is already in Your plan.',
+    recsAllPlanned: IS_AR ? 'كل المقررات المقترحة موجودة في الخطة.' : 'Every recommended course is already in the plan.',
     allLoading: IS_AR ? 'جارٍ تحميل كل مقررات هذا الفصل…' : 'Loading every course offered this term…',
     allFailed: IS_AR ? 'تعذّر تحميل قائمة كل المقررات.' : 'The list of all courses could not be loaded.',
     sectionsBtn: (labels) => (IS_AR
@@ -162,12 +147,6 @@
     required: IS_AR ? 'إلزامي' : 'Required',
     requiredOn: (code) => (IS_AR ? `${code} إلزامي، اضغط للإلغاء` : `${code} is required, press to undo`),
     makeRequired: (code) => (IS_AR ? `اجعل ${code} إلزاميًا` : `Make ${code} required`),
-    hintA: IS_AR ? 'حدّد مقررات من القائمة المجاورة واضغط ' : 'Tick courses on the left and press ',
-    hintB: IS_AR ? ' أو انقر مرتين على أحدها' : ', or double-click one',
-    xAdd: IS_AR ? 'إضافة المقررات المحدّدة إلى الخطة' : 'Add the ticked courses',
-    xAddAll: IS_AR ? 'إضافة كل المقررات المعروضة' : 'Add every course shown',
-    xRem: IS_AR ? 'إزالة المقررات المحدّدة من الخطة' : 'Remove the ticked courses from the plan',
-    xRemAll: IS_AR ? 'إزالة كل مقررات الخطة' : 'Remove every planned course',
     addedMany: (n) => (IS_AR ? `أُضيفت ${T.courseWord(n)} إلى الخطة.` : `Added ${n} courses to the plan.`),
     removedMany: (n) => (IS_AR ? `أُزيلت ${T.courseWord(n)} من الخطة.` : `Removed ${n} courses from the plan.`),
     // The registered courses use the whole limit and nothing is planned yet: not "over", just no room.
@@ -177,26 +156,19 @@
       : `${n} ${n === 1 ? 'rule' : 'rules'} changed`),
     credits: (n) => (IS_AR
       ? pluralAr(n, forms('ساعة واحدة', 'ساعتان', '{n} ساعات', '{n} ساعة'))
-      : `${n} cr`),
-    creditUnit: (n) => (IS_AR ? pluralAr(n, forms('ساعة', 'ساعتان', 'ساعات', 'ساعة')) : 'cr'),
+      : `${n} ${n === 1 ? 'hour' : 'hours'}`),
+    creditUnit: (n) => (IS_AR ? pluralAr(n, forms('ساعة', 'ساعتان', 'ساعات', 'ساعة')) : (n === 1 ? 'hour' : 'hours')),
     minutes: (n) => (IS_AR ? `${n} د` : `${n} min`),
     hoursMinutes: (h, m) => (IS_AR ? `${h} س${m ? ` ${m} د` : ''}` : `${h} h${m ? ` ${m} min` : ''}`),
     ends: IS_AR ? 'تنتهي' : 'ends',
     gap: IS_AR ? 'فجوة' : 'gap',
     freeOne: (day) => (IS_AR ? `${day} فارغ` : `${day} free`),
     maxError: (max) => (IS_AR ? `أدخل عددًا صحيحًا من 1 إلى ${max}.` : `Enter a whole number from 1 to ${max}.`),
-    // The student band and the current-timetable disclosure.
     termButton: (year, term) => (IS_AR ? [`الفصل ${term}، `, bdi(year)] : [`Term ${term}, `, bdi(year)]),
     bandProgress: IS_AR ? 'التقدم' : 'Progress',
-    bandRegistered: IS_AR ? 'المسجّل الآن' : 'Registered now',
-    bandGraduates: IS_AR ? 'يتخرّج كما هو الحال' : 'Graduates as it stands',
-    optionsCurrent: IS_AR ? 'الخيارات أدناه تطابق هذه المقررات والقواعد' : 'The options below match these courses and rules',
-    optionsStale: IS_AR ? 'الخيارات قديمة، أعد البناء' : 'Options are out of date — rebuild',
-    // Build is off for want of a course in Your plan: what to do.
-    buildWhy: IS_AR ? 'انقل مقررًا واحدًا على الأقل إلى خطتك لبناء الخيارات.' : 'Move at least one course into Your plan to build options.',
-    kicker: IS_AR ? 'المخطِّط' : 'Planner',
-    afterFirstBuild: IS_AR ? 'بعد أول بناء' : 'After the first build',
-    curTTNone: IS_AR ? 'بلا محاضرات' : 'No timed classes',
+    optionsCurrent: IS_AR ? 'الخيارات تطابق هذه المقررات والقواعد' : 'The options match these courses and rules',
+    // Build is off for want of a course to place: what to do.
+    buildWhy: IS_AR ? 'أضف مقررًا إلى الخطة لبناء الخيارات.' : 'Add a course to the plan to build options.',
 
     // Build, options and apply.
     buildFirst: IS_AR ? 'ابنِ الخيارات' : 'Build options',
@@ -213,30 +185,30 @@
       : 'No valid result satisfies every must-take course and the sections chosen under the current constraints.',
     failMust: IS_AR ? 'تعذر إدراج المقرر الإلزامي ضمن القيود الحالية.' : 'The must-take course could not be placed under the current constraints.',
     failPinned: IS_AR ? 'تعذر استخدام الشُعب المحدَّدة.' : 'The chosen sections could not be used.',
-    failCredits: IS_AR ? 'يتعارض حد الساعات مع القيود المطلوبة.' : 'The credit limit conflicts with the required constraints.',
+    failCredits: IS_AR ? 'يتعارض حد الساعات مع القيود المطلوبة.' : 'The limit of hours conflicts with the required constraints.',
     // In keep mode the limit covers the registered courses too. A course that only lacks room is
     // said so with the numbers, or it reads as a clash (the old page's sentences, #287).
     noRoomUnderLimit: IS_AR
       ? 'لا يمكن إضافة مقررات: المقررات المسجلة تستنفد حد الساعات كاملًا.'
-      : 'Nothing can be added: the registered courses use the whole credit limit.',
+      : 'Nothing can be added: the registered courses use the whole limit of hours.',
     overLimit: (credits, limit) => (IS_AR
-      ? `${credits} ساعات، أعلى من حد ${limit} ساعة لهذا البناء`
-      : `${credits} credits, above the ${limit}-credit limit of this build`),
+      ? `${T.credits(credits)}، أعلى من حد ${limit} ساعة لهذا البناء`
+      : `${T.credits(credits)}, above the limit of ${T.credits(limit)}`),
     noRoom: (limit, kept) => (IS_AR
       ? `لا متّسع ضمن حد ${limit} ساعة: الساعات المسجلة ${kept}`
-      : `No room left under the ${limit}-credit limit: ${kept} credits are registered`),
+      : `No room left under the limit of ${T.credits(limit)}: ${T.credits(kept)} registered`),
     aboveRoom: (credits, room, limit, kept) => (IS_AR
-      ? `${credits} ساعات، والمتبقي من حد ${limit} ساعة ${room} فقط (المسجّل ${kept})`
-      : `${credits} credits, above the ${room} left of the ${limit}-credit limit (${kept} registered)`),
+      ? `${T.credits(credits)}، والمتبقي من حد ${limit} ساعة ${room} فقط (المسجّل ${kept})`
+      : `${T.credits(credits)}, and only ${room} of the ${T.credits(limit)} are left (${kept} registered)`),
     besideOthers: (limit, kept) => (IS_AR
       ? `تعذّر إدراجه ضمن حد ${limit} ساعة (المسجّل منها ${kept})، أو أن شُعبه متعارضة`
-      : `Could not fit within the ${limit}-credit limit (${kept} of it registered), or its sections clash`),
+      : `Could not fit within the limit of ${T.credits(limit)} (${kept} registered), or its sections clash`),
     withinLimit: (limit) => (IS_AR
       ? `تعذّر إدراجه ضمن حد ${limit} ساعة، أو أن شُعبه متعارضة`
-      : `Could not fit within the ${limit}-credit limit, or its sections clash`),
-    notScheduledList: (codes) => [IS_AR ? 'غير مجدولة: ' : 'Not scheduled: ', ...codes.flatMap((c, i) => (i ? [', ', bdi(c)] : [bdi(c)]))],
+      : `Could not fit within the limit of ${T.credits(limit)}, or its sections clash`),
+    notScheduledList: (codes) => [IS_AR ? 'غير مجدولة: ' : 'Not scheduled: ', ...codes.flatMap((c, i) => (i ? [T.comma, bdi(c)] : [bdi(c)]))],
     reason: {
-      DID_NOT_FIT: IS_AR ? 'تعذّر إدراجه ضمن حد الساعات، أو أن شُعبه متعارضة' : 'Could not fit within the credit limit, or its sections clash',
+      DID_NOT_FIT: IS_AR ? 'تعذّر إدراجه ضمن حد الساعات، أو أن شُعبه متعارضة' : 'Could not fit within the limit of hours, or its sections clash',
       ALL_SECTIONS_CLASH: IS_AR ? 'كل الشُعب تتعارض مع الخطة المختارة' : 'Every section clashes with the chosen plan',
       NOT_ON_FILE: IS_AR ? 'لا توجد شعبة مطروحة لهذا الطالب هذا الفصل' : 'No section is offered to this student this term',
       MEETING_DATA_INCOMPLETE: IS_AR ? 'بيانات لقاءات الشعبة غير مكتملة' : 'Section meeting data is incomplete',
@@ -245,7 +217,8 @@
     },
     noReason: IS_AR ? 'سبب غير محدد' : 'no reason given',
     lastBuild: IS_AR ? 'آخر بناء' : 'Last build',
-    moreOptions: (n) => (IS_AR ? `خيارات أخرى (${n})` : `More options (${n})`),
+    // A small phone draws its number alone ("+3"); the word is still read out.
+    moreOptions: (n) => el('span', '', el('span', 'plb-more-w', IS_AR ? 'المزيد ' : 'More '), el('span', 'plb-more-n', String(n))),
     moreLabel: IS_AR ? 'خيارات أخرى' : 'More options',
     optionName: (name) => (IS_AR ? ['الخيار ', bdi(name)] : ['Option ', bdi(name)]),
     clashNote: (n) => (IS_AR
@@ -254,30 +227,21 @@
     notScheduled: (n) => (IS_AR
       ? pluralAr(n, forms('مقرر واحد غير مجدول', 'مقرران غير مجدولين', '{n} مقررات غير مجدولة', '{n} مقررًا غير مجدول'))
       : `${n} not scheduled`),
+    // The sections of an option that the others do not have.
+    sectionsApart: (n) => (IS_AR ? T.otherSections(n) : `${n} other ${n === 1 ? 'section' : 'sections'}`),
     notScheduledHere: IS_AR ? 'غير مجدول في هذا الخيار' : 'not scheduled in this option',
-    review: IS_AR ? 'مراجعة وتطبيق' : 'Review and apply',
-    reviewOpt: (name) => (IS_AR ? ['مراجعة وتطبيق ', bdi(name)] : ['Review and apply ', bdi(name)]),
     gradWith: (name) => (IS_AR ? ['يتخرّج مع ', bdi(name)] : ['Graduates with ', bdi(name)]),
-    glanceOpt: (name) => (IS_AR ? ['الخيار ', bdi(name), ' في لمحة'] : ['Option ', bdi(name), ' at a glance']),
-    glanceReg: IS_AR ? 'الأسبوع المسجّل في لمحة' : 'Registered week at a glance',
-    fLoad: IS_AR ? 'الحمل' : 'Load',
-    fCampus: IS_AR ? 'في الحرم' : 'On campus',
-    fFree: IS_AR ? 'اليوم الفارغ' : 'Free day',
-    fLast: IS_AR ? 'آخر محاضرة تنتهي' : 'Last class ends',
-    fNone: IS_AR ? 'لا يوجد' : 'none',
-    loadOf: (n, cap) => (IS_AR ? `${n} من ${cap} ساعة` : `${n} of ${cap} cr`),
-    loadOnly: (n) => (IS_AR ? `${n} ساعة` : `${n} cr`),
-    fOnly: IS_AR ? 'فقط' : 'only',
-    placedAll: IS_AR ? 'وُضعت جميع المقررات المخطَّطة' : 'All planned courses placed',
-    notPlaced: (n) => (IS_AR
-      ? pluralAr(n, forms('مقرر واحد لم يوضع', 'مقرران لم يوضعا', '{n} مقررات لم توضع', '{n} مقررًا لم يوضع'))
-      : `${n} not placed`),
-    offDay: (day) => (IS_AR ? `${day} إجازة` : `${day} off`),
-    offDays: (n) => (IS_AR ? `${n} أيام إجازة` : `${n} days off`),
-    keptTag: IS_AR ? 'مسجّل' : 'registered',
+    fLoad: IS_AR ? 'الساعات' : 'Hours',
+    fCampus: IS_AR ? 'أيام الحضور' : 'Days on campus',
+    fFree: IS_AR ? 'يوم بلا محاضرات' : 'Free day',
+    fLast: IS_AR ? 'نهاية آخر محاضرة' : 'Last class ends',
+    fGap: IS_AR ? 'أطول فجوة' : 'Longest gap',
+    fNone: IS_AR ? 'لا يوجد' : 'None',
+    nOf: (n, all) => (IS_AR ? `${n} من ${all}` : `${n} of ${all}`),
+    loadOf: (n, cap) => (IS_AR ? `${n} من ${T.credits(cap)}` : `${n} of ${T.credits(cap)}`),
     comparisonOnly: IS_AR
       ? 'للمقارنة فقط: تتضمن الخيارات شُعب برامج أخرى'
-      : "Comparison only: other programmes' sections are included",
+      : "Comparison only: other programs' sections are included",
     nothingToSave: IS_AR ? 'لا شُعب في هذا الخيار للحفظ' : 'This option has no sections to save',
     keptRegistered: (n) => (IS_AR
       ? `المقررات المسجّلة تبقى كما هي (${n}). لا يغيّرها هذا الحفظ.`
@@ -289,11 +253,10 @@
       ? 'يستبدل هذا جدول الطالب المخطَّط المحفوظ لهذا الفصل. تُزال أي شُعب مخططة محفوظة سابقًا غير موجودة في هذا الخيار.'
       : "This replaces the student's saved planned sections for this term. Any previously saved planned section that is not in this option is removed.",
     apply: IS_AR ? 'تطبيق' : 'Apply',
-    cancel: IS_AR ? 'إلغاء' : 'Cancel',
     saving: IS_AR ? 'جارٍ الحفظ…' : 'Saving…',
     saved: IS_AR ? 'تم الحفظ' : 'Saved',
     saveFailed: IS_AR ? 'فشل حفظ الشُعب. لم يُحفظ شيء.' : 'The sections could not be saved. Nothing was saved.',
-    savedNoReload: IS_AR ? 'تم الحفظ، لكن تعذّرت إعادة تحميل الطالب. اضغط جلب.' : 'Saved, but the student could not be reloaded. Press Fetch.',
+    savedNoReload: IS_AR ? 'تم الحفظ، لكن تعذّرت إعادة تحميل الطالب. أدخل رقمه مرة أخرى.' : 'Saved, but the student could not be reloaded. Enter the ID again.',
     removedPlanned: (n) => (IS_AR
       ? pluralAr(n, forms('أُزيل مقرر مخطط محفوظ سابقًا', 'أُزيل مقرران مخططان محفوظان سابقًا', 'أُزيلت {n} مقررات مخططة محفوظة سابقًا', 'أُزيل {n} مقررًا مخططًا محفوظًا سابقًا'))
       : `${n} previously saved planned ${n === 1 ? 'course was' : 'courses were'} removed`),
@@ -320,8 +283,9 @@
     seatsTaken: (taken, max) => (IS_AR ? `${taken} من ${max} مشغولة` : `${taken} of ${max} taken`),
     seatsFull: IS_AR ? 'ممتلئة' : 'Full',
     seatsUnknown: IS_AR ? 'السعة غير معروفة' : 'seats unknown',
+    noSeatNumbers: IS_AR ? 'لا تتوفر أرقام المقاعد بعد' : 'No seat numbers yet',
     clashFlag: IS_AR ? 'يتعارض مع مقرر مسجّل' : 'Clashes with a registered class',
-    inOptions: (names) => [IS_AR ? 'في ' : 'in ', ...names.flatMap((n, i) => (i ? [IS_AR ? '، ' : ', ', bdi(n)] : [bdi(n)]))],
+    inOptions: (names) => [IS_AR ? 'في ' : 'in ', ...names.flatMap((n, i) => (i ? [T.comma, bdi(n)] : [bdi(n)]))],
     cannotFull: IS_AR ? 'غير متاحة: الشُعب الممتلئة غير مسموحة في القواعد.' : 'Not available: full sections are off in the rules.',
     cannotClash: IS_AR ? 'غير متاحة: تتعارض مع مقرر مسجّل، والمسجّل مُبقى عليه.' : 'Not available: it clashes with a registered class, and registered courses are kept.',
     tickBroken: IS_AR ? 'محدَّدة، لكن لم يعد استخدامها ممكنًا. ' : 'Ticked, but it can no longer be used. ',
@@ -334,14 +298,11 @@
       : 'Tick the sections the build may use. Until one is ticked, any section may be used.',
     onlyPicks: IS_AR ? 'يختار البناء إحدى الشُعب المحدَّدة.' : 'The build picks one of the ticked sections.',
     sixMax: IS_AR ? 'ست شُعب على الأكثر.' : 'Six sections at most.',
-    // On an option's tab, the other ticked sections: " · or §4", " · or 2 others".
-    orOthers: (labels) => {
-      if (labels.length === 1) return [' · ', IS_AR ? 'أو ' : 'or ', bdi(`§${labels[0]}`)];
-      return [' · ', IS_AR ? 'أو ' : 'or ', T.otherSections(labels.length)];
-    },
+    // On an option's row, the other ticked sections: "or M4", "or 2 others".
+    orOthers: (labels) => [IS_AR ? 'أو ' : 'or ', labels.length === 1 ? bdi(labels[0]) : T.otherSections(labels.length)],
     // The status line after a change to the allowed sections.
     onlyStatus: (code, labels) => {
-      const tag = (l) => bdi(`§${l}`);
+      const tag = (l) => bdi(l);
       if (!labels.length) return [bdi(code), IS_AR ? ': يجوز استخدام أي شعبة.' : ': any section may be used.'];
       if (labels.length === 1) {
         return IS_AR ? [bdi(code), ': يجوز استخدام ', tag(labels[0]), ' فقط.'] : [bdi(code), ': only ', tag(labels[0]), ' may be used.'];
@@ -365,7 +326,7 @@
       : (n ? `${n} ${n === 1 ? 'option' : 'options'}` : 'no option')),
     whyUnscheduled: IS_AR ? 'مقررات غير مجدولة' : 'Courses left unscheduled',
     whyAllPlaced: IS_AR ? 'جُدول كل مقرر في الخطة في كل خيار.' : 'Every course in the plan was scheduled in each option.',
-    // Projected graduation (the wording is the current page's, page-planner.js PROJECTION_TEXT).
+    // Projected graduation.
     gradNone: IS_AR ? 'ابنِ الخيارات لعرض التوقع.' : 'Build options to see the projection.',
     gradLoading: IS_AR ? 'جارٍ حساب الإكمال المتوقع…' : 'Calculating projected completion…',
     gradExpired: IS_AR ? 'أعد بناء الخيارات لتحديث التوقع.' : 'Build the options again to refresh the projection.',
@@ -374,15 +335,10 @@
     gradRetry: IS_AR ? 'حاول مرة أخرى' : 'Try again',
     gradUnresolved: IS_AR ? 'تعذّر تحديد فصل الإكمال' : 'Completion term unresolved',
     gradNoReg: IS_AR ? 'لا يوجد تسجيل رسمي لهذا الفصل' : 'No registrar registration for this term',
-    // Shorter than the current page's sentence: here it sits beside the registered line's own term.
-    // A screen reader hears the line on its own, so there the sentence says which term is meant.
-    gradSame: IS_AR ? 'نفس الفصل' : 'Same term',
-    gradSameSaid: IS_AR ? 'نفس فصل التسجيل الحالي' : 'the same term as registered',
+    gradSame: IS_AR ? 'الفصل نفسه كما هو الآن' : 'Same term as now',
     gradAsRegistered: IS_AR ? 'كما هو مسجّل' : 'As registered',
-    gradPerTerm: IS_AR ? 'الساعات في كل فصل' : 'Credits per term',
     gradReasons: IS_AR ? 'أسباب على مستوى المقررات' : 'Course-level reasons',
     gradWaiting: IS_AR ? 'لا يمكن دراسة أي مقرر في هذا الفصل' : 'No course can be taken in this term',
-    gradNoCourses: IS_AR ? 'بلا مقررات' : 'no courses',
     gradRetainedExpected: IS_AR
       ? 'يتضمن الخيار المقررات المحتفَظ بها من الخطة المتوقعة.'
       : 'This option includes retained courses from the expected plan.',
@@ -391,9 +347,9 @@
       : 'This option includes retained courses from the working timetable.',
     // "Term 2, 1449": the year is a left-to-right island of its own.
     gradTerm: (year, term) => (IS_AR ? [`الفصل ${term}، `, bdi(year)] : [`Term ${term}, `, bdi(year)]),
-    gradTermWord: (n) => (IS_AR
-      ? (n === 1 ? 'فصل' : n === 2 ? 'فصلان' : n <= 10 ? 'فصول' : 'فصلًا')
-      : (n === 1 ? 'term' : 'terms')),
+    gradTermHead: IS_AR ? 'الفصل' : 'Term',
+    gradTerms: IS_AR ? 'عدد الفصول' : 'Terms',
+    gradEnds: IS_AR ? 'يكتمل في' : 'Completes',
     gradTermCount: (n) => (IS_AR
       ? (n === 1 ? 'فصل واحد' : n === 2 ? 'فصلان' : `${n} ${n <= 10 ? 'فصول' : 'فصلًا'}`)
       : `${n} ${n === 1 ? 'term' : 'terms'}`),
@@ -407,9 +363,8 @@
     },
     gradAssumes: (planning, cap) => (IS_AR
       ? ['يشمل هذا الفصل (', bdi(planning), ') · يفترض اجتياز المقررات · حتى ', `${cap} ${cap === 1 ? 'ساعة' : cap === 2 ? 'ساعتان' : cap <= 10 ? 'ساعات' : 'ساعة'}`, ' في كل فصل لاحق']
-      : ['Includes this term (', bdi(planning), ') · assumes courses are passed · up to ', `${cap} cr`, ' per future term']),
-    gradCompletes: IS_AR ? '، يكتمل في ' : ', completes ',
-    gradSep: IS_AR ? '، ' : ', ',
+      : ['Includes this term (', bdi(planning), ') · assumes courses are passed · up to ', T.credits(cap), ' per future term']),
+    comma: IS_AR ? '، ' : ', ',
     // Option names, from the option's own week: "Mornings only", "Two afternoons", "Five lighter days".
     optMornings: IS_AR ? 'صباحي فقط' : 'Mornings only',
     optAfternoons: (n) => (IS_AR
@@ -469,7 +424,6 @@
       ? (done === total ? `${done} من ${total} مقررات مجدولة` : `${done} من ${total} مجدولة`)
       : (done === total ? `${done} of ${total} courses scheduled` : `${done} of ${total} scheduled`)),
     statusNone: IS_AR ? 'لا مقررات جديدة في هذا البناء' : 'No new courses in this build',
-    statusLeftOut: IS_AR ? 'غير مجدولة: ' : 'not scheduled: ',
     statusClean: IS_AR ? 'بلا تعارضات' : 'no conflicts',
     statusClash: (n) => (IS_AR
       ? pluralAr(n, forms('يتعارض لقاء واحد مع لقاء مسجّل', 'يتعارض لقاءان مع لقاءات مسجّلة', 'تتعارض {n} لقاءات مع لقاءات مسجّلة', 'يتعارض {n} لقاءً مع لقاءات مسجّلة'))
@@ -480,19 +434,17 @@
     // one held only as a forecast (no registrar rows, an earlier apply) is "Expected".
     regTag: IS_AR ? 'مسجّل' : 'Registered',
     expTag: IS_AR ? 'متوقع' : 'Expected',
-    // Its section control in Keep says the section ("§M1"); the row's own tag says "Registered", and
-    // the control's name says both ("CS301: §M1 · registered"), so the name keeps its room.
-    regSection: (label, word) => `§${label} · ${IS_AR ? word : word.toLowerCase()}`,
-    // Its quiet tag once editable: "Registered §M1".
-    regTagSec: (word, label) => [word, ...(label ? [' ', bdi(`§${label}`)] : [])],
+    // Its section control in Keep says the section ("M1"); the control's name says what holds it
+    // too ("CS301: M1 · registered").
+    regSection: (label, word) => `${label} · ${IS_AR ? word : word.toLowerCase()}`,
+    // Once it can be edited, what it was: "Registered M1".
+    regTagSec: (word, label) => [word, ...(label ? [' ', bdi(label)] : [])],
     // A registered course with no section, or one with no usable meetings: counted, never placed.
     loadOnlyNote: IS_AR ? 'ساعاته محتسبة، بلا موعد' : 'counted, no timetable',
-    planHeadReg: (reg, added) => [IS_AR ? 'خطتك' : 'Your plan',
-      IS_AR ? `${reg} مسجّلة + ${added} مضافة` : `${reg} registered + ${added} added`],
     convLead: IS_AR ? 'أصبحت المقررات المسجّلة قابلة للتعديل (تجاهل). ' : 'Registered courses are now editable (Ignore). ',
     convSection: (code) => (IS_AR ? ['اختر شعبة للمقرر ', bdi(code), '.'] : ['Choose a section for ', bdi(code), '.']),
     convNotRequired: (code) => (IS_AR ? [bdi(code), ' لم يعد إلزاميًا.'] : [bdi(code), ' is no longer required.']),
-    convCleared: IS_AR ? 'خطتك فارغة: ابدأ من جديد.' : 'Your plan is empty: start from scratch.',
+    convCleared: IS_AR ? 'الخطة فارغة: ابدأ من جديد.' : 'The plan is empty: start from scratch.',
     convManual: IS_AR ? 'يمكنك تعديل أي منها أو إضافة مقررات.' : 'Change any of them, or add courses.',
     convBar: IS_AR ? 'المقررات المسجّلة قابلة للتعديل الآن' : 'Registered courses are editable now',
     changesWord: (n) => (IS_AR
@@ -520,34 +472,38 @@
     clashRequired: (label) => (IS_AR ? ['يتعارض مع ', bdi(label), ' (إلزامي)'] : ['Clashes with ', bdi(label), ' (required)']),
     loadingSections: IS_AR ? 'جارٍ تحميل الشُعب…' : 'Loading the sections…',
     unrequire: (codes) => [IS_AR ? 'لا يمكن إدراج كل المقررات الإلزامية معًا: ' : 'Required courses that cannot all be placed: ',
-      ...codes.flatMap((c, i) => (i ? [IS_AR ? '، ' : ', ', bdi(c)] : [bdi(c)])),
+      ...codes.flatMap((c, i) => (i ? [T.comma, bdi(c)] : [bdi(c)])),
       IS_AR ? '. أزل علامة «إلزامي» عن المقررات التي يجوز للبناء تغييرها.' : '. Turn Required off on those the build may move.'],
     // What an option changes against the registration.
     chgLead: IS_AR ? 'التغييرات: ' : 'Changes: ',
     chgNone: IS_AR ? 'لا تغيير على التسجيل' : 'No change to the registration',
     chg: {
-      moved: (c) => [bdi(c.code), ' ', bdi(`§${c.from}`), IS_AR ? ' ‹ ' : ' › ', bdi(`§${c.to}`)],
+      moved: (c) => [bdi(c.code), ' ', bdi(c.from), IS_AR ? ' ‹ ' : ' › ', bdi(c.to)],
       dropped: (c) => [bdi(c.code), IS_AR ? ' أُزيل' : ' dropped'],
       notPlaced: (c) => [bdi(c.code), IS_AR ? ' لم يوضع' : ' not placed'],
       added: (c) => [bdi(`+${c.code}`)],
     },
+    // The kind of each row of the Changes list.
+    kind: IS_AR
+      ? { added: 'إضافة', moved: 'تغيير', dropped: 'حذف', notPlaced: 'لم يوضع' }
+      : { added: 'Add', moved: 'Change', dropped: 'Remove', notPlaced: 'Not placed' },
     applyConverted: IS_AR ? 'يحفظ هذا الخطة كما بُنيت، ولا يتغيّر جدول التسجيل الرسمي.' : "This saves the plan as built. The registrar's timetable is unchanged.",
     // The credits line when the registered load is above the limit set.
     regOver: (n) => (IS_AR
       ? `المسجّل يزيد على الحد: ${T.credits(n)}، لا يتسع إلا لاستبدال مقرر بآخر بالساعات نفسها`
-      : `registered courses are ${n} cr over the limit: only a swap for the same credits fits`),
+      : `registered courses are ${T.credits(n)} over the limit: only a swap for the same hours fits`),
     capRaised: (limit) => (IS_AR
       ? `الحد ${T.credits(limit)}، وهو المسجّل: يتسع لاستبدال مقرر بآخر بالساعات نفسها`
-      : `the limit stands at ${limit} cr, the registered load: a swap for the same credits fits`),
+      : `the limit stands at ${T.credits(limit)}, the registered load: a swap for the same hours fits`),
     // Suggested swaps. A list whose items are nodes: "A, B and C", "A, B or C".
     andList: (items) => items.flatMap((item, i) => (i ? [IS_AR ? ' و' : (i < items.length - 1 ? ', ' : ' and '), ...item] : item)),
     orList: (items) => items.flatMap((item, i) => (i ? [IS_AR ? ' أو ' : (i < items.length - 1 ? ', ' : ' or '), ...item] : item)),
     otherSections: (n) => (IS_AR
       ? pluralAr(n, forms('شعبة أخرى', 'شعبتان أخريان', '{n} شعب أخرى', '{n} شعبة أخرى'))
       : `${n} ${n === 1 ? 'other' : 'others'}`),
-    // "§M3", "§M3 or §M7", and past two of them "§M3 or 4 others at the same times".
+    // "M3", "M3 or M7", and past two of them "M3 or 4 others at the same times".
     swapSection: (label, same) => {
-      const named = [label, ...(same.length > 2 ? [] : same)].map((one) => [bdi(`§${one}`)]);
+      const named = [label, ...(same.length > 2 ? [] : same)].map((one) => [bdi(one)]);
       if (same.length <= 2) return T.orList(named);
       return [...named[0], IS_AR ? ` أو ${T.otherSections(same.length)} في المواعيد نفسها` : ` or ${T.otherSections(same.length)} at the same times`];
     },
@@ -558,8 +514,8 @@
         ? ['يمكن إدراج ', ...T.andList(codes), codes.length > 1 ? ' معًا' : '', ...instead, ' إذا ']
         : [...T.andList(codes), codes.length > 1 ? ' fit together' : ' fits', ...instead, ' if '];
     },
-    // "CS301 moves from §M1 to §M3 (…)" after "fits if" (`led`) or on its own, and for the second
-    // course "CS302 from §M2 to §M1 (…)".
+    // "CS301 moves from M1 to M3 (…)" after "fits if" (`led`) or on its own, and for the second
+    // course "CS302 from M2 to M1 (…)".
     swapMove: (code, from, to, when, first, led) => (IS_AR
       ? [first ? (led ? 'انتقل ' : 'ينتقل ') : '', code, ' من ', from, ' إلى ', ...to, ...when]
       : [code, first ? ' moves from ' : ' from ', from, ' to ', ...to, ...when]),
@@ -593,11 +549,10 @@
 
   const DAY_ORDER = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
   const ACADEMIC_DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU'];
-  const DAY_SHORT = IS_AR
-    ? { SUN: 'أحد', MON: 'اثن', TUE: 'ثلا', WED: 'أرب', THU: 'خم', FRI: 'جمع', SAT: 'سبت' }
-    : { SUN: 'Sun', MON: 'Mon', TUE: 'Tue', WED: 'Wed', THU: 'Thu', FRI: 'Fri', SAT: 'Sat' };
-  const DAY_FULL_EN = { SUN: 'Sunday', MON: 'Monday', TUE: 'Tuesday', WED: 'Wednesday', THU: 'Thursday', FRI: 'Friday', SAT: 'Saturday' };
-  const DAY_FULL_AR = { SUN: 'الأحد', MON: 'الاثنين', TUE: 'الثلاثاء', WED: 'الأربعاء', THU: 'الخميس', FRI: 'الجمعة', SAT: 'السبت' };
+  const DAY_FULL = IS_AR
+    ? { SUN: 'الأحد', MON: 'الاثنين', TUE: 'الثلاثاء', WED: 'الأربعاء', THU: 'الخميس', FRI: 'الجمعة', SAT: 'السبت' }
+    : { SUN: 'Sunday', MON: 'Monday', TUE: 'Tuesday', WED: 'Wednesday', THU: 'Thursday', FRI: 'Friday', SAT: 'Saturday' };
+  const DAY_SHORT = IS_AR ? DAY_FULL : { SUN: 'Sun', MON: 'Mon', TUE: 'Tue', WED: 'Wed', THU: 'Thu', FRI: 'Fri', SAT: 'Sat' };
   const DAY_ALIASES = {
     SUN: 'SUN', SUNDAY: 'SUN', 'الأحد': 'SUN', 'الاحد': 'SUN',
     MON: 'MON', MONDAY: 'MON', 'الاثنين': 'MON', 'الإثنين': 'MON',
@@ -632,8 +587,6 @@
     filledBy: {},      // elective row code -> {course_code, basis, now}: the registered course it likely counts for
     planCourses: null, // null = not loaded / failed; [] = loaded, nothing
     planState: 'idle', // idle | loading | ready | error
-    curTT: { digest: null, drawn: null }, // the registered week the disclosure last drew
-    bandEnds: '',      // the completion term the student band shows
     planCredits: null, // {done, total}: the plan's credits passed and in all, once the plan reply is in
     catalog: null,     // Map normalised course code -> [section]; null = unknown
     catalogAsked: new Set(), // the course codes the request behind `catalog` named
@@ -722,9 +675,7 @@
     x: [['path', { d: 'M6 6l12 12M18 6L6 18' }]],
     chev: [['path', { d: 'M6 9l6 6 6-6' }]],
     next: [['path', { d: 'M9 6l6 6-6 6' }]],
-    nextAll: [['path', { d: 'M5 6l6 6-6 6M12 6l6 6-6 6' }]],
     pin: [['path', { d: 'M9 4h6l-1 6 3 3H7l3-3-1-6z' }], ['path', { d: 'M12 13v7' }]],
-    tick: [['path', { d: 'M5 12.5l4.5 4.5L19 7.5' }]],
     warn: [['path', { d: 'M12 4l9 16H3z' }], ['path', { d: 'M12 10v4.5M12 17.2v.3' }]],
   };
   const norm = (code) => String(code || '').replace(/\s+/g, '').toUpperCase();
@@ -758,7 +709,7 @@
     for (const m of meetings || []) {
       const st = toMins(m.start_time);
       const en = toMins(m.end_time);
-      const range = st !== null && en !== null ? `${hhmm(st)}-${hhmm(en)}` : '';
+      const range = st !== null && en !== null ? `${hhmm(st)}–${hhmm(en)}` : '';
       const day = normDay(m.day);
       if (!range && !day) continue;
       if (!byTime.has(range)) byTime.set(range, { range, start: range ? st : 1e9, days: [] });
@@ -769,13 +720,14 @@
     for (const group of byTime.values()) group.days.sort((a, b) => rank(a) - rank(b));
     return [...byTime.values()].sort((a, b) => a.start - b.start || rank(a.days[0]) - rank(b.days[0]));
   }
-  // "Sun 08:00-09:15 · Tue 10:00-11:15"; one group reads "Mon Wed 10:00-11:15". Times are isolated.
+  // "Sun 08:00–09:15 · Tue 10:00–11:15", and one group "Mon, Wed 10:00–11:15", in the words of the
+  // shared week (PlanWeek.when, which leaves out a class without an hour).
   function whenNodes(meetings) {
     const parts = [];
     meetingGroups(meetings).forEach((group, i) => {
       if (i) parts.push(' · ');
-      const days = group.days.map((d) => DAY_SHORT[d]).join(' ');
-      parts.push(...present(days || null, days && group.range ? ' ' : null, group.range ? bdi(group.range) : null));
+      const days = group.days.map((d) => DAY_SHORT[d]).join(T.comma);
+      parts.push(window.PlanWeek.time(days, group.range));
     });
     return parts;
   }
@@ -852,7 +804,13 @@
     const key = norm(code).split('::')[0];
     const curriculum = maps.curriculum.get(key) || '';
     const section = maps.section.get(key) || '';
-    return (IS_AR ? section || curriculum : curriculum || section) || String(fallback || '').trim();
+    return courseDisplayName((IS_AR ? section || curriculum : curriculum || section) || String(fallback || '').trim());
+  }
+  // A person's name that the registrar has in capitals, as the pages write it (readable_names.py).
+  function personName(name) {
+    const text = String(name || '').replace(/\s+/g, ' ').trim();
+    if (!/[A-Z]/.test(text) || text !== text.toUpperCase()) return text;
+    return text.replace(/[A-Z]+(?:['\u2019][A-Z]+)*/g, (part) => part[0] + part.slice(1).toLowerCase());
   }
   // The name node of a list row: an isolated name, or nothing.
   const nameNode = (cls, code, fallback) => {
@@ -861,15 +819,21 @@
   };
 
   /* ── The one status line ───────────────────────────────────────────────── */
+  // A line that says something: its words in one piece (the line itself is a row), and its tone.
+  const TONES = { error: 'critical', warn: 'warning', ok: 'done' };
+  function sayIn(line, kind, parts) {
+    line.dataset.kind = kind || '';
+    if (TONES[kind]) line.dataset.tone = TONES[kind];
+    else delete line.dataset.tone;
+    line.replaceChildren(...(parts.length ? [el('span', 'page-note-words', ...parts)] : []));
+  }
   // A conversion of the registered courses is said once, in front of the change that made it
   // (convertRegistered sets this; the next message carries it).
   let convLead = false;
   function setStatus(kind, ...parts) {
-    const line = $('plbStatus');
     const lead = convLead && parts.length ? [T.convLead] : [];
     convLead = false;
-    line.dataset.kind = kind || '';
-    line.replaceChildren(...[...lead, ...parts].map((p) => (typeof p === 'string' ? document.createTextNode(p) : p)));
+    sayIn($('plbStatus'), kind, [...lead, ...parts]);
   }
 
   /* ── Rules ─────────────────────────────────────────────────────────────── */
@@ -895,9 +859,10 @@
       $('plbMaxInErr').textContent = '';
     }
     const changed = changedRuleKeys().length;
-    const badge = $('plbRulesChanged');
-    badge.hidden = changed === 0;
-    badge.textContent = changed ? T.rulesChanged(changed) : '';
+    // The number on the closed button; the panel's foot says it in words.
+    $('plbRulesCount').textContent = changed ? String(changed) : '';
+    $('plbRulesChanged').hidden = changed === 0;
+    $('plbRulesChanged').textContent = changed ? T.rulesChanged(changed) : '';
     $('plbRulesUsual').hidden = changed !== 0;
   }
   const regulatoryMax = () => (state.student && finitePositive(state.student.regulatory_max_credits)) || 99;
@@ -928,7 +893,6 @@
     renderSwaps();
     // The other rules apply at once, whatever happens to the reload below.
     if (!quiet) renderCourses();
-    // The registered week loses its lock in Ignore (and the legend says it).
     if (state.ctx && state.rules.mode !== before.mode) renderWeek();
     if (state.ctx && (state.rules.programOnly !== before.programOnly || state.rules.mode !== before.mode)) {
       loadCatalog(state.gen);
@@ -954,7 +918,7 @@
       } else requestBackToKeep('switch');
       return;
     }
-    // The reload clears Your plan back to the registered courses: when the adviser has added
+    // The reload clears the plan back to the registered courses: when the adviser has added
     // courses or changed a registered one, an inline confirm says so and asks. The switch keeps
     // showing the rule in force until "Change and clear".
     if (key === 'eligibility' && state.ctx && isDirty()) {
@@ -965,7 +929,7 @@
     closeEligConfirm(false);
     commitRules({ ...state.rules, [key]: value });
   }
-  // The one confirm of the rules zone. `confirmKind`: what it asks about ('elig': a reload of the
+  // The one confirm of the rules. `confirmKind`: what it asks about ('elig': a reload of the
   // recommendations; 'mode': Back to Keep with changes; 'both': Reset, which does the two).
   // `eligPending`: the eligibility asked about; `eligReset`: the question came from "Reset", so Go
   // puts back every usual rule, not only the eligibility. Null/false while it is closed.
@@ -1079,12 +1043,11 @@
   }
 
   /* ── Student ───────────────────────────────────────────────────────────── */
-  // The header shows the term as one button; Year and Semester sit behind it.
+  // The bar shows the term as one button; Year and Semester sit behind it.
   function renderTermBtn() {
     const year = $('plbYear').value.trim() || '—';
     const term = $('plbTerm').value;
-    $('plbTermBtn').replaceChildren(...T.termButton(year, term), svg(ICONS.chev, 12));
-    $('plbKicker').replaceChildren(`${T.kicker} · `, ...T.termButton(year, term));
+    $('plbTermBtn').replaceChildren(el('span', '', ...T.termButton(year, term)), svg(ICONS.chev, 14));
   }
   function setTermPop(open, focusBack) {
     $('plbTermPop').hidden = !open;
@@ -1098,59 +1061,37 @@
     chip.replaceChildren(bdi(`${state.ctx.studentId} · ${state.ctx.year}/${state.ctx.term}`));
     chip.hidden = false;
   }
-  // One fact of the student band: a mono label, a big number, a small line.
-  function fact(label, big, ...rest) {
-    return el('div', 'plb-sf', el('span', 'plb-mic', label), big, ...rest);
-  }
+  // One row of the student's facts: what it is and its value.
+  const factRow = (name, ...value) => el('div', 'plb-sf', el('dt', '', name), el('dd', '', ...value));
   // Plan credits passed over the plan's total, from the plan reply; null while it is loading or failed.
   function planProgress() {
     return state.planState === 'ready' && state.planCredits && state.planCredits.total > 0 ? state.planCredits : null;
   }
-  // The completion term the band's last fact shows ('' before there is one).
-  function bandEndsKey() {
-    const row = projectionOf() ? projectionOf().baseline : null;
-    return isComplete(row) ? `${row.completion_academic_year}/${row.completion_term}` : '';
-  }
+  // Who the page is about: the name, the program and the average in the bar, the rest at the end
+  // of the panel beside the week.
   function renderStudent() {
     const host = $('plbStudent');
     const st = state.student;
+    const program = $('plbProgram');
+    const average = $('plbGpa');
     if (!st) {
-      host.replaceChildren(el('p', 'plb-empty', el('strong', '', T.noStudentTitle), el('br'), T.noStudentHint));
+      $('plbWho').textContent = T.pageName;
+      program.hidden = true;
+      average.hidden = true;
+      host.replaceChildren();
       return;
     }
     const gpa = finiteNonNegative(st.gpa);
-    // This term's registered credits, counted from the timetable on screen. The reply's
-    // `registered_credits` is the registrar's running total (144 for a senior): beside an
-    // 18-credit cap it reads as a mistake, and it is not what this screen is about.
-    const registered = registeredCredits();
-    const courses = registeredCourses();
-    const advisor = st.advisor_name ? String(st.advisor_name).trim() : '';
+    $('plbWho').replaceChildren(st.name ? isolate(personName(st.name)) : T.unnamed);
+    program.replaceChildren(bdi(st.program || ''));
+    program.hidden = !st.program;
+    average.replaceChildren(`${T.gpa} `, bdi(gpa === null ? '' : gpa.toFixed(2)));
+    average.hidden = gpa === null;
+    const advisor = personName(st.advisor_name);
     const progress = planProgress();
-    const baseline = projectionOf() ? projectionOf().baseline : null;
-    const ends = isComplete(baseline) ? completionParts(baseline) : [];
-    state.bandEnds = bandEndsKey();
     host.replaceChildren(
-      fact(T.programme,
-        el('div', 'plb-big', st.program ? bdi(st.program) : '—'),
-        el('div', 'plb-smeta', st.name ? isolate(st.name) : T.unnamed, ' · ', bdi(st.student_id),
-          advisor ? ` · ${T.advisor} ` : null, advisor ? isolate(advisor) : null)),
-      fact(T.bandProgress,
-        el('div', 'plb-big', ...(progress
-          ? [bdi(`${progress.done} / ${progress.total}`), ' ', el('span', 'plb-big-u', T.creditUnit(progress.total))]
-          : ['—'])),
-        progress ? (() => {
-          const bar = el('div', 'plb-bar', el('i'));
-          bar.firstChild.style.inlineSize = `${Math.min(100, Math.round((progress.done / progress.total) * 100))}%`;
-          bar.setAttribute('aria-hidden', 'true');
-          return bar;
-        })() : null,
-        el('div', 'plb-smeta', `${T.gpa} `, gpa === null ? '—' : gpa.toFixed(2))),
-      fact(T.bandRegistered,
-        el('div', 'plb-big', registered === null ? '—' : String(registered)),
-        // The codes themselves are on the Current timetable line just below: not repeated here.
-        el('div', 'plb-smeta', T.courseWord(courses.length ? new Set(courses.map((c) => c.key)).size : 0))),
-      fact(T.bandGraduates,
-        ends.length ? el('div', 'plb-big', ...ends) : el('div', 'plb-big plb-big--muted', T.afterFirstBuild)),
+      factRow(T.bandProgress, progress ? T.loadOf(progress.done, progress.total) : T.unknown),
+      ...(advisor ? [factRow(T.advisor, isolate(advisor))] : []),
     );
   }
 
@@ -1292,7 +1233,7 @@
     if (!model.meetings.length) return { first: T.noTimedClasses, second: [] };
     let free;
     if (model.freeDays.length === 0) free = T.noFreeDay;
-    else if (model.freeDays.length === 1) free = T.freeOne(IS_AR ? DAY_FULL_AR[model.freeDays[0]] : DAY_SHORT[model.freeDays[0]]);
+    else if (model.freeDays.length === 1) free = T.freeOne(DAY_SHORT[model.freeDays[0]]);
     else free = T.freeDays(model.freeDays.length);
     if (!model.campusDays) return { first: `${T.onlineOnly} · ${free}`, second: [] };
     return {
@@ -1306,8 +1247,6 @@
   function renderTab(model) {
     const credits = registeredCredits();
     $('plbTabCredits').textContent = credits === null || !state.ctx ? '' : T.credits(credits);
-    // The registered week is locked only while it is kept (Ignore: the registrar's classes, no lock).
-    $('plbTabRegistered').querySelector('.plb-tab-lock').hidden = state.rules.mode !== 'keep';
     const facts1 = $('plbTabFacts1');
     const facts2 = $('plbTabFacts2');
     if (!state.ctx) { facts1.textContent = '—'; facts2.textContent = ''; return; }
@@ -1374,12 +1313,6 @@
     const opt = currentOption();
     if (altSignature(opt, altMeetings(opt)) !== state.altShown) renderWeek();
   }
-  // Whether the week on screen keeps the registered classes (a lock on them): the build's mode on an
-  // option's tab, the board's on the Registered tab.
-  function weekKeepsRegistered() {
-    const opt = currentOption();
-    return opt ? state.build.rules.mode === 'keep' : state.rules.mode === 'keep';
-  }
   // A class as plan-week.js draws it, with the mark that says what the timetable does to its course.
   const drawn = (m, kind) => ({
     code: m.code, key: m.key, name: courseName(m.key, m.name), section: m.section,
@@ -1397,32 +1330,34 @@
   );
   // A week in `host` with its notes under it: this page's one way to plan-week.js.
   function drawWeek(host, classes, notes, { press, opens } = {}) {
-    if (!classes.length) { host.replaceChildren(el('p', 'plb-empty', T.noClassesAtAll), ...notes); return; }
+    if (!classes.length) { host.replaceChildren(el('p', 'empty-state', T.noClassesAtAll), ...notes); return; }
     const week = el('div');
     host.replaceChildren(week, ...notes);
     window.PlanWeek.render(week, classes, { language: LANG, press, opens });
   }
+  const weekNote = (...words) => el('p', 'wk-note plb-note', el('span', '', ...words));
   // The courses the registrar gives no times for. One entry per course (CODE::NAME, never the bare
   // code); a code two courses share is told apart by the name.
   function untimedNote() {
     const rows = [...new Map(registeredCourses().filter((c) => !c.timed).map((c) => [`${c.code}::${c.name}`, c])).values()];
     const shared = new Set(rows.map((c) => c.code).filter((code, i, all) => all.indexOf(code) !== i));
     const said = rows.map((c) => (shared.has(c.code) && c.name ? `${c.code} ${c.name}` : c.code));
-    return said.length ? el('p', 'plb-note', ...T.untimed(said)) : null;
+    return said.length ? weekNote(...T.untimed(said)) : null;
   }
   function renderWeek() {
     const host = $('plbWeek');
     const registered = registeredMeetings();
     renderTab(weekModel(registered));
-    renderCurTT();
     const opt = currentOption();
     const alts = altMeetings(opt);
     state.altShown = altSignature(opt, alts);
     const meetings = opt ? weekMeetings(opt) : registered;
-    // A registered class is locked while it is kept; in Ignore it is the registrar's, with no mark.
-    const kept = weekKeepsRegistered() ? 'own' : null;
+    // Among the classes of an option a registered one that the build kept has a lock. On the
+    // Registered tab they are all registered, and none has a mark.
+    const kept = opt && state.build.rules.mode === 'keep' ? 'own' : null;
     const classes = [...meetings.map((m) => drawn(m, m.mark || kept)), ...alts.map((m) => drawn(m, 'alt'))];
     $('plbLegend').replaceChildren(...window.PlanWeek.key(T.marks, LANG, classes));
+    $('plbKeyBtn').hidden = !$('plbLegend').childElementCount;
     const name = $('plbWeekName');
     if (opt) {
       const said = optionNames().get(opt.name);
@@ -1430,44 +1365,17 @@
     } else name.textContent = T.registered;
     $('plbWeekPanel').setAttribute('aria-labelledby', opt ? tabId(opt.name) : 'plbTabRegistered');
     renderGlance();
-    if (!state.ctx) { host.replaceChildren(el('p', 'plb-empty', T.loadFirstWeek)); return; }
+    if (!state.ctx) { host.replaceChildren(); return; }
     const showRegistered = !opt || state.build.rules.mode === 'keep';
     const partial = showRegistered ? fallbackRows() : 0;
     const clashes = meetings.filter((m) => m.kind === 'new' && m.clash).length;
     const notes = [
       showRegistered ? untimedNote() : null,
-      partial ? el('p', 'plb-note', T.mappingPartial(partial)) : null,
-      clashes ? el('p', 'plb-note', T.clashNote(clashes)) : null,
+      partial ? weekNote(T.mappingPartial(partial)) : null,
+      clashes ? weekNote(T.clashNote(clashes)) : null,
     ].filter(Boolean);
     drawWeek(host, classes, notes, { press: opt ? pressOf : null, opens: weeksOpen(registered) });
     markOpenBlocks();
-  }
-  // The registered classes in one line: "CS101 Sun Tue 10:00-11:15; AI201 Mon 08:00-09:15".
-  function curTTDigest() {
-    const rows = state.baseline.filter((r) => normDay(r.day) && toMins(r.start_time) !== null && toMins(r.end_time) !== null);
-    const codes = [...new Set(rows.map((r) => String(r.course_code || r.course_key || '')).filter(Boolean))];
-    if (!codes.length) return [T.curTTNone];
-    // Codes only, never meetings or times: the opened week has the detail.
-    return codes.flatMap((code, i) => (i ? [' · ', bdi(code)] : [bdi(code)]));
-  }
-  // The "Current timetable" disclosure under the student band: closed by default, the registered
-  // week when it is opened, redrawn while it stays open. Nothing in it is new or can be pressed.
-  const weekKey = () => state.baseline.map((r) => [r.course_code, r.course_key, r.section, r.day, r.start_time, r.end_time, r.online].join('|')).join(';');
-  function renderCurTT() {
-    const box = $('plbCurTT');
-    box.hidden = !state.ctx;
-    if (!state.ctx) { $('plbCurTTWeek').replaceChildren(); state.curTT = { digest: null, drawn: null }; return; }
-    const key = weekKey();
-    // The digest and the grid are drawn again only when the registered week changed (a student
-    // load), not on every redraw of the week below.
-    if (state.curTT.digest !== key) {
-      $('plbCurTTDigest').replaceChildren(...curTTDigest());
-      state.curTT.digest = key;
-    }
-    if (!box.open) { $('plbCurTTWeek').replaceChildren(); state.curTT.drawn = null; return; }
-    if (state.curTT.drawn === key) return;
-    state.curTT.drawn = key;
-    drawWeek($('plbCurTTWeek'), registeredMeetings().map((m) => drawn(m)), [untimedNote()].filter(Boolean));
   }
   // While a course's panel is open its blocks in the week are marked.
   function markOpenBlocks() {
@@ -1503,11 +1411,12 @@
     return added + (state.build.rules.mode === 'keep' ? registeredCredits() || 0 : held);
   }
   // WHAT AN OPTION CHANGES AGAINST THE REGISTRATION (a build of an edited plan), course by course,
-  // by section id: the same section says nothing; another one "CS205 §M1 › §M3"; a registered
+  // by section id: the same section says nothing; another one "CS205 M1 › M3"; a registered
   // course the adviser removed "GS311 dropped"; one still Required-off in the plan that the build
   // left out "not placed"; a course the student does not hold "+IS482" (one they hold, added back
-  // from Available, is not "+"). A load-only course is "dropped" only when it was removed. null
-  // when there is nothing to compare with (a Keep build, or no registered course).
+  // from Available, is not "+"). A load-only course is "dropped" only when it was removed. Each
+  // change has the course's `key` and, where it has a place, the option's `m`. null when there is
+  // nothing to compare with (a Keep build, or no registered course).
   function changesOf(opt) {
     const build = state.build;
     if (!build || build.rules.mode !== 'ignore' || !build.registered || !build.registered.length) return null;
@@ -1518,18 +1427,18 @@
       const code = shownCode(c.code || c.key);
       regKeys.add(key);
       if (!c.complete) {
-        if (!(build.loadOnly || []).some((r) => norm(r.key) === key)) out.push({ kind: 'dropped', code });
+        if (!(build.loadOnly || []).some((r) => norm(r.key) === key)) out.push({ kind: 'dropped', key, code });
         continue;
       }
       const m = mappingFor(opt, key);
       if (m) {
-        if (String(m.term_section_id) !== String(c.tsid)) out.push({ kind: 'moved', code, from: c.section || '?', to: String(m.section || '').trim() || '?' });
-      } else if (build.shortlist.some((it) => norm(it.course_code) === key)) out.push({ kind: 'notPlaced', code });
-      else out.push({ kind: 'dropped', code });
+        if (String(m.term_section_id) !== String(c.tsid)) out.push({ kind: 'moved', key, code, m, from: c.section || '?', to: String(m.section || '').trim() || '?' });
+      } else if (build.shortlist.some((it) => norm(it.course_code) === key)) out.push({ kind: 'notPlaced', key, code });
+      else out.push({ kind: 'dropped', key, code });
     }
     for (const m of opt.mappings || []) {
       const key = courseKeyOf(m) || norm(m.course_code);
-      if (!regKeys.has(key)) out.push({ kind: 'added', code: shownCode(key) });
+      if (!regKeys.has(key)) out.push({ kind: 'added', key, code: shownCode(key), m });
     }
     return out;
   }
@@ -1577,20 +1486,26 @@
   }
   const modelKey = (model) => JSON.stringify([model.campusDays, model.freeDays, model.lastEnd, model.longestGap]);
   const sectionKey = (m) => `${courseKeyOf(m) || norm(m.course_code)}|${String(m.section || '').trim()}`;
-  // For a tab that reads like another: the sections it does not share with every other option.
-  function differenceLine(opt, options) {
-    const others = options.filter((o) => o !== opt).map((o) => new Set((o.mappings || []).map(sectionKey)));
-    const unique = (opt.mappings || []).filter((m) => others.some((set) => !set.has(sectionKey(m))));
-    if (!unique.length) return null;
-    const parts = [];
-    unique.slice(0, 2).forEach((m, i) => {
-      const section = String(m.section || '').trim();
-      if (i) parts.push(', ');
-      parts.push(bdi(`${courseKeyOf(m) || norm(m.course_code)}${section ? ` §${section}` : ''}`));
-    });
-    if (unique.length > 2) parts.push(' ', bdi(`+${unique.length - 2}`));
-    return el('span', 'plb-tab-x plb-tab-diff', ...parts);
+  // The sections an option does not share with every other option: "STAT301 F17".
+  function sectionsApart(opt, options) {
+    const others = options.filter((o) => o !== opt && (o.mappings || []).length).map((o) => new Set(o.mappings.map(sectionKey)));
+    return (opt.mappings || []).filter((m) => others.some((set) => !set.has(sectionKey(m))))
+      .map((m) => `${courseKeyOf(m) || norm(m.course_code)} ${String(m.section || '').trim()}`.trim());
   }
+  // A few words for an option without a name: the first of these that is true of no other option,
+  // its free day or when its last class ends; else how many of its sections are its own.
+  function apartWords(opt, options) {
+    const mine = modelOfOption(opt);
+    const others = options.filter((o) => o !== opt).map(modelOfOption);
+    const day = mine.campusDays ? mine.freeDays.find((d) => others.every((o) => !o.freeDays.includes(d))) : null;
+    if (day) return [T.freeOne(DAY_FULL[day])];
+    if (mine.campusDays && others.every((o) => o.lastEnd !== mine.lastEnd)) return [`${T.ends} `, bdi(hhmm(mine.lastEnd))];
+    const own = sectionsApart(opt, options).length;
+    return own ? [T.sectionsApart(own)] : null;
+  }
+  // A tab shows the option's name, or a few words that set it apart, and a sign where it leaves a
+  // course out or a section is nearly full. What it comes to is in the panel beside the week, its
+  // own sections are its tooltip, and a screen reader hears both here.
   function optionTab(opt, alike, ctx) {
     const facts = factsOf(weekModel(weekMeetings(opt)));
     const said = ctx.names.get(opt.name);
@@ -1600,18 +1515,23 @@
     const flags = [unplaced ? T.notScheduled(unplaced) : null, seats === null ? null : T.seatsLeft(seats)].filter(Boolean);
     const changes = changesOf(opt);
     const selected = state.selected === opt.name;
+    const apart = said ? null : apartWords(opt, state.build.options);
+    const own = sectionsApart(opt, state.build.options);
     // An option that stands for identical ones carries their names too: "A1 | B2 | C2".
-    const also = (opt.aliases || []).map((a) => el('span', 'plb-tab-aka', ' | ', bdi(a.name)));
-    const tab = el('button', 'plb-tab',
+    const also = (opt.aliases || []).map((a) => el('span', 'plb-tab-aka visually-hidden', ' | ', bdi(a.name)));
+    const tab = el('button', `ux-tab plb-tab${selected ? ' active' : ''}`,
       el('span', 'plb-tab-n', bdi(opt.name), ...also, ...(said ? [' ', el('span', 'plb-tab-nm', said)] : []),
-        ...(ctx.showCredits ? [' ', el('span', 'plb-tab-cr', T.credits(optionCredits(opt)))] : [])),
-      el('span', 'plb-tab-x', ...present(terms, terms ? ' · ' : null, facts.first)),
+        ...(apart ? [' ', el('span', 'plb-tab-apart', ...apart)] : []),
+        ...(ctx.showCredits ? [' ', el('span', 'plb-tab-cr visually-hidden', T.credits(optionCredits(opt)))] : [])),
+      el('span', 'plb-tab-x visually-hidden', ...present(terms, terms ? ' · ' : null, facts.first)),
       ctx.suggested === opt.name
-        ? el('span', 'plb-tab-x plb-tab-x--sg', el('span', '', ...facts.second), ' ', el('span', 'plb-mic plb-sg', T.suggested))
-        : el('span', 'plb-tab-x', ...facts.second),
-      alike ? differenceLine(opt, state.build.options) : null,
-      flags.length ? el('span', 'plb-tab-x plb-tab-warn', flags.join(' · ')) : null,
-      changes ? el('span', 'plb-tab-x plb-tab-chg', T.chgLead, ...changesNodes(changes)) : null);
+        ? el('span', 'plb-tab-x visually-hidden', el('span', '', ...facts.second), ' ', el('span', 'plb-sg', T.suggested))
+        : el('span', 'plb-tab-x visually-hidden', ...facts.second),
+      alike && own.length
+        ? el('span', 'plb-tab-x plb-tab-diff visually-hidden', bdi(own.slice(0, 2).join(T.comma)), own.length > 2 ? ` +${own.length - 2}` : null) : null,
+      flags.length ? el('span', 'plb-tab-warn', svg(ICONS.warn, 14), el('span', 'visually-hidden', flags.join(' · '))) : null,
+      changes ? el('span', 'plb-tab-x plb-tab-chg visually-hidden', T.chgLead, ...changesNodes(changes)) : null);
+    tab.title = [own.join(T.comma), ...flags].filter(Boolean).join(' · ');
     tab.type = 'button';
     tab.id = tabId(opt.name);
     tab.dataset.opt = opt.name;
@@ -1624,13 +1544,14 @@
   function moreNode(hidden, ctx) {
     const wrap = el('div', 'plb-more');
     wrap.id = 'plbMore';
-    const button = el('button', 'plb-more-btn', T.moreOptions(hidden.length));
+    const button = el('button', 'btn btn-ghost plb-more-btn', T.moreOptions(hidden.length), svg(ICONS.chev, 14));
     button.type = 'button';
     button.id = 'plbMoreBtn';
     button.setAttribute('aria-expanded', String(state.moreOpen));
     button.setAttribute('aria-controls', 'plbMoreList');
-    const list = el('div', 'plb-more-list');
+    const list = el('div', 'ux-menu plb-more-list');
     list.id = 'plbMoreList';
+    list.dataset.align = 'end';
     list.setAttribute('role', 'group');
     list.setAttribute('aria-label', T.moreLabel);
     list.hidden = !state.moreOpen;
@@ -1638,10 +1559,13 @@
       const facts = factsOf(weekModel(weekMeetings(opt)));
       const terms = termsNode(forecastFor(opt.name));
       const said = ctx.names.get(opt.name);
-      const item = el('button', 'plb-more-item', bdi(opt.name), ...(said ? [' ', said] : []),
-        ctx.showCredits ? ` · ${T.credits(optionCredits(opt))}` : null, ' · ',
-        ...present(terms, terms ? ' · ' : null), facts.first,
-        ctx.suggested === opt.name ? ' · ' : null, ctx.suggested === opt.name ? el('b', 'plb-sg-in', T.suggested) : null);
+      const item = el('button', 'ux-menu-item plb-more-item',
+        el('span', '', bdi(opt.name), ...(said ? [' ', said] : []),
+          ctx.suggested === opt.name ? ' · ' : null, ctx.suggested === opt.name ? el('b', 'plb-sg', T.suggested) : null),
+        ' ',
+        el('span', 'plb-more-x', ...present(
+          ctx.showCredits ? `${T.credits(optionCredits(opt))} · ` : null, terms, terms ? ' · ' : null, facts.first,
+        )));
       item.type = 'button';
       item.dataset.more = opt.name;
       list.append(item);
@@ -1649,32 +1573,43 @@
     wrap.append(button, list);
     return wrap;
   }
+  // The tabs stand in one line. The first three options are tabs, and so is one chosen from "More";
+  // where the line has no room for all of them the last ones wait under "More", never the open one.
   function renderStrip() {
+    const options = state.build ? state.build.options : [];
+    const open = options.find((o) => o.name === state.selected);
+    let shown = options.filter((o, i) => i < 3 || o === open);
+    drawStrip(options, shown);
+    const line = $('plbTabs');
+    line.classList.remove('plb-tight');
+    while (line.scrollWidth > line.clientWidth + 1 && shown.some((o) => o !== open)) {
+      const last = shown.filter((o) => o !== open).pop();
+      shown = shown.filter((o) => o !== last);
+      drawStrip(options, shown);
+    }
+    // The one on screen has no room for its words in one line: a narrow phone gives it two.
+    line.classList.toggle('plb-tight', line.scrollWidth > line.clientWidth + 1);
+  }
+  function drawStrip(options, shown) {
     const tabs = $('plbTabs');
     const strip = $('plbStrip');
     tabs.querySelectorAll('[data-opt]').forEach((n) => n.remove());
     strip.querySelectorAll('#plbMore').forEach((n) => n.remove());
     const registered = $('plbTabRegistered');
+    registered.classList.toggle('active', state.selected === null);
     registered.setAttribute('aria-selected', String(state.selected === null));
     registered.tabIndex = state.selected === null ? 0 : -1;
-    const options = state.build ? state.build.options : [];
-    // The first three are tabs; a later option chosen from "More options" takes the fourth place.
-    const shown = options.slice(0, 3);
-    const chosen = options.findIndex((o) => o.name === state.selected);
-    if (chosen >= 3) shown.push(options[chosen]);
     const hidden = options.filter((o) => !shown.includes(o));
-    // Tabs whose three facts are the same each say what sets them apart.
+    // Tabs whose facts are the same each say what sets them apart.
     const keys = shown.map((opt) => modelKey(weekModel(weekMeetings(opt))));
     const ctx = state.build
       ? { names: optionNames(), showCredits: creditsDiffer(), suggested: suggestedName() }
       : null;
-    shown.forEach((opt, i) => {
-      tabs.insertBefore(optionTab(opt, keys.filter((k) => k === keys[i]).length > 1, ctx), registered);
-    });
+    tabs.append(...shown.map((opt, i) => optionTab(opt, keys.filter((k) => k === keys[i]).length > 1, ctx)));
     if (state.build && state.build.stale) strip.dataset.stale = state.build.stale;
     else delete strip.dataset.stale;
-    // "More options" is a disclosure, not a tab: it sits beside the tab list, never inside it.
-    if (hidden.length) strip.append(moreNode(hidden, ctx));
+    // "More" is a disclosure, not a tab: it sits beside the tab list, never inside it.
+    if (hidden.length) tabs.after(moreNode(hidden, ctx));
     else state.moreOpen = false;
   }
   function selectTab(name, focus) {
@@ -1793,7 +1728,7 @@
       if (!section) continue;
       const cap = sectionCapacity(section);
       if (!fewSeats(cap)) continue;
-      const label = `${courseKeyOf(mapping) || norm(mapping.course_code)} §${String(mapping.section || '').trim() || '?'}`;
+      const label = `${courseKeyOf(mapping) || norm(mapping.course_code)} ${String(mapping.section || '').trim() || '?'}`;
       found.push({ label, remaining: cap.remaining });
     }
     return found.sort((a, b) => a.remaining - b.remaining);
@@ -1834,37 +1769,34 @@
     if (isComplete(row)) facts.push([T.gradTermCount(row.terms_including_planning_term)]);
     if (model.meetings.length) {
       if (!model.freeDays.length) facts.push([T.noFreeDay]);
-      else if (model.freeDays.length === 1) facts.push([T.freeOne(IS_AR ? DAY_FULL_AR[model.freeDays[0]] : DAY_SHORT[model.freeDays[0]])]);
+      else if (model.freeDays.length === 1) facts.push([T.freeOne(DAY_SHORT[model.freeDays[0]])]);
       else facts.push([T.freeDays(model.freeDays.length)]);
       if (model.lastEnd !== null) facts.push([`${T.ends} `, bdi(hhmm(model.lastEnd))]);
     }
     if (left) facts.push([T.notScheduled(left)]);
-    return T.fallbackLine(opt.name, facts.flatMap((parts, i) => (i ? [T.gradSep, ...parts] : parts)));
+    return T.fallbackLine(opt.name, facts.flatMap((parts, i) => (i ? [T.comma, ...parts] : parts)));
   }
   function viewButton(name, id) {
-    const button = el('button', 'plb-lk plb-view', ...T.viewOption(name), svg(ICONS.next, 12));
+    const button = el('button', 'plb-open plb-view', ...T.viewOption(name));
     button.type = 'button';
     button.id = id;
     button.dataset.view = name;
     return button;
   }
-  // What the selected tab says about itself: its courses, its clashes; for Registered, its size.
+  // What the option on screen says about itself: its courses and its clashes. The registered
+  // timetable has nothing to say that the facts do not.
   function statusRow() {
     const opt = currentOption();
-    if (!opt) {
-      const list = registeredCourses();
-      const credits = registeredCredits();
-      return { kind: 'ok', parts: list.length ? [T.courseWord(list.length), ...(credits === null ? [] : [` · ${T.credits(credits)}`])] : [T.noRegistered] };
-    }
+    if (!opt) return null;
     const total = state.build.shortlist.length;
-    const left = unplacedFor(opt).map((item) => String(item.course_code));
+    const left = unplacedFor(opt).length;
     const clashes = weekMeetings(opt).filter((m) => m.kind === 'new' && m.clash).length;
     if (!total) return { kind: 'ok', parts: [T.statusNone] };
-    const parts = [T.statusScheduled(total - left.length, total)];
-    if (left.length) parts.push(' · ', T.statusLeftOut, ...left.flatMap((code, i) => (i ? [T.gradSep, bdi(code)] : [bdi(code)])));
+    // Which ones are left out, and why, stands in "Changes".
+    const parts = [T.statusScheduled(total - left, total)];
     if (clashes) parts.push(' · ', T.statusClash(clashes));
-    else if (!left.length) parts.push(' · ', T.statusClean);
-    return { kind: left.length || clashes ? 'warn' : 'ok', parts };
+    else if (!left) parts.push(' · ', T.statusClean);
+    return { kind: left || clashes ? 'warn' : 'ok', parts };
   }
   function renderGuide() {
     const guide = $('plbGuide');
@@ -1881,151 +1813,129 @@
     const first = ranked[0];
     const names = optionNames();
     const nameOf = (opt) => names.get(opt.name);
-    const row = (kind, label, body) => el('div', `plb-fr${kind ? ` plb-fr--${kind}` : ''}`, el('dt', 'plb-mic', label), el('dd', 'plb-gv', ...body));
+    const row = (kind, label, body) => el('div', `plb-fr${kind ? ` plb-fr--${kind}` : ''}`, el('dt', '', label), el('dd', '', ...body));
 
     const said = nameOf(first);
     const rows = [row('', T.suggested, [
       el('b', 'plb-gt', bdi(first.name), ...(said ? [' ', said] : [])),
-      el('div', 'plb-gv-row plb-gv-row--own',
-        el('span', 'plb-gx', ...whySuggested(first, ranked)),
-        state.selected === first.name ? null : viewButton(first.name, 'plbGuideView')),
+      el('p', 'plb-gx', ...whySuggested(first, ranked)),
+      state.selected === first.name ? null : viewButton(first.name, 'plbGuideView'),
     ])];
 
     const flagged = flaggedSections(first);
     if (flagged.length) {
       const fallback = ranked.find((opt) => opt !== first && fewestSeats(opt) === null);
       rows.push(row('watch', T.gWatch, [
-        ...flagged.map((f) => el('b', 'plb-wb', svg(ICONS.warn, 14), el('span', '', ...T.seatLine(f.label, f.remaining)))),
-        el('div', 'plb-gv-row',
-          el('span', 'plb-gx', ...(fallback ? fallbackLine(fallback) : [T.allNearlyFull])),
-          fallback && state.selected !== fallback.name ? viewButton(fallback.name, 'plbGuideFallback') : null),
+        ...flagged.map((f) => el('p', 'plb-wb', ...T.seatLine(f.label, f.remaining))),
+        el('p', 'plb-gx', ...(fallback ? fallbackLine(fallback) : [T.allNearlyFull])),
+        fallback && state.selected !== fallback.name ? viewButton(fallback.name, 'plbGuideFallback') : null,
       ]));
     }
 
     const depends = dependsOn();
     if (depends.length) {
       rows.push(row('depends', T.gDepends, depends.map((entry) => {
-        const line = el('span', 'plb-gx plb-dep', bdi(entry.code), ' · ', entry.effect.text.replace(/^[A-Z]/, (c) => c.toLowerCase()));
+        const line = el('p', 'plb-gx plb-dep', bdi(entry.code), ' · ', entry.effect.text.replace(/^[A-Z]/, (c) => c.toLowerCase()));
         line.dataset.code = entry.code;
         return line;
       })));
     }
 
     const status = statusRow();
-    rows.push(row('', T.gStatus, [
-      el('span', 'plb-okl', svg(status.kind === 'ok' ? ICONS.tick : ICONS.warn, 14), el('span', '', ...status.parts)),
-    ]));
-    rows[rows.length - 1].querySelector('.plb-okl').dataset.kind = status.kind;
+    if (status) {
+      const line = el('p', 'plb-okl', ...status.parts);
+      line.dataset.kind = status.kind;
+      rows.push(row('', T.gStatus, [line]));
+    }
     guide.replaceChildren(el('dl', 'plb-fx', ...rows));
   }
 
-
-  /* ── Option at a glance: the facts of the selected week, its sections and the guidance ─────── */
+  /* ── Beside the week: what the timetable on screen changes, and what it comes to ──────────── */
   function dayLabel(day, full) {
-    return IS_AR ? DAY_FULL_AR[day] : (full ? DAY_FULL_EN[day] : DAY_SHORT[day]);
+    return full ? DAY_FULL[day] : DAY_SHORT[day];
   }
   // The same model the tab facts read (weekModel of the week's meetings): one source of truth.
   function glanceFacts(opt) {
     const model = weekModel(opt ? weekMeetings(opt) : registeredMeetings());
     const credits = opt ? optionCredits(opt) : registeredCredits();
     const cap = opt && state.build && state.build.rules ? state.build.rules.maxCredits : state.rules.maxCredits;
-    let load = '—';
-    if (credits !== null) load = cap === null || cap === undefined ? T.loadOnly(credits) : T.loadOf(credits, cap);
     const timed = model.meetings.length > 0;
-    let free = '—';
+    let load = T.unknown;
+    if (credits !== null) load = cap === null || cap === undefined ? String(credits) : T.nOf(credits, cap);
+    let free = T.unknown;
     if (timed) {
       if (!model.freeDays.length) free = T.fNone;
       else if (model.freeDays.length === 1) free = dayLabel(model.freeDays[0], true);
-      else free = model.freeDays.map((d) => dayLabel(d, false)).join(IS_AR ? '، ' : ', ');
+      else free = model.freeDays.map((d) => dayLabel(d, false)).join(T.comma);
     }
-    let campus = '—';
-    if (timed) campus = model.campusDays ? T.dayWord(model.campusDays) : T.onlineOnly;
-    return { model, load, campus, free, last: model.lastEnd === null ? '—' : hhmm(model.lastEnd) };
+    let campus = T.unknown;
+    if (timed) campus = model.campusDays ? String(model.campusDays) : T.onlineOnly;
+    return {
+      load, free, campus,
+      last: model.lastEnd === null ? T.unknown : bdi(hhmm(model.lastEnd)),
+      gap: model.longestGap > 0 ? nb(durationText(model.longestGap)) : (model.campusDays ? T.fNone : T.unknown),
+    };
   }
-  function sectionRows(opt) {
-    const rows = [];
-    if (opt) {
-      const placed = (opt.mappings || []).map((m) => {
-        const item = state.build.shortlist.find((c) => norm(c.course_code) === courseKeyOf(m) || norm(c.course_code) === norm(m.course_code));
-        const code = String((item && item.course_code) || m.course_code || courseKeyOf(m));
-        return { code, name: item && item.course_name ? String(item.course_name) : '', section: String(m.section || '').trim(), limited: !!(item && pinsOf(item).length) };
-      });
-      const order = planKeys();
-      const at = (r) => { const i = order.indexOf(norm(r.code)); return i < 0 ? 999 : i; };
-      placed.sort((a, b) => at(a) - at(b));
-      for (const r of placed) {
-        const chip = r.section ? el('span', 'plb-sch', bdi(`§${r.section}`), r.limited ? ` ${T.fOnly}` : '') : null;
-        if (chip && r.limited) chip.dataset.only = 'true';
-        const row = el('li', 'plb-sr', swatch(r.code), el('span', 'plb-code', bdi(r.code)),
-          nameNode('plb-nm', r.code, r.name), chip);
-        row.dataset.code = norm(r.code);
-        rows.push(row);
-      }
+  // What the option on screen does to the student's courses, one change each. A Keep build only
+  // adds; a course of the plan that no section was found for is a change that did not happen.
+  function changeList(opt) {
+    const list = changesOf(opt) || (opt.mappings || []).map((m) => {
+      const key = courseKeyOf(m) || norm(m.course_code);
+      return { kind: 'added', key, code: shownCode(key), m };
+    });
+    for (const item of unplacedFor(opt)) {
+      const key = norm(item.course_code);
+      if (!list.some((c) => c.key === key)) list.push({ kind: 'notPlaced', key, code: shownCode(item.course_code) });
     }
-    if (opt && state.build.rules.mode === 'ignore') {
-      for (const r of state.build.loadOnly || []) {
-        const row = el('li', 'plb-sr plb-sr--load', swatch(r.key), el('span', 'plb-code', bdi(shownCode(r.code || r.key))),
-          nameNode('plb-nm', r.key, r.name), el('span', 'plb-kt', T.loadOnlyNote));
-        row.dataset.code = norm(r.key);
-        rows.push(row);
-      }
-    }
-    if (!opt || state.build.rules.mode === 'keep') {
-      for (const c of registeredCourses()) {
-        // A registered course has its colour too: the same swatch as its blocks in the week.
-        const row = el('li', 'plb-sr plb-sr--kept', swatch(c.key), el('span', 'plb-code', bdi(c.code)),
-          nameNode('plb-nm', c.key, c.name),
-          c.section ? el('span', 'plb-sch', bdi(`§${c.section}`)) : null, el('span', 'plb-kt', T.keptTag));
-        row.dataset.code = c.key;
-        rows.push(row);
-      }
-    }
-    return rows;
+    return list;
+  }
+  // "Change  CS323 M3 › M1", and under it when the section meets and the few seats it has left;
+  // for a course that was not placed, why.
+  function changeRow(opt, c) {
+    const to = c.m ? String(c.m.section || '').trim() : '';
+    const course = el('p', 'plb-sr-c', el('b', 'plb-code', bdi(c.code)));
+    if (c.kind === 'moved') course.append(' ', el('s', '', bdi(c.from)), IS_AR ? ' ‹ ' : ' › ', bdi(c.to));
+    else if (to) course.append(' ', bdi(to));
+    const under = [];
+    if (c.m) {
+      const when = whenNodes(c.m.meetings);
+      if (when.length) under.push(el('p', 'plb-sr-w', ...when));
+      const section = findSection(c.m.term_section_id);
+      const cap = section ? sectionCapacity(section) : null;
+      if (cap && fewSeats(cap)) under.push(el('p', 'plb-few', T.seatsLeft(cap.remaining)));
+    } else if (c.kind === 'notPlaced') under.push(el('p', 'plb-sr-w', reasonFor(opt, c.key)));
+    const row = el('li', 'plb-sr', el('span', 'plb-kind', T.kind[c.kind]), el('div', '', course, ...under));
+    row.dataset.code = c.key;
+    row.dataset.kind = c.kind;
+    return row;
+  }
+  function renderChanges(opt) {
+    $('plbChanges').hidden = !opt;
+    const list = opt ? changeList(opt) : [];
+    $('plbChangesCount').textContent = list.length ? String(list.length) : '';
+    $('plbSecs').replaceChildren(...(opt && !list.length ? [el('li', 'quiet', T.chgNone)] : list.map((c) => changeRow(opt, c))));
   }
   function renderGlance() {
     const box = $('plbGlance');
     box.hidden = !state.ctx;
     if (!state.ctx) return;
     const opt = currentOption();
+    renderChanges(opt);
     const f = glanceFacts(opt);
-    $('plbGlanceTitle').replaceChildren(...(opt ? T.glanceOpt(opt.name) : [T.glanceReg]));
     const fact = (id, label, value) => {
-      $(id).replaceChildren(el('dt', 'plb-mic', label), el('dd', 'plb-fv', value));
+      $(id).replaceChildren(el('dt', '', label), el('dd', 'plb-fv', value));
     };
     fact('plbFactLoad', T.fLoad, f.load);
     fact('plbFactCampus', T.fCampus, f.campus);
     fact('plbFactFree', T.fFree, f.free);
     fact('plbFactLast', T.fLast, f.last);
-    $('plbSecs').replaceChildren(...sectionRows(opt));
-  }
-  // The apply bar's own words about the selected option: all placed, or which are not; and a summary.
-  function renderApplyStatus() {
-    const status = $('plbApplyStatus');
-    const sum = $('plbApplySum');
-    const opt = currentOption();
-    const build = state.build;
-    const show = !!(opt && build && !build.stale && build.shortlist.length);
-    status.hidden = !show;
-    sum.hidden = !show;
-    if (!show) { status.replaceChildren(); sum.replaceChildren(); return; }
-    const left = unplacedFor(opt).map((item) => String(item.course_code));
-    status.dataset.kind = left.length ? 'warn' : 'ok';
-    status.replaceChildren(svg(left.length ? ICONS.warn : ICONS.tick, 14),
-      el('span', '', ...(left.length ? [T.notPlaced(left.length), ': ', ...joinCodes(left)] : [T.placedAll])));
-    const f = glanceFacts(opt);
-    const parts = [...T.optionName(opt.name)];
-    const add = (text) => parts.push(' · ', text);
-    if (f.load !== '—') add(f.load);
-    if (f.model.meetings.length) {
-      add(f.campus);
-      const n = f.model.freeDays.length;
-      if (n === 1) add(T.offDay(dayLabel(f.model.freeDays[0], true)));
-      else if (n > 1) add(T.offDays(n));
-    }
-    sum.replaceChildren(...parts);
+    fact('plbFactGap', T.fGap, f.gap);
   }
 
   /* ── Courses ───────────────────────────────────────────────────────────── */
+  // This term's registered hours, counted from the timetable on screen. The reply's
+  // `registered_credits` is the registrar's running total (144 for a senior): beside a limit of 18
+  // it reads as a mistake, and it is not what this screen is about.
   function registeredCredits() {
     const list = registeredCourses();
     const known = list.filter((c) => c.credits !== null);
@@ -2133,7 +2043,7 @@
   // BACK TO KEEP: the registered courses are kept as registered again. The converted and load-only
   // rows go (and a registered course added back from Available: Keep holds it already); the courses
   // added from Available stay; ticks and the popover close; builds go out of date; the keyboard goes
-  // to the Keep switch.
+  // to the Keep switch, or to the button of the rules while their panel is closed.
   function backToKeep(focusSwitch) {
     const regKeys = new Set(planRegistered().map((c) => norm(c.key)));
     state.shortlist = state.shortlist.filter((it) => it.origin !== 'registered' && !regKeys.has(norm(it.course_code)));
@@ -2147,7 +2057,7 @@
     renderCourses();
     renderActions();
     setStatus('ok', T.backDone);
-    if (focusSwitch) $('plbRegKeep').focus();
+    if (focusSwitch) ($('plbRulesBox').open ? $('plbRegKeep') : $('plbRulesBox').querySelector('summary')).focus();
   }
   // Back to Keep from the switch, the notice bar or Reset: it asks first when a registered row was
   // changed (the switch in the rules zone, the bar in the bar itself).
@@ -2158,7 +2068,7 @@
     renderRules();               // the switch shows the rule in force while it asks
     openEligConfirm('mode', null, false);
   }
-  // The notice bar above Your plan, while the registered courses are rows: its words are a live
+  // The notice above the plan, while the registered courses are rows: its words are a live
   // region of their own (always in the page, empty in Keep, so a change of words is announced).
   function renderConvBar() {
     const on = !!(state.ctx && state.converted);
@@ -2225,7 +2135,7 @@
     return state.shortlist.reduce((sum, c) => sum + (Number(c.credits) || 0), 0);
   }
   // The section list of a course as the picker and the popover read it: the catalogue the rules
-  // asked for, else the whole-term catalogue (the "All programmes' courses" source) when it has it.
+  // asked for, else the whole-term catalogue (the "All programs" source) when it has it.
   function catalogSections(code) {
     const own = state.catalog ? state.catalog.get(code) : null;
     if (own && own.length) return own;
@@ -2247,10 +2157,9 @@
   }
   function blockedReason(rec) {
     const missing = (rec.missing_prerequisites || []).map(String).filter(Boolean);
-    const cell = el('span', 'plb-sc plb-sc--blocked', el('span', 'plb-chip', T.blocked));
-    if (!missing.length) { cell.append(' ', T.prereqNotMet); return cell; }
-    cell.append(' ', `${T.missing} `);
-    missing.forEach((m, i) => { if (i) cell.append(', '); cell.append(bdi(m)); });
+    if (!missing.length) return null;          // the name of the fold says it
+    const cell = el('span', 'plb-sc', T.needs);
+    missing.forEach((m, i) => { if (i) cell.append(T.comma); cell.append(bdi(m)); });
     if (missing.every((m) => inShortlist(m))) cell.append(` ${T.inThisPlan}`);
     return cell;
   }
@@ -2262,9 +2171,9 @@
   }
   // An elective of the plan that has no course to offer: nothing is mapped to it this term, or
   // the student has or takes every course that is.
-  const noCourseReason = (...why) => el('span', 'plb-sc plb-sc--blocked', el('span', 'plb-chip', T.electiveChip), ' ', ...why);
+  const noCourseReason = (...why) => el('span', 'plb-sc', `${T.electiveChip}: `, ...why);
 
-  /* ── Courses: the picker (zone 02) ─────────────────────────────────────── */
+  /* ── Courses: the picker ───────────────────────────────────────────────── */
   const AVAIL_CAP = 40;
   const SOURCES = ['recommended', 'plan', 'eligible', 'all'];
   const newPick = () => ({
@@ -2385,14 +2294,14 @@
       const l = sourceLists(src);
       counts[src] = l.avail.length + l.blocked.length + l.nosec.length;
     }
-    const names = {
-      recommended: T.srcRecommended(counts.recommended), plan: T.srcPlan(counts.plan),
-      eligible: T.srcEligible(counts.eligible), all: T.srcAll(counts.all),
-    };
     if (!select.options.length) {
       for (const src of SOURCES) { const o = document.createElement('option'); o.value = src; select.append(o); }
     }
-    [...select.options].forEach((o) => { o.textContent = names[o.value]; });
+    // How many each of the others holds; the chosen one's number is in the head of its list.
+    for (const o of select.options) {
+      const count = counts[o.value];
+      o.textContent = o.value === state.pick.src || count === null ? T.source[o.value] : `${T.source[o.value]} ${count}`;
+    }
     select.value = state.pick.src;
   }
   // The context reply's elective rows filled by a registered course (the forecast's policy,
@@ -2414,12 +2323,19 @@
     const filled = filledByOf(code);
     return filled && (filled.now || planRowCodes().some((key) => shownCode(key) === norm(filled.course_code))) ? filled : null;
   }
+  // A few words about a course, on the line under its name.
   function tagNode(text, kind, title) {
     const node = el('span', `plb-flag${kind ? ` plb-flag--${kind}` : ''}`, text);
     if (title) node.title = title;
     return node;
   }
-  function sectionRowNode(entry, section, src) {
+  // The hours of a course as its row says them: the number, and the unit for a screen reader.
+  const creditsNode = (n) => el('span', 'plb-cr', n === null ? '?' : String(n),
+    el('span', 'visually-hidden', ` ${n === null ? T.creditsUnknown : T.creditUnit(n)}`));
+  // Seats nobody has the numbers of are said once for the course, under its sections; where others of
+  // its sections have them, at the section itself.
+  const seatNumbers = (sections) => sections.some((section) => sectionCapacity(section).known);
+  function sectionRowNode(entry, section, numbers) {
     const model = sectionModel(section);
     const ids = state.pick.secs.get(entry.code) || new Set();
     const ticked = ids.has(model.id);
@@ -2438,16 +2354,13 @@
       instructors.length ? ' · ' : null, instructors.length ? isolate(instructors.join('، ')) : null,
       model.clash ? ' ' : null, model.clash ? tagNode(T.clashFlag, 'bad') : null));
     const seats = el('span', 'plb-sec-seats');
-    if (!model.cap.known) seats.append(T.unknown);
-    else if (model.cap.full) seats.append(tagNode(T.seatsFull, 'bad'));
-    else {
-      seats.append(String(model.cap.remaining));
-      if (fewSeats(model.cap)) seats.append(' ', tagNode(T.leftTag(model.cap.remaining), 'warn'));
-    }
+    if (!model.cap.known) seats.append(...(numbers ? [T.unknown, el('span', 'visually-hidden', ` ${T.seatsUnknown}`)] : []));
+    else if (model.cap.full) seats.append(T.seatsFull);
+    else seats.append(T.leftTag(model.cap.remaining));
+    if (model.cap.full || fewSeats(model.cap)) seats.classList.add('plb-few');
     const row = el('label', 'plb-sec', input, el('span', 'plb-sec-n', bdi(model.label || '?')), meets, seats);
     row.dataset.tsid = model.id;
     if (input.disabled) row.dataset.off = 'true';
-    void src;
     return row;
   }
   function availRowNode(entry, src) {
@@ -2456,13 +2369,15 @@
     const open = state.pick.opened.has(code);
     const ticked = state.pick.ticked.has(code);
     const secsId = `plbSecs_${code.replace(/[^A-Za-z0-9_-]/g, '_')}`;
-    const chev = el('button', 'plb-chev', svg(ICONS.chev, 14));
+    const known = src === 'all' || sections.length > 0 || sectionsKnown(code);
+    const count = !known ? T.sections : (sections.length ? T.sectionWord(sections.length) : T.noSections);
+    const chev = el('button', 'plb-open plb-secsbtn', svg(ICONS.next, 12), count);
     chev.type = 'button';
     chev.dataset.act = 'open';
     chev.dataset.code = code;
     chev.setAttribute('aria-expanded', String(open));
     chev.setAttribute('aria-controls', secsId);
-    chev.setAttribute('aria-label', T.sectionsOf(code));
+    chev.setAttribute('aria-label', T.sectionsOfPlanned(code, count));
     const box = el('input', 'plb-tick');
     box.type = 'checkbox';
     box.checked = ticked;
@@ -2471,13 +2386,10 @@
     box.dataset.code = code;
     box.setAttribute('aria-label', T.tickCourse(code));
     if (box.disabled) box.title = T.creditsUnknownWhy;
-    const known = src === 'all' || sections.length > 0 || sectionsKnown(code);
     const caps = sections.map(sectionCapacity);
     const openCaps = caps.filter((c) => c.known && !c.full);
-    const metaText = [entry.credits === null ? T.creditsUnknown : T.credits(entry.credits)];
-    if (known) metaText.push(sections.length ? T.sectionWord(sections.length) : T.noSections);
     const tags = [];
-    if (entry.rec) tags.push(tagNode(T.tagRecommended, ''));
+    if (entry.rec && src !== 'recommended') tags.push(tagNode(T.tagRecommended, ''));
     const canBe = canBeNode(code);
     if (canBe) tags.push(canBe);
     if (entry.plan && entry.plan.slots) tags.push(el('span', 'plb-flag plb-flag--elective', ...T.electiveOf(entry.plan.slots)));
@@ -2491,22 +2403,23 @@
       tag.dataset.filledBy = norm(filled.course_code);
       tags.push(tag);
     }
-    if (src === 'all' && entry.compareOnly) tags.push(tagNode(T.tagCompare, 'warn', T.compareWhy));
+    if (src === 'all' && entry.compareOnly) tags.push(tagNode(T.tagCompare, '', T.compareWhy));
     if (known && sections.length && caps.every((c) => c.known && c.full)) tags.push(tagNode(T.allFull, 'bad'));
     else if (openCaps.length && openCaps.every(fewSeats)) tags.push(tagNode(T.tagFewSeats, 'warn'));
-    // Phones have no transfer column: every row carries its own "+" (only the ticked sections when some are).
-    // On an option's tab a tag in the meta area says when adding the course changes graduation.
+    // On an option's tab: when adding the course changes graduation.
     const effect = currentOption() ? effectNode(code, 'could') : null;
     if (effect) tags.push(effect);
-    const plus = el('button', 'plb-addbtn', svg(ICONS.plus, 18));
+    // Phones have no ticks: every row has its own "+" (only the ticked sections when some are).
+    const plus = el('button', 'plb-addbtn', svg(ICONS.plus, 20));
     plus.type = 'button';
     plus.dataset.act = 'add';
     plus.dataset.code = code;
     plus.disabled = !addable(entry);
     plus.setAttribute('aria-label', T.addCourse(code, pinsFor(entry, src).map((p) => p.section)));
-    const main = el('div', 'plb-ar-main', chev, box, el('span', 'plb-code', bdi(code)),
-      nameNode('plb-nm', code, entry.name),
-      el('span', 'plb-meta', metaText.join(' · '), ...tags.flatMap((t) => [' ', t])), plus);
+    const main = el('div', 'plb-ar-main', box,
+      el('div', 'plb-amain', el('p', 'plb-who', el('b', 'plb-code', bdi(code)), ' ', nameNode('plb-nm', code, entry.name)),
+        tags.length ? el('p', 'plb-meta', ...tags.flatMap((t, i) => (i ? [' ', t] : [t]))) : null),
+      chev, creditsNode(entry.credits), plus);
     if (entry.compareOnly && src === 'all') main.title = T.compareWhy;
     if (!addable(entry)) main.title = T.creditsUnknownWhy;
     const body = el('div', 'plb-secs');
@@ -2515,13 +2428,12 @@
     if (open) {
       if (!sections.length) body.append(el('p', 'plb-empty', known ? T.noSections : (state.catState === 'loading' ? T.loadingSections : T.noCatalog)));
       else {
-        body.append(el('div', 'plb-sec plb-sec--h', el('span', ''), el('span', 'plb-mic', T.secHead),
-          el('span', 'plb-mic', T.meetsHead), el('span', 'plb-mic', T.seatsHead)));
-        for (const section of sortSections(sections)) body.append(sectionRowNode(entry, section, src));
+        const numbers = seatNumbers(sections);
+        for (const section of sortSections(sections)) body.append(sectionRowNode(entry, section, numbers));
+        if (!numbers) body.append(el('p', 'plb-empty', T.noSeatNumbers));
         const n = addable(entry) ? (state.pick.secs.get(code) || new Set()).size : 0;
         if (n) {
-          const only = el('button', 'btn btn-sm btn-neutral plb-only', T.addOnly(n), svg(ICONS.next, 14));
-          only.querySelector('svg').classList.add('plb-dir');
+          const only = el('button', 'btn btn-sm btn-neutral plb-only', T.addOnly(n));
           only.type = 'button';
           only.dataset.act = 'only';
           only.dataset.code = code;
@@ -2535,26 +2447,18 @@
     return row;
   }
   // Why a source shows nothing. "Recommended" says which truth it is: nothing was recommended, or
-  // every recommended course is already in Your plan (moved there, or registered and kept).
+  // every recommended course is already in the plan (moved there, or registered and kept).
   function emptyText(src) {
     if (state.pick.find.trim()) return T.noMatch;
     if (src !== 'recommended') return T.nothingHere;
     return state.recs.length ? T.recsAllPlanned : T.noRecs;
   }
-  // "Available · 11 courses": the title in bold, the count muted (the text reads the same).
-  function paneHead(node, [title, count]) {
-    node.replaceChildren(`${title} `, el('span', 'plb-h3-n', `· ${count}`));
-  }
-  // What a course with no section this term says in its fold: the chip, then its credits.
-  function noSectionReason(entry) {
-    const cell = el('span', 'plb-sc plb-sc--blocked', el('span', 'plb-chip', T.noSectionChip), ' ', T.noSectionRest);
-    if (Number(entry.credits) > 0) cell.append(' · ', T.credits(Number(entry.credits)));
-    return cell;
-  }
+  // "Available 24": the name and how many.
+  const paneHead = (node, title, count) => node.replaceChildren(`${title} `, el('span', 'n', String(count)));
   // A fold of courses that cannot be added, closed until asked for. Its rows are words only: no
   // tick, no "+", and a double-click does nothing (the picker's handler skips `.plb-blocked`).
   function foldNode({ id, listId, act, open, label, entries, reasonOf }) {
-    const button = el('button', 'plb-fold', svg(ICONS.chev, 14), label);
+    const button = el('button', 'plb-open plb-fold', svg(ICONS.next, 14), label);
     button.type = 'button';
     button.dataset.act = act;
     button.id = id;
@@ -2566,7 +2470,8 @@
     if (open) {
       for (const entry of entries) {
         const row = el('div', 'plb-arow plb-arow--off', el('div', 'plb-ar-main plb-ar-main--off',
-          el('span', 'plb-code', bdi(entry.code)), nameNode('plb-nm', entry.code, entry.name), reasonOf(entry)));
+          el('div', 'plb-amain', el('p', 'plb-who', el('b', 'plb-code', bdi(entry.code)), ' ', nameNode('plb-nm', entry.code, entry.name)), reasonOf(entry)),
+          Number(entry.credits) > 0 ? creditsNode(Number(entry.credits)) : null));
         row.dataset.code = entry.code;
         list.append(row);
       }
@@ -2579,12 +2484,12 @@
     const ready = !!state.ctx;
     const lists = ready ? listsFor(src) : { avail: [], blocked: [], nosec: [] };
     const nodes = [];
-    if (!ready) nodes.push(el('p', 'plb-empty plb-pad', T.loadFirstCourses));
+    if (!ready) { /* the page shows no list before a student is loaded */ }
     else if (src === 'all' && state.allState === 'loading') nodes.push(el('p', 'plb-empty plb-pad', T.allLoading));
     else if (src === 'all' && state.allState === 'error') nodes.push(el('p', 'plb-empty plb-pad', T.allFailed));
     else if ((src === 'plan' || src === 'eligible') && state.planState === 'loading' && !lists.avail.length) nodes.push(el('p', 'plb-empty plb-pad', T.loadingPlan));
     else if (!lists.avail.length && !lists.blocked.length && !lists.nosec.length) nodes.push(el('p', 'plb-empty plb-pad', emptyText(src)));
-    // The list grows with its content (the page scrolls); a long source shows its first rows and a button.
+    // A long source shows its first rows and a button for the rest.
     const shown = state.pick.showAll ? lists.avail : lists.avail.slice(0, AVAIL_CAP);
     for (const entry of shown) nodes.push(availRowNode(entry, src));
     if (shown.length < lists.avail.length) {
@@ -2602,88 +2507,111 @@
     if (lists.nosec.length) {
       nodes.push(foldNode({
         id: 'plbFoldNoSec', listId: 'plbNoSec', act: 'foldnosec', open: state.pick.nosecOpen,
-        label: T.noSectionFold(lists.nosec.length), entries: lists.nosec, reasonOf: noSectionReason,
+        label: T.noSectionFold(lists.nosec.length), entries: lists.nosec, reasonOf: () => null,
       }));
     }
     host.replaceChildren(...nodes);
     const tickedEntries = lists.avail.filter((e) => state.pick.ticked.has(e.code));
     const tickedCr = tickedEntries.reduce((sum, e) => sum + (e.credits || 0), 0);
-    paneHead($('plbAvailCount'), T.availHead(ready ? lists.avail.length : 0));
-    $('plbAvailTicked').textContent = ready ? T.tickedLine(tickedEntries.length, tickedCr) : '';
+    paneHead($('plbAvailCount'), T.available, lists.avail.length);
+    $('plbAvailTicked').textContent = tickedEntries.length ? T.tickedLine(tickedEntries.length, tickedCr) : '';
     return lists;
   }
-  function planRowNode(item) {
-    const code = item.course_code;
-    const key = norm(code);
-    const pins = pinsOf(item);
-    const opt = currentOption();
+  /* A row of the plan: its tick with the course's colour, the code and the name, a line under them
+     when there is something to say, the section, Required, and its hours, whose place the "remove"
+     button takes while the row is in use. */
+  function tickNode(key, code) {
     const box = el('input', 'plb-tick');
     box.type = 'checkbox';
     box.checked = state.pick.planTicked.has(key);
     box.dataset.act = 'ptick';
     box.dataset.code = key;
     box.setAttribute('aria-label', T.tickPlanned(code));
-    // On an option's tab the line says what that option did with the course.
+    return el('label', 'plb-lead', box, swatch(key));
+  }
+  function sectionButton(key, text, said, limited, open) {
+    const button = el('button', 'btn btn-sm btn-neutral plb-secbtn', el('span', 'plb-secbtn-t', text), svg(ICONS.chev, 12));
+    button.type = 'button';
+    button.dataset.act = 'detail';
+    button.dataset.code = key;
+    if (limited) button.dataset.limited = 'true';
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-expanded', String(open));
+    button.setAttribute('aria-controls', 'plbPop');
+    button.setAttribute('aria-label', said);
+    return button;
+  }
+  function requiredButton(key, code, on) {
+    const label = on ? T.requiredOn(code) : T.makeRequired(code);
+    const button = el('button', 'plb-req', svg(ICONS.pin, 14));
+    button.type = 'button';
+    button.dataset.act = 'must';
+    button.dataset.code = key;
+    button.setAttribute('aria-pressed', String(on));
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    return button;
+  }
+  const rowName = (key, code, name, ...tags) => el('p', 'plb-who', el('b', 'plb-code', bdi(code)), ' ',
+    nameNode('plb-nm', key, name), ...tags.flatMap((tag) => [' ', tag]));
+  // The line under the name: what there is to say, parted by a space, or no line at all.
+  const rowLine = (...list) => {
+    const said = present(...list);
+    return said.length ? el('p', 'plb-sl', ...said.flatMap((one, i) => (i ? [' ', one] : [one]))) : null;
+  };
+  function planRowNode(item) {
+    const code = item.course_code;
+    const key = norm(code);
+    const pins = pinsOf(item);
+    const labels = pins.map(pinLabel);
+    const opt = currentOption();
+    const chosen = opt ? mappingFor(opt, code) : null;
+    const fixed = item.origin === 'registered';
+    // On an option's tab the button says the section the option gave the course; otherwise which
+    // sections the build may use. Its name says both.
+    const place = chosen ? String(chosen.section || '').trim() || '?' : '';
+    const rule = labels.length ? T.sectionsBtn(labels) : T.anySection;
+    const said = place && !(labels.length === 1 && labels[0] === place) ? `${place}${T.comma}${rule}` : rule;
+    let text = T.any;
+    if (place) text = bdi(place);
+    else if (labels.length > 2) text = T.sectionWord(labels.length);
+    else if (labels.length) text = bdi(labels.join(T.comma));
+    // What the option did with the course, where the button does not say it.
     const parts = [];
     let miss = false;
-    const chosen = opt ? mappingFor(opt, code) : null;
-    if (opt) {
-      if (chosen) {
-        parts.push(bdi(`§${String(chosen.section || '').trim() || '?'}`));
-        const section = findSection(chosen.term_section_id);
-        const cap = section ? sectionCapacity(section) : null;
-        if (cap && fewSeats(cap)) parts.push(' · ', el('span', 'plb-few', T.seatsLeft(cap.remaining)));
-        const used = String(chosen.term_section_id);
-        if (pins.length > 1 && pins.some((p) => String(p.term_section_id) === used)) {
-          const others = pins.filter((p) => String(p.term_section_id) !== used).map(pinLabel);
-          parts.push(el('span', 'plb-or', ...T.orOthers(others)));
-        }
-      } else if (!state.build.shortlist.some((c) => norm(c.course_code) === key)) {
-        parts.push(T.notInBuild);
-      } else { miss = true; parts.push(T.notScheduledHere); }
-    }
-    const credits = el('span', 'plb-cr', item.credits_unknown ? T.creditsUnknown : T.credits(Number(item.credits) || 0));
-    // A registered row the adviser can edit keeps a quiet "Registered §M1".
-    const held = item.origin === 'registered' && state.converted ? state.converted.regs.find((c) => norm(c.key) === key) : null;
-    const regTag = item.origin === 'registered'
-      ? el('span', 'plb-flag plb-reg-tag', ...T.regTagSec(regWord(held), (item.registered_section && item.registered_section.section) || ''))
-      : null;
-    const canBe = canBeNode(code);
-    const sub = el('span', 'plb-sl', credits, ...present(regTag ? ' ' : null, regTag, canBe ? ' ' : null, canBe),
-      ...(opt ? [el('span', `plb-sc${miss ? ' plb-sc--miss' : ''}`, ...parts)] : []),
-      ...present(opt ? effectNode(code, 'new') : null));
+    if (chosen) {
+      const used = String(chosen.term_section_id);
+      if (pins.length > 1 && pins.some((p) => String(p.term_section_id) === used)) {
+        parts.push(el('span', 'plb-or', ...T.orOthers(pins.filter((p) => String(p.term_section_id) !== used).map(pinLabel))));
+      }
+    } else if (opt && !state.build.shortlist.some((c) => norm(c.course_code) === key)) parts.push(T.notInBuild);
+    else if (opt) { miss = true; parts.push(T.notScheduledHere); }
+    // A registered course that can be edited says which section it is registered in, where the
+    // button no longer does.
+    const held = fixed && state.converted ? state.converted.regs.find((c) => norm(c.key) === key) : null;
+    const heldIn = (item.registered_section && item.registered_section.section) || '';
+    const same = labels.length === 1 && labels[0] === heldIn && (!place || place === heldIn);
+    const regTag = fixed ? el('span', `plb-flag plb-reg-tag${same ? ' visually-hidden' : ''}`, ...T.regTagSec(regWord(held), heldIn)) : null;
     const open = !!state.detail && state.detail.code === key;
-    const label = pins.length === 0 ? T.anySection : T.sectionsBtn(pins.map(pinLabel));
-    const secbtn = el('button', 'plb-secbtn', el('span', 'plb-secbtn-t', label), svg(ICONS.chev, 12));
-    secbtn.type = 'button';
-    secbtn.dataset.act = 'detail';
-    secbtn.dataset.code = key;
-    if (pins.length) secbtn.dataset.limited = 'true';
-    secbtn.setAttribute('aria-haspopup', 'dialog');
-    secbtn.setAttribute('aria-expanded', String(open));
-    secbtn.setAttribute('aria-controls', 'plbPop');
-    secbtn.setAttribute('aria-label', T.sectionsOfPlanned(code, label));
-    // A registered row is Required as it comes: its pin says so pressed, without the word (the row
-    // already carries its section and its "Registered" tag), so the name keeps its room.
-    const req = el('button', 'plb-req', svg(ICONS.pin, 14), item.must_take && item.origin !== 'registered' ? el('span', 'plb-req-t', T.required) : null);
-    req.type = 'button';
-    req.dataset.act = 'must';
-    req.dataset.code = key;
-    req.setAttribute('aria-pressed', String(!!item.must_take));
-    req.setAttribute('aria-label', item.must_take ? T.requiredOn(code) : T.makeRequired(code));
-    req.title = item.must_take ? T.requiredOn(code) : T.makeRequired(code);
-    const remove = iconButton('x', T.removeCourse(code), 'remove', code);
-    const row = el('div', 'plb-prow', box, el('span', 'plb-code', swatch(code), bdi(shownCode(code))),
-      el('span', 'plb-pmain', nameNode('plb-nm plb-nm--wrap', code, item.course_name), sub),
-      secbtn, req, remove);
+    const row = el('div', 'plb-prow', tickNode(key, code),
+      el('div', 'plb-pmain',
+        rowName(code, shownCode(code), item.course_name, ...(fixed ? [] : [el('span', 'plb-new', T.newTag)]),
+          ...(item.must_take && !fixed ? [el('span', 'plb-new plb-must', T.required)] : [])),
+        rowLine(regTag, canBeNode(code),
+          parts.length ? el('span', `plb-sc${miss ? ' plb-sc--miss' : ''}`, ...parts) : null,
+          opt ? effectNode(code, 'new') : null)),
+      sectionButton(key, text, T.sectionsOfPlanned(code, said), labels.length > 0, open),
+      requiredButton(key, code, !!item.must_take),
+      creditsNode(item.credits_unknown ? null : Number(item.credits) || 0),
+      iconButton('x', T.removeCourse(code), 'remove', code));
     row.dataset.code = key;
-    if (item.origin === 'registered') row.dataset.reg = 'edit';
+    if (fixed) row.dataset.reg = 'edit';
     if (open) row.dataset.open = 'true';
     return row;
   }
-  // The credits of a registered course as its row says them: unknown for a section no source
-  // gives hours to, never "0 cr".
-  const regCredits = (c) => (c.credits === null || (!c.fallback && !c.credits) ? T.creditsUnknown : T.credits(c.credits));
+  // The hours of a registered course as its row says them: unknown for a section no source gives
+  // hours to, never 0.
+  const regCredits = (c) => (c.credits === null || (!c.fallback && !c.credits) ? null : c.credits);
   // A registered course in Keep (`keep`): a row like a planned one (tick, section, Required, ×)
   // that the build keeps exactly as registered. Using any of its controls but the tick makes the
   // registered courses editable (convertRegistered). One with no usable section is load only:
@@ -2692,40 +2620,19 @@
   function registeredRowNode(held, keep) {
     const key = norm(held.key);
     const code = shownCode(held.code || held.key);
-    const box = el('input', 'plb-tick');
-    box.type = 'checkbox';
-    box.checked = state.pick.planTicked.has(key);
-    box.dataset.act = 'ptick';
-    box.dataset.code = key;
-    box.setAttribute('aria-label', T.tickPlanned(code));
     const loadOnly = !keep || !held.complete;
-    const tag = el('span', 'plb-flag plb-reg-tag', regWord(held));
-    const canBe = canBeNode(code);
-    const sub = el('span', 'plb-sl', el('span', 'plb-cr', regCredits(held)), ' ', tag, ...present(canBe ? ' ' : null, canBe),
-      ...(loadOnly ? [' ', el('span', 'plb-load-note', T.loadOnlyNote)] : []));
-    const parts = [box, el('span', 'plb-code', swatch(key), bdi(code)),
-      el('span', 'plb-pmain', nameNode('plb-nm plb-nm--wrap', key, held.name), sub)];
-    if (!loadOnly) {
-      const secbtn = el('button', 'plb-secbtn', el('span', 'plb-secbtn-t', bdi(`§${held.section || '?'}`)), svg(ICONS.chev, 12));
-      secbtn.type = 'button';
-      secbtn.dataset.act = 'detail';
-      secbtn.dataset.code = key;
-      secbtn.dataset.limited = 'true';
-      secbtn.setAttribute('aria-haspopup', 'dialog');
-      secbtn.setAttribute('aria-expanded', 'false');
-      secbtn.setAttribute('aria-controls', 'plbPop');
-      secbtn.setAttribute('aria-label', T.sectionsOfPlanned(code, T.regSection(held.section || '?', regWord(held))));
-      const req = el('button', 'plb-req', svg(ICONS.pin, 14));
-      req.type = 'button';
-      req.dataset.act = 'must';
-      req.dataset.code = key;
-      req.setAttribute('aria-pressed', 'true');
-      req.setAttribute('aria-label', T.requiredOn(code));
-      req.title = T.requiredOn(code);
-      parts.push(secbtn, req);
-    }
-    parts.push(iconButton('x', T.removeCourse(code), 'remove', key));
-    const row = el('div', `plb-prow${keep ? ' plb-prow--kept' : ''}${loadOnly ? ' plb-prow--load' : ''}`, ...parts);
+    // "Registered" is what every row without a tag is; only a forecast says what it is.
+    const tag = el('span', `plb-flag plb-reg-tag${held.registrar ? ' visually-hidden' : ''}`, regWord(held));
+    const row = el('div', `plb-prow${keep ? ' plb-prow--kept' : ''}${loadOnly ? ' plb-prow--load' : ''}`,
+      tickNode(key, code),
+      el('div', 'plb-pmain', rowName(key, code, held.name),
+        rowLine(tag, canBeNode(code), loadOnly ? el('span', 'plb-sc plb-load-note', T.loadOnlyNote) : null)),
+      ...(loadOnly ? [] : [
+        sectionButton(key, bdi(held.section || '?'), T.sectionsOfPlanned(code, T.regSection(held.section || '?', regWord(held))), false, false),
+        requiredButton(key, code, true),
+      ]),
+      creditsNode(regCredits(held)),
+      iconButton('x', T.removeCourse(code), 'remove', key));
     row.dataset.code = key;
     row.dataset.reg = keep ? 'keep' : 'load';
     return row;
@@ -2739,72 +2646,60 @@
     const hadFocus = pop.contains(document.activeElement) ? document.activeElement : null;
     const open = state.detail ? state.detail.code : null;
     let popPlaced = false;
-    for (const item of state.shortlist) {
+    const plan = (item) => {
       nodes.push(planRowNode(item));
       if (open && norm(item.course_code) === open) { nodes.push(pop); popPlaced = true; }
-    }
-    if (!popPlaced) nodes.push(pop);
+    };
+    // What the student is registered in, kept or edited, then what the adviser added.
     const keep = state.rules.mode === 'keep';
-    const regs = ready && keep ? planRegistered() : [];
-    for (const course of regs) nodes.push(registeredRowNode(course, true));
+    const fixed = (item) => item.origin === 'registered';
+    if (ready && keep) for (const course of planRegistered()) nodes.push(registeredRowNode(course, true));
+    state.shortlist.filter(fixed).forEach(plan);
     if (ready && !keep) for (const held of state.loadOnly) nodes.push(registeredRowNode(held, false));
-    if (ready) {
-      const hint = el('p', 'plb-hint', T.hintA, svg(ICONS.next, 13), T.hintB);
-      hint.querySelector('svg').classList.add('plb-dir');
-      nodes.push(hint);
-    }
+    state.shortlist.filter((item) => !fixed(item)).forEach(plan);
+    const count = nodes.length - (popPlaced ? 1 : 0);
+    if (ready && !count && !registeredCourses().length) nodes.push(el('p', 'plb-empty', T.noRegistered));
+    if (!popPlaced) nodes.push(pop);
     host.replaceChildren(...nodes);
     if (hadFocus) hadFocus.focus({ preventScroll: true });
-    // "Your plan · 6 registered + 2 added" while the registered courses are kept; else every row.
-    paneHead($('plbPlanCount'), regs.length ? T.planHeadReg(regs.length, state.shortlist.length)
-      : T.planHead(ready ? state.shortlist.length + (keep ? 0 : state.loadOnly.length) : 0));
+    paneHead($('plbPlanCount'), T.plan, count);
     renderCreditsHeader();
+  }
+  // The last row of the plan in sight: where a course that was just added stands.
+  function showPlanEnd() {
+    const list = $('plbPlanList');
+    list.scrollTop = list.scrollHeight;
   }
   function renderXfer(lists) {
     const ready = !!state.ctx;
     const shown = lists ? lists.avail : [];
-    const canAdd = ready && shown.some((e) => state.pick.ticked.has(e.code) && addable(e));
-    const canAll = ready && shown.some(addable);
     const rows = planRowCodes();
-    const planned = rows.length;
     const ticked = [...state.pick.planTicked].filter((k) => rows.includes(k));
-    // The glyphs are SVG chevrons: "towards the plan" is drawn pointing right, and the stylesheet
-    // flips every `.plb-dir` under right-to-left, where the plan is on the left.
-    const set = (id, enabled, label, left, all) => {
-      const b = $(id);
-      b.disabled = !enabled;
-      b.setAttribute('aria-label', label);
-      b.title = label;
-      if (!b.firstChild) {
-        b.replaceChildren(svg(all ? ICONS.nextAll : ICONS.next, 20));
-        b.firstChild.classList.add('plb-dir');
-        b.dataset.side = left ? 'plan-to-list' : 'list-to-plan';
-      }
-    };
-    set('plbXAdd', canAdd, T.xAdd, false, false);
-    set('plbXAddAll', canAll, T.xAddAll, false, true);
-    set('plbXRem', ready && ticked.length > 0, T.xRem, true, false);
-    set('plbXRemAll', ready && planned > 0, T.xRemAll, true, true);
+    $('plbXAdd').disabled = !(ready && shown.some((e) => state.pick.ticked.has(e.code) && addable(e)));
+    $('plbXAddAll').disabled = !(ready && shown.some(addable));
+    $('plbXRem').disabled = !ready || !ticked.length;
+    $('plbXRem').hidden = !ticked.length;
+    $('plbXRemAll').disabled = !ready || !rows.length;
+    $('plbXRemAll').hidden = !rows.length;
   }
   // Phones: the two-tab switch above the panels. The choice is kept across every redraw.
   function renderPickTabs(lists) {
     const ready = !!state.ctx;
     $('plbZoneCourses').dataset.tab = state.pickTab;
-    const set = (id, name, text) => {
+    const set = (id, name, text, count) => {
       const tab = $(id);
-      tab.textContent = text;
+      tab.replaceChildren(text, ' ', el('span', 'ux-tab-count', String(count)));
+      tab.classList.toggle('active', state.pickTab === name);
       tab.setAttribute('aria-selected', String(state.pickTab === name));
       tab.tabIndex = state.pickTab === name ? 0 : -1;
     };
-    set('plbPickTabAvail', 'avail', T.tabAvail(ready && lists ? lists.avail.length : 0));
-    // Every row Your plan lists (the registered ones are rows too, S7).
-    set('plbPickTabPlan', 'plan', T.tabPlan(ready ? planRowCodes().length : 0));
+    set('plbPickTabAvail', 'avail', T.available, ready && lists ? lists.avail.length : 0);
+    // Every row the plan lists (the registered ones are rows too, S7).
+    set('plbPickTabPlan', 'plan', T.plan, ready ? planRowCodes().length : 0);
   }
-  function setPickTab(name, focus) {
-    if (name !== 'avail' && name !== 'plan') return;
+  function setPickTab(name) {
     state.pickTab = name;
     renderCourses();
-    if (focus) $(name === 'avail' ? 'plbPickTabAvail' : 'plbPickTabPlan').focus();
   }
   function renderCreditsHeader() {
     const load = $('plbPlanLoad');
@@ -2825,12 +2720,13 @@
     const planned = keep ? planCredits() : itemCredits(state.shortlist.filter((c) => !regKeys.has(norm(c.course_code))));
     const used = reg + planned;
     const cap = state.rules.maxCredits;
-    load.replaceChildren(el('b', '', used), el('span', 'plb-pload-u', cap === null ? ` ${T.creditUnit(used)}` : ` / ${cap} ${T.creditUnit(cap)}`));
+    load.textContent = cap === null ? T.credits(used) : T.loadOf(used, cap);
     const parts = [T.plannedN(planned)];
     if (keep || state.converted) parts.push(T.registeredN(reg));
     let text = parts.join(' + ');
     let over = false;
     let overBy = 0;
+    let plain = true;      // nothing but what the head and the meter say: for a screen reader
     if (cap !== null) {
       // The limit is the build's. Keep: what the registered courses leave of it is the room for the
       // planned ones (the build's `credit_room`); registered courses that use the whole limit leave
@@ -2842,11 +2738,13 @@
       const limit = keep ? cap : Math.max(cap, held);
       const room = keep ? Math.max(0, cap - reg) : limit;
       const free = room - (keep ? planned : used);
+      const raised = !keep && limit > cap;
       if (free < 0) { over = true; overBy = -free; text += ` · ${T.overLimitN(-free)}`; }
       if (keep && reg > cap) { over = true; text += ` · ${T.regOver(reg - cap)}`; }
-      else if (!keep && limit > cap) text += `${free > 0 ? ` · ${free} ${T.creditUnit(free)} ${T.free2}` : ''} · ${T.capRaised(limit)}`;
+      else if (raised) text += `${free > 0 ? ` · ${T.credits(free)} ${T.free2}` : ''} · ${T.capRaised(limit)}`;
       else if (free >= 0 && room === 0) text += ` · ${T.noRoomLeft}`;
-      else if (free >= 0) text += ` · ${free} ${T.creditUnit(free)} ${T.free2}`;
+      else if (free >= 0) text += ` · ${T.credits(free)} ${T.free2}`;
+      plain = !over && !raised && room > 0;
       load.dataset.over = over ? 'true' : 'false';
       line.dataset.over = over ? 'true' : 'false';
       const total = Math.max(limit, used) || 1;
@@ -2856,11 +2754,9 @@
       meter.dataset.over = over ? 'true' : 'false';
     } else meter.hidden = true;
     line.textContent = text;
-    const sum = T.phoneSum(planRowCodes().length, cap === null ? T.loadOnly(used) : T.loadOf(used, cap));
-    let phone = sum;
-    if (overBy) phone = `${sum} · ${T.overLimitN(overBy)}`;
-    else if (keep && cap !== null && reg > cap) phone = `${sum} · ${T.overLimitN(reg - cap)}`;
-    phoneSum.textContent = phone;
+    line.classList.toggle('visually-hidden', plain);
+    const by = overBy || (keep && cap !== null && reg > cap ? reg - cap : 0);
+    phoneSum.replaceChildren(...present(el('b', '', load.textContent), by ? ' ' : null, by ? el('span', '', T.overLimitN(by)) : null));
     if (cap !== null) phoneSum.dataset.over = over ? 'true' : 'false';
   }
   // The courses zone, drawn again from the state. Keyboard focus is found again by its action,
@@ -2933,6 +2829,7 @@
     setStatus('ok', ...(added.length === 1 ? T.added(added[0].course_code) : [T.addedMany(added.length)]));
     state.focus = how === 'row' ? { kind: 'remove', code: added[0].course_code } : null;
     renderCourses();
+    showPlanEnd();
     if (unknown.length) setStatus('warn', ...T.skippedUnknown(unknown, added.length));
     if (how !== 'row' && (document.activeElement === document.body || document.activeElement.disabled)) $('plbFind').focus({ preventScroll: true });
   }
@@ -3102,6 +2999,7 @@
     }
     renderStudent();
     renderCourses();
+    renderWeek();                                   // its classes bear the plan's names of the courses
     loadCatalog(run);
     // A build that was forecast before these rows were known is asked once more, now naming them.
     // The question is settled here: a later reload of the plan never asks. Only a forecast that
@@ -3191,24 +3089,6 @@
   }
 
   /* ── Loading a student ─────────────────────────────────────────────────── */
-  // The first student loaded: the load form leaves the start panel for the page header, and the
-  // start panel goes. It is the same form, moved, so its fields keep their values and listeners;
-  // its buttons take the header's smaller, quieter look (Build is the one filled button now).
-  // Moving a node drops the keyboard: whatever in the form had it gets it back.
-  function moveLoadForm() {
-    const start = $('plbStart');
-    const header = document.querySelector('.page-header-right');
-    if (!start || !header) return;
-    const form = $('plbLoad');
-    const had = form.contains(document.activeElement) ? document.activeElement : null;
-    header.append(form);
-    $('plbFetch').classList.replace('btn-primary', 'btn-neutral');
-    for (const id of ['plbFetch', 'plbTermBtn']) $(id).classList.add('btn-sm');
-    start.remove();
-    const steps = $('plbSteps');
-    if (steps) steps.remove();
-    if (had && document.activeElement !== had) had.focus({ preventScroll: true });
-  }
   // Disabling the button that has the keyboard drops the keyboard on the page: it comes back to
   // Fetch when the load ends, unless the user has moved on meanwhile.
   function releaseFetch() {
@@ -3281,7 +3161,12 @@
     // Options belong to the student they were built for. The same student reloaded (a rule that
     // reloads the suggestions) keeps them, marked out of date; another student removes them.
     if (reuse && previousId === String(data.student.student_id)) planChanged();
-    else { dropBuild(true); state.detail = null; }
+    else {
+      // What was said of the last student's build or save goes with them.
+      if (!state.inflight) setBuildLine('');
+      dropBuild(true);
+      state.detail = null;
+    }
 
     state.ctx = { studentId: String(data.student.student_id || studentId), year: String(data.year || year), term: String(data.term || term) };
     state.student = data.student;
@@ -3336,7 +3221,7 @@
       state.allGen += 1;
     }
     $('plbRoot').dataset.loaded = 'true';
-    moveLoadForm();
+    setTermPop(false, $('plbTermPop').contains(document.activeElement));
     $('plbYear').value = state.ctx.year;
     if ([...$('plbTerm').options].some((o) => o.value === state.ctx.term)) $('plbTerm').value = state.ctx.term;
     renderTermBtn();
@@ -3355,9 +3240,7 @@
 
   /* ── Build, rebuild and apply ──────────────────────────────────────────── */
   function setBuildLine(kind, ...parts) {
-    const line = $('plbBuildLine');
-    line.dataset.kind = kind || '';
-    line.replaceChildren(...parts.map((p) => (typeof p === 'string' ? document.createTextNode(p) : p)));
+    sayIn($('plbBuildLine'), kind, parts);
   }
   // The server's own words for a refusal: {error: {message}} or {error: "text"}; else a fixed line.
   function errorText(data) {
@@ -3401,6 +3284,7 @@
     state.buildGen += 1;
     setStale('changed');
   }
+  const staleWords = (kind) => (kind === 'old' ? T.staleOld : T.stale);
   function setStale(kind) {
     const build = state.build;
     if (!build || build.stale === 'changed' || build.stale === kind) return;
@@ -3408,7 +3292,7 @@
     // A review left open lists a build that can no longer be applied: close it and say why.
     const reviewing = $('plbApplyDialog').open && !state.applying;
     if (reviewing) closeApply();
-    setBuildLine('warn', kind === 'old' ? T.staleOld : T.stale);
+    setBuildLine('warn', staleWords(kind));
     keepingFocus(() => {
       renderStrip();
       renderWeek();
@@ -3468,6 +3352,11 @@
     }
     return T.reason[code] || String(u.reason || '') || T.noReason;
   }
+  // Why an option has no place for a course of the plan.
+  function reasonFor(opt, key) {
+    const u = [...(opt.unscheduled || []), ...state.build.unscheduled].find((row) => norm(row.course_code) === key);
+    return u ? whyNotScheduled(u) : T.noReason;
+  }
   function reasonLines(build) {
     const lines = [];
     // With no room left at all, the lead and the courses' own line say it, with the numbers.
@@ -3502,17 +3391,17 @@
     if (!optionIds(opt).length) return { ok: false, why: T.nothingToSave };
     return { ok: true, why: null };
   }
-  // One filled button at a time. No build: Build options. A build that can be applied: Review
-  // and apply, with Rebuild as an outline. A build out of date: Rebuild, the outline in the brand
-  // colour. Anything else (comparison only, nothing to save, the Registered tab): both outlines.
-  function setTone(button, tone) {
-    button.classList.remove('btn-primary', 'btn-neutral', 'btn-outline-primary');
-    button.classList.add(tone);
+  // One filled button at a time. No build, or one out of date: Build. A build that can be applied:
+  // Review and apply, with Rebuild beside it as an ordinary button. Anything else (comparison
+  // only, nothing to save, the Registered tab): neither.
+  function setMain(button, on) {
+    button.classList.toggle('btn-primary', on);
+    button.classList.toggle('btn-neutral', !on);
   }
-  // A build places the courses of Your plan (Keep keeps the registered courses as they are; Ignore
+  // A build places the courses of the plan (Keep keeps the registered courses as they are; Ignore
   // holds the edited ones as planned rows): with none there it has nothing to place.
   const nothingToBuild = () => !!state.ctx && !state.shortlist.length;
-  // Build and the lines beside it, read from the plan and the build on screen. The picker redraws
+  // Build and the lines about it, read from the plan and the build on screen. The picker redraws
   // this too: moving the first course in (or the last one out) turns Build on or off even when no
   // build is on screen, which is when nothing else redraws the actions.
   function renderBuildGate() {
@@ -3520,7 +3409,7 @@
     const empty = nothingToBuild();
     const had = document.activeElement === build;
     build.disabled = !state.ctx || empty || state.inflight > 0 || state.applying;
-    // Your plan emptied under the keyboard (another student, a save, a reload by a rule): the next
+    // The plan emptied under the keyboard (another student, a save, a reload by a rule): the next
     // step is to choose a course, so the keyboard goes to the course search, not nowhere.
     if (had && empty && !$('plbFind').disabled) $('plbFind').focus({ preventScroll: true });
     // Off for want of a course, the button says why (its description while it is off). A status
@@ -3529,25 +3418,28 @@
     const why = $('plbBuildWhy');
     const reason = empty ? T.buildWhy : '';
     if (why.textContent !== reason) why.textContent = reason;
-    if (empty) build.setAttribute('aria-describedby', 'plbBuildWhy'); else build.removeAttribute('aria-describedby');
-    // Beside Rebuild: whether the options below still match the courses and rules (nothing before a
-    // build, nor while one runs: a new build retires the last one at once; nor over an empty plan,
-    // where the line above says what to do). A build that found no option claims no match: the
-    // options zone says why there is none. A live region: it is never hidden, so the line it says is
-    // in the accessibility tree already when its words change, and a screen reader announces it
-    // ("Options are out of date — rebuild"). Empty, it takes no room (the stylesheet). Only a change
-    // of words is written: a redraw that says the same is not announced again.
+    if (empty) build.setAttribute('aria-describedby', 'plbBuildWhy');
+    else if (!state.ctx) build.setAttribute('aria-describedby', 'plbAsk');
+    else build.removeAttribute('aria-describedby');
+    // A build out of date has a line over the week, but not over an empty plan: there the line
+    // above says what to do, and "rebuild" would stand beside a button that cannot.
+    const line = $('plbBuildLine');
+    const late = state.build && state.build.stale ? staleWords(state.build.stale) : '';
+    if (late && empty && line.textContent === late) setBuildLine('');
+    else if (late && !empty && !line.textContent) setBuildLine('warn', late);
+    // That the options match the courses and rules, for a screen reader: nothing before a build, nor
+    // while one runs (a new build retires the last one at once), nor over an empty plan, nor over a
+    // build that found no option. Only a change of words is written: a redraw that says the same is
+    // not announced again.
     const bstate = $('plbBuildState');
-    const row = bstate.closest('.plb-buildrow');
-    const stale = !!(state.build && state.build.stale);
-    let said = '';
-    if (state.build && !empty) said = stale ? T.optionsStale : (state.build.options.length ? T.optionsCurrent : '');
-    bstate.dataset.kind = stale ? 'warn' : 'ok';
+    const current = !!state.build && !state.build.stale && !empty && state.build.options.length > 0;
+    const said = current ? T.optionsCurrent : '';
     if (bstate.textContent !== said) bstate.textContent = said;
-    row.dataset.stale = stale ? 'true' : '';
+    if (state.build && state.build.stale) $('plbZoneOptions').dataset.stale = state.build.stale;
+    else delete $('plbZoneOptions').dataset.stale;
   }
   // Where the keyboard goes when the button it was on went away (a review closed, a save reloaded
-  // the student): Build when it can run, else, with Your plan empty, the course search.
+  // the student): Build when it can run, else, with the plan empty, the course search.
   function focusNextStep() {
     const build = $('plbBuild');
     if (!build.disabled) build.focus();
@@ -3560,14 +3452,9 @@
     renderBuildGate();
     if (building) build.setAttribute('aria-busy', 'true'); else build.removeAttribute('aria-busy');
     const verdict = applicability();
-    if (!state.build) { setTone(build, 'btn-primary'); setTone($('plbReview'), 'btn-neutral'); }
-    else if (state.build.stale) { setTone(build, 'btn-outline-primary'); setTone($('plbReview'), 'btn-neutral'); }
-    else if (verdict.ok) { setTone(build, 'btn-neutral'); setTone($('plbReview'), 'btn-primary'); }
-    else { setTone(build, 'btn-neutral'); setTone($('plbReview'), 'btn-neutral'); }
+    setMain(build, !state.build || !!state.build.stale);
+    setMain($('plbReview'), verdict.ok);
     $('plbReview').disabled = !verdict.ok || building || state.applying;
-    const reviewOpt = currentOption();
-    $('plbReview').replaceChildren(...(reviewOpt ? T.reviewOpt(reviewOpt.name) : [T.review]));
-    renderApplyStatus();
     const why = $('plbApplyWhy');
     why.textContent = verdict.why || '';
     why.hidden = !verdict.why;
@@ -3578,7 +3465,6 @@
     renderWhy();
     renderGuide();
     renderGrad();
-    holdBandHeight(false);
     const last = $('plbLastBuild');
     if (state.build) last.replaceChildren(`${T.lastBuild} `, bdi(state.build.at));
     else last.replaceChildren();
@@ -3636,7 +3522,7 @@
     const gone = way.instead_of.map((codes) => codes.map((code) => [bdi(shownCode(code))]));
     const lead = first || gone.length > 0;   // a way that costs a course says so wherever it stands
     const moves = T.andList(way.changes.map((row, i) => (
-      T.swapMove(bdi(shownCode(row.course_code)), bdi(`§${row.from_section}`), swapTo(row), swapWhen(row), i === 0, lead))));
+      T.swapMove(bdi(shownCode(row.course_code)), bdi(row.from_section), swapTo(row), swapWhen(row), i === 0, lead))));
     const line = el('p', 'plb-sw-l', ...(lead ? T.swapLead(suggestion.course_codes.map((code) => [boldCode(code)]), gone) : []), ...moves, '.');
     line.id = id;
     const use = el('button', 'btn btn-sm btn-neutral', T.swapUse);
@@ -3648,7 +3534,7 @@
     return el('div', 'plb-sw-way', el('div', 'plb-sw-t', line, facts.length ? el('p', 'plb-sw-x', ...facts) : null), use);
   }
   function swapFold(words, ...inside) {
-    return el('details', 'plb-sw-more', el('summary', 'plb-lk', svg(ICONS.next, 14), words), ...inside);
+    return el('details', 'plb-sw-more', el('summary', 'plb-open', svg(ICONS.next, 14), words), ...inside);
   }
   function renderSwaps() {
     const list = swapsNow();
@@ -3671,7 +3557,7 @@
     $('plbSwapsSeats').hidden = !rows.length;
     const box = $('plbSwaps');
     box.hidden = !rows.length && !none.length;
-    // Beside the week, under the sections of the option, so that the week stays where it is while
+    // Beside the week, under the changes of the option, so that the week stays where it is while
     // the tabs are compared. With no option at all, right under the line that says so.
     const above = $(state.build && state.build.options.length ? 'plbSecs' : 'plbBuildNote');
     if (above.nextElementSibling !== box) above.after(box);
@@ -3693,7 +3579,7 @@
     }
     planChanged();
     setStatus('ok', ...T.swapUsed(
-      way.changes.map((change) => [bdi(shownCode(change.course_code)), bdi(`§${change.section}`)]),
+      way.changes.map((change) => [bdi(shownCode(change.course_code)), bdi(change.section)]),
       suggestion.course_codes.map((code) => [bdi(shownCode(code))])));
     renderCourses();
     runBuild(true);
@@ -3706,6 +3592,7 @@
     const button = $('plbWhyBtn');
     const panel = $('plbWhy');
     if (!build) state.whyOpen = false;
+    $('plbWhyBox').hidden = !build;
     button.hidden = !build;
     button.setAttribute('aria-expanded', String(state.whyOpen));
     panel.hidden = !build || !state.whyOpen;
@@ -3803,13 +3690,13 @@
     ? T.gradTerm(row.completion_academic_year, row.completion_term) : []);
   function resultOf(delta) {
     if (!Number.isInteger(delta)) return null;
-    if (delta === 0) return { kind: 'same', text: T.gradSame, said: T.gradSameSaid };
+    if (delta === 0) return { kind: 'same', text: T.gradSame };
     return { kind: delta < 0 ? 'sooner' : 'later', text: T.gradTiming(delta) };
   }
 
   /* The sentences behind "Course-level reasons": every code the server can send, in the current page's words. */
   const gradPos = (pos) => (isObj(pos) && pos.academic_year && pos.term ? T.gradTerm(pos.academic_year, pos.term) : []);
-  const joinCodes = (codes) => codes.flatMap((code, i) => (i ? [T.gradSep, bdi(code)] : [bdi(code)]));
+  const joinCodes = (codes) => codes.flatMap((code, i) => (i ? [T.comma, bdi(code)] : [bdi(code)]));
   function gradReason(reason) {
     if (!isObj(reason)) return null;
     const course = reason.course_code ? bdi(reason.course_code) : '';
@@ -3864,10 +3751,10 @@
     const gates = [];
     if (prerequisites.length) gates.push([IS_AR ? 'المتطلبات السابقة المتبقية ' : 'missing prerequisites ', ...joinCodes(prerequisites)]);
     const hours = requirement.credit_hour_gate ? Number(requirement.credit_hour_gate.remaining) : 0;
-    if (hours > 0) gates.push([IS_AR ? `الساعات الإضافية المطلوبة ${hours}` : `${hours} more credits required`]);
+    if (hours > 0) gates.push([IS_AR ? `الساعات الإضافية المطلوبة ${hours}` : `${hours} more hours required`]);
     if (requirement.project_sequence_gate) gates.push([IS_AR ? 'قيد تسلسل مقررات المشروع' : 'project sequence requirement']);
     if (!gates.length) return IS_AR ? ['تعذّر إدراج ', code, ' في التوقع.'] : [code, ' could not be placed in the projection.'];
-    return [code, ' · ', ...gates.flatMap((gate, i) => (i ? [T.gradSep, ...gate] : gate))];
+    return [code, ' · ', ...gates.flatMap((gate, i) => (i ? [T.comma, ...gate] : gate))];
   }
   // An option's reasons, then the requirements it cannot place. A "could not be placed" reason is
   // skipped when the same course is listed as a blocked requirement (the current page's rule).
@@ -3883,186 +3770,72 @@
     return items;
   }
 
-  /* The runway: two lines on one term axis. */
-  function tickNodes(list) {
-    return list.map((entry, i) => {
-      const waiting = !!entry.waiting;
-      const credits = Number(entry.credits) || 0;
-      const tick = el('div', `plb-tk${waiting ? ' plb-tk--wait' : ''}${i === list.length - 1 ? ' plb-tk--end' : ''}`,
-        waiting ? '–' : String(credits),
-        i === 0 && !waiting ? el('span', 'plb-u', T.creditUnit(credits)) : null);
-      tick.setAttribute('aria-hidden', 'true');
-      tick.title = waiting ? T.gradWaiting : `${termLabel(entry)} · ${T.credits(credits)}`;
-      return tick;
-    });
-  }
-  // The whole line as one sentence for a screen reader; the ticks and the axis are hidden from it.
-  function gradSentence(labelParts, row, result, list) {
-    const parts = [...labelParts, ': ', T.gradTermCount(row.terms_including_planning_term), T.gradCompletes, ...completionParts(row)];
-    if (result) parts.push(T.gradSep, result.said || result.text);
-    parts.push('. ', T.gradPerTerm, ': ');
-    list.forEach((entry, i) => {
-      if (i) parts.push(T.gradSep);
-      parts.push(bdi(termLabel(entry)), ' ', entry.waiting ? T.gradNoCourses : String(Number(entry.credits) || 0));
-    });
-    parts.push('.');
-    return el('p', 'sr-only', ...parts);
-  }
+  /* The hours of each term to the last one: the option beside the registration. */
   function gradNote(kind, row) {
     if (kind === 'reg' && row && row.reason_code === 'no_registered_timetable') return T.gradNoReg;
     return row && row.status === 'unresolved' ? T.gradUnresolved : T.gradUnavailable;
   }
-  function gradLine(kind, row, label, result) {
-    const line = el('div', `plb-rwl plb-rwl--${kind}`);
-    if (!isComplete(row)) {
-      line.classList.add('plb-rwl--note');
-      line.append(
-        el('div', 'plb-rl', el('span', 'plb-st', el('span', 'plb-mic', ...label()))),
-        el('p', 'plb-rwn', gradNote(kind, row)));
-      return line;
-    }
-    const list = creditList(row);
-    const count = row.terms_including_planning_term;
-    // The option's result (its completion term and how it compares) is the band's header; only
-    // the registered line ends with its term.
-    let land = null;
-    if (kind !== 'opt') {
-      land = el('div', 'plb-land', el('b', '', ...completionParts(row)));
-      land.style.setProperty('--plb-from', String(list.length + 2));
-    }
-    line.append(
-      el('div', 'plb-rl',
-        el('span', 'plb-num', String(count)),
-        el('span', 'plb-st', el('b', '', T.gradTermWord(count)), el('span', 'plb-mic', ...label()))),
-      el('i', 'plb-brk'),
-      ...tickNodes(list),
-      ...(land ? [land] : []),
-      gradSentence(label(), row, result, list));
-    return line;
-  }
-  function gradAxis(list, cols) {
-    const axis = el('div', 'plb-rwl plb-rwl--ax', el('span', 'plb-axn plb-mic', T.gradPerTerm), el('i', 'plb-brk'));
-    axis.setAttribute('aria-hidden', 'true');
-    // Every column starts with its label; fitRunway() thins them to what the cells have room for.
-    // The ticks keep a title either way.
-    for (let i = 0; i < cols; i += 1) {
-      const entry = list[i];
-      const cell = el('span', `plb-ax${i === 0 ? ' plb-ax--now' : ''}`, entry ? bdi(termLabel(entry)) : null);
-      if (entry) cell.dataset.term = termLabel(entry);
-      axis.append(cell);
-    }
-    return axis;
-  }
-  const spanOf = (cols) => (cols <= 5 ? 's' : cols <= 8 ? 'm' : cols <= 14 ? 'l' : 'xl');
-  function gradRunway(projection) {
+  const regForecast = (projection) => (isObj(projection.baseline) ? projection.baseline : { status: 'unavailable' });
+  function gradTable(projection) {
     const opt = currentOption();
-    const regRow = isObj(projection.baseline) ? projection.baseline : { status: 'unavailable' };
-    const optRow = opt ? forecastFor(opt.name) : null;
-    const lines = [];
-    if (opt) {
-      const result = isComplete(optRow) && isComplete(regRow) ? resultOf(optRow.delta_terms) : null;
-      lines.push(gradLine('opt', optRow, () => T.optionName(opt.name), result));
-    }
-    lines.push(gradLine('reg', regRow, () => [T.gradAsRegistered], null));
-    const lists = [optRow, regRow].filter(isComplete).map(creditList);
+    const lines = [
+      ...(opt ? [{ kind: 'opt', name: bdi(opt.name), row: forecastFor(opt.name) }] : []),
+      { kind: 'reg', name: opt ? T.registered : T.fLoad, row: regForecast(projection) },
+    ].filter((line) => isComplete(line.row));
+    if (!lines.length) return [];
+    const lists = lines.map((line) => creditList(line.row));
     const longest = lists.reduce((best, list) => (list.length > best.length ? list : best), []);
-    const cols = longest.length;
-    const runway = el('div', 'plb-rw', ...lines, cols ? gradAxis(longest, cols) : null);
-    runway.dataset.span = spanOf(cols);
-    runway.style.setProperty('--plb-cols', String(Math.max(cols, 1)));
-    return runway;
+    const cell = (tag, kind, ...kids) => {
+      const node = el(tag, '', ...kids);
+      node.dataset.line = kind;
+      if (tag === 'th') node.scope = 'col';
+      return node;
+    };
+    const head = (name) => {
+      const node = el('th', '', name);
+      node.scope = 'row';
+      return node;
+    };
+    let waits = false;
+    const hours = (entry) => {
+      if (!entry) return '';
+      if (!entry.waiting) return String(Number(entry.credits) || 0);
+      waits = true;
+      return '–';
+    };
+    const table = el('table', '',
+      el('thead', '', el('tr', '', el('th', '', T.gradTermHead), ...lines.map((line) => cell('th', line.kind, line.name)))),
+      el('tbody', '', ...longest.map((entry, i) => el('tr', '', head(bdi(termLabel(entry))),
+        ...lines.map((line, k) => cell('td', line.kind, hours(lists[k][i])))))),
+      el('tfoot', '',
+        el('tr', '', head(T.gradTerms), ...lines.map((line) => cell('td', line.kind, String(line.row.terms_including_planning_term)))),
+        el('tr', '', head(T.gradEnds), ...lines.map((line) => cell('td', line.kind, line.row.completion_academic_year
+          ? bdi(`${line.row.completion_academic_year}/${line.row.completion_term}`) : T.unknown)))));
+    return [table, ...(waits ? [el('p', 'quiet', `– ${T.gradWaiting}`)] : [])];
   }
 
-  /* Fitting the runway. Whether the row layout has room for its texts, how many term labels the
-     axis can carry, whether the first tick can keep its unit and how large the result can be all
-     depend on the language and on the fonts that actually loaded. So they are measured, not
-     assumed: after every draw, when the band's width changes, and when the web fonts arrive. The
-     stylesheet makes only the first guess (the row layout from a width per number of columns). */
-  const AXIS_GAP = 4;  // least room, in px, between two neighbouring term labels
-  const TICK_GAP = 2;  // and between the texts of two neighbouring ticks
-  function textBox(node) {
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    return range.getBoundingClientRect();
-  }
-  // The least horizontal room between neighbouring texts; Infinity when there are fewer than two.
-  function leastGap(nodes) {
-    const boxes = nodes.filter((node) => node.textContent.trim()).map(textBox).sort((a, b) => a.left - b.left);
-    let least = Infinity;
-    for (let i = 1; i < boxes.length; i += 1) least = Math.min(least, boxes[i].left - boxes[i - 1].right);
-    return least;
-  }
-  // A label on every `step`-th column, counted from the first; 0 keeps the first label only.
-  function labelAxis(runway, step) {
-    runway.querySelectorAll('.plb-ax').forEach((cell, i) => {
-      const show = cell.dataset.term && (step ? i % step === 0 : i === 0);
-      cell.replaceChildren(...(show ? [bdi(cell.dataset.term)] : []));
-    });
-  }
-  const axisFits = (runway) => leastGap([...runway.querySelectorAll('.plb-ax')]) >= AXIS_GAP;
-  const ticksFit = (runway) => [...runway.querySelectorAll('.plb-rwl--opt, .plb-rwl--reg')]
-    .every((line) => leastGap([...line.querySelectorAll('.plb-tk')]) >= TICK_GAP);
-  const within = (box, outer) => box.left >= outer.left - 0.5 && box.right <= outer.right + 0.5;
-  function fitRunway() {
-    const grad = $('plbGrad');
-    const runway = grad.querySelector('.plb-rw');
-    if (!runway) return;
-    const band = grad.getBoundingClientRect();
-    if (!band.width) return;                      // not laid out: nothing to measure
-    const isRow = () => getComputedStyle(runway).display === 'grid';
-    // Start from the stylesheet's own choice, with every label, the unit, and the result at
-    // reading size.
-    delete runway.dataset.fit;
-    delete runway.dataset.unit;
-    labelAxis(runway, 1);
-    if (isRow()) {
-      // The row layout may drop the unit (the caption says it) and thin its labels to every
-      // other one. If its ticks still touch, its labels still crowd or a text leaves the band,
-      // the runway is stacked instead.
-      if (!ticksFit(runway)) runway.dataset.unit = 'off';
-      if (!axisFits(runway)) labelAxis(runway, 2);
-      // (An element that is not drawn has an empty box at the origin: it is not "outside".)
-      const inBand = (node) => {
-        const box = node.getBoundingClientRect();
-        return (!box.width && !box.height) || within(box, band);
-      };
-      const texts = [...runway.querySelectorAll('.plb-rl, .plb-land, .plb-land > *, .plb-rwn')];
-      if (!ticksFit(runway) || !axisFits(runway) || !texts.every(inBand)) {
-        runway.dataset.fit = 'stacked';
-        delete runway.dataset.unit;
-        labelAxis(runway, 1);
-      }
-    }
-    if (!isRow()) {
-      if (!ticksFit(runway)) runway.dataset.unit = 'off';
-      for (const step of [2, 4, 0]) {
-        if (axisFits(runway)) break;
-        labelAxis(runway, step);
-      }
-      return;
-    }
-  }
-
-  // The band's header: what the selected option graduates with, its completion term and how it
-  // compares to the registered week. Only from a complete forecast; otherwise the line above speaks.
+  // The head of the section: the term the timetable on screen graduates in, and under it how that
+  // compares with the registration, or why one of the two cannot be said.
   function renderGradHead(ready) {
-    const top = $('plbGradTop');
     const opt = currentOption();
-    const regRow = ready && isObj(ready.baseline) ? ready.baseline : null;
-    const row = ready ? (opt ? forecastFor(opt.name) : regRow) : null;
-    top.hidden = !isComplete(row);
-    if (top.hidden) { $('plbGradTerm').replaceChildren(); $('plbGradPill').hidden = true; return; }
-    $('plbGradMic').replaceChildren(...(opt ? T.gradWith(opt.name) : [T.gradAsRegistered]));
-    $('plbGradTerm').replaceChildren(...completionParts(row));
+    const regRow = ready ? regForecast(ready) : null;
+    const row = ready && opt ? forecastFor(opt.name) : regRow;
+    const done = isComplete(row);
+    $('plbGradTop').hidden = !done;
+    $('plbGradMic').replaceChildren(...(done ? (opt ? T.gradWith(opt.name) : [T.gradAsRegistered]) : []));
+    $('plbGradTerm').replaceChildren(...(done ? completionParts(row) : []));
     const pill = $('plbGradPill');
-    const result = opt && isComplete(regRow) ? resultOf(row.delta_terms) : null;
-    pill.hidden = !result;
-    pill.textContent = result ? result.text : '';
+    const result = opt && done && isComplete(regRow) ? resultOf(row.delta_terms) : null;
+    let words = [];
+    if (result) words = [result.text];
+    else if (ready && !done) words = [gradNote(opt ? 'opt' : 'reg', row)];
+    else if (ready && opt && !isComplete(regRow)) words = [`${T.gradAsRegistered}: `, gradNote('reg', regRow)];
+    pill.hidden = !words.length;
+    pill.replaceChildren(...words);
     if (result) pill.dataset.result = result.kind;
+    else delete pill.dataset.result;
   }
   function renderGrad() {
-    // "Graduates as it stands" reads the same forecast; the band is drawn again only when its word changes.
-    if (state.student && bandEndsKey() !== state.bandEnds) renderStudent();
     const grad = $('plbGrad');
     const hadFocus = grad.contains(document.activeElement);
     const line = $('plbGradLine');
@@ -4084,25 +3857,23 @@
     retry.hidden = !canRetry;
     retry.textContent = canRetry ? T.gradRetry : '';
 
-    // What follows the line: the runway, the assumptions, the warning and the reasons.
+    // What follows the line: the hours of each term, what they assume, and the reasons.
     const ready = kind === 'ready' ? projection : null;
-    $('plbGradRunway').replaceChildren(...(ready ? [gradRunway(ready)] : []));
+    const table = ready ? gradTable(ready) : [];
+    $('plbGradRunway').replaceChildren(...table);
+    $('plbGradTerms').hidden = !table.length;
     const asm = $('plbGradAsm');
     const kept = $('plbGradRetained');
-    const stale = $('plbGradStale');
-    asm.hidden = true;
     kept.hidden = true;
-    stale.hidden = !(ready && build.stale);
     asm.replaceChildren();
     kept.replaceChildren();
-    stale.textContent = ready && build.stale ? T.gradExpired : '';
     let items = [];
     let disclosure = false;
     if (ready) {
       const opt = currentOption();
       const row = opt ? forecastFor(opt.name) : null;
-      // The assumptions explain a forecast: with no line drawn there is nothing for them to explain.
-      const drawn = isComplete(ready.baseline) || isComplete(row);
+      // The assumptions explain a forecast: without one there is nothing for them to explain.
+      const drawn = table.length > 0;
       const cap = Number.isFinite(Number(ready.cap)) && Number(ready.cap) > 0 ? Number(ready.cap) : 18;
       const planning = isObj(ready.planning) && ready.planning.academic_year && ready.planning.term
         ? termLabel(ready.planning)
@@ -4122,15 +3893,13 @@
     }
     whyBtn.hidden = !disclosure;
     whyBtn.setAttribute('aria-expanded', String(state.gradWhy));
-    whyBtn.replaceChildren(T.gradReasons, svg(ICONS.chev, 12));
+    whyBtn.replaceChildren(svg(ICONS.next, 14), T.gradReasons);
     const open = items.length > 0 && (disclosure ? state.gradWhy : true);
     why.hidden = !open;
     why.replaceChildren(...(open ? items.map((parts) => el('li', '', ...parts)) : []));
     renderGradHead(ready);
-    fitRunway();
-    holdBandHeight(false);
 
-    // A control that was just hidden took the keyboard with it: keep it in the band.
+    // A control that was just hidden took the keyboard with it: keep it in the section.
     if (hadFocus) {
       const here = document.activeElement;
       if (!here || !grad.contains(here) || here.closest('[hidden]')) {
@@ -4138,20 +3907,6 @@
         next.focus();
       }
     }
-  }
-  // The tabs sit under the band and must not jump away from the pointer as the page changes
-  // tab: the band is as tall as its tallest column, and the guidance and the runway differ from
-  // one option to the next. So within one build, side by side, it never gets shorter than it has
-  // been (a change of width starts the count again).
-  function holdBandHeight(reset) {
-    const band = document.querySelector('.plb-band');
-    if (!band) return;
-    band.style.minHeight = '';
-    const build = state.build;
-    if (!build) return;
-    if (reset) build.bandHeight = 0;
-    build.bandHeight = Math.max(build.bandHeight || 0, band.getBoundingClientRect().height);
-    band.style.minHeight = `${build.bandHeight}px`;
   }
   function setGradWhy(open, focus) {
     state.gradWhy = open;
@@ -4320,7 +4075,7 @@
       const key = courseKeyOf(m) || String(m.course_code || '');
       const item = build.shortlist.find((c) => norm(c.course_code) === key);
       return el('li', 'plb-apply-row',
-        el('span', '', bdi(key), ...(m.section ? [' ', bdi(`§${String(m.section).trim()}`)] : []), ...(courseName(key, item && item.course_name) ? [' ', isolate(courseName(key, item && item.course_name))] : [])),
+        el('span', '', el('b', 'plb-code', bdi(key)), ...(m.section ? [' ', bdi(String(m.section).trim())] : []), ' ', nameNode('', key, item && item.course_name)),
         el('span', 'plb-apply-when', ...whenNodes(m.meetings)));
     }));
     const registered = registeredCourses();
@@ -4442,7 +4197,7 @@
     }
     renderActions();
     // The keyboard goes on to the next step (Keep starts again from the registered courses, so a
-    // save leaves Your plan empty).
+    // save leaves the plan empty).
     focusNextStep();
   }
 
@@ -4484,7 +4239,7 @@
         const en = toMins(mm.end_time);
         return day && st !== null && en !== null && mine.some((m) => m.day === day && m.st < en && st < m.en);
       });
-      if (hit) out.push(`${shownCode(item.course_code)} §${pinLabel(pins[0])}`);
+      if (hit) out.push(`${shownCode(item.course_code)} ${pinLabel(pins[0])}`);
     }
     return out;
   }
@@ -4498,7 +4253,7 @@
     if (clash) reasons.push(T.cannotClash);
     const taken = finiteNonNegative(section.registered_count);
     const max = finiteNonNegative(section.available_capacity);
-    let seats = T.seatsUnknown;
+    let seats = null;
     // The student's own section is never "full" for them: its seats are said as a count.
     if (cap.known) seats = cap.full && !own ? T.seatsFull : T.seatsTaken(taken, max);
     const options = state.build
@@ -4519,9 +4274,8 @@
     return catalogSections(code).slice().sort((a, b) => String(a.section || '').localeCompare(String(b.section || ''), 'en', { numeric: true }));
   }
   // `ticked`: this section is one of the allowed ones; `atMax`: six are ticked already.
-  function sectionRow(model, mode, ticked, atMax) {
-    const inPlan = mode !== 'read';
-    const row = el(inPlan ? 'label' : 'div', 'plb-dt-sec');
+  function sectionRow(model, ticked, atMax, numbers) {
+    const row = el('label', 'plb-dt-sec');
     const usable = !model.reasons.length;
     const input = el('input', 'plb-dt-radio');
     input.type = 'checkbox';
@@ -4531,7 +4285,7 @@
     input.checked = ticked;
     input.disabled = !ticked && (!usable || atMax);   // a tick that became unusable stays, flagged
     const flags = [];
-    // A section that cannot be used says why in a sentence below: a chip saying the same is noise.
+    // A section that cannot be used says why in a sentence below: a word saying the same is noise.
     if (model.own) flags.push(el('span', 'plb-flag plb-flag--own', T.ownSection));
     if (usable && model.cap.known && model.cap.full && !model.own) flags.push(el('span', 'plb-flag plb-flag--bad', T.seatsFull));
     if (fewSeats(model.cap) && !model.own) flags.push(el('span', 'plb-flag plb-flag--warn', T.seatsLeft(model.cap.remaining)));
@@ -4541,13 +4295,13 @@
     row.dataset.tsid = model.id;
     if (!usable) row.dataset.unusable = 'true';
     if (model.own) row.dataset.own = 'true';
-    row.append(...present(
-      inPlan ? input : null,
+    const seats = model.seats || (numbers ? T.seatsUnknown : null);
+    row.append(input,
       el('span', 'plb-dt-sec-body',
-        el('span', 'plb-dt-sec-main', bdi(`§${model.label || '?'}`), model.when.length ? ' ' : null, ...model.when),
-        el('span', 'plb-dt-sec-seats', ...T.forProgrammes(model.programmes), ' · ', model.seats),
-        flags.length ? el('span', 'plb-dt-flags', ...flags) : null,
-        !usable ? el('span', 'plb-dt-why', ticked ? T.tickBroken : null, model.reasons.join(' ')) : null)));
+        el('span', 'plb-dt-sec-main', el('b', '', bdi(model.label || '?')), model.when.length ? ' ' : null, ...model.when),
+        el('span', 'plb-dt-sec-seats', ...T.forProgrammes(model.programmes), seats ? ` · ${seats}` : null),
+        flags.length ? el('span', 'plb-dt-flags', ...flags.flatMap((flag, i) => (i ? [' ', flag] : [flag]))) : null,
+        !usable ? el('span', 'plb-dt-why', ticked ? T.tickBroken : null, model.reasons.join(' ')) : null));
     return row;
   }
   // One of the two mode radios: "Any section" and "Only these".
@@ -4559,7 +4313,7 @@
     input.value = value;
     input.checked = checked;
     input.dataset.fk = value;
-    row.append(input, el('span', 'plb-dt-sec-body', el('span', 'plb-dt-sec-main', label), hint ? el('span', 'plb-dt-sec-seats', hint) : null));
+    row.append(input, el('span', 'plb-dt-sec-body', el('b', 'plb-dt-sec-main', label), hint ? el('span', 'plb-dt-sec-seats', hint) : null));
     return row;
   }
   function renderDetail() {
@@ -4585,13 +4339,13 @@
     const atMax = pins.length >= MAX_ONLY;
     // "Only these" shows once a section is ticked, or once the adviser asked for it in this opening.
     const only = !!item && (pins.length > 0 || state.detail.only === true);
-    const title = el('h3', 'plb-dt-title', bdi(shownCode(code)), info.name ? ' ' : null, info.name ? isolate(info.name) : null,
-      el('span', 'plb-dt-cr', ` · ${item && item.credits_unknown ? T.creditsUnknown : T.credits(info.credits)}`));
+    const title = el('h3', 'plb-dt-title', bdi(shownCode(code)), info.name ? ' ' : null, info.name ? el('span', 'plb-dt-nm', isolate(info.name)) : null);
     title.id = 'plbDetailTitle';
     title.tabIndex = -1;
     title.dataset.fk = 'title';
-    const close = el('button', 'plb-dt-close', T.close);
+    const close = el('button', 'plb-ib plb-dt-close', svg(ICONS.x, 16));
     close.type = 'button';
+    close.setAttribute('aria-label', T.close);
     close.dataset.act = 'dt-close';
     close.dataset.fk = 'close';
     const parts = [el('div', 'plb-dt-head', title, close)];
@@ -4600,7 +4354,7 @@
 
     const list = (state.catalog || state.allCatalog ? catalogSections(code) : null);
     const group = el('fieldset', 'plb-dt-group');
-    group.append(el('legend', 'plb-mic', T.detailSections));
+    group.append(el('legend', 'visually-hidden', T.detailSections));
     group.append(modeRow('any', T.anySectionOpt, T.anySectionHint, !only), modeRow('only', T.onlyOpt, null, only));
     // While the catalogue is on its way (it reloads when the registered courses become rows) the
     // list is loading, never "no sections".
@@ -4610,9 +4364,11 @@
     else if (list === null) group.append(el('p', 'plb-dt-hint', T.noCatalog));
     else if (!list.length) group.append(el('p', 'plb-dt-hint', T.noSections));
     else {
+      const numbers = seatNumbers(list);
       for (const section of sortedSections(code)) {
-        group.append(sectionRow(sectionModel(section), 'pick', tickedIds.has(String(section.term_section_id)), atMax));
+        group.append(sectionRow(sectionModel(section), tickedIds.has(String(section.term_section_id)), atMax, numbers));
       }
+      if (!numbers) group.append(el('p', 'plb-dt-hint', T.noSeatNumbers));
     }
     // A ticked section that is not in the list any more is flagged, never silently dropped (once
     // the list is in: while it loads, nothing is known to be gone).
@@ -4630,7 +4386,7 @@
       input.checked = true;
       input.dataset.fk = `sec-${id}`;
       gone.append(input, el('span', 'plb-dt-sec-body',
-        el('span', 'plb-dt-sec-main', bdi(`§${pinLabel(pin)}`)), el('span', 'plb-dt-why', T.tickGone)));
+        el('b', 'plb-dt-sec-main', bdi(pinLabel(pin))), el('span', 'plb-dt-why', T.tickGone)));
       group.append(gone);
     }
     if (info.inPlan && only) {
@@ -4680,7 +4436,7 @@
     };
     // From the week the planned row is brought into view first: the popover hangs under its button,
     // in the list that a phone may not be showing.
-    if (fromBlock) setPickTab('plan', false);
+    if (fromBlock) setPickTab('plan');
     const row = document.querySelector(`#plbPlanList .plb-prow[data-code="${CSS.escape(key)}"]`);
     if (fromBlock && row) row.scrollIntoView({ block: 'nearest' });
     if (converted) {
@@ -4711,46 +4467,46 @@
       if (button) button.setAttribute('aria-expanded', String(on));
     }
   }
-  // The popover hangs under its course's section button, inside the plan's panel, and stays inside it.
-  // The popover hangs under its course's section button, or above it when the room below (inside
-  // the courses zone, above its Build row) is too small; failing both it takes the larger side and
-  // scrolls inside. It stays inside the plan's panel sideways.
+  // The popover hangs under its course's section button, or above it when the room below is too small
+  // (to the end of the courses column, or of the window where more of the page follows under them);
+  // failing both it takes the larger side and scrolls inside. It starts inside the column and may
+  // reach over the week.
   function placePop() {
     const pop = $('plbPop');
-    const plan = $('plbPlan');
     const row = state.detail ? document.querySelector(`#plbPlanList .plb-prow[data-code="${CSS.escape(state.detail.code)}"]`) : null;
     const button = row ? row.querySelector('.plb-secbtn') : null;
     if (!button) { pop.style.top = '0px'; return; }
     if (pop.previousElementSibling !== row) row.after(pop);
-    // A phone shows it as a full-width sheet in the flow, directly under its row.
+    // A phone shows it in the flow, directly under its row.
     if (PHONE.matches) { pop.removeAttribute('style'); return; }
-    const pr = plan.getBoundingClientRect();
-    const br = button.getBoundingClientRect();
-    const zone = $('plbZoneCourses').getBoundingClientRect();
-    const build = document.querySelector('#plbZoneCourses .plb-buildrow');
-    const floor = build ? build.getBoundingClientRect().top - 8 : zone.bottom;
+    const column = $('plbZoneCourses');
+    const zone = column.getBoundingClientRect();
+    const list = $('plbPlanList').getBoundingClientRect();
+    const at = button.getBoundingClientRect();
+    // A button scrolled out of the list: the popover waits at the list's edge.
+    const upper = Math.max(list.top, Math.min(at.top, list.bottom));
+    const lower = Math.max(list.top, Math.min(at.bottom, list.bottom));
     const gap = 4;
-    const width = Math.min(380, pr.width);
-    const rtl = document.documentElement.dir === 'rtl';
-    const left = rtl ? br.left - pr.left : br.right - pr.left - width;
-    pop.style.width = `${width}px`;
-    pop.style.left = `${Math.max(0, Math.min(left, pr.width - width))}px`;
+    const edge = 8;
     pop.style.maxHeight = 'none';
-    const natural = pop.scrollHeight;
-    const below = floor - br.bottom - gap;
-    const above = br.top - zone.top - gap;
+    const width = pop.offsetWidth;
+    const natural = pop.offsetHeight;
+    const rtl = document.documentElement.dir === 'rtl';
+    const left = rtl
+      ? Math.min(at.left - zone.left, zone.width - edge - width)
+      : Math.max(at.right - zone.left - width, edge);
+    const end = Math.max(zone.bottom, Math.min($('plbRoot').getBoundingClientRect().bottom, window.innerHeight));
+    const below = end - edge - lower - gap;
+    const above = upper - zone.top - gap - edge;
     let top;
-    if (natural <= below) top = br.bottom - pr.top + gap;
-    else if (natural <= above) top = br.top - pr.top - gap - natural;
-    else if (below >= above) {
-      pop.style.maxHeight = `${Math.max(120, below)}px`;
-      top = br.bottom - pr.top + gap;
-    } else {
-      const h = Math.max(120, above);
-      pop.style.maxHeight = `${h}px`;
-      top = br.top - pr.top - gap - Math.min(natural, h);
-    }
-    pop.style.top = `${top}px`;
+    let room = natural;
+    if (natural <= below) top = lower + gap;
+    else if (natural <= above) top = upper - gap - natural;
+    else if (below >= above) { room = Math.max(160, below); top = lower + gap; }
+    else { room = Math.max(160, above); top = upper - gap - Math.min(natural, room); }
+    pop.style.left = `${left - column.clientLeft}px`;
+    pop.style.top = `${top - zone.top - column.clientTop}px`;
+    pop.style.maxHeight = room < natural ? `${room}px` : '';
   }
   // Write the allowed sections of a course: the shape the build endpoint takes (`pinned_sections`,
   // one to six {term_section_id, section}, in the list's section order). None: the key goes.
@@ -4818,7 +4574,27 @@
     $('plbConvGo').addEventListener('click', () => backToKeep(true));
     $('plbConvKeep').addEventListener('click', () => closeConvAsk(true));
     $('plbEligKeep').addEventListener('click', () => closeEligConfirm(true));
-    $('plbCurTT').addEventListener('toggle', renderCurTT);
+    // The rules stand in a panel under their button. It closes on a press outside it and on Escape
+    // (a question it asks takes the first Escape), and a question or a refused number goes with it.
+    const rulesBox = $('plbRulesBox');
+    rulesBox.addEventListener('toggle', () => {
+      if (rulesBox.open) return;
+      closeEligConfirm(false);
+      state.maxDirty = false;
+      renderRules();
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (!rulesBox.open || rulesBox.contains(event.target)) return;
+      if (state.maxDirty) commitMaxInPlace();
+      // A number that was refused stays in sight with its reason.
+      if ($('plbMaxIn').getAttribute('aria-invalid') !== 'true') rulesBox.open = false;
+    });
+    rulesBox.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !rulesBox.open || !$('plbEligConfirm').hidden) return;
+      event.preventDefault();
+      rulesBox.open = false;
+      rulesBox.querySelector('summary').focus();
+    });
     $('plbMaxIn').addEventListener('keydown', (event) => {
       if (event.key === 'Enter') { event.preventDefault(); commitMaxInPlace(); }
     });
@@ -4889,17 +4665,11 @@
     }
     window.addEventListener('resize', () => { if (state.detail) placePop(); });
     PHONE.addEventListener('change', () => { if (state.detail) placePop(); });
+    $('plbPlanList').addEventListener('scroll', () => { if (state.detail) placePop(); }, { passive: true });
     const ptabs = $('plbPickTabs');
     ptabs.addEventListener('click', (event) => {
       const tab = event.target.closest('[role="tab"]');
-      if (tab) setPickTab(tab.id === 'plbPickTabPlan' ? 'plan' : 'avail', false);
-    });
-    ptabs.addEventListener('keydown', (event) => {
-      const keys = { ArrowLeft: 1, ArrowRight: 1, Home: 'avail', End: 'plan' };
-      if (!(event.key in keys)) return;
-      event.preventDefault();
-      const next = typeof keys[event.key] === 'string' ? keys[event.key] : (state.pickTab === 'avail' ? 'plan' : 'avail');
-      setPickTab(next, true);
+      if (tab) setPickTab(tab.id === 'plbPickTabPlan' ? 'plan' : 'avail');
     });
     $('plbSource').addEventListener('change', (event) => setSource(event.target.value));
     $('plbFind').addEventListener('input', (event) => { state.pick.find = event.target.value; renderCourses(); });
@@ -4936,26 +4706,10 @@
         setGradWhy(false, true);
       }
     });
-    // The runway is fitted again when the band's width changes (the window, a column appearing)
-    // and when the web fonts arrive after the first draw: both change what has room.
-    if (typeof ResizeObserver === 'function') {
-      let width = 0;
-      new ResizeObserver((entries) => {
-        const now = Math.round(entries[0].contentRect.width);
-        if (now === width) return;
-        width = now;
-        requestAnimationFrame(() => { fitRunway(); holdBandHeight(true); });
-      }).observe($('plbGrad'));
-    }
-    if (document.fonts && document.fonts.ready) {
-      const refit = () => { fitRunway(); holdBandHeight(true); };
-      document.fonts.ready.then(refit, () => {});
-      if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', refit);
-    }
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkAge(); });
     setInterval(checkAge, 60 * 1000);
 
-    // The options: tabs (arrow keys, Home and End), "More options", Build and Review and apply.
+    // The options: tabs (their keys are the shared controls'), "More", Build and Review and apply.
     $('plbBuild').addEventListener('click', () => runBuild(false));
     $('plbReview').addEventListener('click', openApply);
     $('plbApplyForm').addEventListener('submit', (event) => { event.preventDefault(); runApply(); });
@@ -4981,26 +4735,19 @@
       const tab = event.target.closest('[role="tab"]');
       if (tab) selectTab(tab.dataset.opt === undefined ? null : tab.dataset.opt, true);
     });
+    let width = 0;
+    new ResizeObserver(([entry]) => {
+      const now = Math.round(entry.contentRect.width);
+      if (now === width) return;
+      width = now;
+      if (state.build) keepingFocus(renderStrip);
+    }).observe(strip);
     strip.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && state.moreOpen) {
         state.moreOpen = false;
         renderStrip();
         $('plbMoreBtn').focus();
-        return;
       }
-      const tab = event.target.closest('[role="tab"]');
-      if (!tab) return;
-      const all = [...strip.querySelectorAll('[role="tab"]')];
-      const at = all.indexOf(tab);
-      const rtl = document.documentElement.dir === 'rtl';
-      let to = -1;
-      if (event.key === (rtl ? 'ArrowLeft' : 'ArrowRight')) to = (at + 1) % all.length;
-      else if (event.key === (rtl ? 'ArrowRight' : 'ArrowLeft')) to = (at - 1 + all.length) % all.length;
-      else if (event.key === 'Home') to = 0;
-      else if (event.key === 'End') to = all.length - 1;
-      if (to < 0) return;
-      event.preventDefault();
-      selectTab(all[to].dataset.opt === undefined ? null : all[to].dataset.opt, true);
     });
     document.addEventListener('click', (event) => {
       if (state.moreOpen && !event.target.closest('#plbMore')) { state.moreOpen = false; renderStrip(); }
@@ -5020,6 +4767,7 @@
     renderWeek();
     renderCourses();
     renderActions();
+    $('plbAsk').hidden = false;
     // /planner/?student=123456&year=1448&term=1 opens a student, as the current page does.
     const params = new URLSearchParams(window.location.search);
     const student = params.get('student') || params.get('student_id') || params.get('sid');

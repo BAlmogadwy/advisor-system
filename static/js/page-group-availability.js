@@ -1,670 +1,420 @@
-/* Group Availability finder — compare registered schedules,
-   while keeping unresolved or partially timed students visible without
-   blocking the calculation for the rest of the group. */
-(function () {
-  "use strict";
+/* Group availability (core/templates/core/group_availability.html): when the students of a group are
+   free. Their numbers are pasted; the server says how many of them are busy in every period of the
+   week, in three grids: lectures, labs, and the whole day in steps of ten minutes.
 
-  var cfg = window.groupAvailabilityConfig || {};
-  var IS_AR = cfg.lang === "ar";
+   Only a registered timetable counts. Who has none, and who has classes without a time, is named
+   beside the grid: these students may be busy at more times than it shows. */
+(() => {
+  'use strict';
 
-  function t(en, ar) { return IS_AR ? ar : en; }
+  const cfg = window.groupAvailabilityConfig;
+  const IS_AR = document.documentElement.lang === 'ar';
+  const say = (en, ar) => (IS_AR ? ar : en);
+  const $ = id => document.getElementById(id);
+  const number = value => Math.max(0, Number(value) || 0);
 
-  var DAY_LABELS = {
-    SUN: t("Sunday", "الأحد"),
-    MON: t("Monday", "الإثنين"),
-    TUE: t("Tuesday", "الثلاثاء"),
-    WED: t("Wednesday", "الأربعاء"),
-    THU: t("Thursday", "الخميس"),
+  const PANELS = { lecture: 'gaPanelLecture', lab: 'gaPanelLab', timeline: 'gaPanelTimeline' };
+  const TABS = [...document.querySelectorAll('.ga-tabs [role="tab"]')];
+  const DAYS = {
+    SUN: [say('Sun', 'الأحد'), say('Sunday', 'الأحد')],
+    MON: [say('Mon', 'الإثنين'), say('Monday', 'الإثنين')],
+    TUE: [say('Tue', 'الثلاثاء'), say('Tuesday', 'الثلاثاء')],
+    WED: [say('Wed', 'الأربعاء'), say('Wednesday', 'الأربعاء')],
+    THU: [say('Thu', 'الخميس'), say('Thursday', 'الخميس')],
+  };
+  const T = {
+    start: say('Paste student IDs to see when they are all free', 'ألصق أرقام الطلاب لترى متى يكونون متاحين جميعًا'),
+    changed: say('The IDs have changed. Show the availability again.', 'تغيّرت الأرقام. اعرض الأوقات المتاحة من جديد.'),
+    computing: say('Reading the timetables…', 'جارٍ قراءة الجداول…'),
+    nobody: say('None of these students has a registered timetable', 'لا جدول مسجلًا لأي من هؤلاء الطلاب'),
+    noIds: say('Enter at least one student ID.', 'أدخل رقم طالب واحد على الأقل.'),
+    failed: say('The timetables could not be read.', 'تعذّرت قراءة الجداول.'),
+    noAnswer: say('The server did not answer. Check the connection and try again.', 'لم يستجب الخادم. تحقق من الاتصال وحاول مرة أخرى.'),
+    tooMany: say('Too many requests. Wait a moment and try again.', 'طلبات كثيرة. انتظر قليلاً ثم حاول.'),
+    exported: say('Exported', 'تم التصدير'),
+    exportFailed: say('The export did not work.', 'تعذّر التصدير.'),
+  };
+  const EXPORT = $('gaExport').querySelector('span'), EXPORT_WORDS = EXPORT.textContent;
+
+  const state = {
+    result: null,    // the answer that is on the page: for the numbers that stand in the field
+    times: {},       // of each grid, what can be chosen in it
+    grid: 'lecture',
+    chosen: null,    // {at, opener}: the time that is open beside the grid
+    ask: null,       // the request for the timetables that is on its way, and the one for the file
+    file: null,
   };
 
-  var REGISTERED_LABEL = t("Registered", "مسجل");
-  var EXPORT_LABEL = t("Export all grids (XLSX)", "تصدير كل الشبكات (XLSX)");
-  var EXPORTING_LABEL = t("Exporting…", "جارٍ التصدير…");
+  const ofAll = (n, all) => say(`${n} of ${all}`, `${n} من ${all}`);
+  const clock = (start, end) => safeHtml`<bdi dir="ltr">${end ? `${start}–${end}` : start}</bdi>`;
 
-  // ── DOM refs ──────────────────────────────────────────────
-  var $ids = document.getElementById("gaIds");
-  var $compute = document.getElementById("gaCompute");
-  var $clear = document.getElementById("gaClear");
-  var $export = document.getElementById("gaExport");
-  var $status = document.getElementById("gaStatus");
-  var $countHint = document.getElementById("gaCountHint");
-  var $summary = document.getElementById("gaSummary");
-  var $summaryStats = document.getElementById("gaSummaryStats");
-  var $provenance = document.getElementById("gaProvenance");
-  var $flags = document.getElementById("gaFlags");
-  var $legendFree = document.getElementById("gaLegendFree");
-  var $detail = document.getElementById("gaDetail");
-  var $detailTitle = document.getElementById("gaDetailTitle");
-  var $detailBody = document.getElementById("gaDetailBody");
-  var $detailClose = document.getElementById("gaDetailClose");
-  var $tabs = Array.prototype.slice.call(document.querySelectorAll(".ga-tab"));
-  var $panels = {
-    lecture: document.getElementById("gaPanelLecture"),
-    lab: document.getElementById("gaPanelLab"),
-    timeline: document.getElementById("gaPanelTimeline"),
-  };
+  // ── the numbers ───────────────────────────────────────────────
+  /* Every run of digits is a number, whatever stands between two of them. */
+  const idsOf = text => [...new Set(foldSearch(text).match(/\d+/g) || [])];
 
-  var state = {
-    result: null,
-    grid: "lecture",
-    nameById: {},
-    detailTrigger: null,
-    requestVersion: 0,
-    controller: null,
-    pending: false,
-    exportVersion: 0,
-    exportController: null,
-    exportPending: false,
-  };
-
-  function parseIds(text) {
-    var matches = String(text || "").match(/\d+/g) || [];
-    var seen = {};
-    var out = [];
-    matches.forEach(function (match) {
-      if (!seen[match]) { seen[match] = true; out.push(match); }
-    });
-    return out;
+  function countIds() {
+    const n = idsOf($('gaIds').value).length, most = cfg.maxStudents, over = n > most;
+    $('gaCountHint').textContent = n || '';
+    $('gaLimit').textContent = over ? say(`Only the first ${most} are used.`, `تُستخدم أول ${most} رقم فقط.`) : '';
+    $('gaLimit').hidden = !over;
   }
 
-  function updateCountHint() {
-    var ids = parseIds($ids.value);
-    var msg = ids.length === 1 ? t("1 ID", "رقم واحد") : ids.length + " " + t("IDs", "أرقام");
-    if (cfg.maxStudents && ids.length > cfg.maxStudents) {
-      msg += " — " + t("only first ", "أول ") + cfg.maxStudents + t(" used", " فقط");
-    }
-    $countHint.textContent = ids.length ? msg : "";
+  function status(words, bad = false) {
+    $('gaStatus').textContent = words;
+    $('gaStatus').classList.toggle('is-bad', bad);
+    $('gaIds').setAttribute('aria-invalid', String(bad && words === T.noIds));
   }
 
-  function setStatus(msg, bad) {
-    $status.textContent = msg || "";
-    $status.classList.toggle("is-bad", !!bad);
+  // ── nothing to show ───────────────────────────────────────────
+  function inPlace(words, reading = false) {
+    $('gaEmptySaid').innerHTML = reading ? safeHtml`<span class="ux-loading">${words}</span>` : safeHtml`${words}`;
+    $('gaEmpty').hidden = !words;
   }
 
-  function escapeHtml(value) {
-    return String(value == null ? "" : value).replace(/[&<>"']/g, function (character) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character];
-    });
-  }
-
-  function count(value, fallback) {
-    var parsed = Number(value);
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : (fallback || 0);
-  }
-
-  function emptyMarkup(message) {
-    return '<div class="ga-empty">' + escapeHtml(message || t(
-      "Enter student IDs and press “Show availability”.",
-      "أدخل أرقام الطلاب ثم اضغط «عرض التوافر»."
-    )) + "</div>";
-  }
-
-  function closeDetail(restoreFocus) {
-    var trigger = state.detailTrigger;
-    $detail.hidden = true;
-    document.querySelectorAll(".ga-cell.is-selected").forEach(function (cell) {
-      cell.classList.remove("is-selected");
-    });
-    document.querySelectorAll('.ga-cell-button[aria-expanded="true"]').forEach(function (button) {
-      button.setAttribute("aria-expanded", "false");
-    });
-    state.detailTrigger = null;
-    if (restoreFocus && trigger && document.documentElement.contains(trigger)) trigger.focus();
-  }
-
-  function clearResultDisplay(message) {
-    closeDetail(false);
+  /* The answer goes, and everything that was drawn from it. */
+  function forget(words, reading) {
+    close({ focus: false });
     state.result = null;
-    state.nameById = {};
-    $summary.hidden = true;
-    $summaryStats.innerHTML = "";
-    $provenance.innerHTML = "";
-    $flags.innerHTML = "";
-    if ($legendFree) {
-      $legendFree.textContent = t("Free", "متاح");
-    }
-    Object.keys($panels).forEach(function (key) {
-      if ($panels[key]) $panels[key].innerHTML = emptyMarkup(message);
-    });
-    syncExportControl();
+    state.times = {};
+    for (const id of [...Object.values(PANELS), 'gaPeople', 'gaCaution', 'gaFlags', 'gaBands', 'gaBestTimes']) $(id).textContent = '';
+    for (const id of ['gaPeople', 'gaLegend', 'gaSummary']) $(id).hidden = true;
+    inPlace(words, reading);
+    drawExport();
   }
 
-  function cancelPendingRequest() {
-    state.requestVersion += 1;
-    if (state.controller) state.controller.abort();
-    state.controller = null;
-    state.pending = false;
-    $compute.disabled = false;
-    syncExportControl();
+  /* What is on its way is for nobody any more. */
+  function stop() {
+    state.ask?.abort();
+    state.file?.abort();
+    state.ask = state.file = null;
+    $('gaCompute').disabled = false;
+    drawExport();
   }
 
-  function syncExportControl() {
-    if (!$export) return;
-    $export.disabled = !state.result || state.pending || state.exportPending;
-    $export.setAttribute("aria-busy", state.exportPending ? "true" : "false");
-    $export.textContent = state.exportPending ? EXPORTING_LABEL : EXPORT_LABEL;
-  }
-
-  function cancelPendingExport() {
-    state.exportVersion += 1;
-    if (state.exportController) state.exportController.abort();
-    state.exportController = null;
-    state.exportPending = false;
-    syncExportControl();
-  }
-
-  function exportNotice(kind, message) {
-    if (window.notify && typeof window.notify[kind] === "function") {
-      window.notify[kind](message);
-      return;
-    }
-    setStatus(message, kind === "error");
-  }
-
-  function filenameFromDisposition(header, fallback) {
-    var encoded = String(header || "").match(/filename\*=UTF-8''([^;]+)/i);
-    var plain = String(header || "").match(/filename="?([^";]+)"?/i);
-    var filename = fallback;
-    try {
-      if (encoded) filename = decodeURIComponent(encoded[1]);
-      else if (plain) filename = plain[1];
-    } catch (error) {
-      filename = fallback;
-    }
-    return String(filename || fallback).replace(/[\\/:*?"<>|]/g, "_");
-  }
-
-  // ── Render: summary ───────────────────────────────────────
-  function statTile(number, label, good) {
-    return '<div class="ga-stat"><div class="ga-stat-num' + (good ? " is-good" : "") +
-      '">' + escapeHtml(number) + '</div><div class="ga-stat-lbl">' + escapeHtml(label) + "</div></div>";
-  }
-
-  function gridFreeCount(grid) {
-    if (!grid) return 0;
-    if (grid.free_for_resolved_count != null) return count(grid.free_for_resolved_count, 0);
-    return count(grid.free_for_all_count, 0);
-  }
-
-  function registeredScheduleCount(data, resolved) {
-    var supplied = data.snapshot_class_counts || {};
-    return supplied.registrar == null ? resolved : count(supplied.registrar, resolved);
-  }
-
-  function renderSummary(data) {
-    var requested = count(data.requested_count, 0);
-    var resolved = count(data.resolved_count, 0);
-    var unresolved = data.unresolved_count == null
-      ? Math.max(0, requested - resolved)
-      : count(data.unresolved_count, 0);
-    var partial = data.partial_schedule_count == null
-      ? count(data.partial_schedule && data.partial_schedule.length, 0)
-      : count(data.partial_schedule_count, 0);
-    var coverageComplete = data.coverage_complete == null
-      ? unresolved === 0 && partial === 0
-      : !!data.coverage_complete;
-    var lectureFree = gridFreeCount(data.grids && data.grids.lecture);
-    var labFree = gridFreeCount(data.grids && data.grids.lab);
-    var timelineFree = gridFreeCount(data.grids && data.grids.timeline);
-    var freePrefix = t("Free", "متاح");
-
-    $summaryStats.innerHTML =
-      statTile(resolved + "/" + requested, t("Registered schedules", "الجداول المسجلة"), coverageComplete) +
-      statTile(unresolved, t("Unresolved", "غير محسوم"), false) +
-      statTile(resolved > 0 ? lectureFree : "—", freePrefix + " · " + t("lecture slots", "فترات محاضرات"), resolved > 0 && lectureFree > 0) +
-      statTile(resolved > 0 ? labFree : "—", freePrefix + " · " + t("lab slots", "فترات معامل"), resolved > 0 && labFree > 0) +
-      statTile(resolved > 0 ? timelineFree : "—", freePrefix + " · " + t("10m periods", "فترات 10 د"), resolved > 0 && timelineFree > 0);
-
-    var registered = registeredScheduleCount(data, resolved);
-    $provenance.innerHTML =
-      '<span class="ga-provenance-label">' + escapeHtml(t("Registered schedules:", "الجداول المسجلة:")) + "</span>" +
-      '<span class="ga-source is-registrar">' + registered + "</span>";
-
-    if ($legendFree) {
-      $legendFree.textContent = t("Free", "متاح");
-    }
-
-    var flags = "";
-    if (resolved === 0) {
-      flags += '<div class="ga-flag is-warn">' + escapeHtml(t(
-        "No registered schedules. Availability cannot be determined; unresolved students remain flagged.",
-        "لا توجد جداول مسجلة. لا يمكن تحديد التوافر، ويظل الطلاب غير المحسومين مميزين."
-      )) + "</div>";
-    } else if (!coverageComplete || unresolved > 0) {
-      var registeredScheduleNoun = resolved === 1
-        ? t(" registered schedule. ", " جدولًا مسجلًا. ")
-        : t(" registered schedules. ", " جدولًا مسجلًا. ");
-      flags += '<div class="ga-flag is-warn">' + escapeHtml(
-        t("Availability uses ", "تم حساب التوافر اعتمادًا على ") + resolved +
-        registeredScheduleNoun +
-        t("Coverage is incomplete; available registered schedules were still calculated and flagged records did not block the group.", "التغطية غير مكتملة؛ استمر حساب الجداول المسجلة المتاحة ولم تمنع السجلات المميزة حساب المجموعة.")
-      ) + "</div>";
-    }
-    if (data.not_found && data.not_found.length) {
-      // An advisor's answer brings its own wording for these numbers.
-      flags += '<div class="ga-flag is-warn">' +
-        escapeHtml(data.not_found_label || t("Not found", "غير موجود")) + ": " + data.not_found.length +
-        " (" + escapeHtml(data.not_found.slice(0, 8).join(", ")) +
-        (data.not_found.length > 8 ? "…" : "") + ")</div>";
-    }
-    if (data.no_schedule && data.no_schedule.length) {
-      flags += '<div class="ga-flag is-info">' +
-        t("No registered schedule: ", "لا يوجد جدول مسجل: ") + data.no_schedule.length +
-        " (" + escapeHtml(data.no_schedule.slice(0, 8).join(", ")) +
-        (data.no_schedule.length > 8 ? "…" : "") + ")</div>";
-    }
-    if (partial > 0) {
-      var partialIds = data.partial_schedule || [];
-      flags += '<div class="ga-flag is-info">' +
-        t("Partially timed schedules: ", "جداول بتوقيت جزئي: ") + partial +
-        (partialIds.length ? " (" + escapeHtml(partialIds.slice(0, 8).join(", ")) +
-          (partialIds.length > 8 ? "…" : "") + ")" : "") + " — " +
-        t("some sections have no usable meeting time; known meetings were still calculated.", "بعض الشعب بلا وقت اجتماع صالح؛ استمر الحساب باستخدام الاجتماعات المعروفة.") +
-        "</div>";
-    }
-    $flags.innerHTML = flags;
-    $summary.hidden = false;
-  }
-
-  // ── Render: semantic weekly tables ────────────────────────
-  function cellClass(busy, resolved) {
-    if (resolved <= 0) return "is-unknown";
-    if (busy <= 0) return "is-free";
-    var ratio = busy / Math.max(1, resolved);
-    return ratio >= 0.5 ? "is-most" : "is-some";
-  }
-
-  function coverageSuffix(unresolved, partial, coverageComplete) {
-    if (coverageComplete) return "";
-    return t(
-      " Coverage is incomplete: " + unresolved + " unresolved and " + partial + " partially timed student(s) may have additional conflicts.",
-      " التغطية غير مكتملة: قد توجد تعارضات إضافية لدى " + unresolved + " طالب غير محسوم و" + partial + " طالب بتوقيت جزئي."
-    );
-  }
-
-  function renderGrid(gridType) {
-    var data = state.result;
-    var panel = $panels[gridType];
-    if (!data || !panel) return;
-    var grid = data.grids && data.grids[gridType];
-    if (!grid) {
-      panel.innerHTML = emptyMarkup(t("This grid is unavailable.", "هذه الشبكة غير متاحة."));
-      return;
-    }
-
-    var isTimeline = gridType === "timeline";
-    var days = data.weekdays || ["SUN", "MON", "TUE", "WED", "THU"];
-    var requested = count(data.requested_count, 0);
-    var resolved = count(data.resolved_count, 0);
-    var unresolved = data.unresolved_count == null
-      ? Math.max(0, requested - resolved)
-      : count(data.unresolved_count, 0);
-    var partial = data.partial_schedule_count == null
-      ? count(data.partial_schedule && data.partial_schedule.length, 0)
-      : count(data.partial_schedule_count, 0);
-    var coverageComplete = data.coverage_complete == null
-      ? unresolved === 0 && partial === 0
-      : !!data.coverage_complete;
-    var table = document.createElement("table");
-    table.className = "ga-grid" + (isTimeline ? " is-timeline" : "");
-
-    var caption = document.createElement("caption");
-    caption.className = "ga-sr-only";
-    caption.textContent = (gridType === "lecture" ? t("Lecture", "المحاضرات")
-      : gridType === "lab" ? t("Lab", "المعامل") : t("Full-day 10-minute", "اليوم الكامل بفترات 10 دقائق")) +
-      t(" weekly availability. ", "، التوافر الأسبوعي. ") + resolved + t(" of ", " من ") + requested +
-      t(" registered schedules.", " جدولًا مسجلًا.");
-    table.appendChild(caption);
-
-    var thead = document.createElement("thead");
-    var headerRow = document.createElement("tr");
-    var corner = document.createElement("th");
-    corner.className = "ga-grid-corner";
-    corner.scope = "col";
-    corner.textContent = t("Time", "الوقت");
-    headerRow.appendChild(corner);
-    days.forEach(function (day) {
-      var heading = document.createElement("th");
-      heading.className = "ga-grid-dayhead";
-      heading.scope = "col";
-      heading.textContent = DAY_LABELS[day] || day;
-      headerRow.appendChild(heading);
-    });
-    thead.appendChild(headerRow);
-    table.appendChild(thead);
-
-    var tbody = document.createElement("tbody");
-    (grid.slots || []).forEach(function (slot, slotIndex) {
-      var row = document.createElement("tr");
-      var slotLabel = document.createElement("th");
-      slotLabel.className = "ga-grid-slotlabel";
-      slotLabel.scope = "row";
-      slotLabel.innerHTML = "<span>" + escapeHtml(slot.start) + "</span><span>" + escapeHtml(slot.end) + "</span>";
-      row.appendChild(slotLabel);
-
-      days.forEach(function (day) {
-        var cell = (grid.cells && grid.cells[day] || [])[slotIndex] || {
-          busy_count: 0,
-          free_for_resolved: true,
-          occupants: [],
-        };
-        var busy = count(cell.busy_count, 0);
-        var freeForResolved = cell.free_for_resolved == null
-          ? (cell.free == null ? busy === 0 : !!cell.free)
-          : !!cell.free_for_resolved;
-        var dayAndTime = (DAY_LABELS[day] || day) + " " + slot.start + "–" + slot.end + ". ";
-        var caution = coverageSuffix(unresolved, partial, coverageComplete);
-        var td = document.createElement("td");
-        td.className = "ga-cell " + cellClass(busy, resolved);
-
-        if (resolved <= 0) {
-          td.setAttribute("aria-label", dayAndTime + t(
-            "0 known busy; no registered schedules, so availability is unknown.",
-            "0 مشغول معروف؛ لا توجد جداول مسجلة ولذلك التوافر غير معروف."
-          ));
-          td.innerHTML = '<span class="ga-cell-content">' +
-            (isTimeline ? '<span class="ga-cell-num">0</span>' : '<span class="ga-cell-unknown">?</span>') +
-            '<span class="ga-cell-sub">' + escapeHtml(isTimeline ? t("busy · no data", "مشغول · بلا بيانات") : t("no schedule data", "لا توجد بيانات")) +
-            "</span></span>";
-        } else if (freeForResolved && busy === 0) {
-          var freeText = t("Free.", "متاح.");
-          td.setAttribute("aria-label", dayAndTime + (isTimeline ? t("0 busy. ", "0 مشغول. ") : "") + freeText + caution);
-          td.innerHTML = '<span class="ga-cell-content">' +
-            (isTimeline ? '<span class="ga-cell-num">0</span>' : '<span class="ga-cell-check">✓</span>') +
-            '<span class="ga-cell-sub">' + escapeHtml(t("Free", "متاح")) +
-            "</span></span>";
+  // ── what can be chosen ────────────────────────────────────────
+  /* Each period of a grid; of the whole day, the periods on end in which the same people are busy. */
+  function timesOf(name) {
+    const { weekdays, grids, resolved_count: all } = state.result, { slots, cells } = grids[name], times = [];
+    for (const day of weekdays) {
+      let last = null;
+      slots.forEach((slot, row) => {
+        const cell = cells[day][row], busy = number(cell.busy_count);
+        const who = `${busy}: ${[...new Set(cell.occupants.map(one => one.student_id))].sort()}`;
+        if (name === 'timeline' && last?.who === who) {
+          last.end = slot.end;
+          last.cells.push(cell);
         } else {
-          var button = document.createElement("button");
-          button.type = "button";
-          button.className = "ga-cell-button";
-          button.setAttribute("aria-controls", "gaDetail");
-          button.setAttribute("aria-expanded", "false");
-          button.setAttribute("aria-label", dayAndTime + t(
-            busy + " busy among " + resolved + " registered schedules. Show details.",
-            busy + " مشغول من بين " + resolved + " جدولًا مسجلًا. عرض التفاصيل."
-          ) + caution);
-          button.innerHTML = '<span class="ga-cell-num">' + busy + '</span><span class="ga-cell-sub">' +
-            escapeHtml(t("busy", "مشغول")) + "</span>";
-          button.addEventListener("click", function (event) {
-            showDetail(day, slot, cell, button, event.detail === 0);
-          });
-          td.appendChild(button);
+          last = { day, start: slot.start, end: slot.end, row, busy, free: all - busy, who, cells: [cell] };
+          times.push(last);
         }
-        row.appendChild(td);
       });
-      tbody.appendChild(row);
-    });
-    table.appendChild(tbody);
-    panel.innerHTML = "";
-    panel.appendChild(table);
+    }
+    return times;
   }
 
-  function renderAllGrids() {
-    renderGrid("lecture");
-    renderGrid("lab");
-    renderGrid("timeline");
+  /* Six shades: from almost nobody to, in one of its own, everybody. The most of each. */
+  const shades = all => [...[0.25, 0.45, 0.67, 0.85].map(share => Math.floor(all * share)), all - 1, all];
+  const shadeOf = (free, all) => shades(all).findIndex(most => free <= most);
+
+  // ── drawn ─────────────────────────────────────────────────────
+  /* The rows of a list; of a long one the first few, and a way to the others. */
+  function list(rows, first) {
+    const more = rows.length - first;
+    return safeHtml`<ul class="ga-list">${rows.map((row, i) => safeHtml`<li class="${i >= first ? 'ga-rest' : ''}">${row}</li>`)}</ul>${more > 0
+      && safeHtml`<button type="button" class="btn btn-sm btn-link" data-ga-more="1">${say(`${more} more`, `المزيد: ${more}`)}</button>`}`;
   }
 
-  function showDetail(day, slot, cell, trigger, moveFocus) {
-    closeDetail(false);
-    state.detailTrigger = trigger;
-    trigger.setAttribute("aria-expanded", "true");
-    var selectedCell = trigger.closest(".ga-cell");
-    if (selectedCell) selectedCell.classList.add("is-selected");
+  const nameOf = id => state.result.students.find(one => one.student_id === id)?.name || '';
+  const personRow = (id, name = nameOf(id)) => safeHtml`<bdi class="ga-id" dir="ltr">${id}</bdi>${name && safeHtml`<bdi>${name}</bdi>`}`;
+  const narrow = () => Boolean(window.matchMedia?.('(max-width: 1024px)').matches);
 
-    $detailTitle.textContent =
-      (DAY_LABELS[day] || day) + " " + slot.start + "–" + slot.end + " · " +
-      count(cell.busy_count, 0) + " " + t("busy", "مشغول");
-
-    var occupants = cell.occupants || [];
-    if (!occupants.length) {
-      $detailBody.innerHTML = '<span class="ga-occ">' + t("No detail.", "لا تفاصيل.") + "</span>";
-    } else {
-      $detailBody.innerHTML = occupants.map(function (occupant) {
-        var studentId = occupant.student_id;
-        var name = state.nameById[studentId] || "";
-        var course = occupant.course_code || t("Course unavailable", "المقرر غير متاح");
-        if (occupant.section) course += " · " + occupant.section;
-        return '<span class="ga-occ"><span><b>' + escapeHtml(studentId) + "</b> " +
-          (name ? escapeHtml(name) + " — " : "") + escapeHtml(course) + '</span><span class="ga-occ-source is-' +
-          'registrar">' + escapeHtml(REGISTERED_LABEL) + "</span></span>";
-      }).join("");
-      if (cell.occupants_truncated) {
-        $detailBody.innerHTML += '<span class="ga-occ">+' + escapeHtml(cell.occupants_truncated) +
-          " " + t("more", "آخرون") + "</span>";
+  function draw() {
+    const { result } = state, all = number(result.resolved_count);
+    const counted = result.students.filter(one => number(one.meeting_count) > 0);
+    status(say(`Timetables found: ${ofAll(all, number(result.requested_count))}`, `الجداول الموجودة: ${ofAll(all, number(result.requested_count))}`));
+    $('gaPeople').innerHTML = list(counted.map(one => personRow(one.student_id, one.name)), narrow() ? 4 : 12);
+    $('gaPeople').hidden = !counted.length;
+    drawUncounted(all);
+    inPlace(all ? '' : T.nobody);
+    if (all) {
+      for (const name of Object.keys(PANELS)) {
+        state.times[name] = timesOf(name);
+        $(PANELS[name]).innerHTML = gridHtml(name, all);
       }
+      const tops = shades(all);
+      $('gaBands').innerHTML = safeHtml`${tops.map((to, i) => {
+        const from = i ? tops[i - 1] + 1 : 0;
+        return from <= to && safeHtml`<span><i data-shade="${i}"></i>${from === to ? to : safeHtml`<bdi dir="ltr">${from}–${to}</bdi>`}</span>`;
+      })}`;
     }
-    $detail.hidden = false;
-    if (moveFocus) $detailClose.focus();
+    $('gaLegend').hidden = $('gaBest').hidden = !all;
+    $('gaSummary').hidden = !all && !$('gaFlags').childElementCount;
+    if (all) drawBest();
+    drawExport();
+    // Without room for all of it at once, what was asked for comes into view.
+    if (narrow()) $('gaLine').scrollIntoView?.({ block: 'start' });
   }
 
-  // ── Fetch ─────────────────────────────────────────────────
-  function compute() {
-    var ids = parseIds($ids.value);
-    cancelPendingExport();
-    cancelPendingRequest();
-    clearResultDisplay(ids.length
-      ? t("Computing availability…", "جارٍ حساب التوافر…")
-      : t("Enter student IDs and press “Show availability”.", "أدخل أرقام الطلاب ثم اضغط «عرض التوافر»."));
-
-    if (!ids.length) {
-      setStatus(t("Enter at least one student ID.", "أدخل رقم طالب واحد على الأقل."), true);
-      return;
-    }
-
-    var requestVersion = ++state.requestVersion;
-    var controller = typeof AbortController === "undefined" ? null : new AbortController();
-    state.controller = controller;
-    state.pending = true;
-    setStatus(t("Computing…", "جارٍ الحساب…"), false);
-    $compute.disabled = true;
-    syncExportControl();
-
-    var options = {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRFToken": cfg.csrfToken },
-      body: JSON.stringify({ student_ids: ids }),
-    };
-    if (controller) options.signal = controller.signal;
-
-    fetch(cfg.computeUrl, options)
-      .then(function (response) {
-        return response.json().catch(function () { return {}; }).then(function (body) {
-          return { ok: response.ok, body: body };
-        });
-      })
-      .then(function (response) {
-        if (requestVersion !== state.requestVersion) return;
-        if (!response.ok) {
-          clearResultDisplay(t("No availability results.", "لا توجد نتائج للتوافر."));
-          setStatus((response.body && response.body.error) || t("Request failed.", "فشل الطلب."), true);
-          return;
-        }
-
-        state.result = response.body;
-        state.nameById = {};
-        (response.body.students || []).forEach(function (student) {
-          state.nameById[student.student_id] = student.name;
-        });
-        closeDetail(false);
-        renderSummary(response.body);
-        renderAllGrids();
-        syncExportControl();
-
-        var requested = count(response.body.requested_count, 0);
-        var resolved = count(response.body.resolved_count, 0);
-        var unresolved = response.body.unresolved_count == null
-          ? Math.max(0, requested - resolved)
-          : count(response.body.unresolved_count, 0);
-        var partial = response.body.partial_schedule_count == null
-          ? count(response.body.partial_schedule && response.body.partial_schedule.length, 0)
-          : count(response.body.partial_schedule_count, 0);
-        var termLabel = response.body.academic_year
-          ? " · " + t("term ", "الفصل ") + response.body.academic_year + "/" + response.body.term
-          : "";
-
-        if (resolved === 0) {
-          setStatus(
-            t("No registered schedules; availability cannot be determined. ", "لا توجد جداول مسجلة؛ لا يمكن تحديد التوافر. ") +
-            unresolved + t(" unresolved flagged.", " غير محسوم تم تمييزه.") + termLabel,
-            true
-          );
-        } else {
-          setStatus(
-            t("Availability calculated from ", "تم حساب التوافر اعتمادًا على ") + resolved +
-            t(" of ", " من ") + requested + t(" registered schedules", " جدولًا مسجلًا") +
-            (unresolved ? " · " + unresolved + t(" unresolved flagged", " غير محسوم تم تمييزه") : "") +
-            (partial ? " · " + partial + t(" partially timed flagged", " بتوقيت جزئي تم تمييزه") : "") + termLabel,
-            false
-          );
-        }
-      })
-      .catch(function (error) {
-        if (requestVersion !== state.requestVersion || error && error.name === "AbortError") return;
-        clearResultDisplay(t("No availability results.", "لا توجد نتائج للتوافر."));
-        setStatus(t("Network error.", "خطأ في الشبكة."), true);
-      })
-      .finally(function () {
-        if (requestVersion !== state.requestVersion) return;
-        state.controller = null;
-        state.pending = false;
-        $compute.disabled = false;
-        syncExportControl();
-      });
+  function gridHtml(name, all) {
+    const { weekdays, grids, requested_count: asked } = state.result, { slots } = grids[name], times = state.times[name];
+    const at = (day, row) => times.findLastIndex(time => time.day === day && time.row <= row);
+    const caption = {
+      lecture: say('Lectures, 75 minutes', 'المحاضرات، 75 دقيقة'),
+      lab: say('Labs, 100 minutes', 'المعامل، 100 دقيقة'),
+      timeline: say('The whole day, in steps of 10 minutes', 'اليوم كاملًا، كل 10 دقائق'),
+    }[name];
+    return safeHtml`<table class="ga-grid" data-grid="${name}">
+      <caption class="visually-hidden">${caption}. ${say(`Free students, of ${all} registered timetables. Asked for: ${asked}.`, `الطلاب المتاحون. الجداول المسجلة: ${all}. المطلوب: ${asked}.`)}</caption>
+      <thead><tr><th scope="col"><span class="visually-hidden">${say('Time', 'الوقت')}</span></th>${weekdays.map(day => safeHtml`<th scope="col">${DAYS[day][0]}</th>`)}</tr></thead>
+      <tbody>${slots.map((slot, row) => safeHtml`<tr>
+        <th scope="row" class="${/:[03]0$/.test(slot.start) || name !== 'timeline' ? '' : 'ga-between'}"><bdi dir="ltr">${slot.start}<span class="visually-hidden">–${slot.end}</span></bdi></th>
+        ${weekdays.map(day => {
+          const index = at(day, row), time = times[index], first = time.row === row, last = time.row + time.cells.length - 1 === row;
+          return safeHtml`<td class="ga-cell ${first ? 'is-first' : ''} ${last ? 'is-last' : ''}"><button type="button" class="ga-cell-button" data-at="${index}" data-shade="${shadeOf(time.free, all)}" tabindex="${row || day !== weekdays[0] ? -1 : 0}" aria-controls="gaDetail" aria-expanded="false" aria-label="${DAYS[day][1]} ${slot.start}–${slot.end}. ${say(`${time.free} free, ${time.busy} busy among ${all} registered schedules.`, `متاحون: ${time.free}، مشغولون: ${time.busy}، الجداول المسجلة: ${all}.`)}">${first ? time.free : ''}</button></td>`;
+        })}
+      </tr>`)}</tbody></table>`;
   }
 
-  function exportAllGrids() {
-    if (!state.result || state.exportPending || !cfg.exportUrl) return;
+  /* The most students first; of the whole day, then the longest. Six of them. */
+  function drawBest() {
+    const all = number(state.result.resolved_count), times = state.times[state.grid];
+    const whole = state.grid === 'timeline', best = [...times.keys()]
+      .sort((a, b) => times[b].free - times[a].free || times[b].cells.length - times[a].cells.length).slice(0, 6);
+    $('gaBestTimes').innerHTML = safeHtml`${best.map(at => {
+      const { day, start, end, free } = times[at];
+      return safeHtml`<li><button type="button" data-at="${at}" aria-controls="gaDetail" aria-expanded="false"><span>${DAYS[day][0]} ${clock(start, whole && end)}</span><span class="ga-of"><b>${free}</b> ${say('of', 'من')} ${all}</span></button></li>`;
+    })}`;
+    const { slots, free_for_resolved_count: everybody } = state.result.grids[state.grid];
+    // Who is not counted, or only in part, may be busy then: "everyone" would be too much.
+    const they = state.result.coverage_complete ? say('everyone is', 'الجميع') : say('all who are counted are', 'كل المحسوبين');
+    $('gaAllFreeName').textContent = whole ? say(`Steps of 10 minutes when ${they} free`, `فترات من 10 دقائق يتاح فيها ${they}`) : say(`Times when ${they} free`, `أوقات يتاح فيها ${they}`);
+    $('gaAllFree').textContent = ofAll(number(everybody), slots.length * state.result.weekdays.length);
+  }
 
-    var ids = (state.result.students || []).map(function (student) {
-      return student.student_id;
-    }).filter(function (studentId) {
-      return studentId != null && studentId !== "";
-    });
-    if (!ids.length) {
-      exportNotice("error", t("No current result to export.", "لا توجد نتيجة حالية للتصدير."));
-      return;
+  /* Who is not in the numbers of the grid, or not with every class: in one line above it, and by name
+     beside it. */
+  function drawUncounted(all) {
+    const { result } = state, missing = number(result.unresolved_count), partly = number(result.partial_schedule_count), asked = number(result.requested_count);
+    const facts = [missing && `${say('Not counted', 'غير محسوبين')}: ${ofAll(missing, asked)}.`, partly && `${say('Counted in part', 'محسوبون جزئيًا')}: ${ofAll(partly, asked)}.`].filter(Boolean);
+    const so = missing ? say('These students may be busy at any of these times.', 'قد يكون هؤلاء الطلاب مشغولين في أي من هذه الأوقات.')
+      : say('These students may be busy at more times than shown.', 'قد يكون هؤلاء الطلاب مشغولين في أوقات أكثر مما يظهر.');
+    $('gaCaution').innerHTML = safeHtml`${all > 0 && facts.length > 0 && safeHtml`<p class="ga-caution">${facts.join(' ')} ${so}</p>`}`;
+    const part = (title, people, rows, note = '') => people?.length > 0 && safeHtml`<section class="side-sec"><h2 class="side-h">${title}<span class="n">${people.length}</span></h2>${note && safeHtml`<p>${note}</p>`}${list(rows, 8)}</section>`;
+    // An advisor's answer has words of its own for the numbers that are not among their students.
+    $('gaFlags').innerHTML = safeHtml`${[
+      part(result.not_found_label || say('Not found', 'غير موجودين'), result.not_found, (result.not_found || []).map(id => personRow(id, ''))),
+      part(say('No timetable found', 'بلا جدول'), result.no_schedule, (result.no_schedule || []).map(id => personRow(id))),
+      part(say('Classes without a time', 'شعب بلا وقت'), result.partial_schedule, (result.partial_schedule || []).map(id => personRow(id)), say('Their other classes are counted.', 'شعبهم الأخرى محسوبة.')),
+    ]}`;
+  }
+
+  // ── one time, and who is busy then ────────────────────────────
+  const openersOf = at => document.querySelectorAll(`#${PANELS[state.grid]} [data-at="${at}"], #gaBestTimes [data-at="${at}"]`);
+
+  /* `opener`: what has been pressed, and gets the keyboard back; `keyboard`: it was not a pointer. */
+  function open(opener, keyboard) {
+    const at = Number(opener.dataset.at), time = state.times[state.grid][at], inGrid = opener.matches('.ga-cell-button');
+    close({ focus: false });
+    state.chosen = { at, opener };
+    for (const one of openersOf(at)) {
+      one.setAttribute('aria-expanded', 'true');
+      one.closest('.ga-cell, li').classList.add('is-chosen');
     }
+    $('gaDetailTitle').innerHTML = safeHtml`${DAYS[time.day][1]} ${clock(time.start, time.end)}`;
+    $('gaDetailBody').innerHTML = detailHtml(time);
+    $('gaDetail').hidden = false;
+    $('gaDetail').scrollTop = 0;
+    // In sight, also over the sheet that a narrow window has at its foot.
+    (inGrid ? opener : document.querySelector(`#${PANELS[state.grid]} [data-at="${at}"]`)).scrollIntoView?.({ block: 'nearest' });
+    if (keyboard) $('gaDetailClose').focus();
+  }
 
-    cancelPendingExport();
-    var exportVersion = ++state.exportVersion;
-    var controller = typeof AbortController === "undefined" ? null : new AbortController();
-    state.exportController = controller;
-    state.exportPending = true;
-    syncExportControl();
+  function detailHtml(time) {
+    const all = number(state.result.resolved_count), busy = new Map();
+    for (const one of time.cells.flatMap(cell => cell.occupants)) {
+      const classes = busy.get(one.student_id) || busy.set(one.student_id, new Set()).get(one.student_id);
+      classes.add([one.course_code || say('Course not known', 'المقرر غير معروف'), one.section].filter(Boolean).join(' · '));
+    }
+    const left = Math.max(0, ...time.cells.map(cell => number(cell.occupants_truncated)));
+    return safeHtml`<p>${say('Free', 'متاحون')}: ${ofAll(time.free, all)}</p>${time.busy > 0 && safeHtml`<h3 class="side-h">${say('Busy', 'مشغولون')}<span class="n">${time.busy}</span></h3>
+      <ul class="ga-busy">${[...busy].map(([id, classes]) => safeHtml`<li><span class="ga-who">${nameOf(id) && safeHtml`<bdi>${nameOf(id)}</bdi>`}<bdi class="ga-id" dir="ltr">${id}</bdi></span><span class="ga-with">${[...classes].map(one => safeHtml`<bdi dir="ltr">${one}</bdi>`)}</span></li>`)}</ul>${left > 0
+      && safeHtml`<p>${say(`Not listed: ${left}`, `غير مدرجين: ${left}`)}</p>`}`}`;
+  }
 
-    var options = {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRFToken": cfg.csrfToken },
-      body: JSON.stringify({ student_ids: ids }),
-    };
-    if (controller) options.signal = controller.signal;
+  function close({ focus = true } = {}) {
+    if (!state.chosen) return;
+    const { at, opener } = state.chosen;
+    state.chosen = null;
+    for (const one of openersOf(at)) {
+      one.setAttribute('aria-expanded', 'false');
+      one.closest('.ga-cell, li').classList.remove('is-chosen');
+    }
+    $('gaDetail').hidden = true;
+    if (focus && opener.isConnected) opener.focus();
+  }
 
-    fetch(cfg.exportUrl, options)
-      .then(function (response) {
-        if (!response.ok) {
-          return response.json().catch(function () { return {}; }).then(function (body) {
-            throw new Error((body && body.error) || t("Export failed.", "فشل التصدير."));
-          });
-        }
-        var fallback = "group_availability_" +
-          (state.result.academic_year || "current") + "_T" +
-          (state.result.term || "current") + ".xlsx";
-        var filename = filenameFromDisposition(response.headers.get("Content-Disposition"), fallback);
-        return response.blob().then(function (blob) {
-          return { blob: blob, filename: filename };
-        });
-      })
-      .then(function (download) {
-        if (!download || exportVersion !== state.exportVersion || !state.result) return;
-        var objectUrl = window.URL.createObjectURL(download.blob);
-        var link = document.createElement("a");
-        link.href = objectUrl;
-        link.download = download.filename;
-        link.hidden = true;
-        document.body.appendChild(link);
+  // ── asked for ─────────────────────────────────────────────────
+  const post = (url, ids, signal) => fetch(url, {
+    method: 'POST', headers: csrfHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ student_ids: ids }), signal,
+  });
+  /* Why it did not work: what the server says, or that it was asked too often, or did not answer. */
+  const refusalOf = async response => (response.status === 429 ? T.tooMany : (await response.json().catch(() => null))?.error);
+  const silent = error => error instanceof TypeError && T.noAnswer;
+
+  async function compute() {
+    const ids = idsOf($('gaIds').value);
+    stop();
+    forget(ids.length ? T.computing : T.start, ids.length > 0);
+    status(ids.length ? '' : T.noIds, !ids.length);
+    if (!ids.length) { $('gaIds').focus(); return; }
+    const mine = state.ask = new AbortController();
+    $('gaCompute').disabled = true;
+    let answer = null, refusal = '';
+    try {
+      const response = await post(cfg.computeUrl, ids, mine.signal);
+      if (response.ok) answer = await response.json(); else refusal = await refusalOf(response);
+    } catch (error) {
+      refusal = silent(error);
+    }
+    if (state.ask !== mine) return;   // put away, or asked again since
+    stop();
+    if (answer) {
+      state.result = answer;
+      draw();
+    } else {
+      forget(T.start);
+      status(refusal || T.failed, true);
+    }
+  }
+
+  // ── the file with every grid ──────────────────────────────────
+  function drawExport() {
+    $('gaExport').disabled = !state.result || Boolean(state.file);
+    $('gaExport').setAttribute('aria-busy', String(Boolean(state.file)));
+    EXPORT.textContent = state.file ? say('Exporting…', 'جارٍ التصدير…') : EXPORT_WORDS;
+  }
+
+  /* The name the server gives it, without what no file name may hold. */
+  function fileName(header) {
+    const { academic_year: year, term } = state.result;
+    let name = /filename="?([^";]+)"?/i.exec(header || '')?.[1];
+    try {
+      name = decodeURIComponent(/filename\*=UTF-8''([^;]+)/i.exec(header || '')?.[1] || '') || name;
+    } catch { /* not written as it should be: the plain one will do */ }
+    return (name || `group_availability_${year}_T${term}.xlsx`).replace(/[\\/:*?"<>|]/g, '_');
+  }
+
+  async function exportGrids() {
+    const mine = state.file = new AbortController();
+    drawExport();
+    let content = null, refusal = '';
+    try {
+      const response = await post(cfg.exportUrl, state.result.students.map(one => one.student_id), mine.signal);
+      if (response.ok) content = await response.blob(); else refusal = await refusalOf(response);
+      if (content && state.file === mine) {
+        const link = document.createElement('a'), url = URL.createObjectURL(content);
+        link.href = url;
+        link.download = fileName(response.headers.get('Content-Disposition'));
         link.click();
-        link.remove();
-        window.setTimeout(function () { window.URL.revokeObjectURL(objectUrl); }, 1000);
-        exportNotice("success", t("XLSX exported.", "تم تصدير ملف XLSX."));
-      })
-      .catch(function (error) {
-        if (exportVersion !== state.exportVersion || error && error.name === "AbortError") return;
-        exportNotice("error", error && error.message || t("Export failed.", "فشل التصدير."));
-      })
-      .finally(function () {
-        if (exportVersion !== state.exportVersion) return;
-        state.exportController = null;
-        state.exportPending = false;
-        syncExportControl();
-      });
-  }
-
-  // ── Tabs and controls ─────────────────────────────────────
-  function activateTab(tab, moveFocus) {
-    state.grid = tab.getAttribute("data-grid");
-    $tabs.forEach(function (candidate) {
-      var active = candidate === tab;
-      var panel = $panels[candidate.getAttribute("data-grid")];
-      candidate.classList.toggle("is-active", active);
-      candidate.setAttribute("aria-selected", active ? "true" : "false");
-      candidate.tabIndex = active ? 0 : -1;
-      if (panel) panel.hidden = !active;
-    });
-    closeDetail(false);
-    if (moveFocus) tab.focus();
-  }
-
-  $compute.addEventListener("click", compute);
-  if ($export) $export.addEventListener("click", exportAllGrids);
-  $clear.addEventListener("click", function () {
-    cancelPendingExport();
-    cancelPendingRequest();
-    $ids.value = "";
-    clearResultDisplay();
-    updateCountHint();
-    setStatus("", false);
-    $ids.focus();
-  });
-
-  $ids.addEventListener("input", function () {
-    var hadResultsOrRequest = !!state.result || state.pending || state.exportPending;
-    cancelPendingExport();
-    cancelPendingRequest();
-    clearResultDisplay(hadResultsOrRequest
-      ? t("Inputs changed. Run availability again.", "تغيرت المدخلات. أعد حساب التوافر.")
-      : null);
-    updateCountHint();
-    setStatus(hadResultsOrRequest
-      ? t("Inputs changed; previous results were cleared.", "تغيرت المدخلات؛ تم مسح النتائج السابقة.")
-      : "", false);
-  });
-
-  $detailClose.addEventListener("click", function () { closeDetail(true); });
-  document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && !$detail.hidden) {
-      event.preventDefault();
-      closeDetail(true);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        notify.success(T.exported);
+      }
+    } catch (error) {
+      refusal = silent(error);
     }
+    if (state.file !== mine) return;
+    state.file = null;
+    drawExport();
+    if (!content) notify.error(refusal || T.exportFailed);
+  }
+
+  // ── pressed and typed ─────────────────────────────────────────
+  function show(tab) {
+    close({ focus: false });
+    state.grid = tab.dataset.grid;
+    for (const one of TABS) {
+      one.setAttribute('aria-selected', String(one === tab));
+      one.tabIndex = one === tab ? 0 : -1;
+      $(PANELS[one.dataset.grid]).hidden = one !== tab;
+    }
+    if (state.times[state.grid]) drawBest();
+  }
+
+  $('gaCompute').addEventListener('click', compute);
+  $('gaExport').addEventListener('click', exportGrids);
+  $('gaClear').addEventListener('click', () => {
+    $('gaIds').value = '';
+    stop();
+    forget(T.start);
+    status('');
+    countIds();
+    $('gaIds').focus();
+  });
+  $('gaIds').addEventListener('input', () => {
+    const old = state.result || state.ask;
+    stop();
+    if (old) forget(T.changed);
+    if (!idsOf($('gaIds').value).length) inPlace(T.start);
+    status('');
+    countIds();
   });
 
-  $tabs.forEach(function (tab) {
-    tab.addEventListener("click", function () { activateTab(tab, false); });
-    tab.addEventListener("keydown", function (event) {
-      var current = $tabs.indexOf(tab);
-      var next = current;
-      var rtl = document.documentElement.dir === "rtl" || IS_AR;
-      if (event.key === "ArrowRight") next = (current + (rtl ? -1 : 1) + $tabs.length) % $tabs.length;
-      else if (event.key === "ArrowLeft") next = (current + (rtl ? 1 : -1) + $tabs.length) % $tabs.length;
-      else if (event.key === "Home") next = 0;
-      else if (event.key === "End") next = $tabs.length - 1;
-      else return;
-      event.preventDefault();
-      activateTab($tabs[next], true);
+  for (const tab of TABS) tab.addEventListener('click', () => show(tab));
+  document.querySelector('.ga-tabs').addEventListener('keydown', event => {
+    const now = TABS.indexOf(event.target), onward = { ArrowRight: IS_AR ? -1 : 1, ArrowLeft: IS_AR ? 1 : -1 }[event.key];
+    const to = onward ? (now + onward + TABS.length) % TABS.length : { Home: 0, End: TABS.length - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    show(TABS[to]);
+    TABS[to].focus();
+  });
+
+  for (const place of [document.querySelector('.ga-main'), $('gaBestTimes')]) {
+    place.addEventListener('click', event => {
+      const opener = event.target.closest('[data-at]');
+      if (!opener) return;
+      if (state.chosen?.at === Number(opener.dataset.at)) close(); else open(opener, event.detail === 0);
     });
+  }
+  /* One stop of the Tab key for a whole grid: the arrows go from period to period. */
+  document.querySelector('.ga-main').addEventListener('keydown', event => {
+    const cell = event.target.closest('.ga-cell');
+    if (!cell) return;
+    const row = cell.parentElement, side = { ArrowRight: IS_AR ? -1 : 1, ArrowLeft: IS_AR ? 1 : -1 }[event.key];
+    const up = { ArrowUp: row.previousElementSibling, ArrowDown: row.nextElementSibling }[event.key];
+    const to = side ? row.cells[cell.cellIndex + side] : up?.cells[cell.cellIndex];
+    if (side || event.key === 'ArrowUp' || event.key === 'ArrowDown') event.preventDefault();
+    to?.querySelector('.ga-cell-button')?.focus();
+  });
+  document.querySelector('.ga-main').addEventListener('focusin', event => {
+    const button = event.target.closest('.ga-cell-button');
+    if (!button) return;
+    button.closest('table').querySelector('[tabindex="0"]').tabIndex = -1;
+    button.tabIndex = 0;
   });
 
-  activateTab($tabs[0], false);
-  updateCountHint();
-  syncExportControl();
+  $('gaDetailClose').addEventListener('click', () => close());
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !state.chosen) return;
+    event.preventDefault();
+    close();
+  });
+  document.querySelector('.ga-page').addEventListener('click', event => {
+    const more = event.target.closest('[data-ga-more]');
+    if (!more) return;
+    const rows = more.previousElementSibling, next = rows.querySelector('.ga-rest');
+    for (const row of rows.querySelectorAll('.ga-rest')) row.classList.remove('ga-rest');
+    more.remove();
+    // The button is gone: the keyboard goes on with the first row that came.
+    next.tabIndex = -1;
+    next.focus({ preventScroll: true });
+  });
+
+  /* On a phone the bar of the page stays in sight, as high as its title makes it. */
+  new ResizeObserver(([bar]) => {
+    document.querySelector('.ga-page').style.setProperty('--ga-bar', `${Math.round(bar.target.offsetHeight)}px`);
+  }).observe(document.querySelector('.page-header'));
+
+  forget(T.start);
+  countIds();
 })();

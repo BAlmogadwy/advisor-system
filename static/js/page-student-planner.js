@@ -937,7 +937,7 @@
   }
 
   const seatsKnown = () => Boolean(space().seats_on);
-  const dayOfSeats = (sentence) => say(sentence, { d: ltr(space().seats_on) });
+  const dayOfSeats = (sentence) => say(sentence, { d: space().seats_said });
   const aFew = (seats) => seats <= FEW_SEATS;
   /* What is known of the seats of a section, or of the sections one course needs. Nothing, while
      the college's page has no number for one of them or is too old: that is not the same as a free
@@ -2179,7 +2179,7 @@
     const classes = classesOf(option);
     const { limit, cap } = plan();
     const asked = [...adds, ...moves];
-    const at = (course) => ({ c: ltr(course.course_code), s: ltr(course.section || '—'), d: ltr(space().seats_on) });
+    const at = (course) => ({ c: ltr(course.course_code), s: ltr(course.section || '—'), d: space().seats_said });
     const line = (care, words) => {
       const node = el('li', '', sign(care ? 'warning' : 'check', 16), el('span', '', words));
       if (care) node.dataset.r = 'care';

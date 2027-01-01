@@ -1,3 +1,4 @@
+{% load icons %}
 {% comment %}
   "Change time": a class starts a few minutes off its regular slot
   (core/services/timetable_own_times.py). One dialog for the timetable workspace
@@ -11,9 +12,7 @@
         <h2 class="ux-dialog-title" id="ownTimeTitle"></h2>
         <p class="ux-dialog-sub" id="ownTimeSub"></p>
       </div>
-      <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <button type="button" class="btn btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
     </div>
     <div class="ux-dialog-body" tabindex="-1">
       <div class="ux-field">
@@ -29,7 +28,7 @@
         <legend class="ux-field-label">{% if LANGUAGE_CODE == 'ar' %}أي لقاءات الشعبة{% else %}Which classes of the section{% endif %}</legend>
         <div class="ux-seg" id="ownTimeChoices"></div>
       </fieldset>
-      <label class="ux-choice own-time-lock">
+      <label class="own-time-lock">
         <input type="checkbox" id="ownTimeLock">
         <span class="ux-choice-title">{% if LANGUAGE_CODE == 'ar' %}أقفله في هذا الوقت{% else %}Lock it at this time{% endif %}</span>
         <span class="ux-choice-desc">{% if LANGUAGE_CODE == 'ar' %}إن لم تكن الشعبة مقفلة، يعيده التحسين التالي إلى فترته الأصلية.{% else %}If the section is not locked, the next Optimise puts it back in its regular slot.{% endif %}</span>
@@ -46,8 +45,8 @@
     <p id="ownTimeStatus" class="visually-hidden" role="status" aria-live="polite"></p>
     <div class="ux-dialog-foot">
       <p class="ux-dialog-foot-note" id="ownTimeNote"></p>
-      <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
-      <button type="submit" class="btn btn-sm btn-primary" id="ownTimeSave" aria-describedby="ownTimeNote" disabled>{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
+      <button type="button" class="btn btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-primary" id="ownTimeSave" aria-describedby="ownTimeNote" disabled>{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
     </div>
   </form>
 </dialog>

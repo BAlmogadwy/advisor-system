@@ -1,19 +1,15 @@
 {% extends "core/base.html" %}
-{% load static %}
+{% load static icons %}
 
 {% block title %}{{ t.unavailable_title }}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=10">
-<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=6">{% endblock %}
+{% block page_back %}<a class="ph-back" href="{% url 'section_moves' %}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{{ t.back }}</span></a>{% endblock %}
 
 {% block page_heading %}{{ t.unavailable_title }}{% endblock %}
 
 {% block content %}
 {# A section nobody is registered in this term, or one that does not exist: the same words. #}
-<div class="plb stp ttr" id="ttrRoot">
-<section class="ttr-card">
-  <p id="mvUnavailable">{{ t.unavailable_body }}</p>
-  <div class="ttr-acts"><a class="btn btn-outline-secondary" href="{% url 'section_moves' %}">{{ t.back }}</a></div>
-</section>
+<div class="empty-state">{% icon "alert" 28 %}<p class="empty-hint" id="mvUnavailable">{{ t.unavailable_body }}</p>
+  <a class="empty-state-action" href="{% url 'section_moves' %}">{{ t.back }}</a>
 </div>
 {% endblock %}

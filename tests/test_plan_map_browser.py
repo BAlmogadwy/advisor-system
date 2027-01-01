@@ -8,6 +8,8 @@ off the page, in English and Arabic, light and dark. The student is made up
 
 from __future__ import annotations
 
+import re
+
 from core.models import Prerequisite
 from tests import student_planner_support as sp
 from tests.test_student_planner_browser import SETTLED, WIDE_FONTS
@@ -31,15 +33,35 @@ SIDES = r"""() => {
   const begins = (el) => {
     const words = document.createRange();
     words.selectNodeContents(el);
-    // A line of words in two directions is drawn in several pieces.
-    const lines = Object.groupBy([...words.getClientRects()].filter((piece) => piece.width), (piece) => Math.round(piece.top));
-    return Object.values(lines).map((pieces) => (rtl ? Math.max(...pieces.map((one) => one.right)) : Math.min(...pieces.map((one) => one.left))));
+    // A line of words in two directions is drawn in several pieces, each as high as its own letters.
+    const lines = [];
+    for (const piece of [...words.getClientRects()].filter((one) => one.width)) {
+      const middle = (piece.top + piece.bottom) / 2;
+      const line = lines.find((one) => middle > one[0].top && middle < one[0].bottom);
+      if (line) line.push(piece); else lines.push([piece]);
+    }
+    return lines.map((pieces) => (rtl ? Math.max(...pieces.map((one) => one.right)) : Math.min(...pieces.map((one) => one.left))));
   };
   return [...document.querySelectorAll('.pg-node')].flatMap((node) => {
     const [code] = begins(node.querySelector('.pg-code bdi'));
     return begins(node.querySelector('.pg-name')).map((line) => line - code);
   });
 }"""
+#: The words that go on in the next line without a hyphen.
+BROKEN = r"""(names) => [...document.querySelectorAll(names)].flatMap((name) => {
+  const letters = name.firstChild, line = (at) => {
+    const one = document.createRange();
+    one.setStart(letters, at); one.setEnd(letters, at + 1);
+    // The letter after the hyphen has two pieces, and the hyphen is the first.
+    return Math.round([...one.getClientRects()].pop().top);
+  };
+  return [...letters.data.matchAll(/\S+/g)].filter(({0: word, index}) => {
+    for (let at = index + 1; at < index + word.length; at += 1) {
+      if (letters.data[at] !== '\u00ad' && line(at) !== line(index)) return letters.data[at - 1] !== '\u00ad';
+    }
+    return false;
+  }).map(([word]) => word);
+})"""
 ENDS = """() => [...document.querySelectorAll('.pg-edge')].map((line) => {
   const box = (code) => document.querySelector(`.pg-node[data-c="${code}"]`).getBoundingClientRect();
   const from = box(line.dataset.f), to = box(line.dataset.t), rtl = document.documentElement.dir === 'rtl';
@@ -208,6 +230,23 @@ class TheMapOfThePlanTests(_Browsers):
                             self.assertEqual(
                                 [one for one in small if "#mapFind" not in one], [], where
                             )
+        self.assertEqual(self.trouble, [])
+
+    def test_a_word_wider_than_its_card_is_parted_with_a_hyphen(self) -> None:
+        sp.add_course("SPL303", name="PROGRAMMING AND ENTREPRENEURSHIP", plan_term=8)
+        page = self._open(viewport={"width": 1100, "height": 900})
+        name = page.locator('[data-c="SPL303"] .pg-name')
+        for width, said in (
+            (1100, "Programming and Entrepreneur\u00adship"),
+            (1440, "Programming and Entrepreneurship"),
+            (1100, "Programming and Entrepreneur\u00adship"),
+        ):
+            page.set_viewport_size({"width": width, "height": 900})
+            expect(name).to_have_js_property("textContent", said)
+            self.assertEqual(page.evaluate(BROKEN, ".pg-name"), [], width)
+        page.locator("#mapFind").fill("entrepreneurship")
+        expect(page.locator('[data-c="SP211"]')).to_have_class(re.compile("is-aside"))
+        self.assertNotIn("is-aside", page.locator('[data-c="SPL303"]').get_attribute("class"))
         self.assertEqual(self.trouble, [])
 
     def test_every_text_can_be_read_in_light_and_dark(self) -> None:

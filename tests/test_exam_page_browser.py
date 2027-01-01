@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 
-from tests.exam_page_browser_case import P2, ExamPageBrowserCase, expect
+from tests.exam_page_browser_case import FADED, P2, ExamPageBrowserCase, expect
 from tests.test_timetable_request_browser import LAYOUT, SMALL_TARGETS, UNREADABLE
 
 WINDOWS = ((1440, 900), (1100, 800), (820, 1100), (390, 844), (360, 740), (320, 640))
@@ -22,15 +22,22 @@ VIEWS = {
     "matrix": ("#examMatrixTab", "#matrixGrid table"),
     "setup": ("#examSetupTab", "#courseList .et-course-option"),
 }
-#: Cut short on purpose, and whole elsewhere: a day's line (its title), the status (the panel it
-#: opens), and a figure that has no room left in the line (the same panel).
-SHORTENED = re.compile(r"et-week-day-facts|kStatusPrimary|examHealthStrip")
+#: Cut short on purpose, and whole elsewhere: a day's line (its title) and the status (its title,
+#: and the panel it opens). Made to scroll by themselves: a phone's figures and its days, the matrix.
+SHORTENED = re.compile(
+    r"et-week-day-facts|kStatusPrimary|examHealthStrip|et-agenda-days|etMatrixViewport"
+)
+#: A figure that has no room left in its line drops under it, out of sight: no word of the page.
+FIGURES = """() => { const line = document.getElementById('examHealthStrip'), end = line.getBoundingClientRect().bottom - 1;
+  for (const figure of line.children) figure.style.visibility = figure.getBoundingClientRect().top >= end ? 'hidden' : ''; }"""
 SIDEWAYS = """() => { const main = document.getElementById('main-content');
   return Math.max(document.documentElement.scrollWidth - innerWidth, main.scrollWidth - main.clientWidth); }"""
 
 
 class _Measured(ExamPageBrowserCase):
     def _assert_laid_out(self, page, width: int, where: str) -> None:
+        page.evaluate(FADED)
+        page.evaluate(FIGURES)
         facts = page.evaluate(LAYOUT, "main")
         problems = [one for one in facts["problems"] if not SHORTENED.search(one)]
         self.assertEqual(problems, [], where)
@@ -40,6 +47,7 @@ class _Measured(ExamPageBrowserCase):
             self.assertEqual(page.evaluate(SMALL_TARGETS, "main"), [], where)
 
     def _assert_readable(self, page, where: str) -> None:
+        page.evaluate(FADED)
         facts = page.evaluate(UNREADABLE)
         self.assertEqual(facts["weak"], [], where)
         self.assertGreater(facts["checked"], 15, where)
