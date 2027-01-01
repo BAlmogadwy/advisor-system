@@ -1030,8 +1030,7 @@
     toTop(timetables ? 'stpTimetablesTitle' : 'stpCoursesTitle');
   }
 
-  /* The terms to go, as registered: beside the question, or in the bar at the foot where the line
-     of the question has no room. The styles show one of the two. */
+  /* The terms to go, as registered, in both of their places: one of the two is shown (fitWhere). */
   function renderWhere() {
     const { progress, graduation } = space();
     const [label] = T.toGraduation.split(':');
@@ -1278,7 +1277,7 @@
       };
       fill($('stpLine'),
         sum.hours ? said('held', say(T.heldHours[kind()], { n: sum.hours }), kind() === 'EXPECTED_PLAN') : null,
-        sum.dropped ? said('', say(T.droppedHours, { n: sum.dropped })) : null,
+        sum.dropped ? said('gone', say(T.droppedHours, { n: sum.dropped })) : null,
         sum.added ? said('added', say(T.addedHours, { n: sum.added })) : null,
         // What the timetables do about it stands beside their button.
         over ? said('over', N.over(over), true)
@@ -1457,7 +1456,7 @@
     return all.map((option, i) => {
       if (asItIs(option)) return heldName();
       if (!option.days_on_campus) return option.meetings.length ? T.onlineOnly : T.noTimes;
-      const days = free[i].length ? say(T.freeOn, { days: joined(free[i].map((day) => DAY.long[day])) }) : null;
+      const days = free[i].length ? say(T.freeOn, { days: joined(free[i].map((day) => (free[i].length > 2 ? DAY.short : DAY.long)[day])) }) : null;
       if (days && differ(free)) return days;
       if (keeps[i] && differ(keeps)) return T.sectionsStay;
       return days || (keeps[i] ? T.sectionsStay : N.campus(option.days_on_campus));
@@ -1591,7 +1590,8 @@
       [onlyBest((option) => (option.latest_end ? Number(option.latest_end.replace(':', '')) : Infinity)), T.earliestEnd],
     ];
     const nodes = all.map((option, i) => {
-      const praise = best.find(([at]) => at === i);
+      // A name that says it needs no tag for it.
+      const praise = best.find(([at, words]) => at === i && !(words === T.fewestChanges && names[i] === T.sectionsStay));
       return cardOf(i, {
         name: names[i],
         tags: [
@@ -1632,11 +1632,15 @@
     }
   }
 
+  /* What scrolls alone in the first step: the column of both lists, or each of them where there is
+     no week to stand beside. */
+  const courseLists = () => ($('stpLists').getClientRects().length ? [$('stpLists')] : [...$('stpLists').children]);
+
   /* How much higher the page would have to be: for all that stands in it, and for each list that
      scrolls to show a few lines at once. */
   function lacking() {
     const few = 6 * parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const lists = [...root.querySelectorAll('#stpLists, #stpTabs, .stp-aside, .stp-drawn')].filter((list) => list.getClientRects().length);
+    const lists = [...courseLists(), ...root.querySelectorAll('#stpTabs, .stp-aside, .stp-drawn')].filter((list) => list.getClientRects().length);
     return Math.max(root.scrollHeight - root.clientHeight, ...lists.map((list) => Math.min(list.scrollHeight, few) - list.clientHeight));
   }
 
@@ -1663,16 +1667,28 @@
      cannot be added are not counted: to unfold them moves nothing above them. */
   function fitLists() {
     const lists = $('stpLists');
+    const shut = $('stpBlocked');
     lists.removeAttribute('data-tight');
-    const end = Math.max(...[...lists.children].map((part) => part.offsetTop + part.offsetHeight)) - $('stpBlocked').offsetHeight;
-    lists.toggleAttribute('data-tight', beside() && end > lists.clientHeight + 1);
+    lists.toggleAttribute('data-tight', beside() && courseLists().some((list) =>
+      list.scrollHeight - (list.contains(shut) ? shut.offsetHeight : 0) > list.clientHeight + 1));
+  }
+
+  /* The way to graduation stands beside the question where that line has room for both, and else in
+     the bar at the foot. */
+  function fitWhere() {
+    const top = $('stpTop');
+    top.removeAttribute('data-full');
+    const [ask, facts] = [$('stpAsk'), $('stpFacts')].map((part) => part.getBoundingClientRect());
+    const full = beside() && (!$('stpWeek') || facts.top >= ask.bottom - 1);
+    top.toggleAttribute('data-full', full);
+    $('stpGo').toggleAttribute('data-where', full);
   }
 
   /* What only measuring can tell. It is asked again whenever the page's size changes. */
   function fit() {
     if (!S.data) return;
     root.toggleAttribute('data-flow', !lettersFit());
-    if (!comparing()) showWeek();
+    if (!comparing()) { showWeek(); fitWhere(); }
     fitPage();
     if (!comparing()) { fitLists(); reachAll(); return; }
     const tabs = $('stpTabs');

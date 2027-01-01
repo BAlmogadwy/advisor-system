@@ -24,6 +24,7 @@ const AR = process.env.STP_LANGUAGE === 'ar';
 const say = (en, ar) => (AR ? ar : en);
 // A checkout on Windows writes CRLF; what is looked for in the source below is written with LF.
 const read = (name) => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8').replace(/\r\n/g, '\n');
+const SHARED = read('shared-utils.js');
 const WEEK = read('plan-week.js');
 const PAGE = read('page-student-planner.js');
 const START = '/student/planner/';
@@ -89,7 +90,8 @@ async function open(t, { first = REPLIES.start, built = REPLIES.built, answers =
     modals: () => modals,
     sends: () => page.requests.filter((request) => request.step === 'send'),
     $: (id) => document.getElementById(id),
-    key: (key) => [...document.querySelectorAll('#stpRoot [data-key]')].find((node) => node.dataset.key === key) || null,
+    // The steps stand in the bar of the page.
+    key: (key) => [...document.querySelectorAll('[data-key]')].find((node) => node.dataset.key === key) || null,
     text: (node) => (node ? clean(node.textContent) : null),
     codes: (id) => [...document.querySelectorAll(`#${id} [data-code]`)].map((node) => node.dataset.code),
     row: (id, code) => document.querySelector(`#${id} [data-code="${code}"]`),
@@ -141,6 +143,7 @@ async function open(t, { first = REPLIES.start, built = REPLIES.built, answers =
   };
 
   const context = dom.getInternalVMContext();
+  vm.runInContext(SHARED, context, { filename: 'shared-utils.js' });
   vm.runInContext(WEEK, context, { filename: 'plan-week.js' });
   const source = expose ? PAGE.replace("  load();\n})();", '  window.words = { N, T, plain, say };\n  load();\n})();') : PAGE;
   assert.ok(!expose || source !== PAGE);
