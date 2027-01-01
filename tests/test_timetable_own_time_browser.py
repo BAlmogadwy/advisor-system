@@ -55,7 +55,7 @@ TEXT = [
     ".own-time-lock .ux-choice-title",
     ".own-time-lock .ux-choice-desc",
     "#ownTimeClashes .own-time-head",
-    "#ownTimeClashes .own-time-lines li span:last-child",
+    "#ownTimeClashes .own-time-lines li > span:last-child",
     "#ownTimeSeats .own-time-head span:last-child",
     "#ownTimeSeats .own-time-note",
 ]

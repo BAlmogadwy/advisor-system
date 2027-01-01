@@ -114,6 +114,9 @@
   // Inside plain text: a time or a code keeps its own direction.
   const isolate = text => `\u2066${text}\u2069`;
   const span = (start, end) => safeHtml`<bdi dir="ltr">${start}–${end}</bdi>`;
+  /* Between two facts of one line: a gap for the eye, the dot for a screen reader and a copy. */
+  const GAP = safeHtml`<span class="tw-gap"> ·</span> `;
+  const apart = facts => facts.map((fact, index) => safeHtml`${index > 0 && GAP}${fact}`);
   const dayName = (day, names = DAY_SHORT) => names[DAYS.indexOf(String(day || '').toUpperCase())] || String(day || '');
   const dayList = days => days.map(day => dayName(day, DAY_LONG)).join(WORDS.join);
 
@@ -144,7 +147,7 @@
     const effect = item.source === 'h15_effect';
     const students = effect ? item.blocked_students : item.students;
     if (!holder && students != null) parts.push(safeHtml`${effect ? noPair(Number(students)) : needBoth(Number(students))}`);
-    return safeHtml`${label}: ${parts.map((part, index) => safeHtml`${index > 0 && ' · '}${part}`)}`;
+    return safeHtml`${label}: ${apart(parts)}`;
   }
 
   const total = (classes, side, severities) => classes.reduce((sum, one) => sum
@@ -159,7 +162,7 @@
       .sort((a, b) => SEVERITY.indexOf(a.item.severity) - SEVERITY.indexOf(b.item.severity)).slice(0, LINES);
     const icon = item => (side === 'gone' ? safeHtml`<span class="ux-tone-icon" data-tone="ok" aria-hidden="true"></span>`
       : safeHtml`<span class="ux-tone-icon" data-tone="${item.severity}" role="img" aria-label="${TONE_LEAD[item.severity]}"></span>`);
-    const when = (item, one) => !item.other && classes.length > 1 && safeHtml`${dayName(one.day)} · `;
+    const when = (item, one) => !item.other && classes.length > 1 && safeHtml`${dayName(one.day)}${GAP}`;
     return safeHtml`<ul class="own-time-lines">${rows.map(({ item, one }) => safeHtml`<li>${icon(item)}<span>${when(item, one)}${clashLine(item, boardId)}</span></li>`)}${all > rows.length && safeHtml`<li>${WORDS.more(all - rows.length)}</li>`}</ul>`;
   }
 
@@ -202,14 +205,14 @@
     // Fewer missing overall can still leave more at-risk students out.
     const worse = to > from || (proven && after.high_risk > before.high_risk);
     const tone = worse ? 'warning' : to < from ? 'ok' : '';
-    return safeHtml`<p class="own-time-head">${tone && safeHtml`<span class="ux-tone-icon" data-tone="${tone}" aria-hidden="true"></span>`}<span>${WORDS.seats}: ${pair(from, to)} <span class="own-time-note">(${proven ? WORDS.best : WORDS.quick})</span></span></p>${parts.length > 0 && safeHtml`<p class="own-time-note">${parts.join(' · ')}</p>`}`;
+    return safeHtml`<p class="own-time-head">${tone && safeHtml`<span class="ux-tone-icon" data-tone="${tone}" aria-hidden="true"></span>`}<span>${WORDS.seats}: ${pair(from, to)} <span class="own-time-note">(${proven ? WORDS.best : WORDS.quick})</span></span></p>${parts.length > 0 && safeHtml`<p class="own-time-note">${apart(parts)}</p>`}`;
   }
 
-  /* "Regular slot 09:00–10:15 · Not locked: …" under the time of a class with its
+  /* "Regular slot 09:00–10:15   Not locked: …" under the time of a class with its
      own time; null for any other. One locked class keeps its whole section. */
   function slotNote(p) {
     if (!p?.regular_slot) return null;
-    return safeHtml`${WORDS.regular} ${span(p.regular_slot.start, p.regular_slot.end)}${p.regular_slot.goes_back && safeHtml` · ${WORDS.notLocked}`}`;
+    return safeHtml`${WORDS.regular} ${span(p.regular_slot.start, p.regular_slot.end)}${p.regular_slot.goes_back && safeHtml`${GAP}${WORDS.notLocked}`}`;
   }
 
   /* `run`, one at a time: while one is out, only the newest call waits for it. */
