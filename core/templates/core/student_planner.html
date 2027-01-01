@@ -29,7 +29,7 @@
   {% csrf_token %}
   <span id="stpLetters" aria-hidden="true">MMMMMMMMMM</span>
   <p class="stp-status" id="stpStatus" role="status">{% if LANGUAGE_CODE == 'ar' %}جارٍ تحميل مقرراتك…{% else %}Loading your courses…{% endif %}</p>
-  {% if over and not can_send %}<div class="page-note stp-note" id="stpOver">{% icon "calendar" 16 %}<div class="page-note-words"><p>{{ over }}</p></div></div>{% endif %}
+  {% if over and not can_send %}<div class="page-note stp-note" id="stpOver">{% icon "calendar" 18 %}<div class="page-note-words"><p>{{ over }}</p></div></div>{% endif %}
   <div class="page-note stp-note" id="stpNotice" role="alert" data-tone="warning" hidden></div>
   <div class="page-note stp-note" id="stpRequest" data-tone="info" hidden></div>
   <div class="stp-outcome" id="stpOutcome" tabindex="-1" hidden></div>

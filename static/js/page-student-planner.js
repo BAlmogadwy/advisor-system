@@ -20,7 +20,7 @@
 
   const root = document.getElementById('stpRoot');
   if (!root || !window.PlanWeek) return;
-  const { el, icon, ltr, when } = window.PlanWeek;
+  const { el, ltr, when } = window.PlanWeek;
   const AR = String(root.dataset.language || '').toLowerCase().startsWith('ar');
   const LANG = AR ? 'ar' : 'en';
   const DAY = window.PlanWeek.text(LANG);
@@ -131,7 +131,7 @@
     summerLimit: 'لا حد محدد هنا لساعات الفصل الصيفي.',
     noPlan: 'خطتك الدراسية غير متوفرة لدينا.',
     registeredNow: ofTerm('المسجّل الآن', 'المسجّل للفصل القادم'),
-    termYear: 'الفصل {t}، {y}',
+    termPart: 'الفصل {t}،',
     nothingToAdd: ofTerm('لا مقررات أخرى يمكن إضافتها هذا الفصل.', 'لا مقررات أخرى يمكن إضافتها للفصل القادم.'),
     add: 'إضافة',
     addLabel: 'إضافة {c}',
@@ -222,6 +222,7 @@
     kindAdd: 'إضافة',
     kindMove: 'تغيير',
     kindDrop: 'حذف',
+    to: 'إلى',
     same: 'يبقى كما هو: {list}',
     leftOut: 'خارج هذا الجدول',
     because: {
@@ -350,7 +351,7 @@
     summerLimit: 'No limit is set here for the hours of a summer term.',
     noPlan: 'Your study plan is not on file.',
     registeredNow: ofTerm('Registered now', 'Registered for next term'),
-    termYear: 'Term {t}, {y}',
+    termPart: 'Term {t},',
     nothingToAdd: ofTerm('There is nothing more to add this term.', 'There is nothing more to add for next term.'),
     add: 'Add',
     addLabel: 'Add {c}',
@@ -441,6 +442,7 @@
     kindAdd: 'Add',
     kindMove: 'Change',
     kindDrop: 'Drop',
+    to: 'to',
     same: 'Stays the same: {list}',
     leftOut: 'Not in this timetable',
     because: {
@@ -564,7 +566,9 @@
     });
   }
   const oneOf = (nodes) => nodes.flatMap((node, i) => (i ? [i === nodes.length - 1 ? T.orLast : T.or, node] : [node]));
-  const termName = (year, term) => say(T.termYear, { t: ltr(term), y: ltr(year) });
+  const whole = (...nodes) => el('span', 'stp-nb', nodes);
+  /* "Term 1, 1448": a line may end before the year, and nowhere else in it. */
+  const termName = (year, term) => [whole(say(T.termPart, { t: ltr(term) })), ' ', ltr(year)];
 
   // ── state ──────────────────────────────────────────────────────────────
 
@@ -729,10 +733,10 @@
   function end(message, label, href) {
     S.ended = true;
     clearTimeout(S.timer);
-    const link = el('a', 'btn btn-sm btn-outline-secondary', el('span', '', label), sign('next', 16));
+    const link = el('a', 'btn btn-sm btn-outline-secondary', el('span', '', label), sign('chevron-forward', 18));
     link.href = href;
     const notice = $('stpNotice');
-    fill(notice, sign('warn', 16), el('div', 'page-note-words', el('p', '', message)), link);
+    fill(notice, sign('warning', 18), el('div', 'page-note-words', el('p', '', message)), link);
     notice.hidden = false;
     announce('');
     if (S.data) render();
@@ -909,8 +913,12 @@
     return node;
   }
 
-  /* The lines of the drawings are as thin as those of the other pages. */
-  const sign = (name, size) => icon(name, size, 1.75);
+  /* A sign of the shared set (icons.js). One that points the way of the text turns round in Arabic. */
+  function sign(name, size) {
+    const host = document.createElement('template');
+    host.innerHTML = safeHtml`${uiIcon(name, size)}`;
+    return host.content.firstChild;
+  }
   const swatch = (code) => window.PlanWeek.swatch(hueOf(code));
 
   /* A short word in a frame: "good" for what is new or best, "care" for what the student should
@@ -1007,7 +1015,7 @@
     steps.forEach((node, i) => {
       node.dataset.is = i === now ? 'now' : i < now ? 'done' : 'next';
       if (i === now) node.setAttribute('aria-current', 'step'); else node.removeAttribute('aria-current');
-      fill(node.querySelector('i'), i < now ? icon('check', 12, 3) : String(i + 1));
+      fill(node.querySelector('i'), i < now ? sign('check', 12) : String(i + 1));
     });
     $('stpStepTimetables').disabled = !options().length;
     // A phone has no room for them all: it names the one on screen and counts it.
@@ -1030,8 +1038,7 @@
     toTop(timetables ? 'stpTimetablesTitle' : 'stpCoursesTitle');
   }
 
-  /* The terms to go, as registered: beside the question, or in the bar at the foot where the line
-     of the question has no room. The styles show one of the two. */
+  /* The terms to go, as registered, in both of their places: one of the two is shown (fitWhere). */
   function renderWhere() {
     const { progress, graduation } = space();
     const [label] = T.toGraduation.split(':');
@@ -1092,7 +1099,7 @@
     const fold = $('stpBlockedToggle');
     fold.hidden = !shut.length;
     fold.setAttribute('aria-expanded', String(S.showBlocked));
-    fill(fold, sign('next', 14), el('span', '', T.notYet), el('span', 'n', String(shut.length)));
+    fill(fold, sign('chevron-forward', 14), el('span', '', T.notYet), el('span', 'n', String(shut.length)));
     const list = $('stpBlocked');
     list.hidden = !shut.length || !S.showBlocked;
     fill(list, list.hidden ? null : shut.map((course) => row(course.course_code, false, course.course_name,
@@ -1147,7 +1154,7 @@
     const chosen = offered.find((item) => item.value === chosenSection(code)) || offered[0];
     const key = `section:${code}`;
     const opened = S.open === key;
-    const opener = button('stp-sec', key, [el('span', '', chosen.label), sign('down', 14)],
+    const opener = button('stp-sec', key, [el('span', '', chosen.label), sign('chevron-down', 14)],
       () => { S.open = opened ? '' : key; renderPlan(); if (!opened) focusChoice(code); },
       [say(T.sectionOf, { c: code }), ': ', chosen.label]);
     opener.dataset.any = String(chosen.value !== 'keep' && Boolean(heldOf(code)));
@@ -1220,7 +1227,7 @@
       courseNote(code, held.credits, held.section),
       problem ? el('span', 'stp-no', problem) : null,
       needLink(code),
-    ], button('btn-circle stp-x', `drop:${code}`, sign('x', 16), () => drop(code), say(T.dropLabel, { c })));
+    ], button('btn-circle stp-x', `drop:${code}`, sign('close', 16), () => drop(code), say(T.dropLabel, { c })));
   }
 
   function addedRow(code) {
@@ -1238,7 +1245,7 @@
       problem ? null : tag('good', T.new),
       warning ? el('span', 'stp-no', warning) : null,
       needLink(code),
-    ], button('btn-circle stp-x', `remove:${code}`, sign('x', 16), () => remove(code), say(T.removeLabel, { c: `${code} ${course.course_name}` })));
+    ], button('btn-circle stp-x', `remove:${code}`, sign('close', 16), () => remove(code), say(T.removeLabel, { c: `${code} ${course.course_name}` })));
   }
 
   function totals() {
@@ -1278,7 +1285,7 @@
       };
       fill($('stpLine'),
         sum.hours ? said('held', say(T.heldHours[kind()], { n: sum.hours }), kind() === 'EXPECTED_PLAN') : null,
-        sum.dropped ? said('', say(T.droppedHours, { n: sum.dropped })) : null,
+        sum.dropped ? said('gone', say(T.droppedHours, { n: sum.dropped })) : null,
         sum.added ? said('added', say(T.addedHours, { n: sum.added })) : null,
         // What the timetables do about it stands beside their button.
         over ? said('over', N.over(over), true)
@@ -1448,7 +1455,8 @@
   const freeDays = (classes) => window.PlanWeek.WEEKDAYS.filter((day) => !classes.some((item) => item.day === day));
 
   /* Every timetable by what sets it apart: the days without a class, or that no section of theirs
-     moves. What is so of all of them names one only where nothing else does. */
+     moves. What is so of all of them names one only where nothing else does. Of a week with a class
+     on every day, and a section that moves, there is nothing to say: an empty name. */
   function titles() {
     const all = options();
     const free = all.map((option) => freeDays(classesOf(option)));
@@ -1457,10 +1465,10 @@
     return all.map((option, i) => {
       if (asItIs(option)) return heldName();
       if (!option.days_on_campus) return option.meetings.length ? T.onlineOnly : T.noTimes;
-      const days = free[i].length ? say(T.freeOn, { days: joined(free[i].map((day) => DAY.long[day])) }) : null;
+      const days = free[i].length ? say(T.freeOn, { days: joined(free[i].map((day) => (free[i].length > 2 ? DAY.short : DAY.long)[day])) }) : null;
       if (days && differ(free)) return days;
       if (keeps[i] && differ(keeps)) return T.sectionsStay;
-      return days || (keeps[i] ? T.sectionsStay : N.campus(option.days_on_campus));
+      return days || (keeps[i] ? T.sectionsStay : '');
     });
   }
 
@@ -1492,16 +1500,18 @@
 
   /* What a card says, before anything is said to tell two of them apart. The same three things
      stand in the same place on every card: the days on campus, the end of the last class and how
-     much changes. The days and the hours of a class are in the week, and only there. */
+     much changes. The days and the hours of a class are in the week, and only there. One that has
+     no name of its own has the days on campus for it, and then not among its facts. */
   function cardFacts(option, name, same) {
     const { left_out: missing } = option;
+    const [days, last] = weekFacts(option, option.meetings.length);
     return {
-      name,
+      name: name || N.campus(option.days_on_campus),
       missing: !missing.length ? null
         : missing.length === 1 ? say(T.without, { c: ltr(missing[0].course_code) })
           : say(T.someOf, { n: option.courses.length, all: option.courses.length + missing.length }),
       facts: [
-        ...weekFacts(option, option.meetings.length),
+        name ? days : null, last,
         asItIs(option) ? null : plan().held.length ? N.changes(changesIn(option)) : N.courses(option.courses.length),
       ],
       more: [
@@ -1576,10 +1586,12 @@
     const all = options();
     const same = alike();
     const others = (i, which = () => true) => all.filter((_, j) => j !== i && which(j));
-    // What is so of all of them sets none apart: each is then named by the sections only it has.
+    // What is so of all of them sets none apart, and some have no name: those are named by the
+    // sections that only they have among their like.
     const titled = titles();
-    const shared = all.length > 1 && titled.every((name) => plain(name) === plain(titled[0]));
-    const names = titled.map((name, i) => (shared && ownSections(all[i], others(i))) || name);
+    const like = (i) => (j) => plain(titled[j]) === plain(titled[i]);
+    const shared = all.every((_, i) => like(0)(i));
+    const names = titled.map((name, i) => ((shared || !name) && ownSections(all[i], others(i, like(i)))) || name);
     // Two cards may never read the same: those that would say their own sections too.
     const faces = all.map((option, i) => cardFacts(option, names[i], same));
     const read = faces.map((face) => plain([face.name, face.missing, face.facts, face.more]));
@@ -1591,9 +1603,10 @@
       [onlyBest((option) => (option.latest_end ? Number(option.latest_end.replace(':', '')) : Infinity)), T.earliestEnd],
     ];
     const nodes = all.map((option, i) => {
-      const praise = best.find(([at]) => at === i);
+      // A name that says it needs no tag for it.
+      const praise = best.find(([at, words]) => at === i && !(words === T.fewestChanges && names[i] === T.sectionsStay));
       return cardOf(i, {
-        name: names[i],
+        name: faces[i].name,
         tags: [
           i === 0 && all.length > 1 ? tag('good', T.suggested) : null,
           praise ? tag('', praise[1]) : null,
@@ -1632,11 +1645,15 @@
     }
   }
 
+  /* What scrolls alone in the first step: the column of both lists, or each of them where there is
+     no week to stand beside. */
+  const courseLists = () => ($('stpLists').getClientRects().length ? [$('stpLists')] : [...$('stpLists').children]);
+
   /* How much higher the page would have to be: for all that stands in it, and for each list that
      scrolls to show a few lines at once. */
   function lacking() {
     const few = 6 * parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const lists = [...root.querySelectorAll('#stpLists, #stpTabs, .stp-aside, .stp-drawn')].filter((list) => list.getClientRects().length);
+    const lists = [...courseLists(), ...root.querySelectorAll('#stpTabs, .stp-aside, .stp-drawn')].filter((list) => list.getClientRects().length);
     return Math.max(root.scrollHeight - root.clientHeight, ...lists.map((list) => Math.min(list.scrollHeight, few) - list.clientHeight));
   }
 
@@ -1663,16 +1680,28 @@
      cannot be added are not counted: to unfold them moves nothing above them. */
   function fitLists() {
     const lists = $('stpLists');
+    const shut = $('stpBlocked');
     lists.removeAttribute('data-tight');
-    const end = Math.max(...[...lists.children].map((part) => part.offsetTop + part.offsetHeight)) - $('stpBlocked').offsetHeight;
-    lists.toggleAttribute('data-tight', beside() && end > lists.clientHeight + 1);
+    lists.toggleAttribute('data-tight', beside() && courseLists().some((list) =>
+      list.scrollHeight - (list.contains(shut) ? shut.offsetHeight : 0) > list.clientHeight + 1));
+  }
+
+  /* The way to graduation stands beside the question where that line has room for both, and else in
+     the bar at the foot. */
+  function fitWhere() {
+    const top = $('stpTop');
+    top.removeAttribute('data-full');
+    const [ask, facts] = [$('stpAsk'), $('stpFacts')].map((part) => part.getBoundingClientRect());
+    const full = beside() && (!$('stpWeek') || facts.top >= ask.bottom - 1);
+    top.toggleAttribute('data-full', full);
+    $('stpGo').toggleAttribute('data-where', full);
   }
 
   /* What only measuring can tell. It is asked again whenever the page's size changes. */
   function fit() {
     if (!S.data) return;
     root.toggleAttribute('data-flow', !lettersFit());
-    if (!comparing()) showWeek();
+    if (!comparing()) { showWeek(); fitWhere(); }
     fitPage();
     if (!comparing()) { fitLists(); reachAll(); return; }
     const tabs = $('stpTabs');
@@ -1721,7 +1750,8 @@
     word.dataset.kd = what;
     return el('li', '', word, el('span', 'stp-move', ltr(code), sections), lines);
   }
-  const then = () => el('span', 'stp-then', sign('next', 12));
+  /* The sign between what was and what is then, and the word for it that a screen reader says. */
+  const then = () => el('span', 'stp-then', sign('chevron-forward', 12), el('span', 'sr-only', T.to));
   function lineOf(words, tone) {
     const node = el('small', '', words);
     if (tone) node.dataset.r = tone;
@@ -1800,10 +1830,10 @@
     const body = el('tbody', '',
       // The hours of this term open the list of the terms, where there is one.
       terms.length ? null : line(T.hoursLabel, (sum) => String(sum.hours)),
-      line(T.campus, (sum) => (sum.days ? N.days(sum.days) : T.noCampus)),
+      line(T.campus, (sum) => whole(sum.days ? N.days(sum.days) : T.noCampus)),
       line(sums.some((sum) => sum.free.length > 1) ? T.freeDays : T.freeDay, (sum) => (sum.free.length
         // The column holds the name of one day. Several are named shortly, as the week names them.
-        ? sum.free.map((day) => (sum.free.length > 1 ? DAY.short : DAY.long)[day]).join(T.comma) : T.noFreeDay)),
+        ? facts(sum.free.map((day) => (sum.free.length > 1 ? DAY.short : DAY.long)[day])) : T.noFreeDay)),
       line(T.lastEnd, (sum) => (sum.last ? ltr(sum.last) : '—')),
       terms.length ? line([T.graduation, signOf('estimate', T.estimateSign, T.estimate)], ending) : null);
     if (!terms.length) return el('table', 'stp-cmp', top, body);
@@ -1967,7 +1997,7 @@
     const marks = { chg: T.legendChanged, new: T.legendNew, alt: T.legendWas };
     window.PlanWeek.render(host, [...classes, ...was], { language: LANG, opens: opens() });
     const untimed = untimedOf(classes, option ? option.courses : plan().held);
-    const note = (words) => el('p', 'wk-note', sign('warn', 14), el('span', '', words));
+    const note = (words) => el('p', 'wk-note', sign('warning', 14), el('span', '', words));
     return el('section', 'wk',
       comparing() ? el('div', 'wk-lg', el('h3', '', T.myWeek), window.PlanWeek.key(marks, LANG, [...classes, ...was]))
         : el('h3', 'sr-only', heldName()),
@@ -2034,7 +2064,7 @@
   function sendNotes(option) {
     const { shut, also } = sendingOf(option);
     if (!shut.length && !also.length) return null;
-    const note = el('div', 'page-note stp-note', sign(shut.length ? 'warn' : 'info', 16), el('div', 'page-note-words', shut,
+    const note = el('div', 'page-note stp-note', sign(shut.length ? 'warning' : 'info', 18), el('div', 'page-note-words', shut,
       also.length ? el('p', '', say(T.expectedToo, { list: listed(also.map((course) => ltr(`${course.course_code} ${course.section}`.trim()))) })) : null));
     note.dataset.tone = shut.length ? 'warning' : 'info';
     return note;
@@ -2106,8 +2136,8 @@
     box.hidden = !(last && (last.open || last.unread || last.status === 'FINISHED'));
     if (box.hidden) { fill(box); return; }
     const link = requestLink(last.url, SMALL);
-    link.append(sign('next', 16));
-    fill(box, sign(last.open && last.status !== 'NEEDS_INFORMATION' ? 'clock' : 'msg', 16),
+    link.append(sign('chevron-forward', 18));
+    fill(box, sign(last.open && last.status !== 'NEEDS_INFORMATION' ? 'clock' : 'message', 18),
       el('div', 'page-note-words', el('p', 'page-note-title', last.title), ' ',
         el('p', '', say(T.requestNo, { r: ltr(last.reference) }), ' ', last.open ? anotherLater() : null)),
       link);
@@ -2151,7 +2181,7 @@
     const asked = [...adds, ...moves];
     const at = (course) => ({ c: ltr(course.course_code), s: ltr(course.section || '—'), d: ltr(space().seats_on) });
     const line = (care, words) => {
-      const node = el('li', '', sign(care ? 'warn' : 'check', 16), el('span', '', words));
+      const node = el('li', '', sign(care ? 'warning' : 'check', 16), el('span', '', words));
       if (care) node.dataset.r = 'care';
       return node;
     };
@@ -2205,7 +2235,7 @@
   function sayInBox(message, url) {
     const line = $('stpSendError');
     line.hidden = !message;
-    fill(line, message ? [sign('warn', 16), el('div', '', message, url ? [' ', requestLink(url)] : null)] : null);
+    fill(line, message ? [sign('warning', 16), el('div', '', message, url ? [' ', requestLink(url)] : null)] : null);
     if (message && line.scrollIntoView) line.scrollIntoView({ block: 'nearest' });
   }
 
@@ -2274,7 +2304,7 @@
     const noteKept = keepNote(note) && Boolean(note.trim());
     const line = (words) => el('li', '', sign('check', 16), el('span', '', words));
     $('stpSendTitle').textContent = T.nothingSent;
-    fill($('stpUnsent'), el('p', '', sign('warn', 16), el('span', '', T.sessionOver)),
+    fill($('stpUnsent'), el('p', '', sign('warning', 16), el('span', '', T.sessionOver)),
       el('ul', 'stp-sure', line(T.timetableSaved), noteKept ? line(T.noteSaved) : null));
     $('stpSend').dataset.face = 'unsent';
     $('stpUnsent').hidden = false;
@@ -2312,7 +2342,7 @@
     week.hidden = !fold.hidden && !S.week;
     fold.setAttribute('aria-expanded', String(S.week));
     const words = S.week ? T.hideWeek : T.seeWeek;
-    fill(fold, sign('next', 14), el('span', '', words[kind()] || words.REGISTERED));
+    fill(fold, sign('chevron-forward', 14), el('span', '', words[kind()] || words.REGISTERED));
   }
 
   function renderPane() {
@@ -2363,7 +2393,7 @@
     const seats = seatsWords(unplaced, unplaced.some((course) => ABOUT_SEATS.includes(course.why)));
     const title = shut.length ? T.expectedBar : message;
     box.hidden = !title && !lines.length;
-    fill(box, box.hidden ? null : [sign('warn', 18),
+    fill(box, box.hidden ? null : [sign('warning', 18),
       el('div', '', title ? el('p', '', el('strong', '', title)) : null, lines, shut,
         wider ? el('div', 'stp-way stp-wide', el('p', '', T.widerNone), widerButton('none')) : null,
         seats ? el('p', 'stp-seats', seats) : null)]);

@@ -103,6 +103,8 @@
 .wk-nm, .wk-rm { display: none; text-align: left; }
 .wk-rm { margin-right: 14px; }
 [dir="rtl"] :is(.wk-nm, .wk-rm) { text-align: right; }
+/* A word longer than its class goes on in the next line. */
+.wk-nm { overflow-wrap: break-word; }
 [dir="rtl"] .wk-rm { margin-right: 0; margin-left: 14px; }
 .wk-b3 { grid-area: 2 / 1 / auto / 3; block-size: 12px; overflow: hidden; margin-inline-end: -4px; font-variant-numeric: tabular-nums; font-size: var(--wk-fs-s); line-height: 12px; color: var(--t2); }
 .wk-b1 > svg { grid-area: 2 / 3; align-self: center; color: var(--t2); }
