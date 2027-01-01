@@ -132,7 +132,7 @@ class TheWholeWayTests(_Department):
                 desk = self._page(self.member, script=script)
                 self._go(desk, LIST)
                 expect(self._sidebar_count(desk, LIST)).to_have_text("1")
-                desk.get_by_role("link", name="سارة أحمد المثال").click()
+                desk.get_by_role("link", name=case.reference).click()
                 expect(desk.locator("#trainingCase")).to_contain_text("108 of 100 hours")
                 desk.locator("#caseApprove").click()
                 expect(desk.locator("#extNotice")).to_have_text(f"{case.reference} is issued.")
@@ -226,6 +226,48 @@ class TheWholeWayTests(_Department):
         self.trouble = [one for one in self.trouble if not one.startswith("400: ")]
         self.assertEqual(self.trouble, [])
 
+    def test_a_request_is_answered_beside_the_list(self) -> None:
+        """A large screen has room for both. What narrows the list stays."""
+
+        def two() -> list[ServiceRequest]:
+            kit.student(4400002, name="SECOND SAMPLE")
+            return [kit.send(4400001), kit.send(4400002)]
+
+        first, second = self._db(two)
+        desk = self._page(self.member, viewport={"width": 1440, "height": 900})
+        self._go(desk, f"{LIST}?tab=approve&programme=AI")
+        panel = desk.locator("#trainingSide")
+        # The one on top stands there by itself, its letter with it.
+        expect(panel.locator("h2").first).to_have_text("Sara Ahmed Example")
+        desk.wait_for_function(
+            "document.querySelector('#trainingSide .ext-letter img').naturalWidth > 800"
+        )
+        desk.locator(f"#{second.reference} .ext-to").click()
+        expect(panel.locator("h2").first).to_have_text("Second Sample")
+
+        # A form that floats: its first field is the next thing, and Escape puts it away alone.
+        back = panel.locator("#do-send_back")
+        back.locator("summary").click()
+        expect(back.locator("select")).to_be_focused()
+        desk.keyboard.press("Escape")
+        expect(back).not_to_have_attribute("open", "")
+        expect(back.locator("summary")).to_be_focused()
+        expect(panel).to_be_visible()
+        back.locator("summary").click()
+        back.locator("select").select_option("name")
+        back.get_by_role("button", name="Send it back").click()
+        expect(desk.locator("#extNotice")).to_contain_text("went back to the student")
+        # The address names the one that stands open, for whoever loads the page again.
+        narrowed = f"?tab=approve&programme=AI&open={first.reference}"
+        expect(desk).to_have_url(f"{self.live_server_url}{LIST}{narrowed}")
+        expect(desk.locator("#trainingList tbody tr")).to_have_count(1)
+        # The next one stands beside the list at once.
+        expect(panel.locator("h2").first).to_have_text("Sara Ahmed Example")
+        panel.locator("#caseApprove").click()
+        expect(desk.locator("#extNotice")).to_have_text(f"{first.reference} is issued.")
+        expect(desk.locator("#trainingEmpty")).to_be_visible()
+        self.assertEqual(self.trouble, [])
+
     def test_all_that_waits_is_chosen_with_one_press_and_issued_after_a_look(self) -> None:
         def three() -> None:
             for number in (4400002, 4400003):
@@ -236,20 +278,21 @@ class TheWholeWayTests(_Department):
         self._db(three)
         desk = self._page(self.member)
         self._go(desk, LIST)
-        go = desk.get_by_role("button", name="Approve and issue")
-        expect(go).to_be_disabled()
+        go = desk.get_by_role("button", name="Approve the chosen")
+        expect(go).to_be_hidden()
         desk.locator("input[name=pick]").first.check()
-        expect(desk.locator("[data-ext-count]")).to_have_text("1 / 3")
-        expect(desk.locator("[data-ext-all]")).to_have_js_property("indeterminate", True)
-        desk.locator("[data-ext-all]").check()
-        expect(desk.locator("[data-ext-count]")).to_have_text("3 / 3")
+        chosen, every = desk.locator("[data-selected-count]"), desk.locator("[data-pick-all]")
+        expect(chosen).to_have_text("1")
+        expect(every).to_have_js_property("indeterminate", True)
+        every.check()
+        expect(chosen).to_have_text("3")
         go.click()
         expect(desk.locator("h1")).to_have_text("Issue 3 letters?")
         self.assertEqual(self._db(OfficialLetter.objects.count), 0)
         # Back keeps the ticks, and the button knows of them.
         desk.go_back()
-        expect(desk.locator("[data-ext-count]")).to_have_text("3 / 3")
-        expect(go).to_be_enabled()
+        expect(chosen).to_have_text("3")
+        expect(every).to_be_checked()
         go.click()
         desk.get_by_role("button", name="Issue them").click()
         expect(desk.locator("#extNotice")).to_have_text("3 letters issued.")
@@ -459,7 +502,7 @@ class HowItLooksTests(_Department):
                 ),
                 ("a new one", 4400002, MINE, ["#trainingAsk > summary"]),
                 ("a condition is missing", 4400004, MINE, ["#trainingAnyway > summary"]),
-                ("nothing typed", 4400001, MINE, ["#trainingForm-new .ext-acts button"]),
+                ("nothing typed", 4400001, MINE, ["#trainingForm-new .ext-sends button"]),
                 ("home", 4400002, "/student/", []),
             ],
             "desk": [
@@ -469,7 +512,7 @@ class HowItLooksTests(_Department):
                 ("issued", self.head, f"{LIST}?tab=done", []),
                 ("all", self.head, f"{LIST}?tab=all", []),
                 ("nothing found", self.member, f"{LIST}?q=nobody", []),
-                ("sure", self.head, LIST, ["[data-ext-all]", "[data-ext-go]"]),
+                ("sure", self.head, LIST, ["[data-pick-all]", ".picked .btn-primary"]),
                 ("sending back", self.head, case["waiting"], ["#do-send_back > summary"]),
                 ("correcting", self.head, case["waiting"], ["#do-correct > summary"]),
                 ("an exception", self.head, case["exception"], ["#caseHistory > summary"]),
@@ -605,7 +648,9 @@ class TheSettingsByPressesTests(_Department):
             )
         sign.get_by_role("button", name="Save").click()
         page.get_by_role("link", name="Switch it on").click()
-        aids.get_by_text("Switch on", exact=True).click()
+        # A switch to look at; a screen reader hears the words that stand in it.
+        expect(aids.locator("summary.ext-switch")).to_have_text(re.compile(r"Off\s*Switch on"))
+        aids.locator("summary.ext-switch").click()
         aids.get_by_role("button", name="Yes, switch it on").click()
         expect(aids).to_have_attribute("data-on", "true")
         expect(page.locator("#extNotice")).to_have_text("It is on now.")
