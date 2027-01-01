@@ -11,7 +11,8 @@ A student's hours are those of the list a timetable is generated from: an electi
 counts through the course the student takes for it, and a slot nothing is published for
 under its own name. A slot that is published but has no course for this student counts
 nothing and is named with the reason. Slots beyond the list are recoverable only through
-a course published for them in the year and term of the report.
+a course published for them in the year and term of the report. An elective row that a course
+of the running term is taken for is being studied: nobody has to add it.
 
 Ported from taibahScraping/utils/analyse_live_shortfall.py to use Django models.
 """
@@ -31,6 +32,7 @@ from core.models import (
     StudentCourse,
 )
 from core.services.credit_policy import REGULATORY_MIN_CREDITS
+from core.services.elective_rows_taken import elective_rows_taken_now
 from core.services.elective_slots import courses_open_to_student
 from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
 from core.services.recommender import recommended_credit_limit
@@ -318,6 +320,14 @@ def run_shortfall_analysis(
     student_courses = _get_student_courses(
         [sid for sid, credits in total_credits.items() if credits < min_credits]
     )
+    for prog in programs:
+        of_the_plan = {
+            sid: courses
+            for sid, courses in student_courses.items()
+            if student_program_map[sid] == prog
+        }
+        for sid, rows in elective_rows_taken_now(prog, of_the_plan).items():
+            student_courses[sid][1].update(rows)
 
     # Analyse each student
     shortfall_students: list[dict] = []

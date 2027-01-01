@@ -26,13 +26,12 @@ from dataclasses import dataclass
 
 from core.models import (
     ProgrammeRequirement,
-    Student,
     StudentCourse,
 )
 from core.services import real_sections
 from core.services.reporting import get_student_ids
 from core.services.student_helpers import normalize_code
-from core.services.student_sections import cohort_of_student_section
+from core.services.student_sections import sides_on_file
 from core.services.term_electives import SIDES, has_a_list, offered
 
 logger = logging.getLogger(__name__)
@@ -366,12 +365,7 @@ def resolve_elective_placeholders(
     updates: list[dict] = []
     reconciliations: list[dict] = []
     resolved_count = 0
-    side_of = {
-        student_id: cohort_of_student_section(section_on_file)
-        for student_id, section_on_file in Student.objects.filter(
-            student_id__in=student_ids
-        ).values_list("student_id", "section")
-    }
+    side_of = sides_on_file(student_ids)
     #: What is mapped in each term for each side; None while only the other side has a list.
     lists: dict[tuple[str, str, str], dict[str, set[str]] | None] = {}
 

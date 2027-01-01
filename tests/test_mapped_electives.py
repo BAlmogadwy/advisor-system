@@ -16,6 +16,7 @@ from django.test import Client
 from core.models import (
     Course,
     ElectiveCourse,
+    Prerequisite,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -164,6 +165,49 @@ def test_an_elective_being_studied_is_the_course_it_is(staff: Client) -> None:
 def test_a_passed_elective_is_no_question(staff: Client) -> None:
     _take("M1", "passed")
     assert "electives" not in _rows(staff)["M1"]
+
+
+@pytest.mark.parametrize("planned", [1, 2])
+def test_an_elective_row_being_taken_says_by_which_course(staff: Client, planned: int) -> None:
+    """Q7 is taken for M1 now. Nobody has to take M1 again, in this term or in the next one."""
+    save_defaults(1448, planned, 1448, 1)
+
+    def asked() -> tuple[dict, dict]:
+        reply = staff.get("/report/student-plan/", {"student_id": SID}).json()
+        return reply["summary"], {c["course_code"]: c for t in reply["terms"] for c in t["courses"]}
+
+    before, _ = asked()
+    assert before["not_taken_can_register"] == 4
+    _take("Q7", "studying")
+
+    summary, rows = asked()
+    assert {code: row["taken_as"] for code, row in rows.items() if "taken_as" in row} == {
+        "M1": "Q7"
+    }
+    assert rows["M1"]["status"] == "not_taken", "what the record says"
+    assert summary == before | {"studying": 1, "not_taken_can_register": 3}
+
+    body = staff.get("/export/student-plan.csv", {"student_id": SID}).content.decode("utf-8-sig")
+    (row,) = [one for one in csv.DictReader(StringIO(body)) if one["course_code"] == "M1"]
+    assert (row["status"], row["can_register"], row["elective_courses"]) == (
+        "studying",
+        "False",
+        "Q7",
+    )
+
+
+def test_an_elective_row_being_taken_waits_for_nothing(staff: Client) -> None:
+    """M1 needs CORE1, which is not passed. That holds nobody up who is taking Q7 for it."""
+    Prerequisite.objects.create(program="MAP2", course_code="M1", prerequisite_course_code="CORE1")
+
+    def asked() -> tuple[int, list]:
+        reply = staff.get("/report/student-plan/", {"student_id": SID}).json()
+        return reply["summary"]["not_taken_locked"], reply["blocker_hints"]
+
+    locked, hints = asked()
+    assert (locked, [(one["course_code"], one["blocks"]) for one in hints]) == (1, [("CORE1", 1)])
+    _take("Q7", "studying")
+    assert asked() == (0, [])
 
 
 @pytest.mark.parametrize("query", [{"year": 1448}, {"term": 1}, {"year": "x", "term": 1}])

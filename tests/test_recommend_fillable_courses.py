@@ -377,16 +377,19 @@ def test_every_slot_gets_a_course_of_its_own() -> None:
     assert recommend_next_courses(SID, YEAR, 1) == ["QX482", "QX481"]
 
 
-@pytest.mark.parametrize("held", ["passed", "studying"])
-def test_a_slot_never_gives_a_course_the_student_passed_or_is_taking(held: str) -> None:
+@pytest.mark.parametrize(("held", "left"), [("passed", ["QX482"]), ("studying", [])])
+def test_a_slot_never_gives_a_course_the_student_passed_or_is_taking(
+    held: str, left: list[str]
+) -> None:
+    """Whoever takes QX481 now takes it for QX1, and only QX2 is left to them."""
     _plan(slots=["QX1", "QX2"])
     _publish("QX1", "QX481", "QX482")
     _publish("QX2", "QX481")
     _student(**{held: ["QX481"]})
 
-    assert recommend_next_courses(SID, YEAR, 1) == ["QX482"]
+    assert recommend_next_courses(SID, YEAR, 1) == left
     demand = build_planning_demand(YEAR, 1, "QX", section="M")
-    assert demand.students[0].courses == ("QX482",)
+    assert demand.students[0].courses == tuple(left)
     assert demand.dropped_slots == (("QX", "QX2", "no_eligible_course", 1),)
 
 

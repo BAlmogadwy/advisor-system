@@ -17,6 +17,9 @@ term that they have not already passed** (owner, 2026-12-15).
   placeholders and the graduation project (AI490, DS490, AI492, DS492) never count.
 - A passed course is not required of them, so a student who is ahead stays
   regular. Exempt (E) and transferred rows are stored as passed.
+- Nor is an elective row that a course of the running term is taken for
+  (`elective_rows_taken`): no list of recommended courses asks for it again, so a
+  student who takes CS486 for CS2 now stays regular in the next term.
 - An extra course from another term does not make a student irregular.
 
 This is **not** the cross-term "visitor" of `TIMETABLE_GAP_REGULAR_STUDENTS_ONLY`.

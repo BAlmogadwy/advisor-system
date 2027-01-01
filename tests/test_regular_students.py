@@ -1,8 +1,9 @@
 """Who is a regular student, and the reads that use it (owner, 2026-12-15).
 
 * RS1 — regular: takes every timetabled course of their own plan term not yet
-  passed; ahead (passed one), an extra other-term course and plan courses with no
-  section (graduation project, elective placeholders) keep a student regular;
+  passed; ahead (passed one, or takes one for an elective row now), an extra
+  other-term course and plan courses with no section (graduation project,
+  elective placeholders) keep a student regular;
   missing one, a failed attempt, no own term or no plan at that term do not;
 * RS2 — the profiles carry the flag only under TIMETABLE_REGULAR_FIRST_SEATING,
   which is never the cross-term "visitor" flag;
@@ -23,6 +24,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services import timetable_student_assignment as ssa
+from core.services.academic_settings import save_defaults
 from core.services.timetable_demand import StudentCourseDemand
 from core.services.timetable_regular_students import regular_student_ids
 from tests._section_programme_fixture import AI2_IDS, DS_IDS, build_marked_scenario
@@ -150,6 +152,34 @@ def test_rs1c_only_this_scenarios_sections_count():
     student = _student(900201)
     rows = _rows(scenario, student.student_id, ["AI401"])
     assert regular_student_ids(scenario.id, rows, {student.student_id: "AI2"}) == {900201}
+
+
+def test_rs1d_an_elective_being_taken_now_is_not_missing():
+    """EDCT416 is taken for AIFE2 in the running term, so nobody asks for AIFE2 in the next one."""
+    save_defaults(1448, 2, 1448, 1)
+    scenario = _scenario()
+    _plan("AI2", 4, ["AI401", "AI402"])
+    for row, kind in (("AIFE2", "Free Elective"), ("AIGSE2", "University Elective")):
+        ProgrammeRequirement.objects.create(
+            program="AI2", course_code=row, programme_term=4, credit_hours=2, type=kind
+        )
+    _sections(scenario, ["AI401", "AI402", "AIFE2", "AIGSE2"])
+    Course.objects.create(course_code="EDCT416", credit_hours=2)
+    lists = {
+        900301: ["AI401", "AI402", "AIGSE2"],  # takes EDCT416: regular
+        900302: ["AI401", "AI402", "AIGSE2"],  # takes nothing for AIFE2: irregular
+        900303: ["AI401", "AIGSE2"],  # takes EDCT416, but AI402 is missing too: irregular
+        900304: ["AI401", "AI402"],  # the same with the other elective: irregular
+        900305: ["AI401", "AI402", "AIFE2", "AIGSE2"],  # a list made before the rule: regular
+    }
+    rows = []
+    for sid, codes in lists.items():
+        student = _student(sid)
+        rows += _rows(scenario, sid, codes)
+        if sid != 900302:
+            _record(student, "EDCT416", StudentCourse.Status.STUDYING)
+
+    assert regular_student_ids(scenario.id, rows, dict.fromkeys(lists, "AI2")) == {900301, 900305}
 
 
 # ── RS2-RS3: the reads ───────────────────────────────────────────────────

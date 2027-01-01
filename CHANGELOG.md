@@ -7,6 +7,23 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+### Recommended courses
+
+- **An elective that is being taken is not asked for again** (#512). A student registers in CS486 to
+  meet CS2, "Program Elective II". The record calls CS2 "not taken" until the result is in, so the
+  list of recommended courses named it again, this term and the next, and a seat was planned for
+  it. Now it is left out, and its hours go to the next course in line. The same holds for free and
+  university electives. Everything that goes by that list follows: both planners, the number of
+  sections, Generate and the report on too few hours. In the data of 3 December this is 352 students
+  for 1448, term 2. The planners say beside the elective which course is being taken for it, in the
+  next term too. Once a failed result is read, the elective is asked for again.
+- **The "Action Plan" has the same rule** (#512). The page Student Recommender puts that plan
+  together by itself, so it went on naming such electives. It calls them "Studying" now, under the
+  name of the course: "CS486 (CS2)". The plan as a file says the same.
+- **Whoever takes an elective of their next level now stays a regular student** (#512). Nobody asks
+  them for it in the next timetable any more, and that must not count as a course they leave out:
+  the student groups and the order of seating go by the regular students.
+
 ### The timetable workspace
 
 - **A finished timetable keeps its teachers** (#510). Naming the teachers of the next term used to
