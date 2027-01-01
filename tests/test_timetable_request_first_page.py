@@ -204,11 +204,17 @@ def test_they_are_the_numbers_of_the_page_of_sums(settings, advisors, who, langu
         client = tr.client_of(tr.staff_user(who, ROLE_GENERAL_ADVISOR, departments="CS,CS2,IS"))
     page = read_page(client, SUMS, language)
     found = band(client, language)
-    ours = {key: (value, note) for key, (value, note, _link) in figures(found).items()}
-    assert ours == page.figures and int(ours["waiting"][0]) > 3
-    # And they are called the same.
-    labels = [one.words for one in page.part("rqdFigures").all("dt")]
-    assert labels == [one.words for one in found.all("span", class_="db-fig-k")]
+    ours = {key: value for key, (value, _note, _link) in figures(found).items()}
+    there = {key: value for key, (value, _note) in page.figures.items()}
+    assert ours == {key: there[key] for key in KEYS} and int(ours["waiting"]) > 3
+    # That page has one more, which takes a check of each request.
+    assert list(there) == [*KEYS, "ready"]
+    # Those of the requests are called the same and open the same list.
+    called = [one.words for one in found.all("span", class_="db-fig-k")]
+    assert [one.words for one in page.part("rqdFigures").all("dt")][:3] == called[:3]
+    links = [link for _value, _note, link in figures(found).values()][:3]
+    opened = page.part("rqdFigures").links
+    assert [opened.get(label, "") for label in called[:3]] == links
 
 
 @pytest.mark.parametrize("who", [*READERS, "older-general-advisor"])
@@ -286,8 +292,8 @@ def test_the_courses_asked_for_are_those_of_the_page_of_sums(sent):
         there = page.cells("rqdCourses")[: len(rows)]
         assert rows and [[row[0], *row[2:]] for row in rows] == [
             # Its page also parts the number into who wants in and who wants another section.
-            [row[0].split()[0], row[1].split()[0], *row[2:]]
-            for row in there
+            [code, asking.split()[0], *rest]
+            for code, _name, asking, *rest in there
         ]
         code = rows[0][0]
         opened = read_page(client, table.links[code])
@@ -326,7 +332,7 @@ def test_the_most_is_the_most_of_the_page_of_sums_and_one_side_is_named_for_a_ne
     for number in (21, 22, 23):
         student(NO + number)
         send(NO + number, add("CS211", "M2"))
-    short = {row[0].split()[0]: row[3] for row in read_page(head(), SUMS).cells("rqdCourses")}
+    short = {row[0]: row[4] for row in read_page(head(), SUMS).cells("rqdCourses")}
     assert short == {"CS323": "4", "CS211": "3"}
     line = "Most seats short: CS323, 4 seats in 2 sections."
     assert says(band(head()), "dccAsksFirst") == line
@@ -356,6 +362,18 @@ def test_two_courses_that_need_as_many_seats_leave_the_line_to_the_one_asked_for
     assert says(band(vice_dean()), "dccAsksFirst") == (
         "Most in open requests: CS323, 6 students, 2 of them in their final term."
     )
+
+
+def test_among_equals_no_course_is_named(advisors):
+    """What is said of one holds only where it has more than every other."""
+    for number, code in ((1, "CS211"), (2, "CS323")):
+        section(code, "M1", programmes=("CS",))
+        student(NO + number)
+        send(NO + number, add(code, "M1"))
+    assert says(band(head()), "dccAsksFirst") == ""
+    student(NO + 3)
+    send(NO + 3, add("CS323", "M1"))
+    assert says(band(head()), "dccAsksFirst") == "Most in open requests: CS323, 2 students."
 
 
 def test_the_course_in_which_most_find_no_seat_is_named_too(sent):

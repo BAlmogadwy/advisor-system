@@ -471,6 +471,10 @@ def _list_rows(
                         "code": change.course_code,
                         # The one they want, and of a drop the one they leave.
                         "section": change.to_section or change.from_section,
+                        # The first page tells both, where there are two.
+                        "sections": " › ".join(
+                            filter(None, (change.from_section, change.to_section))
+                        ),
                         # The hours beside it are without this one.
                         "off": (change.told_answer if report is None else change.answer)
                         == Answer.NOT_POSSIBLE,

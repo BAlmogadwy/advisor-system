@@ -291,6 +291,12 @@
   html body .rq-line .btn.btn-sm { min-block-size: 44px; }
 }
 
+/* ── the last day to change registration ── */
+.rq-day-set { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 2px 8px; }
+.rq-day-set > .form-control { inline-size: 180px; }
+.rq-day .ux-field-error { margin-block: 0 8px; font-size: var(--text-sm); }
+@media (max-width: 640px) { .rq-day-set > * { flex: 1 1 auto; } .rq-day-set > .form-control { inline-size: 100%; } }
+
 /* ── the pages that are not rebuilt yet ── */
 /* The heading is the student, or what became of the request: on a phone it takes the lines it
    needs, as nothing below repeats it. */

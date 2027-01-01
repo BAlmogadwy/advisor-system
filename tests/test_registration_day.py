@@ -193,6 +193,15 @@ def test_the_page_shows_what_students_read_before_and_after_a_change(admin, lang
     )
     buttons = [button.attrs["value"] for button in page.id("rgdForm").all("button")]
     assert buttons == ["save"], "there is nothing to take away"
+    # What the day does is in sight beside the field, and a screen reader reads it with it.
+    assert field["aria-describedby"] == "rgdAfter"
+    assert (
+        page.said("rgdAfter")
+        == {
+            "en": "After it no new timetable can be sent. Work on those already sent goes on.",
+            "ar": "لا يمكن بعده إرسال جدول جديد، أما ما أُرسل قبله فيستمر العمل عليه.",
+        }[language]
+    )
 
     day = today() + timedelta(days=9)
     page = after(admin, write(admin, day, language), language)
@@ -241,6 +250,7 @@ def test_a_day_too_far_away_is_refused_and_stays_in_the_field(admin):
         assert page.said("rgdError") == f"The day must be between {first} and {last}."
         field = page.id("rgdDay").attrs
         assert field["value"] == day.isoformat() and field["aria-invalid"] == "true"
+        assert field["aria-describedby"] == "rgdError rgdAfter" and "autofocus" in field
     assert registration_day.on_file() is None
     for day in (first, last):
         assert write(admin, day).status == 302 and registration_day.of_planned_term() == day
@@ -316,8 +326,15 @@ def test_whoever_can_write_it_is_told_where_it_is_missing_and_the_others_read_it
     registration_day.set_day(planned(), day)
     for client in (admin, head):
         assert see("/", client=client).id("dccAsksLastDay") is None
-        told = see(sums, client=client).id("rqdLastDay")
-        assert day.isoformat() in told.text() and not told.all("a")
+        page = see(sums, client=client)
+        assert page.said("rqdLastDay") == f"Last registration day {plain(copy.day_html(day, 'en'))}"
+        # Whoever may write it has the way there beside it: in the bar, and among the figures of
+        # a window whose bar has no room for the day.
+        links = page.root.all("a")
+        ways = [link.attrs["href"] for link in links if link.text().strip() == "Change"]
+        assert ways == ([PAGE, PAGE] if client is admin else [])
+    close_registration()
+    assert see(sums, client=head).said("rqdLastDay").startswith("Registration closed ")
 
 
 # ── what follows from it ─────────────────────────────────────────

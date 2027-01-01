@@ -328,7 +328,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "unsent_help": copy.STRINGS["unsent_help"],
     "list_separator": (", ", "، "),
     "and": copy.STRINGS["and"],
-    "unavailable_title": ("Timetable requests are not available", "طلبات الجداول غير متاحة"),
     "unavailable_body": (
         "This page is not available. Timetable requests may be switched off.",
         "هذه الصفحة غير متاحة، وربما أُوقفت ميزة طلبات الجداول.",

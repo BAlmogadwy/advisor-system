@@ -1,215 +1,167 @@
-/* The timetable requests added up: the page of the college, the page of a department, and the list
-   of requests course by course.
+/* page-request-demand.css: what students ask for, added up for the college or a department.
 
-   Loaded after page-staff-feedback.css (the tabs), page-student-planner.css (the mark of a change)
-   and page-timetable-request.css (the cards and the list). What is added here is prefixed .rqd-.
-   Colours are tokens, which flip for the Deep Navy theme, and distances are logical, so neither
-   the dark theme nor right to left has rules of its own. */
+   The bars, the figures, the tabs, the tables, the panel beside a list and the lengths beside a
+   number are the shared ones (global.css). What is added here is prefixed .rqd-. */
 
-.rqd-figs {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 4px 0 20px;
-  border-block: 1px solid var(--rule-strong); background: var(--card);
-}
-.rqd-figs:has(> :nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.rqd-figs > div { position: relative; min-width: 0; padding: 14px 20px 13px; border-inline-start: 1px solid var(--line); }
-.rqd-figs > div:first-child { border-inline-start: 0; }
-.rqd-figs dt { font-size: var(--text-sm); font-weight: 600; color: var(--t2); }
-.rqd-figs dd { margin: 0; font-size: var(--text-xl); font-weight: 600; line-height: 1.45; color: var(--ink); }
-.rqd-figs .rqd-note { font-size: var(--text-xs); font-weight: 400; line-height: 1.5; color: var(--t3); }
+/* ── the bar, and the numbers of all the requests ── */
+.rqd-day { color: var(--t2); white-space: nowrap; }
+.rqd-day > b { color: var(--t0); font-weight: 600; }
+.rqd-pick { display: flex; gap: 8px; }
+.rqd-pick > .fb-search { max-inline-size: 300px; }
+/* A bar with room for it has the last day; else it is one more of the figures. */
+@media (min-width: 1280px) { .rqd-figs--day, .rqd-figs > .rqd-day-too { display: none; } }
+@media (max-width: 1279px) { .page-header-right > .rqd-day { display: none; } }
+/* One course or one department after the other, and the way back; or a choice, with both in sight. */
+@media (min-width: 1025px) { .rqd-back, .ph-chip.rqd-place { display: none; } }
+@media (max-width: 1024px) { .rqd-pick { display: none; } }
 /* A number that opens its requests is pressed anywhere. */
-.rqd-figs dt > a { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
-.rqd-figs dt > a::after { content: ""; position: absolute; inset: 0; }
-.rqd-figs > div:has(> dt > a:hover) { background: var(--brand-soft); }
-.rqd-figs dt > a:focus-visible { outline: 0; }
-.rqd-figs dt > a:focus-visible::after { outline: 2px solid var(--text-brand); outline-offset: -3px; }
-.rqd-figs > div:has(> dt > a[aria-current]) { background: var(--sev-ok-bg); box-shadow: inset 0 -3px 0 var(--text-brand); }
+.rqd-figs > [data-key] { position: relative; }
+.rqd-figs dt > a { color: inherit; text-decoration: none; }
+.rqd-figs dt > a::after { content: ''; position: absolute; inset: 0; }
+.rqd-figs > :has(> dt > a:hover) > dt > a { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.rqd-figs > .rqd-day-too > dt + dd { font-size: var(--text-base); letter-spacing: 0; line-height: 1.95; }
 
-/* Two columns: the tables, and beside them one course or what the college does not teach. */
-.rqd-cols { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 20px; align-items: start; }
-.rqd-cols > .ttr-card { grid-column: 1; }
-.rqd-cols:not(:has(> .rqd-side)) > .ttr-card { grid-column: 1 / -1; }
-.rqd-side { grid-column: 2; grid-row: 1 / span 2; min-width: 0; }
-.rqd-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 18px; margin-block-end: 8px; }
-.rqd h3 { margin: 18px 0 8px; font-size: var(--text-xs); font-weight: 600; line-height: 1.5; color: var(--t3); }
-.rqd-say { margin: 0 0 8px; font-size: var(--text-sm); color: var(--t2); }
-.rqd-say--top { margin-block: 2px 6px; font-size: var(--text-base); font-weight: 600; color: var(--ink); }
-.rqd-from { margin: 12px 0 0; font-size: var(--text-xs); color: var(--t3); }
-.rqd-from + .rqd-from { margin-block-start: 4px; }
-.rqd-from--top { margin: -4px 0 8px; }
-.rqd-more { margin: 8px 0 0; font-size: var(--text-sm); }
-.rqd-more > a { font-weight: 600; color: var(--text-brand); }
-
-/* What the two colours of a bar say. */
-.rqd-key { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--text-xs); color: var(--t2); }
-.rqd-key > span { display: inline-flex; align-items: center; gap: 6px; }
-.rqd-key > span::before { content: ""; inline-size: 10px; block-size: 10px; border-radius: 3px; background: var(--c); }
-.rqd [data-k="add"] { --c: var(--teal); }
-.rqd [data-k="chg"] { --c: var(--royal); }
-
-/* ── the tables ──
-   Their lines and the row that is chosen go a little past the words on both sides. */
-.rqd-t { inline-size: calc(100% + 20px); margin-inline: -10px; border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); }
-.rqd-t :is(th, td) { padding: 9px 10px; border-block-end: 1px solid var(--line); text-align: start; vertical-align: middle; font-weight: 400; color: var(--t1); }
-.rqd-t thead th { padding-block: 6px; border-block-end-color: var(--rule-strong); font-size: var(--text-xs); font-weight: 600; color: var(--t3); vertical-align: bottom; }
-.rqd-t tbody:last-child > tr:last-child > * { border-block-end: 0; }
-.rqd-t .n { text-align: end; font-variant-numeric: tabular-nums; }
-.rqd-t td.n { white-space: nowrap; }
-.rqd-t small { display: block; font-size: var(--text-xs); line-height: 1.45; color: var(--t3); }
-.rqd-of + small { white-space: nowrap; }
-.rqd-0 { color: var(--t3); }
-.rqd-t small.rqd-swaps { display: flex; align-items: center; gap: 5px; margin-block-start: 2px; color: var(--t2); }
-.rqd-swaps > svg { flex: none; }
-:is(.rqd-who, .rqd-t) small.rqd-less { font-weight: 600; color: var(--sev-warning-ink); }
-.rqd :is(.rqd-t th, .rqd-who, .rqd-names) a { font-weight: 600; color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
-.rqd :is(.rqd-t th, .rqd-who) .plb-cd { font-size: var(--text-sm); }
-.rqd a > .plb-cd { color: inherit; }
-.rqd-t--group tbody th { inline-size: 26%; }
-.rqd-t--group td:nth-child(2) { inline-size: 26%; }
-.rqd-t--course tbody th { inline-size: 36%; }
-.rqd-t--course td:nth-child(2) { inline-size: 28%; }
-.rqd-t--course tr[aria-current] > * { background: var(--sev-ok-bg); }
-.rqd-t--course tr[aria-current] > :first-child { border-start-start-radius: var(--radius-sm); border-end-start-radius: var(--radius-sm); }
-.rqd-t--course tr[aria-current] > :last-child { border-start-end-radius: var(--radius-sm); border-end-end-radius: var(--radius-sm); }
-.rqd-t--sec tbody th { inline-size: 40%; }
-.rqd-t--sec :is(th, td) { padding-inline: 6px; }
-.rqd-t--sec :is(th, td):first-child { padding-inline-start: 10px; }
-.rqd-t--sec :is(th, td):last-child { padding-inline-end: 10px; }
-.rqd-gone { color: var(--sev-warning-ink); }
-.rqd-t--none tbody th { inline-size: 28%; }
-.rqd-t--none td:last-child { inline-size: 40%; }
-
-/* A bar with its number at the end, on one scale in every row. */
-.rqd-run { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.rqd-run > b { flex: none; min-inline-size: 2ch; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
-.rqd-one, .rqd-two {
-  flex: none; inline-size: calc((100% - 5ch) * var(--w) / 100); min-inline-size: 3px; block-size: 12px;
-  border-start-end-radius: 4px; border-end-end-radius: 4px;
+/* ── the tabs, and what stands behind them ── */
+.rqd-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-block: 0; padding: 0; color: var(--t2); font-size: var(--text-xs); line-height: 1.5; list-style: none; }
+.rqd-key > * { display: inline-flex; align-items: center; gap: 6px; }
+.rqd-key > ::before { content: ''; flex: none; inline-size: 10px; block-size: 10px; border-radius: 3px; background: var(--key); }
+.rqd-key b { color: var(--t0); font-weight: 600; font-variant-numeric: tabular-nums; }
+[data-k="add"] { --key: var(--c1); }
+[data-k="chg"] { --key: color-mix(in srgb, var(--c1) 40%, var(--card)); }
+/* They have a meaning while the bars are there: of the courses, in a list with room for them. */
+.rqd-line { container: rqd-line / inline-size; }
+.rqd-line:not(:has([aria-controls="rqdPane-courses"].active)) > .rqd-key { display: none; }
+.rqd-panel { --side-w: 360px; }
+@media (scripting: enabled) {
+  .rqd-panel:not(.active) { display: none; }
+  .rqd-title { position: absolute; inline-size: 1px; block-size: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
-.rqd-one { background: var(--teal); }
-.rqd-one[data-warn] { background: var(--amber); }
-.rqd-two { display: flex; gap: 2px; }
-.rqd-two:has(> i + i) { min-inline-size: 8px; }
-.rqd-two > i { min-inline-size: 3px; background: var(--c); }
-.rqd-two > i:last-child { border-start-end-radius: 4px; border-end-end-radius: 4px; }
-.rqd-meter { display: block; inline-size: 100%; min-inline-size: 48px; max-inline-size: 120px; block-size: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
-.rqd-meter > i { display: block; inline-size: calc(var(--w) * 1%); block-size: 100%; border-radius: 3px; background: var(--text-brand); }
-.rqd-of { display: block; margin-block-start: 3px; font-size: var(--text-xs); color: var(--t3); white-space: nowrap; }
-.rqd-short { display: inline-block; min-inline-size: 26px; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--sev-warning-bg); font-weight: 700; text-align: center; color: var(--sev-warning-ink); }
-.rqd-t small.rqd-never { display: flex; align-items: center; gap: 4px; margin-block-start: 2px; font-weight: 600; color: var(--sev-warning-ink); }
-.rqd-never > svg { flex: none; }
+/* Without the scripts the parts stand below each other, each under its name, and the words of a
+   sign under the number that they explain. */
+@media (scripting: none) {
+  .rqd-figs > div { max-inline-size: 280px; }
+  .rqd-figs dt { flex-wrap: wrap; }
+  .rqd-figs dt > noscript { flex-basis: 100%; }
+  .rqd-line, .rqd-panel .beside-close { display: none; }
+  .rqd-panel + .rqd-panel { border-block-start: 8px solid var(--surface); }
+  .rqd-title { margin: 0; padding: 14px var(--page-pad) 6px; color: var(--t0); font-size: var(--text-md); font-weight: 600; line-height: 1.4; }
+  main[data-fill="viewport"] > .content-wrap:has(> .rqd-panel) { height: auto; }
+  main[data-fill="viewport"] > .content-wrap > .rqd-panel { flex: none; }
+  main[data-fill="viewport"] .rqd-panel.work > :is(.list-pane, .beside) { overflow: visible; }
+  main[data-fill="viewport"] .rqd-panel > .list-pane > .list-foot { position: static; }
+}
+
+/* ── the tables ── */
+.rqd-t { inline-size: 100%; }
+.rqd-t tbody th { color: var(--t0); font-weight: 600; text-align: start; }
+.rqd-t tbody th > a { color: inherit; text-decoration: none; }
+.rqd-t tbody th > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.rqd-t tbody tr:hover:not(.selected) > th { background: var(--surface); }
+/* The open course keeps its colour while the focus is in its row. */
+.table-wrap .rqd-t tbody tr.selected > * { background: var(--sel); }
+.rqd-t tbody small { display: block; color: var(--t3); font-size: var(--text-xs); font-weight: 400; line-height: 1.45; }
+.rqd-t tbody small > svg { margin-inline-end: 5px; vertical-align: -2px; }
+.rqd-t td > b { font-weight: 600; }
+.rqd-t .rqd-code { inline-size: 1%; white-space: nowrap; }
+.rqd-t .rqd-name { color: var(--t2); line-height: 1.4; }
+.rqd-t .rqd-bar { inline-size: 112px; }
+.rqd-t thead .ux-info { margin-block: -14px; margin-inline-end: -8px; vertical-align: middle; }
+/* None is quiet, and what is missing stands out: seats in one colour, students without one in the other. */
+.rqd-0 { color: var(--t4); }
+.rqd-short { color: var(--sev-warning); font-weight: 600; }
+.rqd-none .rqd-short { color: var(--sev-critical); }
+:is(.rqd-t, .rqd-bars) .bar-of { fill: var(--c1); }
+/* A bar of two lengths: those who are not in the course yet, and those who want another section. */
+.rqd-two { display: block; overflow: visible; }
+.rqd-two > rect { fill: var(--key); }
+.rqd-two > rect + rect { transform: translateX(1.5px); }
+html[dir="rtl"] .rqd-two { transform: scaleX(-1); }
+/* Beside the panel a course needs room for its name. Between the panel and the menu there is room
+   for the numbers alone, and for what they are in two lines. */
+@container list-pane (max-width: 900px) { .rqd-asked .rqd-name { inline-size: 33%; } }
+@container list-pane (max-width: 720px) {
+  .rqd-t .rqd-bar { display: none; }
+  .rqd-t thead th { white-space: normal; line-height: 1.3; vertical-align: bottom; }
+  .rqd-asked thead .num { min-inline-size: 56px; }
+  .rqd-asked thead .num:last-child { min-inline-size: 72px; }
+}
+@container rqd-line (max-width: 680px) { .rqd-line > .rqd-key { display: none; } }
+@container rqd-line (max-width: 1040px) { .rqd-line:has(~ .rqd-panel > .beside:not([hidden])) > .rqd-key { display: none; } }
+.rqd-never { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px var(--page-pad); border-block-end: 1px solid var(--line); color: var(--t1); line-height: 1.5; }
+.rqd-never > svg { flex: none; margin-block-start: 3px; color: var(--sev-warning); }
 
 /* ── one course ── */
-/* Beside the courses there is no need to go to it; under them there is. */
-.rqd-pane { scroll-margin-block-start: 100vh; }
-.rqd-pane > h2 > .plb-cd { font-size: var(--text-md); }
-/* A course without a section has an English name alone: beside the code it would read as one phrase
-   with it, from the wrong end. */
-html[dir="rtl"] .rqd-pane > h2 > bdi + bdi { display: block; text-align: right; }
-.rqd-pane > .btn { margin-block-start: 14px; white-space: normal; }
-.rqd-who { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--t1); }
-.rqd-who > li { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center; gap: 10px; }
-.rqd-who > li[data-ours] > span:first-child { font-weight: 700; color: var(--ink); }
-.rqd-who small { display: block; font-size: var(--text-xs); line-height: 1.4; color: var(--t3); }
-.rqd-tips { display: grid; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
-.rqd-tips > li { padding: 8px 12px; border-radius: var(--radius-sm); background: var(--surface); font-size: var(--text-sm); color: var(--t1); }
+.rqd-one .beside-name > bdi + bdi { font-weight: 500; }
+.rqd-one p { text-wrap: pretty; }
+.rqd-one .rqd-key { margin-block-start: 8px; }
+/* The name of a course may be in English on an Arabic page: beside its code the two would be read
+   as one phrase, from its wrong end. */
+html[dir="rtl"] .rqd-one .beside-name { display: grid; justify-items: start; }
+.rqd-sec { --wk-nb: normal; inline-size: 100%; border-collapse: collapse; }
+.rqd-sec :is(th, td) { padding: 6px 0; padding-inline-start: 10px; border-block-end: 1px solid var(--line-soft); color: var(--t1); font-weight: 400; line-height: 1.4; text-align: end; vertical-align: middle; font-variant-numeric: tabular-nums; }
+.rqd-sec :is(th, td):first-child { padding-inline-start: 0; text-align: start; }
+.rqd-sec thead th { padding-block: 2px 4px; border-block-end-color: var(--line); color: var(--t3); font-size: var(--text-xs); vertical-align: bottom; }
+.rqd-sec tbody th { color: var(--t0); font-weight: 600; }
+.rqd-sec tbody tr:last-child > * { border-block-end: 0; }
+.rqd-sec b:not(.rqd-short) { color: var(--t0); font-weight: 600; }
+.rqd-sec td > bdi > span { color: var(--t3); }
+.rqd-sec small { display: block; color: var(--t3); font-size: var(--text-xs); font-weight: 400; line-height: 1.45; }
+.rqd-sec small.rqd-away { color: var(--sev-warning); }
+.side-sec p.rqd-quiet, .rqd-quiet { margin: 8px 0 0; color: var(--t3); font-size: var(--text-xs); line-height: 1.5; }
+.rqd-swaps { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; color: var(--t1); line-height: 1.45; list-style: none; }
+.rqd-swaps > li { display: flex; gap: 8px; }
+.rqd-swaps > li > svg { flex: none; margin-block-start: 3px; color: var(--t4); }
+/* A name, its length and its number. */
+.rqd-bars { margin: 0; padding: 0; list-style: none; }
+.rqd-bars > li { display: grid; grid-template-columns: minmax(0, 1fr) 84px minmax(20px, auto); align-items: center; gap: 12px; min-height: 32px; padding-block: 4px; color: var(--t1); line-height: 1.4; }
+.rqd-bars > li > b { color: var(--t0); font-weight: 600; text-align: end; font-variant-numeric: tabular-nums; }
+.rqd-bars > [data-ours] > span { color: var(--t0); font-weight: 600; }
+.rqd-bars a { color: inherit; text-decoration: none; }
+.rqd-bars a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+/* Of which day the seats are stands at the foot of the list, which is not there on a course's own page. */
+.rqd-panel .rqd-seats { display: none; }
 
 /* ── what stands in the way ── */
-.rqd-way > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; }
-.rqd-way h3 { margin-block-start: 10px; }
-.rqd-side > .rqd-way > div { grid-template-columns: minmax(0, 1fr); }
-.rqd-side > .rqd-way > div > div + div > h3 { margin-block-start: 18px; }
+.rqd-way { display: grid; grid-template-columns: repeat(2, minmax(0, 560px)); align-content: start; }
+.rqd-way > .side-sec + .side-sec { border-block-start: 0; border-inline-start: 1px solid var(--line); }
+.rqd-way > .rqd-title { grid-column: 1 / -1; }
+.rqd-way .rqd-bars > li { grid-template-columns: minmax(0, 1fr) 120px minmax(24px, auto); min-height: 36px; }
+.rqd-way .rqd-bars .bar-of { fill: var(--dot-warning); }
+.rqd-way .rqd-bars [data-clear] .bar-of { fill: var(--dot-ok); }
 
-/* ── the list of requests: how it is shown, and what a link narrowed it to ── */
-.rqd-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-block-end: 12px; }
-.rqd-head > .ttr-note { margin: 0; }
-.rqd-view { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: var(--text-sm); color: var(--t2); }
-.rqd-switch { display: inline-flex; border-radius: var(--radius-sm); background: var(--card); box-shadow: inset 0 0 0 1px var(--control-edge); }
-.rqd-switch > a { display: inline-flex; align-items: center; min-height: var(--control-h); padding-inline: 16px; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 600; color: var(--t2); text-decoration: none; }
-.rqd-switch > a[aria-current] { background: var(--sev-ok-bg); box-shadow: inset 0 0 0 1.5px var(--text-brand); color: var(--text-brand); }
-.rqd-switch > a:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 2px; }
-.rqd-chips { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; padding: 0; list-style: none; }
-.rqd-chips > li { display: inline-flex; align-items: center; gap: 2px; min-height: 30px; padding-inline-start: 12px; border-radius: var(--radius-pill); background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--teal-border); font-size: var(--text-sm); font-weight: 600; color: var(--text-brand); }
-.rqd-chips a { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 30px; min-block-size: 30px; border-radius: var(--radius-pill); color: inherit; }
-.rqd-chips a:hover { background: var(--sev-ok-bg); }
-.rqd-chips a:focus-visible { outline: 2px solid var(--text-brand); outline-offset: -2px; }
-
-/* ── the list course by course ── */
-.rqd-asked { padding-block: 14px 4px; }
-.rqd-t--asked tbody > tr > * { padding-block: 5px 9px; vertical-align: top; }
-.rqd-t--asked tbody > tr:not(:last-child) > * { border-block-end-color: transparent; }
-.rqd-t--asked tbody > tr:last-child > * { padding-block-end: 13px; }
-.rqd-t--asked tbody > tr:not(.rqd-grp) > :first-child { inline-size: 36%; padding-inline-start: 48px; }
-.rqd-t--asked .rqd-grp > th { padding-block: 12px 3px; }
-.rqd-grp .plb-cd { font-size: var(--text-md); }
-.rqd-grp strong { font-size: var(--text-base); font-weight: 600; color: var(--ink); }
-.rqd-t--asked th > small { display: inline; }
-.rqd-t--asked th > .plb-cd + small { margin-inline-start: 6px; }
-.rqd-alone { display: block; }
-.rqd-count { display: inline-block; min-inline-size: 26px; margin-inline-end: 12px; font-size: var(--text-lg); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; text-align: center; color: var(--text-brand); }
-.rqd-name { margin-inline-start: 6px; font-size: var(--text-sm); color: var(--t2); }
-.rqd-t--asked td > .rqd-names { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
-.rqd-names > li { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; }
-.rqd-names > li > small { display: inline; }
-.rqd-names > li > .ttf-tag { margin: 0; }
-.rqd-why { flex: 0 0 100%; display: flex; align-items: flex-start; gap: 6px; font-size: var(--text-xs); font-weight: 600; line-height: 1.5; color: var(--sev-warning-ink); }
-.rqd-why > svg { flex: none; margin-block-start: 3px; }
-
-/* The page's own width decides, because the sidebar takes a share of the window. */
-@container plb (max-width: 1080px) {
-  .rqd-cols { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+/* Without room for a panel a course that the address names is the page. */
+@media (max-width: 1024px) {
+  .rqd-panel[data-one] > .beside { display: block; border: 0; }
+  .rqd-panel[data-one] > .list-pane, .rqd-panel[data-one] .beside-close { display: none; }
+  .content-wrap:has(> .rqd-panel[data-one]) > :is(.fig-line, .tab-line, .page-note) { display: none; }
+  .rqd-panel[data-one] .rqd-seats { display: block; margin: 0; padding: 12px var(--page-pad); }
 }
-@container plb (max-width: 940px) {
-  .rqd-cols { display: block; }
-  .rqd-pane { scroll-margin-block-start: 76px; }
-  .rqd-way > div { grid-template-columns: minmax(0, 1fr); }
-  .rqd-way > div > div + div > h3 { margin-block-start: 18px; }
+@media (max-width: 860px) {
+  .rqd-way { grid-template-columns: minmax(0, 1fr); }
+  .rqd-way > .side-sec + .side-sec { border-block-start: 8px solid var(--surface); border-inline-start: 0; }
 }
-/* A card for each row, each value under its column's name. */
-@container plb (max-width: 620px) {
-  .rqd-figs.rqd-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .rqd-figs > div { padding: 12px 14px; }
-  .rqd-figs > div:nth-child(odd) { border-inline-start: 0; }
-  .rqd-figs > div:nth-child(n+3) { border-block-start: 1px solid var(--line); }
-  .rqd-figs > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .rqd-t { inline-size: 100%; margin-inline: 0; }
-  .rqd-t, .rqd-t tbody { display: block; }
-  .rqd-t thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  .rqd-t.rqd-t tbody > tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; padding-block: 12px; border-block-end: 1px solid var(--line); }
-  .rqd-t.rqd-t tbody:last-child > tr:last-child { border-block-end: 0; }
-  .rqd-t.rqd-t tbody > tr > :is(th, td) { inline-size: auto; padding: 0; border: 0; text-align: start; white-space: normal; }
-  .rqd-t.rqd-t tbody > tr > :is(th, td:nth-child(2)) { grid-column: 1 / -1; }
-  .rqd-t [data-label]::before { content: attr(data-label); display: block; font-size: var(--text-xs); font-weight: 600; color: var(--t3); }
-  .rqd-t:not(.rqd-t--sec, .rqd-t--none) td:nth-child(2)::before { content: none; }
-  /* The last value has words under it, so it has more room; an advisor has one value less. */
-  .rqd-t.rqd-t--group tbody > tr { grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.4fr); }
-  .rqd-t.rqd-t--group tbody > tr > td:last-child { grid-column-end: -1; }
-  .rqd-t.rqd-t--group tbody > tr > td:nth-child(4):nth-last-child(2) { grid-column-end: span 2; }
-  .rqd-of + small { white-space: normal; }
-  .rqd-t.rqd-t--course tbody > tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .rqd-t.rqd-t--course tr[aria-current] { margin-inline: -8px; padding-inline: 8px; border-radius: var(--radius-sm); background: var(--sev-ok-bg); }
-  .rqd-t.rqd-t--course tr[aria-current] > * { background: none; }
-  .rqd-t.rqd-t--sec tbody > tr > td:nth-child(2) { grid-column: auto; }
-  .rqd-t.rqd-t--none tbody > tr { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 2.4fr); }
-  .rqd-t.rqd-t--none tbody > tr > td:nth-child(2) { grid-column: auto; }
-  .rqd-t.rqd-t--sec .rqd-gone { grid-column: span 2; align-self: end; }
-  .rqd-t.rqd-t--sec th > small { display: inline; margin-inline-start: 8px; }
-  .rqd-t.rqd-t--asked tbody { padding-block: 4px 10px; border-block-end: 1px solid var(--line); }
-  .rqd-t.rqd-t--asked tbody:last-child { border-block-end: 0; }
-  .rqd-t.rqd-t--asked tbody > tr { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-block: 8px; border-block-end: 0; }
-  .rqd-t.rqd-t--asked tbody > tr:not(.rqd-grp) > :first-child { inline-size: auto; padding-inline-start: 0; }
-}
-
 @media (max-width: 768px) {
-  .rqd-cols > .rqd-side { margin-block-end: 0; }
-  .rqd-switch { inline-size: 100%; }
-  .rqd-switch > a { flex: 1 1 50%; justify-content: center; min-height: 44px; }
-  .rqd-view, .rqd-chips { inline-size: 100%; }
-  .rqd-chips > li, .rqd-chips a { min-height: 44px; }
-  .rqd-chips a { min-inline-size: 44px; }
-  /* A finger's size for words that are pressed on their own: the room around them is pressed
-     too, and nothing moves for it. */
-  .rqd :is(.rqd-figs dt, .rqd-t th, .rqd-who li, .rqd-more, .rqd-names li) > a { display: inline-block; min-inline-size: 44px; margin-block: -13px; padding-block: 13px; }
-  .rqd .rqd-say > a { display: inline-block; margin: -13px -6px; padding: 13px 6px; }
-  :is(.rqd .rqd-who li > span, .rqd-day) > a { display: inline-block; min-inline-size: 44px; margin-block: -13px; padding-block: 13px; }
-  .rqd-names { row-gap: 14px; }
+  /* A block for each course: what it is, and under it the numbers that are not none. The whole of it
+     leads to the course. */
+  .rqd-asked > thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .rqd-asked, .rqd-asked > tbody { display: block; }
+  .rqd-asked > tbody > tr { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 11px var(--page-pad); border-block-end: 1px solid var(--line-soft); }
+  .list-pane > .bleed > .rqd-asked > tbody > tr > * { display: block; inline-size: auto; height: auto; padding: 0; border: 0; text-align: start; }
+  .list-pane > .bleed > .rqd-asked > tbody > tr > :is(.rqd-bar, :has(> .rqd-0)) { display: none; }
+  .rqd-asked > tbody > tr > .rqd-name { flex: 1 1 calc(100% - 110px); }
+  .rqd-asked [data-label]::before { content: attr(data-label) ' '; color: var(--t3); font-size: var(--text-xs); }
+  .rqd-asked tbody th > a::after { content: ''; position: absolute; inset: 0; }
+  .rqd-t.mobile-cards tbody tr { position: relative; }
+  .rqd-t.mobile-cards tbody td:not(:first-of-type):has(> .rqd-0) { display: none; }
+  .rqd-t.mobile-cards tbody th > a::after { content: ''; position: absolute; inset: 0; }
+  .rqd-bars > li, .rqd-way .rqd-bars > li { position: relative; min-height: 44px; }
+  .rqd-bars a::after { content: ''; position: absolute; inset: 0; }
+}
+@media (max-width: 768px) {
+  .rqd-day-too a { display: inline-flex; align-items: center; min-inline-size: 44px; min-block-size: 44px; margin-block: -12px; }
+}
+@media (max-width: 640px) {
+  .rqd-figs > .rqd-day-too { grid-column: 1 / -1; }
+  /* The names of the tabs are whole, and the line scrolls. */
+  .tab-line.rqd-line .ux-tabs > .ux-tab { flex: none; white-space: nowrap; }
 }

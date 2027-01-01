@@ -31,6 +31,7 @@ listed = staff_copy.listed
 ago_text = staff_copy.ago_text
 reason_label = staff_copy.reason_label
 times_html = requests_copy.times_html
+day_html = requests_copy.day_html
 term_text = requests_copy.term_text
 kind_label = requests_copy.kind_label
 _pick = shared._pick
@@ -49,7 +50,12 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "side_M": ("men", "الطلاب"),
     "side_F": ("women", "الطالبات"),
     "all_departments": ("All departments", "كل الأقسام"),
-    "requests_link": staff_copy.STRINGS["nav"],
+    "show": ("Show", "عرض"),
+    "close": staff_copy.STRINGS["close"],
+    # Until when registration can be changed, and the button of whoever may say so
+    "last_day": ("Last registration day", "آخر يوم للتسجيل"),
+    "last_day_over": ("Registration closed", "انتهى التسجيل"),
+    "change_day": ("Change", "تغيير"),
     "nothing_sent": (
         "No student has sent a timetable request for this term yet. What they ask for is added"
         " up here as it comes.",
@@ -67,6 +73,11 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "of {requests} this term, {n} withdrawn",
         "من أصل {requests} هذا الفصل، سُحب منها {n}",
     ),
+    "sent_note": ("of {requests}", "من أصل {requests}"),
+    "sent_note_withdrawn": (
+        "of {requests}, {n} withdrawn",
+        "من أصل {requests}، سُحب منها {n}",
+    ),
     "withdrawn": ("{n} withdrawn", "المسحوب: {n}"),
     "final": ("In their final term", "في فصلهم الأخير"),
     "final_note": ("among those waiting", "من بين المنتظرين"),
@@ -74,7 +85,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     # Counted from the day it came to staff: sent, or answered or sent back by the student.
     "long_note": ("the oldest came {ago}", "أقدمها وصل {ago}"),
     "short_ours": ("Seats short in our courses", "مقاعد ناقصة في مقرراتنا"),
-    "short_theirs": ("Seats short in its courses", "مقاعد ناقصة في مقرراته"),
     # The two figures of a seat stand side by side: the one counts those who ask in a request, the
     # other those who could not even do that. Their notes say so.
     "short_note": ("in {sections}, for open requests", "في {sections}، للطلبات المفتوحة"),
@@ -88,19 +98,24 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "للطلبات المفتوحة، حيث تتوفر الأرقام",
     ),
     "short_unknown": ("no seat numbers yet", "لا تتوفر أرقام المقاعد بعد"),
+    "in_sections": ("in {sections}", "في {sections}"),
+    "in_sections_known": (
+        "in {sections}, where known",
+        "في {sections}، حيث تتوفر الأرقام",
+    ),
+    "where_known": ("where the numbers are known", "حيث تتوفر الأرقام"),
+    "in_courses": ("in {courses}", "في {courses}"),
     "short_means": (
         "Seats short in a section: those who want in, less those who want out, less the free"
         " seats.",
         "المقاعد الناقصة في الشعبة: عدد من يريدونها، ناقص من يتركونها، ناقص المقاعد الشاغرة.",
     ),
-    "short_of_course": ("Seats short: {n}", "المقاعد الناقصة: {n}"),
     "short_most": (
         "Most seats short: {course}, {seats} in {sections}.",
         "أكبر نقص في المقاعد: {course}، {seats} في {sections}.",
     ),
     # Students who need a course, and ask for it in no request because it has no seat for them
     "needing_ours": ("Find no seat in our courses", "لم يجدوا مقعدًا في مقرراتنا"),
-    "needing_theirs": ("Find no seat in its courses", "لم يجدوا مقعدًا في مقرراته"),
     "needing_note": ("in {courses}, without an open request", "في {courses}، دون طلب مفتوح"),
     "needing_means": (
         "Find no seat: students who said that they need the course, or were told that the section"
@@ -108,8 +123,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "لم يجدوا مقعدًا: طلاب أفادوا بحاجتهم إلى المقرر أو كان الرد عليهم أن الشعبة ممتلئة، وليس"
         " لهم طلب مفتوح عليه.",
     ),
-    "needing_there": ("Find no seat in its courses: {n}", "لم يجدوا مقعدًا في مقرراته: {n}"),
-    "needing_of_course": ("Find no seat: {n}", "لم يجدوا مقعدًا: {n}"),
     "needing_most": (
         "Most without a seat: {course}, {students}.",
         "أكبر عدد لم يجدوا مقعدًا: {course}، {students}.",
@@ -118,6 +131,11 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "ready_note_unknown": (
         "Nothing stands in the way, but not all free seats are known.",
         "لا يعيقها شيء، لكن لا تتوفر أرقام كل المقاعد.",
+    ),
+    "ready_unknown": ("not all seats are known", "لا تتوفر أرقام كل المقاعد"),
+    "ready_of": (
+        "among the {n} that have waited longest",
+        "من بين أقدم الطلبات، وعددها {n}",
     ),
     # On the first page of whoever is in charge
     "open_page": ("Open the full page", "فتح الصفحة كاملة"),
@@ -128,12 +146,13 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "لم يُدرج آخر يوم للحذف والإضافة في الموقع بعد، ويظهر ذلك للطلاب.",
     ),
     "last_day_set": ("Set the day", "إدراج اليوم"),
+    # What the page opens with, and what stands behind the other tabs
+    "tab_courses": ("Courses", "المقررات"),
+    "tab_departments": ("Departments", "الأقسام"),
+    "tab_advisors": ("Advisors", "المرشدون"),
+    "tab_outside": ("Other courses", "مقررات أخرى"),
     # By department
     "departments": ("By department", "حسب القسم"),
-    "departments_most": (
-        "{name} has the most waiting: {students}.",
-        "أكبر عدد من المنتظرين في قسم {name}: {students}.",
-    ),
     "no_department": ("No department on file", "بلا قسم مسجّل"),
     "col_department": ("Department", "القسم"),
     "col_waiting": ("Waiting", "ينتظرون"),
@@ -170,6 +189,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "key_add": ("Not in the course yet", "غير مسجّلين في المقرر"),
     "key_change": ("Want another section", "يريدون شعبة أخرى"),
     "col_course": ("Course", "المقرر"),
+    "col_name": ("Name", "الاسم"),
     "col_students": ("Students asking", "الطلاب"),
     "outside": ("Taught by other colleges", "مقررات تدرّسها كليات أخرى"),
     "outside_note": (
@@ -186,14 +206,15 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "يدرّسها قسم آخر أو كلية أخرى، والعدد هنا لطلاب القسم وحدهم.",
     ),
     # One course and its sections
+    "course_open": ("The course that is open", "المقرر المفتوح"),
     "asked_by_nobody": (
         "Without a seat in it: {students}. No open request asks for it.",
         "لم يجدوا مقعدًا فيه: {students}. ولا يوجد طلب مفتوح عليه.",
     ),
     "asked": ("Asked for by {students}.", "يطلبه {students}."),
     "asked_short": (
-        "Asked for by {students}. {seats} would give everybody the section they want.",
-        "يطلبه {students}. وتكفي زيادة {seats} ليجد كل طالب مكانًا في الشعبة التي يريدها.",
+        "Asked for by {students}. Seats short: {n}.",
+        "يطلبه {students}. والمقاعد الناقصة: {n}.",
     ),
     "asked_short_known": (
         "Asked for by {students}. Seats short where the numbers are known: {n}.",
@@ -207,11 +228,18 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "Asked for by {students}. The seats are enough where the numbers are known.",
         "يطلبه {students}. والمقاعد تكفي حيث تتوفر الأرقام.",
     ),
+    "sections": ("Sections", "الشعب"),
     "col_section": ("Section", "الشعبة"),
-    "col_in": ("Want in", "يريدونها"),
-    "col_out": ("Want out", "يتركونها"),
-    "col_taken": ("Seats taken", "المشغول"),
-    "col_less": ("Seats short", "الناقص"),
+    "col_taken": ("Taken", "المشغول"),
+    "col_in": ("In", "دخول"),
+    "col_out": ("Out", "خروج"),
+    "col_less": ("Short", "الناقص"),
+    "sections_mean": (
+        "In: students who want the section. Out: those who want to leave it. Short: those who want"
+        " in, less those who want out, less the free seats.",
+        "دخول: من يريدون الشعبة. خروج: من يريدون تركها. الناقص: من يريدونها، ناقص من يتركونها،"
+        " ناقص المقاعد الشاغرة.",
+    ),
     "of": ("{a} of {b}", "{a} من {b}"),
     "not_offered": ("No longer offered", "لم تعد مطروحة"),
     "only_left": (
@@ -226,17 +254,17 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "seatless": ("Who finds no seat in it", "من لم يجدوا مقعدًا فيه"),
     "col_programme": ("Programme", "البرنامج"),
     "col_number": ("Students", "الطلاب"),
-    "col_meets": ("What they find", "ما يجدونه"),
     "served": (
         "Not counted: students who needed it and have a free seat now, {n} in all.",
         "لا يشمل العدد من احتاجوا إليه ولهم الآن مقعد شاغر، وعددهم {n}.",
     ),
     "who": ("Who asks", "من يطلبه"),
-    "open_ours": ("Open our {requests} for {course}", "فتح {requests} من طلابنا على {course}"),
-    "open_department": (
-        "Open the department's {requests} for {course}",
-        "فتح {requests} من طلاب القسم على {course}",
-    ),
+    "open_ours": ("Open our {requests}", "فتح {requests} من طلابنا"),
+    "open_department": ("Open the department's {requests}", "فتح {requests} من طلاب القسم"),
+    "open_all": ("Open the {requests}", "فتح {requests}"),
+    # After them, for whoever does not see which course is open.
+    "open_for": ("for {course}", "على {course}"),
+    "move_students": ("Move students", "نقل الطلاب بين الشعب"),
     "seats_on": (
         "Seats: the college page uploaded on {date}.",
         "المقاعد من صفحة الكلية المرفوعة في {date}.",
@@ -261,14 +289,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     # By advisor
     "advisors_ours": ("Our students, by advisor", "طلاب القسم حسب المرشد"),
     "advisors_department": ("Students of the department, by advisor", "طلاب القسم حسب المرشد"),
-    "advisors_most": (
-        "{name} has the most waiting: {students}, the oldest came {ago}.",
-        "أكبر عدد من المنتظرين لدى {name}: {students}، وأقدم طلب وصل {ago}.",
-    ),
-    "advisors_most_only": (
-        "{name} has the most waiting: {students}.",
-        "أكبر عدد من المنتظرين لدى {name}: {students}.",
-    ),
     "advisors_never": (
         "Waiting for advisors who have not signed in yet: {students}. The department can answer"
         " them.",
@@ -444,72 +464,22 @@ _DEPARTMENTS_FROM = {
     "many": "قسمًا",
     "other": "قسم",
 }
-_SEATS_MORE = {
+_SEATS = {
     "zero": "مقاعد",
     "one": "مقعد واحد",
-    "two": "مقعدين",
+    "two": "مقعدان",
     "few": "مقاعد",
     "many": "مقعدًا",
     "other": "مقعد",
 }
-_SEATS = {**_SEATS_MORE, "two": "مقعدان"}
-#: The rows a table has no room for: English one and many, and the Arabic forms.
-_MORE: Mapping[str, tuple[tuple[str, str], Mapping[str, str]]] = {
-    "course": (
-        ("more course", "more courses"),
-        {
-            "zero": "مقررات أخرى",
-            "one": "مقرر آخر",
-            "two": "مقرران آخران",
-            "few": "مقررات أخرى",
-            "many": "مقررًا آخر",
-            "other": "مقرر آخر",
-        },
-    ),
-    "section": (
-        ("more section", "more sections"),
-        {
-            "zero": "شعب أخرى",
-            "one": "شعبة أخرى",
-            "two": "شعبتان أخريان",
-            "few": "شعب أخرى",
-            "many": "شعبة أخرى",
-            "other": "شعبة أخرى",
-        },
-    ),
-    "group": (
-        ("more group", "more groups"),
-        {
-            "zero": "مجموعات أخرى",
-            "one": "مجموعة أخرى",
-            "two": "مجموعتان أخريان",
-            "few": "مجموعات أخرى",
-            "many": "مجموعة أخرى",
-            "other": "مجموعة أخرى",
-        },
-    ),
-    "swap": (
-        ("more possible swap", "more possible swaps"),
-        {
-            "zero": "تبادلات أخرى ممكنة",
-            "one": "تبادل آخر ممكن",
-            "two": "تبادلان آخران ممكنان",
-            "few": "تبادلات أخرى ممكنة",
-            "many": "تبادلًا آخر ممكنًا",
-            "other": "تبادل آخر ممكن",
-        },
-    ),
-    "advisor": (
-        ("more advisor", "more advisors"),
-        {
-            "zero": "مرشدين آخرين",
-            "one": "مرشد آخر",
-            "two": "مرشدان آخران",
-            "few": "مرشدين آخرين",
-            "many": "مرشدًا آخر",
-            "other": "مرشد آخر",
-        },
-    ),
+#: The courses the first page has no room for.
+_COURSES_MORE = {
+    "zero": "مقررات أخرى",
+    "one": "مقرر آخر",
+    "two": "مقرران آخران",
+    "few": "مقررات أخرى",
+    "many": "مقررًا آخر",
+    "other": "مقرر آخر",
 }
 
 
@@ -563,14 +533,9 @@ def seats_text(n: int, language: str) -> str:
     return _count(n, ("seat", "seats"), _SEATS, language)
 
 
-def seats_more(n: int, language: str) -> str:
-    return _count(n, ("more seat", "more seats"), _SEATS_MORE, language)
-
-
-def more_text(what: str, n: int, language: str) -> str:
-    """The rows left out of a table: "28 more courses"."""
-    english, arabic = _MORE[what]
-    return _count(n, english, arabic, language)
+def more_text(n: int, language: str) -> str:
+    """The courses left out of a table: "28 more courses"."""
+    return _count(n, ("more course", "more courses"), _COURSES_MORE, language)
 
 
 def split_text(adding: int, changing: int, language: str) -> str:

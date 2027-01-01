@@ -168,6 +168,8 @@ LAYOUT = r"""(part) => {
     if (box.type !== 'file' && getComputedStyle(box).textOverflow === 'ellipsis' && box.scrollWidth > box.clientWidth + 1) {
       problems.push(`cut short in ${name(box)}: "${box.textContent.trim().slice(0, 40)}"`);
     }
+    // A strip of tabs that says at its ends that it goes on is meant to be scrolled.
+    if (box.matches('.ux-overflow > *')) continue;
     if (['auto', 'scroll'].includes(getComputedStyle(box).overflowX) && box.scrollWidth > box.clientWidth + 1) {
       problems.push(`scrolls sideways: ${name(box)}, ${box.scrollWidth - box.clientWidth}px`);
     }
@@ -178,7 +180,8 @@ LAYOUT = r"""(part) => {
 }"""
 
 # A field in its label is pressed by the label, and the one link of a row that is laid over the whole
-# of it is as big as the row.
+# of it is as big as the row. The buttons at the ends of a strip of tabs are for a mouse: a finger
+# moves the strip itself.
 SMALL_TARGETS = """(part) => {
   const size = (node) => {
     const box = node.getBoundingClientRect(), over = getComputedStyle(node, '::after');
@@ -189,7 +192,7 @@ SMALL_TARGETS = """(part) => {
   const found = document.querySelectorAll(['a[href]', 'button', 'input', 'select', 'textarea',
     'summary', '.ux-seg-item'].map((what) => `${part || 'main'} ${what}`).join(', '));
   return [...found]
-    .filter((node) => node.type !== 'hidden' && !node.closest('.sr-only, .visually-hidden')
+    .filter((node) => node.type !== 'hidden' && !node.closest('.sr-only, .visually-hidden, .ux-overflow-btn')
       && node.checkVisibility({ checkVisibilityCSS: true }))
     .map((node) => (node.matches('input') && node.closest('label') || node))
     .map((node) => [node, size(node)])
@@ -393,18 +396,18 @@ class _Browsers(StaticLiveServerTestCase):
             for i in range(rows.count())
         }
 
-    def _misfits(self, page, where: str, part: str = "main") -> list[str]:
+    def _misfits(self, page, where: str, part: str = "main", widths=WIDTHS) -> list[str]:
         found = []
         for fonts in ("normal", "wide"):
             if fonts == "wide":
                 page.evaluate(WIDE_FONTS)
                 page.evaluate("document.fonts.ready")
-            for width in WIDTHS:
+            for width in widths:
                 page.set_viewport_size({"width": width, "height": 900})
                 page.wait_for_function(SETTLED, arg=width)
                 seen = page.evaluate(LAYOUT, part)
                 self.assertGreater(seen["lines"], 1, f"{where}: there was nothing to measure")
-                small = page.evaluate(SMALL_TARGETS, part) if width in PHONES else []
+                small = page.evaluate(SMALL_TARGETS, part) if width <= max(PHONES) else []
                 found += [f"{where}, {fonts}, {width}: {p}" for p in seen["problems"]]
                 found += [f"{where}, {fonts}, {width}: too small: {p}" for p in small]
         return found
