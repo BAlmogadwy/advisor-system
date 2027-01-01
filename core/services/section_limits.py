@@ -38,6 +38,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
+from itertools import product
 from typing import Any
 
 from django.db import models
@@ -457,21 +458,22 @@ def write_imported(program: str, limits: Mapping[str, int | None]) -> list[dict[
     whose audit record has the answer.
     """
     changed = []
-    for side in SIDES:
-        held = _held([program], limits, (side,))
-        for code, new in limits.items():
-            if (old := held.get((program, code))) == new:
-                continue
-            if new is None:
-                _limits([program], [code], (side,)).delete()
-            else:
-                SectionLimit.objects.update_or_create(
-                    programme=program,
-                    course_code=code,
-                    side=side,
-                    defaults={"max_students": new},
-                )
-            changed.append({"course_code": code, "side": side, "old": old, "new": new})
+    held = {side: _held([program], limits, (side,)) for side in SIDES}
+    # Row by row in the order of a save, so that an import and a save never wait for each other.
+    for code, side in product(sorted(limits), SIDES):
+        old, new = held[side].get((program, code)), limits[code]
+        if old == new:
+            continue
+        if new is None:
+            _limits([program], [code], (side,)).delete()
+        else:
+            SectionLimit.objects.update_or_create(
+                programme=program,
+                course_code=code,
+                side=side,
+                defaults={"max_students": new},
+            )
+        changed.append({"course_code": code, "side": side, "old": old, "new": new})
     return changed
 
 

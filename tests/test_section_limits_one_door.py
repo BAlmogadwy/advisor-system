@@ -204,7 +204,11 @@ def test_a_limit_waits_until_its_course_is_in_the_plan_again(plan: dict, gone) -
 
 
 def test_a_file_with_limits_in_it_writes_them_for_men_and_women(plan: dict) -> None:
-    """An empty cell takes a limit away. What the file does not name stays."""
+    """An empty cell takes a limit away. What the file does not name stays.
+
+    Whatever the order of the file, the limits are written in the order of a save: two that hold
+    their rows in different orders would wait for each other for ever.
+    """
     save_limit("AI", "AI463", 22)
     text = "course_code,programme_term,credit_hours,max_capacity\ncs 211,3,3,25\nAI331,5,4,\n"
     client = super_admin_client()
@@ -217,9 +221,9 @@ def test_a_file_with_limits_in_it_writes_them_for_men_and_women(plan: dict) -> N
     limits = {("AI", "CS211"): 25, ("AI", "AI463"): 22}
     assert limits_on_file() == {(*key, side): n for key, n in limits.items() for side in "MF"}
     changed = [
+        {"course_code": "AI331", "side": "F", "old": 18, "new": None},
         {"course_code": "CS211", "side": "M", "old": 30, "new": 25},
         {"course_code": "CS211", "side": "F", "old": 30, "new": 25},
-        {"course_code": "AI331", "side": "F", "old": 18, "new": None},
     ]
     assert answer.json()["limits"] == changed
     assert audit_details("db.import_program_plan")[1]["limits"] == changed
