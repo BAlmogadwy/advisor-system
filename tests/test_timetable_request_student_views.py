@@ -44,7 +44,7 @@ from core.models import (
     TimetableRequestMessage,
     UserScope,
 )
-from core.services import course_sections, rate_limit
+from core.services import course_sections, rate_limit, student_asks
 from core.services import timetable_request as requests
 from core.services import timetable_request_copy as copy
 from core.services import timetable_request_staff as staff_service
@@ -70,7 +70,8 @@ ROUTE = {
 OF_THE_ANSWERS = ("confirm", "reopen")
 #: The text field of each action that has one.
 FIELD = {"reply": "ttrReply", "follow_up": "ttrMessage", "reopen": "ttrProblem"}
-LIST = "/student/timetable-requests/"
+#: Everything a student asked for (`test_my_requests`), and the list of these alone there used to be.
+LIST, OLD_LIST = "/student/requests/", "/student/timetable-requests/"
 NOBODYS = "TTR-2026-99999"
 
 
@@ -169,7 +170,7 @@ class Screen:
     def content(self) -> list[Node]:
         """The page without its frame: the heading, the lines under it and the content."""
         lines = [*self.root.all(class_="page-header"), *self.root.all(class_="page-intro")]
-        body = self.id("ttrRoot") or self.id("stpRoot")
+        body = self.id("ttrRoot") or self.id("stpRoot") or self.id("main-content")
         assert lines and body is not None
         return [*lines, body]
 
@@ -1122,7 +1123,7 @@ def test_another_students_request_reads_like_one_that_does_not_exist(language):
         assert len(bodies) == 1, (method, action)
         screen = screens[theirs.reference]
         assert screen.language == language and screen.id("appSidebar") is not None
-        assert screen.said("ttrUnavailable") == plain(copy.refusal("CASE_NOT_FOUND", language))
+        assert screen.said("asksGone") == plain(copy.refusal("CASE_NOT_FOUND", language))
     assert stored() == before
 
 
@@ -1142,7 +1143,7 @@ def test_a_plan_that_is_not_the_students_is_not_found():
 def _addresses(case: TimetableRequest) -> list[tuple[str, str]]:
     """Every address of the pages with a method it takes."""
     return [
-        ("get", LIST),
+        ("get", OLD_LIST),
         ("get", url(case)),
         ("get", url(case, "withdraw")),
         *(("post", url(case, action)) for action in ACTIONS),
@@ -1211,6 +1212,8 @@ def test_nothing_of_a_request_is_ever_cached():
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_switched_off_the_feature_is_nowhere_and_nothing_can_be_written(language, settings):
     case, _people = request_in("asked")
+    # The questions to the advisor stand in the same list, which stays for them.
+    settings.STUDENT_ADVISOR_V2_ENABLED = False
     sending = Sending("SP211")
     home = reverse("student_home")
     planner = reverse("student_planner_page", args=[sending.page.draft_id])
@@ -1226,14 +1229,18 @@ def test_switched_off_the_feature_is_nowhere_and_nothing_can_be_written(language
         screen = Screen(getattr(client, method)(address, **in_language(language)))
         assert screen.status == 404 and screen.language == language
         assert screen.id("appSidebar") is not None and screen.badge == ""
-        assert screen.said("ttrUnavailable") == copy.strings(language)["unavailable_body"]
+        why = copy.strings(language)["unavailable_body"]
+        if address == OLD_LIST:
+            why = str(student_asks.text("gone_body", language))
+        assert screen.said("asksGone") == why
     assert sending.post(language=language).json()["code"] == "NOT_ACCEPTING"
 
     with CaptureQueriesContext(connection) as asked:
         for address in (home, planner):
             off = see(address, language, client=client)
             assert off.status == 200 and off.badge == ""
-            assert not [a for a in off.root.all("a") if LIST in (a.attrs.get("href") or "")]
+            links = [str(a.attrs.get("href") or "") for a in off.root.all("a")]
+            assert not [one for one in links if one.startswith((LIST, OLD_LIST))]
             assert off.id("student-home-request-banner") is None and off.id("stpSend") is None
         assert sending.page.read()["request"] is None
     assert not [query["sql"] for query in asked if "timetable_request" in query["sql"]]
@@ -1386,25 +1393,6 @@ def test_a_student_with_an_advisor_reads_of_them_until_the_department_has_the_re
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
-def test_each_of_a_students_requests_is_listed_with_who_has_it(language):
-    """One of another term can be open as well, and somebody else can have it."""
-    people = begin()
-    old = support.sent_request("SP211")
-    mark(old, people.department, "DONE")
-    TimetableRequest.objects.filter(pk=old.pk).update(academic_year="1447")
-    new = support.sent_request("SP211")
-    mark(new, people.advisor, "DONE")
-    for case, department in ((new, False), (old, True)):
-        heading = see(url(case), language).root.all("h1")[0].text().strip()
-        assert heading == ON_IT[department][language]
-    cards = see(LIST, language).id("ttrRequests").all("li")
-    headings = [card.all("h2")[0].text() for card in cards]
-    assert headings == [ON_IT[False][language], ON_IT[True][language]]
-    has_it = [_named_in(card.all("strong")[0].text(), language) for card in cards]
-    assert has_it == [(True, False), (False, True)]
-
-
-@pytest.mark.parametrize("language", LANGUAGES)
 @pytest.mark.parametrize("before", ["forwarded", "sent"])
 def test_what_the_department_answered_is_looked_at_again_by_the_advisor_and_the_page_says_so(
     before, language
@@ -1547,10 +1535,11 @@ def test_a_failure_of_the_feature_never_takes_the_home_page_down(broken, monkeyp
     assert (screen.badge == "") == (broken == "count")
 
 
-@pytest.mark.parametrize(("state", "first"), [("asked", "request"), ("sent", "feedback")])
-def test_what_waits_for_the_student_comes_first_and_has_the_one_filled_button(
-    state, first, settings
-):
+@pytest.mark.parametrize(
+    ("state", "order", "waits"),
+    [("asked", ["request", "feedback"], 2), ("sent", ["feedback", "request"], 1)],
+)
+def test_what_waits_for_the_student_comes_first_and_on_its_tint(state, order, waits, settings):
     """The feedback has a question that waits for the student, and the request may have one."""
     request_in(state)
     settings.TIMETABLE_FEEDBACK_ENABLED = True
@@ -1558,11 +1547,15 @@ def test_what_waits_for_the_student_comes_first_and_has_the_one_filled_button(
         student_id=sp.SID, academic_year=sp.YEAR, term=sp.TERM, status="NEEDS_INFORMATION"
     )
     screen = see(reverse("student_home"))
-    names = [f"student-home-{name}-banner" for name in ("request", "feedback")]
-    order = [str(node.attrs["id"]) for node in screen.root.walk() if node.attrs.get("id") in names]
-    assert sorted(order) == sorted(names) and order[0] == f"student-home-{first}-banner"
+    names = [f"student-home-{name}-banner" for name in order]
+    notes = [node for node in screen.root.walk() if node.attrs.get("id") in names]
+    assert [note.attrs["id"] for note in notes] == names
+    assert [note.attrs.get("data-tone", "") for note in notes] == ["info"] * waits + [""] * (
+        2 - waits
+    )
+    # The page's one filled button stays where it always is, in the bar.
     (filled,) = screen.root.all(class_="btn-primary")
-    assert filled in screen.id(order[0]).all("a")
+    assert filled.attrs["href"] == reverse("student_timetable_start")
 
 
 # ── what must never reach a student ──────────────────────────────

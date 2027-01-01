@@ -1,0 +1,8 @@
+{% comment %}
+  The timetable expected of the student as it is now, beside what they say about it. Nothing where there
+  is none. Takes: now, as timetable_feedback_week builds it; t.
+{% endcomment %}{% if now.week %}<aside class="work-side"><section class="fbk-week" id="ttfNow" aria-labelledby="ttfNowTitle">
+  <h2 class="side-h" id="ttfNowTitle">{{ t.week_now }}</h2>
+  <div class="fbk-drawn">{% include "core/partials/week.html" with week=now.week %}</div>
+  {% if now.untimed %}<p class="quiet">{{ t.new_no_times }}: {% for one in now.untimed %}<bdi dir="ltr">{{ one }}</bdi>{% if not forloop.last %}{{ t.list_separator }}{% endif %}{% endfor %}</p>{% endif %}
+</section></aside>{% endif %}

@@ -35,7 +35,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from core.advisor_http import forbidden, json_body, over_budget, student_principal
 from core.models import TimetableRequest, TimetableRequestChange, TimetableRequestMessage
-from core.services import course_need_page, course_sections, registration_day
+from core.services import course_need_page, course_sections, days_said, registration_day
 from core.services import timetable_request as requests
 from core.services import timetable_request_copy as copy
 from core.services import timetable_request_facts as told
@@ -43,9 +43,9 @@ from core.services import timetable_request_page as drawing
 from core.services import timetable_request_where as where
 from core.services.planner_drafts import planning_term
 from core.services.rate_limit import PLANNER_EDIT
-from core.services.timetable_request_staff import advisor_can_see, with_department
+from core.services.timetable_request_staff import with_department
 from core.sidebar_context import get_sidebar_context
-from core.student_timetable_feedback_views import _date, _normalise_newlines, _student
+from core.student_pages import not_there, student_of, typed_text
 
 S = TimetableRequest.Status
 Answer = TimetableRequestChange.Answer
@@ -99,7 +99,7 @@ def request_send_view(request: HttpRequest, draft_id: str) -> JsonResponse:
             draft_id=draft_id,
             option_key=option,
             draft_version=version,
-            note=_normalise_newlines(note),
+            note=typed_text(note),
             language=language,
         )
     except requests.WorkflowRefused as refused:
@@ -143,24 +143,27 @@ def _context(request: HttpRequest, language: str, **extra: Any) -> dict[str, Any
 
 
 def _unavailable(
-    request: HttpRequest, language: str, *, status: int, message: object = None
+    request: HttpRequest, student_id: int, language: str, *, message: object = ""
 ) -> HttpResponse:
-    """A page in the student's own shell and language, for anything that is not there."""
-    context = _context(request, language)
-    context["message"] = message or context["t"]["unavailable_body"]
-    return render(
-        request, "core/student_timetable_request_unavailable.html", context, status=status
+    """What is not there, or not open now, and why."""
+    words = copy.strings(language)
+    return not_there(
+        request,
+        student_id,
+        language,
+        title=words["unavailable_title"],
+        message=message or words["unavailable_body"],
     )
 
 
 def _begin(request: HttpRequest) -> tuple[str, int] | HttpResponse:
     """The language and the session's student, or the response that ends the request."""
     language = copy.language_of(getattr(request, "LANGUAGE_CODE", ""))
-    student_id = _student(request)
+    student_id = student_of(request)
     if isinstance(student_id, HttpResponse):
         return student_id
     if not requests.enabled():
-        return _unavailable(request, language, status=404)
+        return _unavailable(request, student_id, language)
     return language, student_id
 
 
@@ -179,7 +182,7 @@ def _begin_case(
     )
     if case is None:
         return _unavailable(
-            request, language, status=404, message=copy.refusal("CASE_NOT_FOUND", language)
+            request, student_id, language, message=copy.refusal("CASE_NOT_FOUND", language)
         )
     return language, student_id, case
 
@@ -213,67 +216,18 @@ def _is_planned(case: TimetableRequest, planning: tuple[str, str]) -> bool:
 
 @never_cache
 @require_GET
-def request_list_view(request: HttpRequest) -> HttpResponse:
-    """All the student's requests, the newest first: where each one stands and who has it. It
-    only looks: what is new on a request stays new until that request is opened."""
-    begun = _begin(request)
-    if isinstance(begun, HttpResponse):
-        return begun
-    language, student_id = begun
-    words = copy.strings(language)
-    planning = planning_term()
-    cases = list(
-        TimetableRequest.objects.filter(student_id=student_id)
-        .prefetch_related("changes")
-        .order_by("-created_at")
-    )
-    found = where.stands(cases)
-    rows = [
-        {
-            "reference": case.reference,
-            "url": _url(case.reference),
-            "title": copy.headline(case, list(case.changes.all()), language, stand=found[case.pk]),
-            "place": told.place(found[case.pk], language, after_is=True),
-            "since": told.since(found[case.pk], language),
-            "sent": copy.text("sent_on", language, date=copy.date_html(_date(case.created_at))),
-            "term": ""
-            if _is_planned(case, planning)
-            else copy.term_text(case.academic_year, case.term, language),
-            "open": requests.is_open(case),
-            "unread": requests.has_unread(case),
-        }
-        for case in cases
-    ]
-    is_open = any(requests.is_open(case) and _is_planned(case, planning) for case in cases)
-    can_send = not is_open and requests.accepting_from(student_id)
-    last_day = registration_day.of_planned_term()
-    who = copy.who(not advisor_can_see(student_id), language)
-    return render(
-        request,
-        "core/student_timetable_requests.html",
-        _context(
-            request,
-            language,
-            rows=rows,
-            none=copy.text("mine_none" if can_send else "mine_none_closed", language, **who),
-            last_day=copy.last_day_text(last_day, language) if last_day else "",
-            needs=course_need_page.among_requests(student_id, language),
-            can_build=can_send,
-            build=words["build_another" if rows else "back"],
-        ),
-    )
-
-
-@never_cache
-@require_GET
 def request_view(request: HttpRequest, reference: str) -> HttpResponse:
     begun = _begin_case(request, reference)
     if isinstance(begun, HttpResponse):
         return begun
     language, student_id, case = begun
-    notice = _notice(request, case)
-    # Before the page is drawn, so the sidebar beside it no longer counts this one.
-    requests.mark_seen(case)
+    notice = ""
+    # The newest request stands beside the list before anybody opened it (page-my-requests.js): what
+    # is new on it stays new, and a notice waits for the page that is opened.
+    if request.GET.get("beside") != "first":
+        notice = _notice(request, case)
+        # Before the page is drawn, so the sidebar beside it no longer counts this one.
+        requests.mark_seen(case)
     return request_page(request, case, student_id=student_id, language=language, notice=notice)
 
 
@@ -337,7 +291,7 @@ def _thread(case: TimetableRequest, language: str) -> list[dict[str, Any]]:
         {
             "author": copy.author_label(row["author_kind"], language),
             "mine": row["author_kind"] == TimetableRequestMessage.AuthorKind.STUDENT,
-            "sent": _date(row["created_at"]),
+            "sent": days_said.moment(row["created_at"], language),
             "body": row["body"],
         }
         for row in rows.values("author_kind", "body", "created_at")
@@ -500,7 +454,9 @@ def request_page(
                 "status_code": case.status,
                 "headline": headline,
                 "explained": copy.explained(case, language, can_send=can_send),
-                "sent": copy.text("sent_on", language, date=copy.date_html(_date(case.created_at))),
+                "sent": copy.text(
+                    "sent_on", language, date=days_said.day(case.created_at, language)
+                ),
                 "page_title": f"{headline} · {case.reference}",
                 "kicker": copy.text("kicker", language, reference=copy.bdi(case.reference)),
                 "term": ""
@@ -587,7 +543,7 @@ def _refused(
     """The request's page again, as it is now, with the refusal."""
     if refused.code == "CASE_NOT_FOUND":
         return _unavailable(
-            request, language, status=404, message=copy.refusal(refused.code, language)
+            request, student_id, language, message=copy.refusal(refused.code, language)
         )
     case.refresh_from_db()
     # The page shows the whole request again, so it is seen, as on a plain visit.
@@ -616,7 +572,7 @@ def _write(
     if isinstance(begun, HttpResponse):
         return begun
     language, student_id, case = begun
-    body = _normalise_newlines(request.POST.get("body")) if with_text else None
+    body = typed_text(request.POST.get("body")) if with_text else None
     pressed = request.POST.get("section") if with_text else None
     if pressed:
         requests.mark_seen(case)
@@ -748,7 +704,6 @@ def home_request_entry(*, student_id: int, language: str) -> dict[str, Any] | No
 __all__ = [
     "home_request_entry",
     "request_confirm_view",
-    "request_list_view",
     "request_message_view",
     "request_page",
     "request_problem_view",

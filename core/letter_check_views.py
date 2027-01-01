@@ -42,8 +42,8 @@ def _rows(letter: OfficialLetter, language: str) -> list[dict[str, object]]:
         ("department", shown.get("department_ar" if arabic else "department")),
         ("kind", extension.name[arabic] if extension else ""),
         ("number", bdi(letter.number)),
-        ("issued", told(letter.issued_at, language)),
-        ("until", told(letter.valid_until, language)),
+        ("issued", told(letter.issued_at, language, whole=True)),
+        ("until", told(letter.valid_until, language, whole=True)),
     ]
     found: list[dict[str, object]] = []
     for key, value in rows:
@@ -112,7 +112,7 @@ def _result(letter: OfficialLetter | None, language: str) -> dict[str, object]:
         day = letter.withdrawn_at if state == letters.WITHDRAWN else letter.valid_until
     key = f"check_{state}_more"
     more = (
-        WORDS.text(key, language, day=told(day, language))
+        WORDS.text(key, language, day=told(day, language, whole=True))
         if "{day}" in WORDS.words[key][0]
         else WORDS.text(key, language)
     )

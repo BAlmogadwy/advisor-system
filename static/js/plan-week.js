@@ -139,6 +139,11 @@
   }
   const ltr = (text) => isolate(String(text));
 
+  /* A course code in its two parts, its letters and its number. */
+  const parts = (code) => /^(\D+)(\d.*)$/.exec(String(code))?.slice(1) || [String(code)];
+  /* The code of a class: where that has half a day, the number may go under the letters. */
+  const inParts = (code) => isolate(parts(code).flatMap((part, i) => (i ? [el('wbr'), part] : [part])));
+
   /* A part that shows what something else says. */
   function silent(node) {
     node.setAttribute('aria-hidden', 'true');
@@ -273,7 +278,7 @@
     const alt = item.kind === 'alt';
     const action = press && !alt ? press(item) : null;
     const box = el(action ? 'button' : 'div', `wk-b${item.online ? ' wk-b--on' : ''}`,
-      el('span', 'wk-b1', el('span', 'wk-cd', ltr(item.code)), alt ? null : mark(item.kind, 12)),
+      el('span', 'wk-b1', el('span', 'wk-cd', inParts(item.code)), alt ? null : mark(item.kind, 12)),
       el('span', 'wk-b2', el('span', 'wk-sc', ltr(item.section || '—')), item.room && !item.online ? el('bdi', 'wk-rm', item.room) : null),
       item.name ? el('bdi', 'wk-nm', item.name) : null,
       // One left-to-right run in two parts: a narrow day may break it, or leave the second part out.
@@ -286,6 +291,7 @@
     if (item.lanes > 1) {
       box.style.setProperty('--wk-lane', String(item.lane));
       box.style.setProperty('--wk-lanes', String(item.lanes));
+      box.dataset.half = 'true';
       if (!alt) box.dataset.clash = 'true';
     }
     if (!press) {
@@ -367,6 +373,7 @@
     week.style.setProperty('--wk-rows', String(rows));
     // The letters of the longest code: what the type size of them all is made for.
     week.style.setProperty('--wk-n', String(Math.max(5, ...all.map((item) => String(item.code).length)) * wideness()));
+    week.style.setProperty('--wk-p', String(Math.max(3, ...all.flatMap((item) => parts(item.code).map((part) => part.length))) * wideness()));
     days.forEach((day, i) => {
       const there = campus.filter((item) => item.day === day);
       // The dashed ones come first: a class that shares their time stands in front of them.

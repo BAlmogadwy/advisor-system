@@ -31,14 +31,14 @@
 
 <div class="work app-fill fbk-case">
   <div class="work-main">
-    <section class="side-sec fbk-student" aria-labelledby="ttfsStudent">
+    <section class="side-sec whom" aria-labelledby="ttfsStudent">
       <span class="avatar" aria-hidden="true">{{ student.name|letter }}</span>
       <div>
         <h2 class="beside-name" id="ttfsStudent">{% if student.missing %}{{ t.student_unavailable }}{% else %}<span dir="auto">{{ student.name|person_name }}</span>{% endif %}</h2>
-        <p class="fbk-line-of"><bdi dir="ltr">{{ student.id }}</bdi>{% if student.programme %}<bdi dir="ltr">{{ student.programme }}</bdi>{% endif %}{% if student.cohort %}<span>{{ student.cohort }}</span>{% endif %}{% if student.standing %}<span dir="auto">{{ student.standing }}</span>{% endif %}</p>
+        <p class="line-of"><bdi dir="ltr">{{ student.id }}</bdi>{% if student.programme %}<bdi dir="ltr">{{ student.programme }}</bdi>{% endif %}{% if student.cohort %}<span>{{ student.cohort }}</span>{% endif %}{% if student.standing %}<span dir="auto">{{ student.standing }}</span>{% endif %}</p>
       </div>
       {% if student.record_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ student.record_url }}">{{ t.case_record_link }}</a>{% endif %}
-      {% if student.missing %}<p class="fbk-quiet fbk-all" dir="auto">{{ t.case_frozen_note }}</p>{% endif %}
+      {% if student.missing %}<p class="quiet whom-all" dir="auto">{{ t.case_frozen_note }}</p>{% endif %}
     </section>
     <section class="side-sec" aria-labelledby="ttfsPointsTitle">
       <h2 class="visually-hidden" id="ttfsPointsTitle">{{ t.points_title }}</h2>
@@ -46,7 +46,7 @@
     </section>
     <section class="side-sec fbk-messages" aria-labelledby="ttfsThreadTitle">
       <h2 class="side-h"><span id="ttfsThreadTitle">{{ t.thread_title }}</span>{% info "ttfsThreadAbout" %}{{ t.thread_about }}{% endinfo %}</h2>
-      {% if thread %}{% include "core/partials/ttfs_talk.html" with student_name=student.name %}{% else %}<p class="fbk-quiet">{{ t.thread_empty }}</p>{% endif %}
+      {% if thread %}{% include "core/partials/ttfs_talk.html" with student_name=student.name %}{% else %}<p class="quiet">{{ t.thread_empty }}</p>{% endif %}
     </section>
     {% include "core/partials/ttfs_write.html" %}
   </div>
@@ -55,11 +55,11 @@
     <section class="side-sec" aria-labelledby="ttfsFactsTitle">
       <h2 class="side-h" id="ttfsFactsTitle">{{ t.case_facts }}</h2>
       {% if unrouted %}<p class="fbk-changed" id="ttfsUnrouted">{% icon "warning" 15 %}<span dir="auto">{{ t.case_unrouted }}</span></p>{% endif %}
-      <dl class="fbk-facts">{% for fact in facts %}<div><dt>{{ fact.name }}{% if fact.key == "advisor_now" and visible_to %}{% info "ttfsVisibleTo" %}{{ visible_to }}{% endinfo %}{% endif %}</dt><dd dir="auto">{{ fact.value }}</dd></div>{% endfor %}</dl>
+      <dl class="facts">{% for fact in facts %}<div><dt>{{ fact.name }}{% if fact.key == "advisor_now" and visible_to %}{% info "ttfsVisibleTo" %}{{ visible_to }}{% endinfo %}{% endif %}</dt><dd dir="auto">{{ fact.value }}</dd></div>{% endfor %}</dl>
     </section>
     <section class="side-sec" aria-labelledby="ttfsHistoryTitle">
       <h2 class="side-h" id="ttfsHistoryTitle">{{ t.history_title }}</h2>
-      {% if history %}<ol class="fbk-history" role="list">{% for entry in history %}<li><p>{{ entry.what }}{% if entry.change %}: <span dir="auto">{{ entry.change }}</span>{% endif %}</p><small><span dir="auto">{{ entry.who }}</span> {{ entry.when|said_moment }}</small></li>{% endfor %}</ol>{% else %}<p class="fbk-quiet">{{ t.history_empty }}</p>{% endif %}
+      {% if history %}<ol class="history" role="list">{% for entry in history %}<li><p>{{ entry.what }}{% if entry.change %}: <span dir="auto">{{ entry.change }}</span>{% endif %}</p><small><span dir="auto">{{ entry.who }}</span> {{ entry.when|said_moment }}</small></li>{% endfor %}</ol>{% else %}<p class="quiet">{{ t.history_empty }}</p>{% endif %}
     </section>
   </aside>
 </div>

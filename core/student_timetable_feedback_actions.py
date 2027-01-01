@@ -33,13 +33,12 @@ from core.models import TimetableFeedback
 from core.services import timetable_feedback as feedback
 from core.services import timetable_feedback_copy as copy
 from core.services import timetable_feedback_workflow as workflow
+from core.student_pages import student_of, typed_text
 from core.student_timetable_feedback_views import (
     NOTICE_TAG,
     _context,
-    _normalise_newlines,
     _own_case,
     _point_view,
-    _student,
     _unavailable,
     case_page,
 )
@@ -62,11 +61,11 @@ def _begin(
     """The language, the session's student and their case, or the response that
     ends the request."""
     language = copy.language_of(getattr(request, "LANGUAGE_CODE", ""))
-    student_id = _student(request)
+    student_id = student_of(request)
     if isinstance(student_id, HttpResponse):
         return student_id
     if not settings.TIMETABLE_FEEDBACK_ENABLED:
-        return _unavailable(request, language, status=404)
+        return _unavailable(request, student_id, language, status=404)
     case = _own_case(request, language, student_id, reference)
     if isinstance(case, HttpResponse):
         return case
@@ -91,7 +90,11 @@ def _refused(
     """The case page again, as the case is now, with the refusal."""
     if refused.code == "CASE_NOT_FOUND":
         return _unavailable(
-            request, language, status=404, message=copy.refusal("CASE_NOT_FOUND", language)
+            request,
+            student_id,
+            language,
+            status=404,
+            message=copy.refusal("CASE_NOT_FOUND", language),
         )
     case.refresh_from_db()
     # The page shows the whole case again, so it is seen, as on a plain visit.
@@ -132,7 +135,7 @@ def _write(
     if isinstance(begun, HttpResponse):
         return begun
     language, student_id, case = begun
-    body = _normalise_newlines(request.POST.get("body"))
+    body = typed_text(request.POST.get("body"))
     try:
         act(student_id=student_id, reference=case.reference, body=body)
     except workflow.WorkflowRefused as refused:
@@ -215,6 +218,7 @@ def _confirm_page(
     request: HttpRequest,
     case: TimetableFeedback,
     *,
+    student_id: int,
     language: str,
     title: str,
     body: object,
@@ -228,7 +232,9 @@ def _confirm_page(
         "core/student_timetable_feedback_confirm.html",
         _context(
             request,
+            student_id,
             language,
+            opened=case.reference,
             heading=copy.text(title, language, reference=reference),
             # A <title> shows markup literally, so it gets the same words as text.
             page_title=copy.plain(title, language, reference=case.reference),
@@ -236,7 +242,7 @@ def _confirm_page(
             yes=yes,
             action_url=action_url,
             case_url=reverse("student_timetable_feedback_detail", args=[case.reference]),
-            point=point,
+            points=[point] if point else [],
         ),
     )
 
@@ -263,6 +269,7 @@ def feedback_withdraw_view(request: HttpRequest, reference: str) -> HttpResponse
     return _confirm_page(
         request,
         case,
+        student_id=student_id,
         language=language,
         title="confirm_case_title",
         body=copy.text(
@@ -299,6 +306,7 @@ def feedback_withdraw_point_view(
     return _confirm_page(
         request,
         case,
+        student_id=student_id,
         language=language,
         title="confirm_point_title",
         body=copy.text("confirm_point_body", language, reference=copy.bdi(case.reference)),

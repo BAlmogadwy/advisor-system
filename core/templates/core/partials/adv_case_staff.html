@@ -1,0 +1,19 @@
+{% load icons terms %}{% comment %}
+  What only staff read of a case: the note they keep on it, what the program wrote about it, and who
+  did what. Beside the list (`brief`) the note is folded until there is one, the history always, and
+  what repeats the case is left to its own page.
+{% endcomment %}{% if may_act %}<details class="side-sec ai-fold ai-staff" id="aiNotePart"{% if case.adviser_notes or not brief %} open{% endif %}>
+  <summary class="side-h">{% icon "lock" 14 %}<span id="aiNoteName">{% if LANGUAGE_CODE == 'ar' %}ملاحظة داخلية{% else %}Internal note{% endif %}</span><span class="n" id="aiNoteFor">{% if LANGUAGE_CODE == 'ar' %}لا تظهر للطالب أبدًا{% else %}the student never sees this{% endif %}</span>{% icon "chevron-down" 16 "ai-turn" %}</summary>
+  {% if case.adviser_notes %}<div class="ai-kept" id="aiKept" dir="auto">{{ case.adviser_notes }}</div>{% endif %}
+  <textarea class="form-control" id="ai-note" rows="2" maxlength="{{ note_max }}" dir="auto" aria-labelledby="aiNoteName" aria-describedby="aiNoteFor"></textarea>
+  <p class="ux-field-error" role="alert" hidden></p>
+  <button type="button" class="btn btn-sm btn-outline-secondary" data-ai-action="add_note" data-ai-source="ai-note" data-said="{% if LANGUAGE_CODE == 'ar' %}أُضيفت الملاحظة{% else %}Note added{% endif %}">{% if LANGUAGE_CODE == 'ar' %}إضافة الملاحظة{% else %}Add note{% endif %}</button>
+</details>{% endif %}
+<details class="side-sec ai-fold" id="aiHistory"{% if not brief %} open{% endif %}>
+  <summary class="side-h"><span>{% if LANGUAGE_CODE == 'ar' %}السجل{% else %}History{% endif %}</span><span class="n">{{ event_rows|length }}</span>{% icon "chevron-down" 16 "ai-turn" %}</summary>
+  {% if event_rows %}<ol class="history" role="list">{% for row in event_rows %}<li><p>{{ row.kind_label }}{% if row.event.to_status and row.event.from_status != row.event.to_status %}: {{ row.from_label|default:"–" }} {% if LANGUAGE_CODE == 'ar' %}←{% else %}→{% endif %} {{ row.to_label }}{% endif %}</p><small>{% if row.who %}<bdi>{{ row.who|person_name }}</bdi> {% endif %}{{ row.event.created_at|said_moment }}</small></li>{% endfor %}</ol>{% else %}<p class="quiet">{% if LANGUAGE_CODE == 'ar' %}لم يُسجَّل شيء بعد.{% else %}Nothing recorded yet.{% endif %}</p>{% endif %}
+</details>
+{% if case.generated_summary and not brief %}<details class="side-sec ai-fold" id="aiSummary">
+  <summary class="side-h"><span>{% if LANGUAGE_CODE == 'ar' %}الملخص المُنشأ آليًا{% else %}Generated summary{% endif %}</span>{% icon "chevron-down" 16 "ai-turn" %}</summary>
+  <div class="ai-words" dir="auto">{{ case.generated_summary }}</div>
+</details>{% endif %}

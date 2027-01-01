@@ -1,9 +1,8 @@
 """What the feedback pages put first, and the marks that say where a case stands.
 
-The student's progress line and the order of their case page; the status pill on
-their list; on the staff side, a case untouched for over two days marked in the
-queue, the composer's forms, and the rarer moves behind disclosures that open
-when one of them was refused. The browser behaviour (tabs, the bulk bar) is in
+Where the student's case stands and the order of its page; on the staff side, a
+case untouched for over two days marked in the queue, the composer's forms, and
+the rarer moves behind disclosures that open when one of them was refused. The browser behaviour (tabs, the bulk bar) is in
 test_timetable_feedback_staff_browser.py.
 """
 
@@ -17,14 +16,12 @@ from django.test import Client
 from django.utils import timezone
 from django.utils.html import escape
 
-from core.models import TimetableFeedback
+from core.models import TimetableFeedback, TimetableFeedbackMessage
 from core.services import timetable_feedback_copy as copy
 from core.services import timetable_feedback_staff_copy as scopy
 from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR
-from core.student_timetable_feedback_views import _progress
 from tests.test_timetable_feedback_staff import staff_user
 from tests.test_timetable_feedback_student_views import (
-    LIST,
     PROG,
     SID,
     _client,
@@ -62,135 +59,42 @@ def _sent(world, **changes):
     return student, case
 
 
-def _steps(status, language="en"):
-    return [
-        (step["label"], step["done"], step["current"], step["waiting"])
-        for step in _progress(status, language)
-    ]
-
-
 # ---------------------------------------------------------------------------
 # The student's case
 # ---------------------------------------------------------------------------
 
 
-def _label(code, language="en"):
-    return copy.status_label(code, language)
-
-
+@pytest.mark.parametrize("language", ["en", "ar"])
 @pytest.mark.parametrize(
-    ("status", "expected"),
-    [
-        (
-            "SUBMITTED",
-            [
-                ("SUBMITTED", False, True),
-                ("IN_REVIEW", False, False),
-                ("ANSWERED", False, False),
-                ("CLOSED", False, False),
-            ],
-        ),
-        (
-            "IN_REVIEW",
-            [
-                ("SUBMITTED", True, False),
-                ("IN_REVIEW", False, True),
-                ("ANSWERED", False, False),
-                ("CLOSED", False, False),
-            ],
-        ),
-        # The middle step says more than "being reviewed" when there is more to say.
-        (
-            "NEEDS_INFORMATION",
-            [
-                ("SUBMITTED", True, False),
-                ("NEEDS_INFORMATION", False, True),
-                ("ANSWERED", False, False),
-                ("CLOSED", False, False),
-            ],
-        ),
-        (
-            "FORWARDED",
-            [
-                ("SUBMITTED", True, False),
-                ("FORWARDED", False, True),
-                ("ANSWERED", False, False),
-                ("CLOSED", False, False),
-            ],
-        ),
-        (
-            "ANSWERED",
-            [
-                ("SUBMITTED", True, False),
-                ("IN_REVIEW", True, False),
-                ("ANSWERED", False, True),
-                ("CLOSED", False, False),
-            ],
-        ),
-        # Closed is every step done, none still to come.
-        (
-            "CLOSED",
-            [
-                ("SUBMITTED", True, False),
-                ("IN_REVIEW", True, False),
-                ("ANSWERED", True, False),
-                ("CLOSED", True, False),
-            ],
-        ),
-    ],
+    "status", ["SUBMITTED", "IN_REVIEW", "NEEDS_INFORMATION", "FORWARDED", "ANSWERED", "WITHDRAWN"]
 )
-def test_the_progress_line_marks_where_a_case_has_got_to(status, expected):
-    steps = _steps(status)
-    assert [(label, done, current) for label, done, current, _ in steps] == [
-        (_label(code), done, current) for code, done, current in expected
-    ]
-    # Waiting on the student is its own mark, on the step it is at.
-    assert [waiting for *_, waiting in steps] == [
-        status == "NEEDS_INFORMATION" and current for _code, _done, current in expected
-    ]
+def test_a_case_opens_with_where_it_stands(world, status, language):
+    student, case = _sent(world, status=status, answered_at=timezone.now())
+    html = _html(_get(student, _detail_url(case.reference), language))
+    assert f'id="ttfCaseTitle">{escape(copy.status_label(status, language))}</h2>' in html
 
 
-def test_a_withdrawn_case_has_no_progress_line():
-    assert _progress("WITHDRAWN", "en") == []
-
-
-def test_the_progress_line_reads_in_arabic():
-    assert [step["label"] for step in _progress("IN_REVIEW", "ar")] == [
-        _label(code, "ar") for code in ("SUBMITTED", "IN_REVIEW", "ANSWERED", "CLOSED")
-    ]
-
-
-def test_the_case_page_draws_the_line_and_puts_the_conversation_first(world):
-    student, case = _sent(world, status="NEEDS_INFORMATION")
+def test_of_a_closed_case_the_reason_is_said_first(world):
+    student, case = _sent(
+        world, status="CLOSED", close_reason="DUPLICATE", closed_at=timezone.now()
+    )
     html = _html(_get(student, _detail_url(case.reference)))
-    line = html.split('id="ttfProgress"')[1].split("</ol>")[0]
-    assert f'aria-label="{escape(copy.strings("en")["detail_progress"])}"' in html
-    # One step is current, and it is the one the case is at.
-    assert line.count('aria-current="step"') == 1
-    current = re.search(r'aria-current="step">.*?ttf-step-label">([^<]+)<', line).group(1)
-    assert current == _label("NEEDS_INFORMATION")
-    assert "is-waiting" in line
-    # The conversation, where the reply goes, before what was sent.
-    assert html.index('id="ttfThreadTitle"') < html.index('id="ttfPointsTitle"')
+    assert f'id="ttfCaseTitle">{escape(copy.close_reason_label("DUPLICATE", "en"))}</h2>' in html
 
 
-def test_the_answer_sits_after_the_conversation_and_before_what_was_sent(world):
+def test_the_case_page_goes_from_where_it_stands_to_what_the_student_can_say(world):
+    """Where it stands, what was sent, what was said, and the answer to it, which stays at the foot;
+    the week beside it all."""
     student, case = _sent(world, status="ANSWERED", answered_at=timezone.now())
+    TimetableFeedbackMessage.objects.create(
+        case=case, audience="STUDENT_VISIBLE", author_kind="ADVISOR", body="Try M2."
+    )
     html = _html(_get(student, _detail_url(case.reference)))
-    thread, answer, points = (
-        html.index('id="ttfThreadTitle"'),
-        html.index('id="ttfAnswer"'),
-        html.index('id="ttfPointsTitle"'),
-    )
-    assert thread < answer < points
-
-
-def test_the_list_shows_each_case_status_as_a_pill(world):
-    student, case = _sent(world)
-    html = _html(_get(student, LIST))
-    assert (
-        f'<span class="ttf-status" data-status="{case.status}">{_label(case.status)}</span>' in html
-    )
+    order = ["ttfCaseTitle", "ttfPointsTitle", "ttfThreadTitle", "ttfActions", "ttfAnswer"]
+    places = [html.index(f'id="{part}"') for part in [*order, "ttfNow"]]
+    assert places == sorted(places)
+    foot = html.split('class="pane-foot')[1].split("</div>")[0]
+    assert 'id="ttfAnswer"' in foot
 
 
 # ---------------------------------------------------------------------------
@@ -274,7 +178,7 @@ def test_select_all_sits_above_the_list_and_waits_for_the_page_script(world, adv
     html = _html(_as(advisor).get(QUEUE, {"tab": "all"}))
     tools = html.split('id="ttfsQueueTools"')[1].split("</label>")[0]
     assert tools.startswith(" hidden>")
-    assert '<input type="checkbox" id="ttfsSelectAll" autocomplete="off">' in tools
+    assert '<input type="checkbox" id="ttfsSelectAll" data-pick-all autocomplete="off">' in tools
     assert f"<span>{escape(scopy.strings('en')['select_all'])}</span>" in tools
     # The only thing to reach in the heading row, which keeps it where the list is blocks.
     assert html.split('<thead role="rowgroup">')[1].split("</thead>")[0].count("<input") == 1
@@ -429,22 +333,6 @@ def test_a_refused_question_comes_back_in_its_own_form_for_the_composer_to_open(
     form = html.split('id="ttfsAskForm"')[1].split("</form>")[0]
     assert "Which day?" in form
     assert "Which day?" not in html.split('id="ttfsAnswerForm"')[1].split("</form>")[0]
-
-
-def test_each_step_says_its_state_and_the_line_stays_a_list(world):
-    student, case = _sent(world, status="IN_REVIEW")
-    html = _html(_get(student, _detail_url(case.reference)))
-    line = html.split('id="ttfProgress"')[1].split("</ol>")[0]
-    words = copy.strings("en")
-    hidden = re.findall(r'<span class="visually-hidden">([^<]*)</span>', line)
-    separator = words["list_separator"]
-    assert hidden == [
-        separator + words["detail_step_done"],
-        separator + words["detail_step_current"],
-        separator + words["detail_step_next"],
-        separator + words["detail_step_next"],
-    ]
-    assert 'id="ttfProgress" role="list"' in html
 
 
 def test_the_case_page_reads_from_the_student_to_the_answer(world, advisor):

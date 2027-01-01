@@ -952,11 +952,13 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
   /* A page with words in its actions gives them a row of their own. */
   .page-header:has(> .page-header-right:not(:empty)) { flex-wrap: wrap; padding-block: 5px; }
   .page-header-right:not(:empty) { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; }
-  /* `.ph-sign`: an action whose sign says enough beside the title; its words are in a span. */
-  html body .page-header-right > .btn.ph-sign { inline-size: 44px; padding: 0; justify-content: center; border-color: transparent !important; background: none !important; box-shadow: none; }
-  .ph-sign > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .ph-sign > svg { inline-size: 20px; block-size: 20px; margin: 0; }
-  .page-header-right:not(:has(> :not(.ph-sign))) { flex: none; margin-inline-end: -12px; }
+  /* `.ph-sign`: an action whose sign says enough beside the title; its words are in a span. One that
+     opens a menu stands in its anchor, a `.ph-sign-menu`. */
+  html body .page-header-right .btn.ph-sign { inline-size: 44px; padding: 0; justify-content: center; border-color: transparent !important; background: none !important; box-shadow: none; }
+  html body .page-header-right .btn-primary.ph-sign { color: var(--text-brand) !important; }
+  .page-header-right .ph-sign > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .page-header-right .ph-sign > svg { inline-size: 20px; block-size: 20px; margin: 0; }
+  .page-header-right:not(:has(> :not(.ph-sign, .ph-sign-menu))) { flex: none; margin-inline-end: -12px; }
   /* An action that a phone has in its own bar, at the thumb. */
   .page-header-right > .ph-desk,
   .page-header-right:not(:has(> :not(.ph-desk))) { display: none; }
@@ -1085,6 +1087,17 @@ html body .page-note[tabindex="-1"]:focus-visible { outline: none !important; bo
   main[data-fill="viewport"] .list-pane > .list-foot { position: sticky; inset-block-end: 0; flex: none; }
 }
 
+/* Ticks: a first column `.pick`, whose head has a `.tick` that ticks them all (`data-pick-all`), and a
+   `.list-foot.picked` with what can be done with the ticked ones, which stays away until one is.
+   list-page.js counts them (`data-selected-count`). */
+.pick { inline-size: 1%; }
+.pick > label { display: grid; place-items: center; margin: 0; cursor: pointer; }
+.pick > .tick > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.list-pane:not(:has(input[name="pick"]:checked)) > .picked { display: none; }
+.picked { min-inline-size: 0; margin: 0; border-width: 1px 0 0; }
+.picked-said { display: flex; align-items: center; margin: 0; color: var(--t2); font-size: var(--text-sm); white-space: nowrap; }
+.picked-said b { color: var(--t0); font-variant-numeric: tabular-nums; }
+
 /* ── One of the list, beside it ───────────────────────────
    partials/beside.html under the list of a `.work`; list-page.js puts the part of a row's own page in
    it that says `data-beside-part`. Where the window has no room for it, a row leads to that page. */
@@ -1193,6 +1206,34 @@ html[dir="rtl"] .bar-of { transform: scaleX(-1); }
 .talk-words { color: var(--t1); line-height: 1.55; overflow-wrap: break-word; }
 .talk-one[data-for="staff"] > .avatar { background: var(--surface-2); color: var(--t2); }
 .talk-one[data-for="staff"] > .talk-words { margin-block-start: 3px; padding: 7px 10px; border-radius: var(--radius-sm); background: var(--surface-2); }
+
+/* ── Facts ────────────────────────────────────────────────
+   `.whom`: the person a page is about: an `.avatar`, their `.beside-name` with a `.line-of` facts
+   under it, and a way to their record. `.line-of` also stands under a name by itself; a link in it
+   goes to its end. `dl.facts`: each fact, its name and its value. `ol.history`: what happened, the
+   newest first. `.quiet`: a word of less weight. */
+.whom { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; }
+.whom > .avatar { inline-size: 34px; block-size: 34px; font-size: var(--text-sm); }
+.whom .beside-name { padding: 0; }
+.whom > .whom-all { grid-column: 1 / -1; }
+.line-of, .side-sec p.line-of { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 1px 0 0; color: var(--t2); font-variant-numeric: tabular-nums; }
+.line-of > a { margin-inline-start: auto; font-size: var(--text-xs); font-weight: 500; line-height: inherit; text-decoration: none; }
+.line-of > a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.side-sec p.quiet, .quiet { margin: 2px 0 0; color: var(--t3); font-size: var(--text-xs); }
+.facts { display: grid; gap: 7px; margin: 0; }
+.facts > div { display: grid; grid-template-columns: minmax(0, 170px) minmax(0, 1fr); gap: 0 12px; }
+.facts dt { display: flex; align-items: flex-start; color: var(--t3); font-weight: 400; line-height: 1.5; }
+.facts dt > .ux-info { margin-block: -3px; }
+.facts dd { margin: 0; color: var(--t0); line-height: 1.5; overflow-wrap: break-word; }
+.history { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.history p, .side-sec .history p { margin: 0; color: var(--t1); line-height: 1.45; }
+.history small { color: var(--t3); font-size: var(--text-xs); }
+@media (max-width: 768px) {
+  .whom { grid-template-columns: 34px minmax(0, 1fr); align-items: start; }
+  .whom > .btn { grid-column: 2; justify-self: start; }
+  html body .whom > .btn.btn-sm { min-height: var(--control-h); }
+  .line-of > a { display: inline-flex; align-items: center; min-block-size: 44px; font-size: var(--text-sm); }
+}
 
 /* ── Rows of courses: the code, the name, a few words at the end ── */
 .rows { margin: 0; padding: 0; list-style: none; }
@@ -2320,7 +2361,7 @@ html body .btn-split > .btn:focus-visible { position: relative; z-index: 1; }
 /* ── Menu ───────────────────────────────────────────────────
    A menu is `[role=menu].ux-menu` holding `[role=menuitem]` buttons or links.
    Its open state is its inline `display` (`style="display:none"` closed), owned
-   by static/js/ux-menu.js — so this rule never sets `display`. The script places
+   by static/js/ux-controls.js — so this rule never sets `display`. The script places
    it at its preferred edge of the control that opened it; on a phone it becomes a
    sheet across its toolbar. */
 .ux-menu {
@@ -2414,6 +2455,8 @@ label.ux-seg-item { position: relative; }
 /* Inside the frame, which would cut a ring drawn outside. */
 .ux-seg-item:has(:focus-visible),
 .ux-seg-item:focus-visible { outline: 2px solid var(--teal) !important; outline-offset: -2px !important; box-shadow: none !important; }
+/* Under a finger each part is a place of its own, however short its word. */
+@media (max-width: 768px) { .ux-seg-item { min-height: var(--control-h); min-inline-size: var(--control-h); } }
 .ux-seg-meta { color: var(--t3); font-size: var(--text-2xs); font-weight: 500; font-variant-numeric: tabular-nums; }
 .ux-seg-flag {
   display: inline-flex; align-items: center; gap: 3px;
@@ -3321,6 +3364,11 @@ a.mc:hover .mc-lbl { color: var(--text-brand); }
 .pill-b { --state: var(--dot-info); }
 .pill-r { --state: var(--dot-critical); color: var(--sev-critical); }
 .pill-muted { color: var(--t3); }
+/* The same by the name of the tone, where the server says which. */
+.pill-status[data-tone="ok"] { --state: var(--dot-ok); }
+.pill-status[data-tone="warning"] { --state: var(--dot-warning); }
+.pill-status[data-tone="info"] { --state: var(--dot-info); }
+.pill-status[data-tone="critical"] { --state: var(--dot-critical); color: var(--sev-critical); }
 
 /* ============================================================
    TAGS: a short word in a thin frame
@@ -4102,7 +4150,9 @@ kbd {
 .back-to-top:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
 /* Never over what a page ends with, nor over the buttons at the foot of its work. */
 @media (max-width: 1024px) { .content-wrap { padding-block-end: 64px; } }
+/* A page whose foot holds what to press has neither the button nor the room left for it. */
 body:has(.pane-foot:not([hidden])) .back-to-top { display: none; }
+body:has(.pane-foot:not([hidden])) .content-wrap { padding-block-end: 0; }
 .back-to-top svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 768px) { .has-tabbar .back-to-top { inset-block-end: calc(var(--tabbar-h, 60px) + 12px + env(safe-area-inset-bottom, 0px)); } }
 
@@ -10337,99 +10387,6 @@ html[data-theme="dark"] .im-assignment-notice {
 .im-grid td[data-open="false"] { background: color-mix(in srgb, var(--sev-critical) 6%, var(--card)); }
 
 
-/* ── adviser inbox ───────────────────────────────────────────────
-   The queue is a working view: dense, scannable, and left-to-right even though the
-   questions inside it are Arabic. Each cell that holds student prose carries
-   dir="auto" so the text runs the way it was written without turning the table
-   round. */
-/* The form is also a .card, and bootstrap-compat's `.card{flex-direction:column}`
-   (same specificity, loaded later) stacked the filters into one ragged column that
-   spilled off a phone. Two classes win; an even grid of columns that wrap. */
-.card.ai-filters,
-.ai-filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-  gap: var(--space-6);
-  align-items: end;
-}
-.ai-filter { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
-.ai-filter label { font-size: var(--text-sm); color: var(--t2); }
-/* The shared field recipe: the control ladder's height, the control edge (the
-   hairline --line measured 1.4:1, under the 3:1 a control boundary needs). */
-.ai-filter select, .ai-filter input:not([type="checkbox"]):not([type="radio"]) {
-  border: 1px solid var(--control-edge);
-  border-radius: var(--control-radius);
-  min-height: var(--control-h);
-  padding: 0 var(--control-px-sm);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: var(--field-fs);
-  line-height: var(--control-lh);
-  width: 100%;
-}
-.ai-filter-check label { flex-direction: row; align-items: center; gap: .375rem; display: flex; }
-
-.table-wrap { overflow-x: auto; }
-.ai-cases { width: 100%; border-collapse: collapse; }
-.ai-cases th, .ai-cases td {
-  padding: .5rem .625rem;
-  border-bottom: 1px solid var(--line);
-  text-align: start;
-  vertical-align: top;
-  font-size: var(--text-base);
-}
-.ai-cases thead th { color: var(--t2); white-space: nowrap; vertical-align: middle; }
-.ai-question { max-width: 22rem; }
-.ai-empty { text-align: center; color: var(--t2); padding: 1.5rem; }
-.ai-muted { color: var(--t2); }
-
-.ai-status { border-radius: var(--radius-pill); padding: .0625rem .5rem; font-size: var(--text-sm); white-space: nowrap; }
-.ai-status-open { background: color-mix(in srgb, var(--teal) 18%, transparent); }
-.ai-status-assigned { background: color-mix(in srgb, var(--brand) 18%, transparent); }
-.ai-status-needs_information { background: color-mix(in srgb, orange 22%, transparent); }
-.ai-status-resolved { background: color-mix(in srgb, green 18%, transparent); }
-.ai-status-closed { background: var(--surface-2, rgba(127,127,127,.14)); }
-
-.ai-case-h { font-size: var(--text-md); margin: 0 0 .5rem; }
-.ai-case-sub { font-size: var(--text-base); margin: .75rem 0 .25rem; color: var(--t2); }
-.ai-case-body { margin: 0 0 .5rem; white-space: pre-wrap; }
-.ai-case-meta { display: grid; grid-template-columns: auto 1fr; gap: .125rem .75rem; margin: 0; }
-.ai-case-meta dt { color: var(--t2); font-size: var(--text-base); }
-.ai-case-meta dd { margin: 0; font-size: var(--text-base); }
-.ai-case-pre {
-  white-space: pre-wrap;
-  background: var(--surface-2, rgba(127,127,127,.06));
-  padding: .625rem;
-  border-radius: var(--radius-sm, 8px);
-  margin: .5rem 0 0;
-  font: inherit;
-}
-.ai-citations, .ai-missing, .ai-events { margin: 0; padding-inline-start: 1.25rem; }
-.ai-events li { margin-bottom: .25rem; font-size: var(--text-base); }
-.ai-event-kind { font-weight: 600; margin-inline-end: .375rem; }
-
-.ai-action-row { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
-.ai-two-up { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-.ai-two-up textarea {
-  width: 100%;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm, 8px);
-  padding: .5rem;
-  background: var(--surface);
-  color: inherit;
-  font: inherit;
-  resize: vertical;
-  margin-bottom: .5rem;
-}
-.ai-label { display: block; margin-bottom: .25rem; font-size: var(--text-base); font-weight: 600; }
-.ai-notes { max-height: 12rem; overflow-y: auto; }
-.ai-action-error { color: var(--danger, #b42318); margin: .75rem 0 0; }
-
-@media (max-width: 900px) {
-  .ai-two-up { grid-template-columns: 1fr; }
-}
-
 /* ── the pages of a student that are still to be drawn again ── */
 .student-guidance-note {
   max-width: 72rem;
@@ -10550,7 +10507,7 @@ html[data-theme="dark"] .im-assignment-notice {
    whose letters reach higher (alef, hamza) and lower (descenders, kasra) than
    Inter's: the Latin 1.0-1.3 crowds or crops them. */
 html[dir="rtl"] :is(.table-wrap thead th, .tbl-card thead th, .audit-table th, #umTable thead th,
-    .dba-snapshot-table thead th, .ap-grad-term-table th, .ai-cases thead th) {
+    .dba-snapshot-table thead th, .ap-grad-term-table th) {
   font-weight: 600;
   line-height: 1.5;
 }

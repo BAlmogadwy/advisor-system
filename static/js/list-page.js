@@ -13,7 +13,11 @@
       The list opens the one that was open when the reader left (`?open=` in the address), or its
       first row, which the server is told (`?beside=first`: nobody has pressed it yet); a reader who
       closed the panel finds it closed the next time.
-      A page that does more with a part listens for `beside:open` on the panel. */
+      A page that does more with a part listens for `beside:open` on the panel.
+
+   3. THE TICKS. Where the rows have an `input[name="pick"]`, the tick in the head of their column
+      (`data-pick-all`, there only with this script) ticks them all, and the foot says how many are
+      ticked (`data-selected-count`). */
 'use strict';
 
 (() => {
@@ -158,5 +162,24 @@
   for (const panel of document.querySelectorAll('[data-beside-of]')) {
     const list = document.querySelector(`[data-beside="${panel.dataset.besideOf}"]`);
     if (list) beside(list, panel);
+  }
+
+  // ── the ticks ──
+  for (const all of document.querySelectorAll('[data-pick-all]')) {
+    const pane = all.closest('.list-pane');
+    const picks = [...pane.querySelectorAll('input[name="pick"]')];
+    const count = pane.querySelector('[data-selected-count]');
+    const sync = () => {
+      const ticked = picks.filter((box) => box.checked).length;
+      all.checked = ticked > 0 && ticked === picks.length;
+      all.indeterminate = ticked > 0 && ticked < picks.length;
+      if (count) count.textContent = String(ticked);
+    };
+    for (const one of [all, count]) one?.closest('[hidden]')?.removeAttribute('hidden');
+    all.addEventListener('change', () => { for (const box of picks) box.checked = all.checked; sync(); });
+    for (const box of picks) box.addEventListener('change', sync);
+    // The browser's own button brings the page back with its ticks.
+    window.addEventListener('pageshow', sync);
+    sync();
   }
 })();

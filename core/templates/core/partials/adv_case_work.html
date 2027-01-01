@@ -1,0 +1,30 @@
+{% load icons terms %}{% comment %}
+  One case: what was asked, what the virtual advisor said to it (both as they were kept when the case
+  came), why it came to a person, and the place for the reply, which the student reads in their
+  conversation. What only staff read is in adv_case_staff.html, and stands apart from it everywhere.
+  Takes what the view gives, and level, that of the headings.
+{% endcomment %}<section class="side-sec" aria-labelledby="aiAsked">
+  <h{{ level }} class="visually-hidden" id="aiAsked">{% if LANGUAGE_CODE == 'ar' %}سؤال الطالب{% else %}Student question{% endif %}</h{{ level }}>
+  <p class="ai-question"{% if evidence.question|length > 160 %} data-long{% endif %} dir="auto">{{ evidence.question|default:"–" }}</p>
+  {% if case.student_note %}<div class="ai-their"><span>{% if LANGUAGE_CODE == 'ar' %}ملاحظة الطالب{% else %}Their note{% endif %}</span><p dir="auto">{{ case.student_note }}</p></div>{% endif %}
+</section>
+<section class="side-sec" aria-labelledby="aiAnswer">
+  <h{{ level }} class="side-h" id="aiAnswer">{% if LANGUAGE_CODE == 'ar' %}إجابة المرشد الافتراضي{% else %}The virtual advisor’s answer{% endif %}</h{{ level }}>
+  <div class="ai-words" dir="auto" data-ai-answer>{{ evidence.assistant_answer|default:"–" }}</div>
+  {% if citations %}<ul class="ai-sources" role="list" aria-label="{% if LANGUAGE_CODE == 'ar' %}المصادر المعروضة مع تلك الإجابة{% else %}Sources shown with that answer{% endif %}">
+    {% for c in citations %}<li>{% icon "file" 14 %}<span><bdi>{{ c.document_title }}</bdi>{% if c.edition %}{% if LANGUAGE_CODE == 'ar' %}، <span>الإصدار <bdi>{{ c.edition }}</bdi></span>{% else %}, <span>edition <bdi>{{ c.edition }}</bdi></span>{% endif %}{% endif %}{% if c.page %}{% if LANGUAGE_CODE == 'ar' %}، <span>الصفحة <bdi>{{ c.page }}</bdi></span>{% else %}, <span>page <bdi>{{ c.page }}</bdi></span>{% endif %}{% endif %}{% if c.policy_id %} <bdi dir="ltr" class="ai-code">{{ c.policy_id }}</bdi>{% endif %}</span></li>{% endfor %}
+  </ul>{% else %}<p class="quiet">{% if LANGUAGE_CODE == 'ar' %}لم يُستشهد بأي مصدر.{% else %}No sources were cited.{% endif %}</p>{% endif %}
+</section>
+<section class="side-sec" aria-labelledby="aiWhy">
+  <h{{ level }} class="visually-hidden" id="aiWhy">{% if LANGUAGE_CODE == 'ar' %}سبب الإحالة{% else %}Why it was escalated{% endif %}</h{{ level }}>
+  <dl class="facts">
+    <div><dt>{% if LANGUAGE_CODE == 'ar' %}سبب إحالتها إلى شخص مختص{% else %}Sent to a person because{% endif %}</dt><dd>{{ reason_label }}</dd></div>
+    {% if disposition_label %}<div><dt>{% if LANGUAGE_CODE == 'ar' %}الإجابة نفسها{% else %}The answer itself{% endif %}</dt><dd>{{ disposition_label }}</dd></div>{% endif %}
+    {% if limits %}<div><dt>{% if LANGUAGE_CODE == 'ar' %}ما قيّد الإجابة{% else %}What limited it{% endif %}</dt><dd>{% for limit in limits %}<span>{{ limit }}</span>{% endfor %}</dd></div>{% endif %}
+    {% if missing %}<div><dt>{% if LANGUAGE_CODE == 'ar' %}المعلومات المسجّلة على أنها ناقصة{% else %}Recorded as missing{% endif %}</dt><dd>{% for m in missing %}<span><bdi>{{ m.label_ar }}</bdi> <bdi dir="ltr" class="ai-code">{% for letter in m.code %}{{ letter }}{% if letter == "_" %}<wbr>{% endif %}{% endfor %}</bdi></span>{% endfor %}</dd></div>{% endif %}
+  </dl>
+</section>
+{% if may_act %}<section class="side-sec" id="aiReplyPart">
+  <label class="side-h" for="ai-reply"><span>{% if LANGUAGE_CODE == 'ar' %}الرد على الطالب{% else %}Reply to the student{% endif %}</span><span class="n" id="aiReplyFor">{% if LANGUAGE_CODE == 'ar' %}يظهر في محادثة الطالب{% else %}shown in their conversation{% endif %}</span></label>
+  <textarea class="form-control" id="ai-reply" rows="4" maxlength="{{ note_max }}" dir="auto" aria-describedby="aiReplyFor">{{ case.resolution_message }}</textarea>
+</section>{% endif %}
