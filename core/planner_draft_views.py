@@ -38,6 +38,7 @@ from .advisor_http import over_budget as _over_budget
 from .advisor_http import student_principal as _principal
 from .services.access.refusals import in_language
 from .services.course_need_page import in_planner
+from .services.elective_rows_taken import one_reading
 from .services.open_sections import OpenSections
 from .services.planner_drafts import (
     ConfirmationRequired,
@@ -354,6 +355,7 @@ def _request_json(
     }
 
 
+@one_reading()
 def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, Any]:
     codes = list(draft.course_codes or [])
     pins = dict(draft.fixed_sections or {})

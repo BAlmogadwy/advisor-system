@@ -23,6 +23,8 @@ and how each change was checked. How a change gets online is in
 - **Whoever takes an elective of their next level now stays a regular student** (#512). Nobody asks
   them for it in the next timetable any more, and that must not count as a course they leave out:
   the student groups and the order of seating go by the regular students.
+- **A page of the planners asks the database once which electives are being taken** (#515). It needs
+  the answer in up to four places and asked each time. What the pages say is the same.
 
 ### The timetable workspace
 
