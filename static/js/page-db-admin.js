@@ -1001,21 +1001,23 @@ let capBusy = false;   // a review, commit or reload in flight: one at a time
 
 /* Counts in words: the noun agrees with its number through the CLDR plural
  * rules (English one/other; Arabic zero/one/two/few/many/other), as Section
- * Planning's counts do: 1 مقرر, 2 مقرران, 3 مقررات, 11 مقرراً, 100 مقرر.
- * A form is the words after the number, in the case its sentence needs. */
+ * Planning's counts do: مقرر واحد, مقرران, 3 مقررات, 11 مقرراً, 100 مقرر.
+ * A form is the words after the number, in the case its sentence needs; the
+ * Arabic words for one and two say the number themselves. */
 const CAP_PLURAL = new Intl.PluralRules(IS_AR ? 'ar' : 'en');
 function capCount(n, forms) {
-  return `${n} ${forms[CAP_PLURAL.select(n)] || forms.other}`;
+  const words = forms[CAP_PLURAL.select(n)] || forms.other;
+  return IS_AR && (n === 1 || n === 2) ? words : `${n} ${words}`;
 }
 const CAP_NOUNS = IS_AR ? {
-  unsaved:    { one: 'تعديل غير محفوظ', two: 'تعديلان غير محفوظين', few: 'تعديلات غير محفوظة', many: 'تعديلاً غير محفوظ', other: 'تعديل غير محفوظ' },
-  unsavedObj: { one: 'تعديل غير محفوظ', two: 'تعديلين غير محفوظين', few: 'تعديلات غير محفوظة', many: 'تعديلاً غير محفوظ', other: 'تعديل غير محفوظ' },
-  toFix:      { one: 'قيمة تحتاج تصحيحاً قبل الحفظ', two: 'قيمتان تحتاجان تصحيحاً قبل الحفظ', few: 'قيم تحتاج تصحيحاً قبل الحفظ', many: 'قيمةً تحتاج تصحيحاً قبل الحفظ', other: 'قيمة تحتاج تصحيحاً قبل الحفظ' },
-  change:     { one: 'تغيير', two: 'تغييرين', few: 'تغييرات', many: 'تغييراً', other: 'تغيير' },
-  limit:      { one: 'حد', two: 'حدّان', few: 'حدود', many: 'حداً', other: 'حد' },
-  course:     { one: 'مقرر', two: 'مقرران', few: 'مقررات', many: 'مقرراً', other: 'مقرر' },
-  courseObj:  { one: 'مقرر', two: 'مقررين', few: 'مقررات', many: 'مقرراً', other: 'مقرر' },
-  unchanged:  { one: 'صف مطابق أصلاً ولن يتغيّر.', two: 'صفان مطابقان أصلاً ولن يتغيّرا.', few: 'صفوف مطابقة أصلاً ولن تتغيّر.', many: 'صفاً مطابقاً أصلاً ولن تتغيّر.', other: 'صف مطابق أصلاً ولن تتغيّر.' },
+  unsaved:    { one: 'تعديل واحد غير محفوظ', two: 'تعديلان غير محفوظين', few: 'تعديلات غير محفوظة', many: 'تعديلاً غير محفوظ', other: 'تعديل غير محفوظ' },
+  unsavedObj: { one: 'تعديل واحد غير محفوظ', two: 'تعديلين غير محفوظين', few: 'تعديلات غير محفوظة', many: 'تعديلاً غير محفوظ', other: 'تعديل غير محفوظ' },
+  toFix:      { one: 'قيمة واحدة تحتاج تصحيحاً قبل الحفظ', two: 'قيمتان تحتاجان تصحيحاً قبل الحفظ', few: 'قيم تحتاج تصحيحاً قبل الحفظ', many: 'قيمةً تحتاج تصحيحاً قبل الحفظ', other: 'قيمة تحتاج تصحيحاً قبل الحفظ' },
+  change:     { one: 'تغيير واحد', two: 'تغييرين', few: 'تغييرات', many: 'تغييراً', other: 'تغيير' },
+  limit:      { one: 'حد واحد', two: 'حدّان', few: 'حدود', many: 'حداً', other: 'حد' },
+  course:     { one: 'مقرر واحد', two: 'مقرران', few: 'مقررات', many: 'مقرراً', other: 'مقرر' },
+  courseObj:  { one: 'مقرر واحد', two: 'مقررين', few: 'مقررات', many: 'مقرراً', other: 'مقرر' },
+  unchanged:  { one: 'صف واحد مطابق أصلاً ولن يتغيّر.', two: 'صفان مطابقان أصلاً ولن يتغيّرا.', few: 'صفوف مطابقة أصلاً ولن تتغيّر.', many: 'صفاً مطابقاً أصلاً ولن تتغيّر.', other: 'صف مطابق أصلاً ولن تتغيّر.' },
 } : {
   unsaved:    { one: 'unsaved change', other: 'unsaved changes' },
   toFix:      { one: 'value to fix before saving', other: 'values to fix before saving' },

@@ -2444,7 +2444,7 @@ html body .btn-split > .btn:focus-visible { position: relative; z-index: 1; }
 .ux-seg-item:has(input:disabled) { color: var(--off-ink); cursor: not-allowed; }
 /* High contrast drops the ground that marks the chosen one. */
 @media (forced-colors: active) {
-  .ux-seg-item:is([aria-current="true"], [aria-current="page"], [aria-checked="true"], [aria-pressed="true"], :has(input:checked)) {
+  .ux-seg-item:is([aria-current="true"], [aria-current="page"], [aria-checked="true"], [aria-pressed="true"], [aria-selected="true"], :has(input:checked)) {
     background: Highlight; color: HighlightText; forced-color-adjust: none;
   }
 }
@@ -3073,8 +3073,8 @@ html[dir="rtl"] .ux-secret > .form-control { padding-inline: calc(var(--control-
 }
 .table-wrap tbody tr:last-child > * { border-bottom: 0; }
 /* A finger has no hover: what it touched last would keep the ground. */
-@media (hover: hover) { .table-wrap tbody tr:hover > td { background: var(--surface); } }
-.table-wrap tbody tr:focus-within > td { background: var(--surface); }
+@media (hover: hover) { .table-wrap tbody tr:hover > :is(td, th):where(:not([colspan])) { background: var(--surface); } }
+.table-wrap tbody tr:focus-within > :is(td, th):where(:not([colspan])) { background: var(--surface); }
 .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :is(td, th) { background: var(--sel); }
 .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :first-child { box-shadow: inset 2px 0 0 var(--teal); }
 html[dir="rtl"] .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :first-child { box-shadow: inset -2px 0 0 var(--teal); }
@@ -3640,7 +3640,7 @@ pre {
   .mobile-cards tbody tr td:not([data-label])::before { content: none; }
   .mobile-cards tbody tr td[colspan] { grid-column: 1 / -1; }
   /* the ground of the row that is being filled in would be patches, cell by cell */
-  .mobile-cards tbody tr:focus-within > td { background: none; }
+  .mobile-cards tbody tr:focus-within > :is(td, th):where(:not([colspan])) { background: none; }
 }
 
 /* ============================================================
@@ -4717,8 +4717,3 @@ code, kbd, samp { direction: ltr; unicode-bidi: isolate; }
     }
   }
 }
-
-
-/* Small hit areas: the section planner's disclosure toggles were 20px high;
-   28px is a comfortable pointer target and does not move the row they sit in. */
-#spToggleCaps, #spToggleAdv, #spToggleMeet { min-height: 28px; display: inline-flex; align-items: center; }

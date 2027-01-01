@@ -106,6 +106,10 @@ def _number(value: object) -> SafeString:
     return format_html('<bdi dir="ltr">{}</bdi>', value)
 
 
+def _count(value: int) -> SafeString:
+    return _number(f"{value:,}")
+
+
 def _join(parts: Sequence[object], language: str) -> SafeString:
     return format_html_join(WORDS["comma"][language == "ar"], "{}", ((one,) for one in parts))
 
@@ -191,7 +195,7 @@ def _requests_row(
             reverse("timetable_request_demand" if reads else "staff_timetable_requests"),
             yours=None if reads else sidebar["timetable_requests_staff_count"],
             everyones=sums.waiting if sums else None,
-            note=_say("final", language, n=_number(final)) if final else "",
+            note=_say("final", language, n=_count(final)) if final else "",
             oldest=_days_text(sums.oldest if sums else None, language),
         )
     ]
@@ -234,7 +238,7 @@ def _feedback_row(user: Any, sidebar: Mapping[str, Any], language: str, now: dat
             reverse("staff_timetable_feedback_queue"),
             yours=sidebar["timetable_feedback_staff_count"],
             everyones=found["n"],
-            note=_say("unanswered", language, n=_number(silent)) if silent else "",
+            note=_say("unanswered", language, n=_count(silent)) if silent else "",
             oldest=_days_text(_days(found["came"], now), language),
         )
     ]
@@ -287,7 +291,7 @@ def _timetable_rows(
         _say("clashes", language),
         latest["split_url"],
         everyones=latest["cross_board_affected_students"],
-        note=_say("pairs", language, n=_number(clashes)) if clashes else "",
+        note=_say("pairs", language, n=_count(clashes)) if clashes else "",
     )
     return [rooms, students]
 
@@ -306,7 +310,7 @@ def _student_rows(
             _say("gpa", language),
             "/advisor-portfolio/",
             everyones=kpis["low_gpa"],
-            note=_say("final", language, n=_number(final)) if final else "",
+            note=_say("final", language, n=_count(final)) if final else "",
         )
     )
     return rows
@@ -463,7 +467,7 @@ def waiting_for_you(user: Any, sidebar: Mapping[str, Any], language: str, now: d
         total += count
         tabs.append({"key": key, "name": _say(f"tab_{key}", language), "count": count})
         if count > len(found):
-            text = _say(f"all_{key}", language, n=_number(count))
+            text = _say(f"all_{key}", language, n=_count(count))
             more.append({"key": key, "text": text, "url": reverse(page)})
     rows.sort(key=lambda row: row["came"])
     return {
