@@ -4899,7 +4899,7 @@ async function applyDeepRepairCandidateFromSlot(candidate, placementId, cell = n
   const ready = candidateDirectRepairReady({ ...candidate, ...fullCandidate, deepRepair: true, deepRepairCandidateId: candidateId });
   if (!ready) {
     openDeepRepairCandidateFromSlot(candidate, placementId);
-    notify.error(IS_AR ? 'هذا الموضع ليس إصلاحاً قابلاً للتطبيق. راجع تفاصيل لوحة الإصلاح.' : 'This slot is not an apply-ready repair. Review the repair panel details.');
+    notify.error(IS_AR ? 'هذا الموضع ليس إصلاحاً قابلاً للتطبيق. راجع تفاصيل لوحة الإصلاح.' : 'This repair is not ready to apply. See its details in the repair panel.');
     return true;
   }
   const ok = await confirmRepairAction({
@@ -4925,7 +4925,7 @@ async function applyDeepRepairCandidateFromSlot(candidate, placementId, cell = n
   const runId = run?.run?.id;
   if (!runId) {
     if (cell) cell.classList.remove('assist-loading');
-    notify.error(IS_AR ? 'لا يوجد تحليل إصلاح نشط.' : 'No active repair run is available for this slot.');
+    notify.error(IS_AR ? 'لا يوجد تحليل إصلاح نشط.' : 'There is no current analysis for this time.');
     return true;
   }
   const approved = await api(`/ops/tw/repair/runs/${runId}/candidates/${candidateId}/approve/`, {
@@ -4957,7 +4957,7 @@ async function applyDeepRepairCandidateFromSlot(candidate, placementId, cell = n
   await refreshAfterRepairMutation();
   clearSlotAssist();
   $('twsStatusHover').textContent = REPAIR_WORDS.slotApplied(candidateId);
-  notify.success(IS_AR ? 'تم تطبيق الإصلاح' : `Optimisation ${candidateId} applied`);
+  notify.success(IS_AR ? 'تم تطبيق الإصلاح' : `Repair ${candidateId} applied`);
   if (RP.open) renderRpanel();
   return true;
 }
@@ -7412,27 +7412,27 @@ const REPAIR_WORDS = {
   // Its states
   counted: IS_AR ? (what, n) => `${what}: ${n}` : (what, n) => `${what} ${n}`,
   decision: IS_AR ? state => `القرار: ${state}` : state => `Decision ${state}`,
-  preflightIs: IS_AR ? state => `الفحص المسبق: ${state}` : state => `Preflight ${state}`,
+  preflightIs: IS_AR ? state => `الفحص المسبق: ${state}` : state => `Pre-check ${state}`,
   rollbackIs: IS_AR ? state => `الاسترجاع: ${state}` : state => `Rollback ${state}`,
   runIs: IS_AR ? state => `التحليل: ${state}` : state => `Run ${state}`,
   approvalReady: IS_AR ? 'جاهز للاعتماد' : 'approval ready',
   approvalBlocked: IS_AR ? 'الاعتماد موقوف' : 'approval blocked',
   applyReady: IS_AR ? 'جاهز للتطبيق' : 'apply ready',
   applyBlocked: IS_AR ? 'التطبيق موقوف' : 'apply blocked',
-  rerun: IS_AR ? 'يلزم تحليل جديد' : 're-run required',
-  snapshotMatch: IS_AR ? 'لم تتغير البيانات منذ التحليل' : 'snapshot match',
-  fingerprintMatch: IS_AR ? 'لم تتغير البيانات منذ التحليل' : 'fingerprint match',
-  fingerprintChanged: IS_AR ? 'تغيّرت البيانات منذ التحليل' : 'fingerprint changed',
+  rerun: IS_AR ? 'يلزم تحليل جديد' : 'new analysis needed',
+  snapshotMatch: IS_AR ? 'لم تتغير البيانات منذ التحليل' : 'data unchanged since the analysis',
+  fingerprintMatch: IS_AR ? 'لم تتغير البيانات منذ التحليل' : 'data unchanged since the analysis',
+  fingerprintChanged: IS_AR ? 'تغيّرت البيانات منذ التحليل' : 'data changed since the analysis',
   status: IS_AR ? 'الحالة' : 'Status',
   skipped: IS_AR ? 'لم يُجرَ' : 'Skipped',
-  preflightTitle: IS_AR ? 'الفحص المسبق للوضع الحالي' : 'Current-state preflight',
+  preflightTitle: IS_AR ? 'الفحص المسبق للوضع الحالي' : 'Pre-check of the current state',
   rollbackTitle: IS_AR ? 'جاهزية الاسترجاع' : 'Rollback readiness',
-  freshnessTitle: IS_AR ? 'حداثة التحليل' : 'Run freshness',
-  timelineTitle: IS_AR ? 'سجل الإصلاح' : 'Audit timeline',
-  timelineCut: IS_AR ? 'السجل مختصر' : 'log list truncated',
+  freshnessTitle: IS_AR ? 'حداثة التحليل' : 'How current the analysis is',
+  timelineTitle: IS_AR ? 'سجل الإصلاح' : 'History of this repair',
+  timelineCut: IS_AR ? 'السجل مختصر' : 'history shortened',
   // Its rank, its search and the requests behind it
   rank: repairCount('الترتيب', n => `Rank ${n}`),
-  rankingTitle: IS_AR ? 'أسباب الترتيب' : 'Ranking evidence',
+  rankingTitle: IS_AR ? 'أسباب الترتيب' : 'Why this rank',
   reason: IS_AR ? 'السبب' : 'Reason',
   criterion: IS_AR ? (sense, value) => `${ltrIsolate(value)} (${sense})` : (sense, value) => `${sense} ${value}`,
   candidates: IS_AR ? (some, all) => `الخيارات: ${some}/${all}` : (some, all) => `${some}/${all} candidates`,
@@ -7440,7 +7440,7 @@ const REPAIR_WORDS = {
   ms: IS_AR ? n => `${n} ملّي ثانية` : n => `${n} ms`,
   budget: IS_AR ? n => `المهلة: ${n} ثانية` : n => `${n}s budget`,
   untestedInTime: repairCount('لم تُختبر (انتهى الوقت)', n => `${n} not tested (time ran out)`),
-  demandTitle: IS_AR ? 'الطلبات العالقة' : 'Blocked demand',
+  demandTitle: IS_AR ? 'الطلبات العالقة' : 'Blocked requests',
   activeRequests: repairCount('طلبات قائمة', n => `${n} active request${n === 1 ? '' : 's'}`),
   explicitRequests: repairCount('أُدخلت يدوياً', n => `explicit ${n}`),
   scenarioRequests: repairCount('من الجدول', n => `timetable ${n}`),
@@ -7451,7 +7451,7 @@ const REPAIR_WORDS = {
   courseCount: repairCount('المقررات', n => `${n} courses`),
   cascadeStudents: repairCount('طلاب تتغير لهم عدة مقررات', n => `${n} multi-course student${n === 1 ? '' : 's'}`),
   rejectedTitle: IS_AR ? 'مرفوض قبل الحساب' : 'Rejected before solver',
-  unresolvedTitle: IS_AR ? 'لماذا بقوا عالقين' : 'Unresolved reason',
+  unresolvedTitle: IS_AR ? 'لماذا بقوا عالقين' : 'Why they stay unresolved',
   eligibilityTitle: IS_AR ? 'فحص الأهلية' : 'Eligibility checks',
   stagesTitle: IS_AR ? 'مراحل الحساب' : 'Objective stages',
   stage: IS_AR
@@ -7513,44 +7513,44 @@ const REPAIR_WORDS = {
   safety: IS_AR ? 'الأمان' : 'Safety',
   rollback: IS_AR ? 'الاسترجاع' : 'Rollback',
   approveOne: IS_AR ? id => `اعتماد الإصلاح ${ltrIsolate(id)}` : id => `Approve repair ${id}`,
-  approveSub: IS_AR ? 'يتحقق الاعتماد من الجدول الحالي ومن شعب الطلاب قبل أن يُتاح التطبيق.' : 'Approval validates current timetable and student assignments before enabling apply.',
-  approveGate: IS_AR ? 'قبل الاعتماد' : 'Approval gate',
-  preflight: IS_AR ? 'الفحص المسبق' : 'Preflight',
-  approvePreflight: IS_AR ? 'يُعاد الآن فحص موعد الشعبة والقاعة وشعب الطلاب.' : 'Placement, room feasibility, and student assignment state will be rechecked now.',
-  approveNoWrite: IS_AR ? 'لا يغيّر الاعتماد شيئاً في الجدول ولا في التسجيل.' : 'No timetable or registration write happens during approval.',
-  approvalNotes: IS_AR ? 'ملاحظات الاعتماد (اختياري)' : 'Approval notes',
-  applyOne: IS_AR ? id => `تطبيق الإصلاح ${ltrIsolate(id)}` : id => `Apply optimisation ${id}`,
-  applySub: IS_AR ? 'يُحفظ نقل الشعبة وما يلزمه من تغيير شعب الطلاب.' : 'This writes the section move and audited student assignment changes.',
-  applyWrite: IS_AR ? 'ما الذي يُحفظ' : 'Controlled write',
-  transaction: IS_AR ? 'دفعة واحدة' : 'Transaction',
-  applyTogether: IS_AR ? 'تُطبَّق تغييرات الجدول وشعب الطلاب معاً.' : 'Timetable and student assignment changes are applied together.',
-  applyRollback: IS_AR ? 'يبقى الاسترجاع متاحاً ما لم تُغيَّر يدوياً شعب الطلاب التي وضعها الإصلاح.' : 'Rollback stays available as long as repair-owned assignments are not manually changed.',
-  applyConfirm: IS_AR ? 'تطبيق الإصلاح' : 'Apply optimisation',
+  approveSub: IS_AR ? 'يتحقق الاعتماد من الجدول الحالي ومن شعب الطلاب قبل أن يُتاح التطبيق.' : 'Approval checks the current timetable and the students’ sections before Apply is available.',
+  approveGate: IS_AR ? 'قبل الاعتماد' : 'Before approval',
+  preflight: IS_AR ? 'الفحص المسبق' : 'Pre-check',
+  approvePreflight: IS_AR ? 'يُعاد الآن فحص موعد الشعبة والقاعة وشعب الطلاب.' : 'The section’s time, its room and the students’ sections are checked again now.',
+  approveNoWrite: IS_AR ? 'لا يغيّر الاعتماد شيئاً في الجدول ولا في التسجيل.' : 'Approval changes nothing in the timetable or in registration.',
+  approvalNotes: IS_AR ? 'ملاحظات الاعتماد (اختياري)' : 'Approval notes (optional)',
+  applyOne: IS_AR ? id => `تطبيق الإصلاح ${ltrIsolate(id)}` : id => `Apply repair ${id}`,
+  applySub: IS_AR ? 'يُحفظ نقل الشعبة وما يلزمه من تغيير شعب الطلاب.' : 'This saves the section’s move and the student changes it needs.',
+  applyWrite: IS_AR ? 'ما الذي يُحفظ' : 'What is saved',
+  transaction: IS_AR ? 'دفعة واحدة' : 'All at once',
+  applyTogether: IS_AR ? 'تُطبَّق تغييرات الجدول وشعب الطلاب معاً.' : 'The timetable and the students’ sections change together.',
+  applyRollback: IS_AR ? 'يبقى الاسترجاع متاحاً ما لم تُغيَّر يدوياً شعب الطلاب التي وضعها الإصلاح.' : 'Rollback stays available unless a student section set by this repair is changed by hand.',
+  applyConfirm: IS_AR ? 'تطبيق الإصلاح' : 'Apply repair',
   rollbackOne: IS_AR ? id => `استرجاع ما قبل الإصلاح ${ltrIsolate(id)}` : id => `Rollback repair ${id}`,
   rollbackConfirm: IS_AR ? 'استرجاع ما قبل الإصلاح' : 'Rollback repair',
-  rollbackSub: IS_AR ? 'تعود الشعبة إلى موعدها السابق، ويُلغى ما غيّره الإصلاح في شعب الطلاب.' : 'This restores the original placement and reverses repair-owned assignment changes.',
+  rollbackSub: IS_AR ? 'تعود الشعبة إلى موعدها السابق، ويُلغى ما غيّره الإصلاح في شعب الطلاب.' : 'The section goes back to its earlier time, and the student changes of this repair are undone.',
   rollbackSafety: IS_AR ? 'أمان الاسترجاع' : 'Rollback safety',
-  ownership: IS_AR ? 'تغييرات الإصلاح وحدها' : 'Ownership check',
-  ownershipRule: IS_AR ? 'لا يُسترجع إلا ما غيّره هذا الإصلاح في شعب الطلاب.' : 'Only assignments written by this repair run are rolled back.',
+  ownership: IS_AR ? 'تغييرات الإصلاح وحدها' : 'Only this repair',
+  ownershipRule: IS_AR ? 'لا يُسترجع إلا ما غيّره هذا الإصلاح في شعب الطلاب.' : 'Only the student sections this repair changed are rolled back.',
   manualEdits: IS_AR ? 'التعديلات اليدوية' : 'Manual edits',
-  manualEditsRule: IS_AR ? 'إذا غُيّرت يدوياً شعبة طالب وضعها الإصلاح، يتوقف الاسترجاع للمراجعة.' : 'If a repair-owned assignment was changed manually, rollback stops for review.',
+  manualEditsRule: IS_AR ? 'إذا غُيّرت يدوياً شعبة طالب وضعها الإصلاح، يتوقف الاسترجاع للمراجعة.' : 'If a student section set by this repair was changed by hand, rollback stops for review.',
   // An option pressed on the board
-  slotLoaded: IS_AR ? id => `تم تحميل الإصلاح ${ltrIsolate(id)}. راجعه في لوحة الإصلاح، ثم اعتمده وطبّقه منها.` : id => `Move optimisation ${id} loaded. Review, approve, then apply from the repair panel.`,
-  slotSub: IS_AR ? 'تُنقل الشعبة المحددة، ويُطبَّق ما حُسب لهذه الخانة من تغيير شعب الطلاب.' : 'This will move the selected section and apply the audited student reassignment for this slot.',
-  slotTitle: IS_AR ? 'إصلاح من الخانة مباشرة' : 'Direct slot optimisation',
-  slotTarget: IS_AR ? 'الخانة المختارة' : 'Click target',
-  slotSafety: IS_AR ? 'تُجرى فحوص الاعتماد والتطبيق كلها قبل أي حفظ.' : 'The existing approval preflight and transactional apply checks will run before any write.',
-  slotRollback: IS_AR ? 'يبقى الاسترجاع متاحاً من لوحة الإصلاح بعد التطبيق.' : 'The optimisation remains rollbackable from the repair panel after apply.',
-  slotApplying: IS_AR ? id => `جارٍ تطبيق الإصلاح ${ltrIsolate(id)}…` : id => `Applying optimisation ${id}...`,
-  slotApplied: IS_AR ? id => `تم تطبيق الإصلاح ${ltrIsolate(id)}. الاسترجاع متاح من لوحة الإصلاح.` : id => `Optimisation ${id} applied. Rollback is available from the repair panel.`,
+  slotLoaded: IS_AR ? id => `تم تحميل الإصلاح ${ltrIsolate(id)}. راجعه في لوحة الإصلاح، ثم اعتمده وطبّقه منها.` : id => `Repair ${id} loaded. Review it in the repair panel, then approve and apply it there.`,
+  slotSub: IS_AR ? 'تُنقل الشعبة المحددة، ويُطبَّق ما حُسب لهذه الخانة من تغيير شعب الطلاب.' : 'The selected section moves, with the student changes worked out for this time.',
+  slotTitle: IS_AR ? 'إصلاح من الخانة مباشرة' : 'Repair from this time',
+  slotTarget: IS_AR ? 'الخانة المختارة' : 'Chosen time',
+  slotSafety: IS_AR ? 'تُجرى فحوص الاعتماد والتطبيق كلها قبل أي حفظ.' : 'All checks of approval and apply run before anything is saved.',
+  slotRollback: IS_AR ? 'يبقى الاسترجاع متاحاً من لوحة الإصلاح بعد التطبيق.' : 'Rollback stays available in the repair panel afterwards.',
+  slotApplying: IS_AR ? id => `جارٍ تطبيق الإصلاح ${ltrIsolate(id)}…` : id => `Applying repair ${id}…`,
+  slotApplied: IS_AR ? id => `تم تطبيق الإصلاح ${ltrIsolate(id)}. الاسترجاع متاح من لوحة الإصلاح.` : id => `Repair ${id} applied. Rollback is available in the repair panel.`,
   // The whole-board plan
   planTitle: IS_AR ? 'خطة إصلاح الطلاب غير المحلولين' : 'Global unresolved-student repair',
   planSub: IS_AR ? 'خطة للجدول كله من إصلاحات محسوبة على طلابه' : 'A plan for the whole timetable, from repairs worked out with its own students',
   planIntro: IS_AR ? 'تُبنى الخطة من طلبات الجدول الحالية، ولا يُطبَّق شيء قبل اعتمادها. هدفها الأول تقليل عدد الطلاب العالقين.' : 'The plan is built from the timetable’s current demand, and nothing is applied before you approve it. Its first aim is fewer unresolved students.',
   maxPlacements: IS_AR ? 'أقصى عدد للشعب' : 'Max placements',
   solverSeconds: IS_AR ? 'ثواني الحساب' : 'Solver seconds',
-  courseKeys: IS_AR ? 'رموز المقررات (اختياري)، بينها فواصل' : 'Optional course keys, separated by commas',
-  planHint: IS_AR ? 'اترك المقررات فارغة ليختار النظام أكثرها طلاباً عالقين. لا يُطبَّق شيء إلا بعد الاعتماد والفحص المسبق.' : 'Leave courses blank to let the system choose unresolved-student hotspots. Apply still requires approval and guarded preflight.',
+  courseKeys: IS_AR ? 'رموز المقررات (اختياري)، بينها فواصل' : 'Optional course codes, separated by commas',
+  planHint: IS_AR ? 'اترك المقررات فارغة ليختار النظام أكثرها طلاباً عالقين. لا يُطبَّق شيء إلا بعد الاعتماد والفحص المسبق.' : 'Leave the courses empty to let the system choose those with the most unresolved students. Nothing is applied before approval and a pre-check.',
   newPlan: IS_AR ? 'خطة جديدة' : 'New plan',
   buildPlan: IS_AR ? 'بناء الخطة' : 'Build plan',
   approvePlan: IS_AR ? 'اعتماد الخطة' : 'Approve plan',
@@ -7569,11 +7569,11 @@ const REPAIR_WORDS = {
   optionsUntested: repairCount('خيارات لم تُختبر (انتهى الوقت)', n => `${n} option${n === 1 ? '' : 's'} not tested (time ran out)`),
   pairItems: repairCount('بنود تنقل شعبتين', n => `${n} item${n === 1 ? '' : 's'} move${n === 1 ? 's' : ''} two sections`),
   approvalRequired: IS_AR ? 'يلزم الاعتماد' : 'approval required',
-  crossBoard: IS_AR ? 'التعارض بين اللوحات للعلم فقط' : 'cross-board diagnostic only',
+  crossBoard: IS_AR ? 'التعارض بين اللوحات للعلم فقط' : 'overlaps between boards are for information only',
   skippedTitle: IS_AR ? 'إصلاحات تُركت' : 'Skipped opportunities',
   noItems: IS_AR
     ? 'لا يوجد إصلاح جاهز للتطبيق في الشعب التي فُحصت. افحص شعباً أكثر، أو استخدم «تحسين الحالي» لتقليل الطلاب العالقين في الجدول كله.'
-    : 'No apply-ready repair items were found for the scanned actual unresolved-student hotspots. Scan more sections, or use Optimise current to reduce unresolved students in the whole timetable.',
+    : 'No repair ready to apply was found in the sections that were checked. Check more sections, or use Optimise current to reduce unresolved students in the whole timetable.',
   placement: IS_AR ? id => `اللقاء ${ltrIsolate(id)}` : id => `Placement ${id}`,
   course: IS_AR ? 'المقرر' : 'Course',
   movesToo: IS_AR ? section => `ينقل ${section} أيضاً` : section => `Moves ${section} too`,
@@ -7606,16 +7606,16 @@ const REPAIR_WORDS = {
   planRolledBack: IS_AR ? 'تم استرجاع ما قبل خطة الإصلاح' : 'Global repair plan rolled back',
   // The questions before the plan is applied or rolled back
   planApplyTitle: IS_AR ? 'تطبيق خطة الإصلاح' : 'Apply global repair plan',
-  planApplySub: IS_AR ? 'تُطبَّق البنود المعتمدة كلها، وتُحفظ تغييرات الجدول وشعب الطلاب.' : 'This applies all approved repair items and writes timetable/student assignment changes.',
-  planWrite: IS_AR ? 'ما الذي يُحفظ' : 'Controlled global write',
-  planTarget: IS_AR ? 'الهدف الأول' : 'Primary target',
-  planTargetRule: IS_AR ? 'تقليل عدد الطلاب العالقين بإصلاحات حديثة معتمدة.' : 'Reduce unresolved students using fresh approved repair runs.',
-  planSafetyRule: IS_AR ? 'يُفحص كل بند من جديد قبل حفظه.' : 'Each item uses the existing candidate preflight before write.',
+  planApplySub: IS_AR ? 'تُطبَّق البنود المعتمدة كلها، وتُحفظ تغييرات الجدول وشعب الطلاب.' : 'All approved items are applied, and the changes to the timetable and the students’ sections are saved.',
+  planWrite: IS_AR ? 'ما الذي يُحفظ' : 'What is saved',
+  planTarget: IS_AR ? 'الهدف الأول' : 'First aim',
+  planTargetRule: IS_AR ? 'تقليل عدد الطلاب العالقين بإصلاحات حديثة معتمدة.' : 'Fewer unresolved students, by recent approved repairs.',
+  planSafetyRule: IS_AR ? 'يُفحص كل بند من جديد قبل حفظه.' : 'Each item is checked again before it is saved.',
   planPairRule: IS_AR ? 'بعض البنود تنقل شعبتين معاً، والاسترجاع يعيدهما معاً.' : 'Some items move two sections together; Rollback restores both.',
   planRollbackTitle: IS_AR ? 'استرجاع ما قبل خطة الإصلاح' : 'Rollback global repair plan',
-  planRollbackSub: IS_AR ? 'يُلغى ما حفظته الخطة، من آخره إلى أوله.' : 'This rolls back the repair-owned writes in reverse order.',
-  planOwnership: IS_AR ? 'تغييرات الخطة وحدها' : 'Ownership',
-  planOwnershipRule: IS_AR ? 'لا يُسترجع إلا ما حفظته هذه الخطة.' : 'Only changes written by this global repair plan are rolled back.',
+  planRollbackSub: IS_AR ? 'يُلغى ما حفظته الخطة، من آخره إلى أوله.' : 'What the plan saved is undone, from the last to the first.',
+  planOwnership: IS_AR ? 'تغييرات الخطة وحدها' : 'Only this plan',
+  planOwnershipRule: IS_AR ? 'لا يُسترجع إلا ما حفظته هذه الخطة.' : 'Only what this plan saved is rolled back.',
 };
 
 /* A field of the Moves tab: its name and, beside it, what is chosen. */
@@ -8520,7 +8520,7 @@ async function approveRepairCandidateFromPanel(candidateId) {
     return;
   }
   RP.repair.run = data;
-  notify.success(IS_AR ? 'تم الاعتماد' : 'Optimisation approved');
+  notify.success(IS_AR ? 'تم الاعتماد' : 'Repair approved');
   renderRpanel();
 }
 
@@ -8557,7 +8557,7 @@ async function applyRepairCandidateFromPanel(candidateId) {
   }
   RP.repair.run = data;
   await refreshAfterRepairMutation();
-  notify.success(IS_AR ? 'تم تطبيق الإصلاح' : 'Optimisation applied');
+  notify.success(IS_AR ? 'تم تطبيق الإصلاح' : 'Repair applied');
   renderRpanel();
 }
 
@@ -8781,6 +8781,16 @@ function setGlobalRepairPlanModalResult(modal, plan) {
   wireGlobalRepairPlanModal(modal, plan);
 }
 
+/* The courses of a plan are typed by their codes; the server knows a course by its key
+   (CODE::ITS_NAME), and two courses may have one code: a code stands for all that have it. */
+function courseKeysTyped(text) {
+  const rows = [...SB.budget, ...S.panes.flatMap(pane => pane?.boardData?.placements || [])];
+  return [...new Set(text.split(/[,،]/).map(part => part.trim()).filter(Boolean).flatMap(part => {
+    const keys = rows.filter(row => normaliseCourseCode(row.course_code) === normaliseCourseCode(part)).map(courseKeyOf);
+    return keys.length ? keys : part;
+  }))];
+}
+
 function readGlobalRepairPlanPayload(modal) {
   const mode = modal.querySelector('#twsGlobalRepairMode')?.value || RP.globalRepair.mode || 'conservative';
   const rawMaxPlacements = Number(modal.querySelector('#twsGlobalRepairMaxPlacements')?.value || 8);
@@ -8788,7 +8798,6 @@ function readGlobalRepairPlanPayload(modal) {
   const maxPlacements = Math.max(1, Math.min(25, Number.isFinite(rawMaxPlacements) ? rawMaxPlacements : 8));
   const maxSolverSeconds = Math.max(1, Math.min(30, Number.isFinite(rawSolverSeconds) ? rawSolverSeconds : 5));
   const courseKeysText = modal.querySelector('#twsGlobalRepairCourseKeys')?.value || '';
-  const courseKeys = courseKeysText.split(/[,،]/).map(part => part.trim()).filter(Boolean);
   RP.globalRepair.mode = mode;
   RP.globalRepair.maxPlacements = maxPlacements;
   RP.globalRepair.maxSolverSeconds = maxSolverSeconds;
@@ -8797,7 +8806,7 @@ function readGlobalRepairPlanPayload(modal) {
     scenario_id: S.scenarioId,
     mode,
     max_placements: maxPlacements,
-    course_keys: courseKeys,
+    course_keys: courseKeysTyped(courseKeysText),
     // Each section is searched as deeply as the panel's own analysis (2026-12-21):
     // it has its own request and its own 45 s of solving now.
     limits: {
@@ -8921,6 +8930,12 @@ async function createGlobalRepairPlanFromModal(modal) {
   modal.querySelectorAll('#twsModalFooter button').forEach(btn => {
     if (btn.textContent === REPAIR_WORDS.buildPlan) btn.disabled = true;
   });
+  // The list of required sections holds the courses of the whole timetable, not of the open boards alone.
+  if (payload.course_keys.length && SB.budgetFor !== S.scenarioId) {
+    await loadSidebarBudget();
+    if (token !== RP.globalRepair.token) return false;
+    payload.course_keys = courseKeysTyped(RP.globalRepair.courseKeysText);
+  }
   const { plan, error, stale } = await buildGlobalRepairPlan(modal, payload);
   if (stale || token !== RP.globalRepair.token) return false;
   RP.globalRepair.busy = false;

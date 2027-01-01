@@ -39,7 +39,7 @@
 .tg-stage { position: relative; flex: 1 1 auto; block-size: min(62vh, 560px); min-block-size: 300px; border-block: 1px solid var(--line); overflow: hidden; }
 .tg-stage > :not([hidden]) { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
 /* (The drawing takes its letters from here.) */
-.tg-canvas { color: var(--ink); font-size: var(--text-sm); }
+.tg-canvas { font-size: var(--text-sm); }
 .tg-none { display: grid; place-items: center; box-sizing: border-box; margin: 0; padding: 20px; color: var(--t2); text-align: center; }
 .tg-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; box-sizing: border-box; min-block-size: 44px; padding: 7px var(--page-pad); }
 .tg-said { flex: 1 1 15rem; margin: 0; color: var(--t2); font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; }
@@ -47,7 +47,6 @@
 .tg-foot > div { display: flex; gap: 6px; }
 @media (min-width: 1025px) and (min-height: 640px) {
   main[data-fill="viewport"] .work > .tg-main { overflow: hidden; }
-  main[data-fill="viewport"] .tg-stage { block-size: auto; min-block-size: 0; }
 }
 
 /* The simpler drawing, where the library is not there. */

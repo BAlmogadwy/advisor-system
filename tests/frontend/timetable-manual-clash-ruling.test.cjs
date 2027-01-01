@@ -160,7 +160,7 @@ test('a slot whose analysed repair is not apply-ready is still a plain two-click
   await wait(() => h.notices.some(row => row.message === 'Moved with 1 clash'));
   await wait(() => !h.state.slotAssist.active);
   for (let i = 0; i < 5; i++) await settle();
-  assert.ok(!h.notices.some(row => /not an apply-ready repair/.test(row.message)));
+  assert.ok(!h.notices.some(row => /not ready to apply/.test(row.message)));
   assert.equal(h.requests.filter(row => row.url.includes('/repair/runs/')).length, 0);
 });
 
