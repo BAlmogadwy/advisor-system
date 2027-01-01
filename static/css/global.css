@@ -3521,7 +3521,7 @@ a.mc:hover .mc-lbl { color: var(--text-brand); }
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 .fb-search:hover { border-color: var(--t5); }
-.fb-search:focus-within { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal), 0 0 0 4px var(--brand-glow); }
+.fb-search:focus-within { border-color: var(--teal); outline: 2px solid var(--teal); outline-offset: -1px; box-shadow: 0 0 0 4px var(--brand-glow); }
 .fb-search > :is(.i, .ic, svg) { flex: none; width: 16px; height: 16px; color: var(--t4); }
 .fb-search :is(input, select) {
   flex: 1; align-self: stretch; min-width: 0;   /* the whole frame is the field's hit area */
