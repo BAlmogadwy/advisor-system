@@ -124,7 +124,7 @@ function editor(t, { answer = body => savedAnswer(BUDGET, body), arabic = false,
   const w = dom.window, d = w.document, calls = [], saved = [];
   w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new w.Event('close')); };
-  w.eval(read('static/js/timetable-course-editor.js'));
+  for (const name of ['shared-utils', 'icons', 'timetable-course-editor']) w.eval(read(`static/js/${name}.js`));
   const open = () => w.TimetableCourseEditor.open({
     scenarioId: 42, published, budget, arabic, courseKey, returnFocus, reread,
     request: async (url, opts, onError) => {
@@ -319,7 +319,7 @@ test('the keyboard is handed back to the page when the control that opened the d
     const w = dom.window, d = w.document;
     w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
     w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new w.Event('close')); };
-    w.eval(read('static/js/timetable-course-editor.js'));
+    for (const name of ['shared-utils', 'icons', 'timetable-course-editor']) w.eval(read(`static/js/${name}.js`));
     let asked = 0;
     d.getElementById('opener').focus();
     w.TimetableCourseEditor.open({ scenarioId: 42, published: false, budget: BUDGET, courseKey: STAT103.course_key,
@@ -414,7 +414,7 @@ async function classic(t, { arabic = false, budget = () => BUDGET, save = body =
   const w = dom.window, d = w.document, requests = [], notices = [], errors = [];
   w.addEventListener('error', e => errors.push(e.error));
   t.after(() => assert.deepEqual(errors, []));
-  w.eval(read('static/js/shared-utils.js'));
+  for (const name of ['shared-utils', 'icons']) w.eval(read(`static/js/${name}.js`));
   w.LANGUAGE_CODE = arabic ? 'ar' : 'en';
   d.documentElement.lang = arabic ? 'ar' : 'en';
   w._injectCsrf = x => x;
@@ -699,7 +699,7 @@ async function split(t, { arabic = false, budget = () => BUDGET, save = body => 
     else body = { ok: true, candidates: [], instructors: [], summary: {} };
     return { ok: !body.httpError, status: body.httpError || 200, headers: { get: () => null }, json: async () => body };
   };
-  w.eval(read('static/js/shared-utils.js'));
+  for (const name of ['shared-utils', 'icons']) w.eval(read(`static/js/${name}.js`));
   for (const file of ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-course-editor']) {
     w.eval(read(`static/js/${file}.js`));
   }

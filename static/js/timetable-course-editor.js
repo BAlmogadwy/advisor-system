@@ -329,7 +329,7 @@
       return made;
     };
     const press = (said, look = 'btn-neutral', type = 'button') => {
-      const made = node('button', `btn btn-sm ${look}`, said);
+      const made = node('button', `btn ${look}`, said);
       made.type = type;
       return made;
     };
@@ -347,12 +347,7 @@
     const cross = press('', 'btn-neutral btn-icon');
     cross.setAttribute('aria-label', t('Close', 'إغلاق'));
     cross.onclick = () => dialog.close();
-    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'aria-hidden': 'true' })
-      .forEach(([name, value]) => icon.setAttribute(name, value));
-    icon.append(document.createElementNS(icon.namespaceURI, 'path'));
-    icon.firstChild.setAttribute('d', 'M18 6 6 18M6 6l12 12');
-    cross.append(icon);
+    cross.innerHTML = safeHtml`${uiIcon('close', 16)}`;
     const head = node('div', 'ux-dialog-head');
     head.append(heading, cross);
     const body = node('div', 'ux-dialog-body');

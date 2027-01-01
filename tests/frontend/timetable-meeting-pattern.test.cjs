@@ -97,7 +97,7 @@ function editor(t, { answer = body => savedAnswer(body), arabic = false, publish
   const w = dom.window, d = w.document, calls = [], saved = [];
   w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new w.Event('close')); };
-  w.eval(read('static/js/timetable-course-editor.js'));
+  for (const name of ['shared-utils', 'icons', 'timetable-course-editor']) w.eval(read(`static/js/${name}.js`));
   w.TimetableCourseEditor.open({
     scenarioId: 42, published, budget, arabic,
     request: async (url, opts, onError) => {
@@ -401,7 +401,7 @@ async function classic(t, { arabic = false, budget = () => BUDGET, readiness = R
   const w = dom.window, d = w.document, requests = [], notices = [], errors = [], dialogs = [];
   w.addEventListener('error', e => errors.push(e.error));
   t.after(() => assert.deepEqual(errors, []));
-  w.eval(read('static/js/shared-utils.js'));
+  for (const name of ['shared-utils', 'icons']) w.eval(read(`static/js/${name}.js`));
   w.LANGUAGE_CODE = arabic ? 'ar' : 'en';
   d.documentElement.lang = arabic ? 'ar' : 'en';
   w._injectCsrf = x => x;
@@ -631,7 +631,7 @@ async function split(t, { arabic = false, budget = () => BUDGET, save = body => 
     if (body.response) return body.response;
     return { ok: !body.httpError, status: body.httpError || 200, headers: { get: () => null }, json: async () => body };
   };
-  w.eval(read('static/js/shared-utils.js'));
+  for (const name of ['shared-utils', 'icons']) w.eval(read(`static/js/${name}.js`));
   for (const file of ['timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-course-editor']) {
     w.eval(read(`static/js/${file}.js`));
   }

@@ -97,7 +97,7 @@
         update(); boardSelect?.addEventListener('change', update);
         button.addEventListener('click', () => finish({ ...pattern, candidate: evidence(), ...(boards.length ? { boardId: board()?.id } : {}) })); choices.appendChild(button);
       });
-      const cancel = node('button', 'btn btn-sm btn-neutral tw-pattern-cancel', say('Cancel', 'إلغاء')), foot = node('div', 'ux-dialog-foot');
+      const cancel = node('button', 'btn btn-neutral tw-pattern-cancel', say('Cancel', 'إلغاء')), foot = node('div', 'ux-dialog-foot');
       cancel.type = 'button';
       cancel.addEventListener('click', () => finish(null));
       foot.append(cancel);

@@ -168,9 +168,7 @@
 
   /* ── The electives of one plan and side ──────────────────────── */
 
-  const icon = path => safeHtml`<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="${path}"/></svg>`;
-  const PLUS = icon('M12 5v14M5 12h14');
-  const CROSS = icon('M18 6 6 18M6 6l12 12');
+  const [PLUS, CROSS] = [uiIcon('plus', 15), uiIcon('close', 15)];
   // "80(HOURS)" asks for credit hours that were passed, anything else for a course.
   const asked = one => {
     const hours = /^(\d+)\(HOURS?\)$/i.exec(one);
