@@ -14,8 +14,9 @@ and how each change was checked. How a change gets online is in
   by the mark and called such a course failed: 50 courses of 47 students when the results of 1448,
   term 1 began to arrive (seen in a practice copy; nothing online was wrong). Now a passing letter
   is a pass, and the old mark is not shown as the new one.
-- **An incomplete course (IC) is not a failed one** (#519). Whatever its mark so far, it stays
-  "Studying" as long as its term runs.
+- **An incomplete course (IC) is not a failed one** (#519). Whatever its mark so far, it has no
+  result yet: it is "Studying" while it is in the student's timetable. And whoever has passed a
+  course before keeps that while they repeat it.
 - **Students with their last academic warning are read too** (#519). The list of who is read from the
   portal left three of them out, although they study like the others.
 

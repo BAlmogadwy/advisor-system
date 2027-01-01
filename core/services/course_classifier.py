@@ -70,9 +70,10 @@ def parse_course_result(course: dict) -> CourseResult:
     the results of 1448/1, 50 courses of 47 students stood so, with marks from 0 to 53.) A course
     that is not finished has no result yet: its mark is the one so far, or an old one.
 
-    Beside any other letter the mark is the stronger evidence, because the portal has historically
-    returned combinations such as ``F`` with a passing numeric mark. A wholly blank result is not a
-    new snapshot, so callers can preserve the last known pair. Unknown nonblank values fail closed
+    A transfer or an exemption is met whatever its mark. Beside a failing letter, a withdrawal or no
+    letter at all the mark is the stronger evidence, because the portal has historically returned
+    combinations such as ``F`` with a passing numeric mark. A wholly blank result is not a new
+    snapshot, so callers can preserve the last known pair. Unknown nonblank values fail closed
     instead of silently demoting a course or splicing fields from two different attempts.
     """
     raw_grade = str(course.get("letter") or "").strip().upper().replace("\u0640", "")

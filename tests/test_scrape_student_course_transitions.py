@@ -521,6 +521,50 @@ def test_a_retaken_course_that_leaves_the_timetable_goes_back_to_its_last_result
     assert (existing.status, existing.grade, existing.mark) == (settled, grade, mark)
 
 
+@pytest.mark.parametrize("registered", [True, False], ids=["registered", "no-longer-registered"])
+@pytest.mark.parametrize(
+    ("letter", "mark"), [("IC", "82"), ("IC", "35"), ("IP", ""), ("W", ""), ("", "")]
+)
+def test_a_course_passed_before_keeps_its_pass_while_it_is_repeated(
+    letter: str, mark: str, registered: bool
+) -> None:
+    """Without a new result nothing is taken back: neither the pass nor the result it came with."""
+    existing = _seed_existing_course(status="passed", grade="B", mark=82.0)
+
+    for _again in range(2):
+        _process_student(
+            str(_STUDENT_ID),
+            _study_html(target_letter=letter, target_mark=mark),
+            _timetable_html(register_target=registered),
+            program="AI",
+            section="M",
+        )
+
+        existing.refresh_from_db()
+        assert (existing.status, existing.grade, existing.mark) == ("passed", "B", 82.0)
+
+
+@pytest.mark.parametrize(
+    ("letter", "mark", "now"),
+    [("A", "82", ("passed", "A", 82.0)), ("F", "31", ("failed", "F", 31.0))],
+)
+def test_a_repeated_course_takes_its_new_result(
+    letter: str, mark: str, now: tuple[str, str, float]
+) -> None:
+    existing = _seed_existing_course(status="passed", grade="B", mark=82.0)
+
+    _process_student(
+        str(_STUDENT_ID),
+        _study_html(target_letter=letter, target_mark=mark),
+        _timetable_html(register_target=False),
+        program="AI",
+        section="M",
+    )
+
+    existing.refresh_from_db()
+    assert (existing.status, existing.grade, existing.mark) == now
+
+
 def test_failed_result_is_available_to_the_student_advisor_context() -> None:
     _seed_existing_course()
     _process_student(
