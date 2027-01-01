@@ -679,8 +679,8 @@
     const prompt = el('span', 'sa-feedback-q', T.helpfulShort);
     wrap.appendChild(prompt);
 
-    const yes = el('button', 'btn btn-ghost btn-sm sa-fb-btn', T.yes);
-    const no = el('button', 'btn btn-ghost btn-sm sa-fb-btn', T.no);
+    const yes = el('button', 'btn btn-neutral btn-sm sa-fb-btn', T.yes);
+    const no = el('button', 'btn btn-neutral btn-sm sa-fb-btn', T.no);
     yes.type = 'button'; no.type = 'button';
     yes.setAttribute('aria-label', T.helpful + ' — ' + T.yes);
     no.setAttribute('aria-label', T.helpful + ' — ' + T.no);
@@ -730,7 +730,7 @@
     no.addEventListener('click', function () { reasonsBox.hidden = false; send('NOT_HELPFUL', []); });
 
     REASONS.forEach(function (pair) {
-      const b = el('button', 'btn btn-outline-secondary btn-sm sa-fb-reason', pair[1]);
+      const b = el('button', 'btn btn-neutral btn-sm sa-fb-reason', pair[1]);
       b.type = 'button';
       b.dataset.code = pair[0];
       b.setAttribute('aria-pressed', 'false');
@@ -787,7 +787,7 @@
     if (!places) return null;
     const row = el('div', 'sa-places');
     places.forEach(function (place) {
-      if (place[2]) row.appendChild(action('btn-outline-secondary btn-sm', place[0], place[1], place[2]));
+      if (place[2]) row.appendChild(action('btn-neutral btn-sm', place[0], place[1], place[2]));
     });
     return row.childNodes.length ? row : null;
   }
@@ -805,7 +805,7 @@
     }
     const button = el(
       'button',
-      'btn btn-sm sa-escalate-btn' + (wanted ? ' btn-primary' : ' btn-ghost'),
+      'btn btn-sm sa-escalate-btn' + (wanted ? ' btn-primary' : ' btn-neutral'),
       wanted ? T.sendCase : T.askHuman
     );
     button.type = 'button';
@@ -840,7 +840,7 @@
 
     const actions = el('div', 'sa-preview-actions');
     const send = el('button', 'btn btn-primary sa-preview-send', T.confirm);
-    const cancel = el('button', 'btn btn-outline-secondary sa-preview-cancel', T.cancel);
+    const cancel = el('button', 'btn btn-neutral sa-preview-cancel', T.cancel);
     send.type = 'button';
     cancel.type = 'button';
     cancel.addEventListener('click', function () {
@@ -1525,7 +1525,7 @@
       heading.appendChild(el('span', 'sa-tt-term')).appendChild(ltrNode('bdi', null, presentation.program));
     }
     const headingActions = el('div', 'sa-grad-heading-actions');
-    const expand = el('button', 'btn btn-sm btn-outline-secondary sa-grad-expand');
+    const expand = el('button', 'btn btn-sm btn-neutral sa-grad-expand');
     expand.type = 'button';
     expand.setAttribute('aria-expanded', 'false');
     const nameExpand = function (open) {
@@ -1742,7 +1742,7 @@
       retryStatus.setAttribute('aria-atomic', 'true');
       retryState.appendChild(retryStatus);
 
-      const retry = action('btn-outline-secondary btn-sm sa-retry', 'refresh', T.retry);
+      const retry = action('btn-neutral btn-sm sa-retry', 'refresh', T.retry);
       retry.lastElementChild.className = 'sa-retry-label';
       retry.setAttribute('aria-label', T.retryAnswer);
       retry.setAttribute('aria-describedby', retryStatus.id);
@@ -1881,7 +1881,7 @@
     const ended = res.redirected || res.status === 401;
     const item = el('li', 'sa-error', ended ? T.listFail + ' ' + T.signedOut : T.listFail);
     const wayOut = action(
-      'btn-outline-secondary btn-sm sa-retry', null, ended ? T.signIn : T.tryAgain, ended ? cfg.urls.login : ''
+      'btn-neutral btn-sm sa-retry', null, ended ? T.signIn : T.tryAgain, ended ? cfg.urls.login : ''
     );
     if (!ended) {
       wayOut.addEventListener('click', function () {
@@ -1931,7 +1931,7 @@
       const drawing = icon('alert', 28);
       if (drawing) err.appendChild(drawing);
       err.appendChild(el('p', 'empty-title', T.loadFail));
-      const again = action('btn-outline-secondary sa-retry', 'refresh', T.retry);
+      const again = action('btn-neutral sa-retry', 'refresh', T.retry);
       again.addEventListener('click', function () { openConversation(id); });
       err.appendChild(again);
       messagesEl.appendChild(err);

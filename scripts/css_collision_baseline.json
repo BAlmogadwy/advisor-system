@@ -37,8 +37,6 @@
     "static/css/global.css||html[data-theme=\"dark\"] .cmd-item:hover|background",
     "static/css/global.css||html[data-theme=\"dark\"] .scrape-term|border-color",
     "static/css/global.css||html[data-theme=\"dark\"] .sh-page-num|color",
-    "static/css/global.css||html[data-theme=\"dark\"] .va-composer textarea|border-color",
-    "static/css/global.css||html[data-theme=\"dark\"] .va-input|border-color",
     "static/css/global.css||pre|overflow-x",
     "static/css/global.css||pre|white-space",
     "static/css/global.css||pre|word-break",
