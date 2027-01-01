@@ -37,6 +37,7 @@ from tests.electives_support import map_elective
 from tests.live_server_idle import live_server_paused
 from tests.request_demand_support import section
 from tests.test_on_paper_browser import LOST
+from tests.test_plan_map_browser import BROKEN
 from tests.test_timetable_request_browser import (
     DESK,
     PHONE,
@@ -2764,6 +2765,25 @@ class ProgramPlanTests(_OfThePlan):
                     .map((one) => Math.round(one.getBoundingClientRect().left))).size === n""",
                 arg=columns,
             )
+        self.assertEqual(self.trouble, [])
+
+    def test_a_word_wider_than_its_card_is_parted_with_a_hyphen(self):
+        with live_server_paused(self.server_thread):
+            ProgrammeRequirement.objects.filter(course_code="CS111").update(
+                course_name="LEADERSHIP AND ENTREPRENEURSHIP"
+            )
+        page = self._open(self.PATH, viewport={"width": 1440, "height": 900})
+        self._plan(page)
+        name = page.locator('#planTerms [data-course="CS111"] .pq-name > bdi')
+        for width, said in (
+            (1440, "Leadership and Entrepreneur\u00adship"),
+            (1280, "Leadership and Entre\u00adpreneur\u00adship"),
+            (1100, "Leadership and Entrepreneurship"),
+            (1440, "Leadership and Entrepreneur\u00adship"),
+        ):
+            page.set_viewport_size({"width": width, "height": 900})
+            expect(name).to_have_js_property("textContent", said)
+            self.assertEqual(page.evaluate(BROKEN, "#planTerms .pq-name > bdi"), [], width)
         self.assertEqual(self.trouble, [])
 
     def test_the_list_keeps_its_terms_and_says_what_each_course_needs(self):

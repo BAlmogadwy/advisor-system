@@ -488,7 +488,10 @@ const IS_AR = document.documentElement.lang === 'ar';
       ${one.courses.map((c) => safeHtml`<button type="button" class="${c.elective ? 'pq-course is-elective' : 'pq-course'}" data-course="${c.code}" title="${c.names.length > 2 ? c.names.join(' / ') : ''}">
         <span class="pq-top"><b><bdi dir="ltr">${pqLabel(c)}</bdi></b><span title="${T.hoursText(c.hours)}">${c.hours}</span></span><span class="pq-name"><bdi lang="${/[\u0600-\u06ff]/.test(pqName(c)) ? 'ar' : 'en'}">${pqName(c)}</bdi></span>${first(c)}</button>`)}
     </section>`)}`;
+    partNames();
   }
+  const partNames = () => partLongWords([...document.querySelectorAll('#planTerms .pq-name > bdi')]);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(partNames).observe(q('planTerms'));
 
   /* One of the three views of the plan. ux-controls.js keeps the rest of what a tab is. */
   function showPlanView(name) {

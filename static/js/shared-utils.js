@@ -151,3 +151,29 @@ function courseDisplayName(name) {
   });
   return shownText + text.slice(end);
 }
+
+/* ── A long word in a narrow card ───────────────────────────────
+   A word that is wider than its card is parted where a reader would part it
+   ("Leader-ship", and in the narrowest card "Entre-preneur-ship"): no browser is sure
+   to know the place. The names stand in cards of one width and have one look. The
+   hyphen is a soft one: it is seen only where a line ends with it. */
+const WORD_ENDING = /(ship|[st]ions?|ments?|tals?|tures?|tial|tive|matics|ics|security|bility|graphy|gence|gent|ming|ing)$/i;
+const WORD_START = /^(entre|environ|commu|compo|govern|represen)/i;
+function partLongWords(names) {
+  const first = names[0];
+  const room = first && (first.clientWidth || first.parentElement.clientWidth);
+  if (!room) return;
+  const look = getComputedStyle(first);
+  const pen = document.createElement('canvas').getContext('2d');
+  pen.font = `${look.fontWeight} ${look.fontSize} ${look.fontFamily}`;
+  const wide = word => pen.measureText(word).width > room;
+  const inParts = word => {
+    if (!wide(word)) return word;
+    const parted = word.replace(WORD_ENDING, '\u00ad$1');
+    return wide(`${parted.split('\u00ad')[0]}-`) ? parted.replace(WORD_START, '$1\u00ad') : parted;
+  };
+  for (const name of names) {
+    const parted = name.textContent.replaceAll('\u00ad', '').replace(/[A-Za-z]{9,}/g, inParts);
+    if (parted !== name.textContent) name.textContent = parted;
+  }
+}

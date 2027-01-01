@@ -171,7 +171,7 @@
 {% block extra_js %}
 {% if graduation_board.map.extraNodes %}
 {{ graduation_board.map|json_script:"agMap" }}
-<script src="{% static 'js/prereq-graph.js' %}?v=10"></script>
+<script src="{% static 'js/prereq-graph.js' %}?v=11"></script>
 {% endif %}
 <script src="{% static 'js/page-advisor-student-graduation.js' %}?v=5"></script>
 {% endblock %}
