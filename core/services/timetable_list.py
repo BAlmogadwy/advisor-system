@@ -56,27 +56,27 @@ def _figures() -> dict[int, Row]:
         used[row["board__scenario"], key] = row["sections"]
         one["placed"] = one.get("placed", 0) + row["sections"]
         one["changed"] = max(one.get("changed") or row["changed"], row["changed"])
-    for row in ScenarioSectionBudget.objects.values(
+    for budget in ScenarioSectionBudget.objects.values(
         "scenario", "course_key", "course_code", "planned_sections"
     ):
-        one = held[row["scenario"]]
-        placed = used.get((row["scenario"], row["course_key"] or row["course_code"]), 0)
+        one = held[budget["scenario"]]
+        placed = used.get((budget["scenario"], budget["course_key"] or budget["course_code"]), 0)
         one["required"] = one.get("required", one.get("placed", 0)) + max(
-            0, row["planned_sections"] - placed
+            0, budget["planned_sections"] - placed
         )
     online = OnlineCourseLookup()
-    for row in (
+    for roomless in (
         classes.annotate(at=Upper(Trim("room")))
         .filter(Q(room__isnull=True) | Q(at__in=("", "UNASSIGNED")))
         .values("board__scenario", "board__program", "term_section__course_code")
         .annotate(meetings=Count("id"))
     ):
-        codes = online.codes_for_programmes(str(row["board__program"] or "").split(","))
-        if normalise_course_code(row["term_section__course_code"]) not in codes:
-            one = held[row["board__scenario"]]
-            one["no_room"] = one.get("no_room", 0) + row["meetings"]
-    for row in ScenarioStudentMap.objects.order_by().values("scenario").annotate(n=Count("id")):
-        held[row["scenario"]]["students"] = row["n"]
+        codes = online.codes_for_programmes(str(roomless["board__program"] or "").split(","))
+        if normalise_course_code(roomless["term_section__course_code"]) not in codes:
+            one = held[roomless["board__scenario"]]
+            one["no_room"] = one.get("no_room", 0) + roomless["meetings"]
+    for linked in ScenarioStudentMap.objects.order_by().values("scenario").annotate(n=Count("id")):
+        held[linked["scenario"]]["students"] = linked["n"]
     return held
 
 
@@ -124,7 +124,8 @@ def page(rows: Iterable[Row], asked: Mapping[str, str]) -> Row:
     }
     every = {code.upper() for code in known_programmes()} if rows else set()
     for row in rows:
-        row["made_by"] = names.get(row.get("created_by")) or row.get("created_by") or ""
+        maker = row.get("created_by") or ""
+        row["made_by"] = names.get(maker) or maker
         row["every_programme"] = len(every) > 1 and every <= {
             code.upper() for code in row.get("programs", ())
         }
