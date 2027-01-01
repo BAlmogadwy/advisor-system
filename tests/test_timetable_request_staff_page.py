@@ -174,7 +174,12 @@ def job_of(page, code: str):
 
 
 def history(page) -> list[str]:
-    return [words(line.find("span")) for line in page.select("#ttrHistory li")]
+    """What happened, and who did it where that is said; when stands after it."""
+    found = []
+    for line in page.select("#ttrHistory li"):
+        assert line.select_one("small > time")
+        found.append(" · ".join(words(one) for one in line.select("p, small > span")))
+    return found
 
 
 def lines_of_week(page, key: str = "ttrWeek") -> dict[str, str]:
@@ -701,7 +706,7 @@ def test_a_request_somebody_else_changed_is_drawn_as_it_is_now_with_who_and_when
 ):
     old = case.version
     taken(people.department, case, "save", **marked(case, SP211="NOT_POSSIBLE:FULL"))
-    when = read(people.admin, case, language).select("#ttrHistory li > time")[-2].text
+    when = read(people.admin, case, language).select("#ttrHistory time")[-2].text
     before = everything(case)
     response = press(
         people.advisor,
@@ -1378,6 +1383,8 @@ def test_the_week_asked_for_stays_and_the_one_after_the_answers_has_todays_times
     before = read(people.advisor, case, language)
     weeks = [week["data-of"] for week in before.select(".rq-week")]
     assert weeks == ["before", "asked", "answers"]
+    first = [pick["value"] for pick in before.select('input[name="week"][checked]')]
+    assert first == ["answers"], "the one that follows from the answers is shown first"
     lines = lines_of_week(before, "ttrWeekAsked")
     assert {line.split()[0] for line in lines} == {"SP201", "SP202", "SP211", "SP212"}
     moved = case.changes.get(course_code="SP202")
@@ -1436,7 +1443,7 @@ def test_two_sections_of_a_course_are_one_line_and_one_without_times_says_so(peo
     assert lines["SP202 M1 + ML1"] == same_words(copy.times_html(both, language))
     assert lines["SP213 M1"] == copy.strings(language)["no_times"]
     untimed = same_words(copy.text("week_untimed", language, courses=copy.bdi("SP213")))
-    assert untimed in words(page.select_one("#ttrWeekOf-answers .rq-quiet"))
+    assert untimed in words(page.select_one("#ttrWeekOf-answers .quiet"))
     assert "SP213" not in {drawn["code"] for drawn in classes_of(page)}
 
 

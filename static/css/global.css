@@ -1120,7 +1120,7 @@ html body .page-note[tabindex="-1"]:focus-visible { outline: none !important; bo
 :is(.beside-foot, .pane-foot) > :only-child { margin-inline-start: auto; }
 .work > :has(> .pane-foot) { display: flex; flex-direction: column; }
 /* A field that takes the focus comes to rest above it. */
-.beside, .work > :has(> .pane-foot), html:has(.pane-foot) { scroll-padding-block-end: 84px; }
+.beside, .work > :has(> .pane-foot), :is(html, main):has(.pane-foot) { scroll-padding-block-end: 84px; }
 .work > :has(> .pane-foot) > * { flex: none; }
 @media (min-width: 1025px) { [data-beside] [data-ref] { cursor: pointer; } }
 @media (max-width: 1024px) {
@@ -1313,6 +1313,7 @@ a.plan-mini:hover i { filter: saturate(1.3) brightness(.94); }
   .tab-to > .nav-badge { position: absolute; top: 5px; inset-inline-start: calc(50% + 6px); margin: 0; min-width: 16px; height: 16px; padding-inline: 4px; background: var(--btn-primary-bg); color: var(--btn-primary-ink); line-height: 16px; }
   .has-tabbar .sidebar-toggle { display: none; }
   .has-tabbar main.flex-grow-1 { padding-bottom: calc(60px + env(safe-area-inset-bottom)) !important; }
+  .has-tabbar main:has(.pane-foot) { scroll-padding-block-end: calc(144px + env(safe-area-inset-bottom)); }
   .has-tabbar .back-to-top { bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
 

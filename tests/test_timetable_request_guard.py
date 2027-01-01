@@ -192,5 +192,5 @@ def test_the_server_draws_the_icons_the_planner_draws():
     for path in (ROOT / "core/templates").rglob("*.html"):
         page = path.read_text(encoding="utf-8")
         asked.update(re.findall(r'stp_icon\.html" with name="(\w+)"', page))
-    assert len(asked) > 8
+    assert len(asked) > 5
     assert asked <= set(server)

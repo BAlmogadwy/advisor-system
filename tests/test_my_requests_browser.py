@@ -22,6 +22,7 @@ from core.models import (
     TimetableFeedbackMessage,
     TimetableRequest,
 )
+from core.services import real_sections, registration_day
 from core.services import timetable_feedback_copy as copy
 from core.services import timetable_request as requests
 from core.services import timetable_request_copy as request_copy
@@ -170,6 +171,48 @@ class MyRequestsTests(_Browsers):
         page.wait_for_url(f"**{SENT}{case.reference}/")
         expect(page.locator("#ttfNotice")).to_be_focused()
         self.assertEqual(self._db(lambda: TimetableRequest.objects.get().status), "CLOSED")
+        self.assertEqual(self.trouble, [])
+
+    def test_what_is_wrong_is_written_over_the_foot_and_the_answer_waits(self):
+        case = self._db(self._answer)
+        for viewport in (DESK, PHONE):
+            with self.subTest(width=viewport["width"]):
+                page = self._page(ANSWERED, viewport=viewport)
+                self._go(page, f"{SENT}{case.reference}/")
+                foot, question = page.locator("#ttrCheck"), page.locator("#ttrQuestion")
+                wrong = foot.get_by_role("button", name=request_copy.STRINGS["check_no"][0])
+                fine = foot.locator("button[form=ttrConfirmForm]")
+                expect(question).to_be_visible()
+                # The answer that all is well comes last.
+                expect(foot.get_by_role("button").last).to_have_text(fine.inner_text())
+                wrong.click()
+                expect(page.locator("#ttrProblem")).to_be_focused()
+                for gone in (question, fine, wrong):
+                    expect(gone).to_be_hidden()
+                # All of the form is in sight: nothing of it is behind the foot.
+                form = page.locator("#ttrProblemForm").evaluate(EDGES)
+                self.assertLessEqual(form["bottom"], foot.evaluate(EDGES)["top"] + 1)
+                self.assertGreaterEqual(form["top"], 0)
+                # Without a word written, it is as it was.
+                foot.get_by_role("button", name=request_copy.STRINGS["cancel"][0]).click()
+                expect(wrong).to_be_focused()
+                for back in (question, fine):
+                    expect(back).to_be_visible()
+                self._close()
+        self.assertEqual(self.trouble, [])
+
+    def test_the_reference_and_the_last_day_are_said_once_at_every_width(self):
+        case = self._db(self._answer)
+        day = timezone.localdate() + timedelta(days=40)
+        self._db(lambda: registration_day.set_day(real_sections.planned(), day))
+        page = self._page(ANSWERED)
+        self._go(page, f"{SENT}{case.reference}/")
+        for width in (1440, 1100, 1024, 820, 390):
+            page.set_viewport_size({"width": width, "height": 900})
+            named = page.locator("h1, .asked-head").get_by_text(case.reference, exact=True)
+            expect(named.filter(visible=True)).to_have_count(1)
+            said = page.locator("main").get_by_text("The last day to change registration is")
+            expect(said.filter(visible=True)).to_have_count(1)
         self.assertEqual(self.trouble, [])
 
     def test_the_list_stays_beside_each_request_that_is_opened(self):

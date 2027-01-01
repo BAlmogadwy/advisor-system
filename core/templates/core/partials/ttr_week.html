@@ -1,4 +1,4 @@
 {% comment %}
   One of the weeks of a request: the drawing, and under it how full it is. Takes: week.
 {% endcomment %}<div{% if week.classes %} class="rq-room"{% endif %}>{% include "core/partials/week.html" %}</div>
-<p class="rq-quiet">{{ week.hours }} · {{ week.days }}.{% if week.untimed %} {{ week.untimed }}{% endif %}</p>
+<p class="quiet">{{ week.hours }} · {{ week.days }}.{% if week.untimed %} {{ week.untimed }}{% endif %}</p>

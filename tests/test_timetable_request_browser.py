@@ -91,17 +91,27 @@ LAYOUT = r"""(part) => {
     + (typeof el.className === 'string' && el.className.trim()
       ? `.${el.className.trim().split(/\s+/).join('.')}` : '');
   // What stays in front while the page scrolls by behind it: the head of a page, a bar at its
-  // foot, and an open box that is lifted over it. Only where its ground hides what is behind: words
-  // that show through are on each other.
+  // foot; and what floats over the page with its shadow: a form that a button opened. Only where
+  // its ground hides what is behind: words that show through are on each other.
   const solid = (ground) => ground.startsWith('rgb(') || (ground.startsWith('color(') && !ground.includes('/'));
-  const over = (style) => ['sticky', 'fixed'].includes(style.position)
-    || (style.position === 'absolute' && style.boxShadow !== 'none');
   const front = (el) => {
     for (let up = el; up; up = up.parentElement) {
       const style = getComputedStyle(up);
-      if (over(style) && solid(style.backgroundColor)) return up;
+      const floats = style.position === 'absolute' && style.zIndex !== 'auto' && style.boxShadow !== 'none';
+      if ((floats || ['sticky', 'fixed'].includes(style.position)) && solid(style.backgroundColor)) return up;
     }
     return null;
+  };
+  // The part of a line that its scrollers show: what they have scrolled away is not drawn there.
+  const shown = (text, parent) => {
+    let { top, bottom } = text;
+    for (let up = parent; up && up !== document.body; up = up.parentElement) {
+      if (!['auto', 'scroll'].includes(getComputedStyle(up).overflowY)) continue;
+      const box = up.getBoundingClientRect();
+      top = Math.max(top, box.top);
+      bottom = Math.min(bottom, box.bottom);
+    }
+    return bottom > top ? { left: text.left, right: text.right, top, bottom, height: text.height } : null;
   };
   const problems = [];
   const drawn = [];
@@ -140,7 +150,8 @@ LAYOUT = r"""(part) => {
         if (clipsY && left < text.height * .65) problems.push(`cut off in ${name(up)}: "${words}"`);
       }
       if (!scrolls && (text.left < -1 || text.right > limit + 1)) problems.push(`off the page: ${name(parent)} "${words}"`);
-      drawn.push({ node, text, words, parent, front: front(parent) });
+      const seen = shown(text, parent);
+      if (seen) drawn.push({ node, text: seen, words, parent, front: front(parent) });
     }
   }
   drawn.forEach((one, i) => {
@@ -172,6 +183,7 @@ LAYOUT = r"""(part) => {
   said.remove();
   for (const box of [root, ...root.querySelectorAll('*')]) {
     if (box.matches('textarea, .sr-only, .visually-hidden') || !box.clientWidth) continue;
+    if (!box.checkVisibility()) continue;  // folded away in a closed <details>
     // The name of a chosen file is as long as it is, and the browser itself shortens it.
     if (box.type !== 'file' && getComputedStyle(box).textOverflow === 'ellipsis' && box.scrollWidth > box.clientWidth + 1) {
       problems.push(`cut short in ${name(box)}: "${box.textContent.trim().slice(0, 40)}"`);

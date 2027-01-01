@@ -11,4 +11,4 @@
   {% if checked.untimed %}<li data-r="look">{% icon "alert" 15 %}<span>{{ checked.untimed }}</span></li>{% endif %}
 </ul>{% endif %}
 {% if checked.fine %}<ul class="rq-checks rq-fine" role="list">{% for line in checked.fine %}<li>{% icon "check" 15 %}<span>{{ line }}</span></li>{% endfor %}</ul>{% endif %}
-{% if checked.seats %}<p class="rq-quiet" id="ttrChecksSeats">{{ checked.seats }}</p>{% endif %}
+{% if checked.seats %}<p class="quiet" id="ttrChecksSeats">{{ checked.seats }}</p>{% endif %}
