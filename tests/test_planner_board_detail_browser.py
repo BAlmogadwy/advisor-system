@@ -134,7 +134,10 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         self.assertEqual(page.get_attribute("#plbPop", "role"), "dialog")
         self.assertEqual(page.get_attribute("#plbPop", "aria-labelledby"), "plbDetailTitle")
         expect(page.locator("#plbDetailTitle")).to_be_focused()
-        self.assertEqual(self._text(page, "#plbDetailTitle"), "AI331 Machine Learning · 3 hours")
+        self.assertEqual(self._text(page, "#plbDetailTitle"), "AI331 Machine Learning")
+        self.assertEqual(
+            self._text(page, "#plbPlanList .plb-prow[data-code='AI331'] .plb-cr"), "3 hours"
+        )
         # Any section is the default; every catalogue section is listed with its seats and flags.
         self.assertTrue(page.locator("#plbPop input[value='any']").is_checked())
         ids = page.eval_on_selector_all("#plbPop [data-tsid]", "ns => ns.map(n => n.dataset.tsid)")
@@ -165,8 +168,9 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         # the open one: a popover hangs over the rows under its own button).
         page.click(self._button("AI342"))
         expect(page.locator("#plbDetailTitle")).to_contain_text("AI342")
-        self.assertEqual(self._section_text(page, 15).count("seats unknown"), 1)
-        self.assertNotIn("seats left", self._section_text(page, 15))
+        # No section of this course has its seats counted: that is said once, under them.
+        self.assertEqual(self._text(page, "#plbPop").count("No seat numbers yet"), 1)
+        self.assertNotRegex(self._section_text(page, 15), r"seats|taken")
         page.click(self._button("AI331"))
         expect(page.locator("#plbDetailTitle")).to_contain_text("AI331")
         page.click(self._button("AI331"))

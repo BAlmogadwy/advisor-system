@@ -1,16 +1,18 @@
-"""The new planner screen, part four, in a real browser: the "Projected graduation" band.
+"""The planner board in a real browser: "Graduation", what the timetable on screen leads to.
 
 The same synthetic student and fakes as the other parts (tests/planner_board_support.py). The
 projection endpoint is mocked: READY is the mock-up's example (the registered week finishes in
 Term 1, 1450 after five terms; B1 in four, one term sooner; B2 in the same term; B3 one term later
 with a term in which no course can be taken; C1 sooner; C2 cannot be resolved).
+
+The head of the section says the term the timetable graduates in, the line under it how that
+compares with the registration (or why one of the two cannot be said), and "Hours per term", folded,
+holds the terms one by one: the option beside the registration.
 """
 
 from __future__ import annotations
 
 import copy
-import pathlib
-import re
 
 from tests.planner_board_support import (
     FIVE,
@@ -33,91 +35,32 @@ from tests.planner_board_support import (
 EXPIRED = "Build the options again to refresh the projection."
 LOADING = "Calculating projected completion…"
 NONE = "Build options to see the projection."
+STALE = "The plan changed since this build. Rebuild to apply."
 SESSION = "Your session has expired. Sign in again, then retry."
 
-# ── measuring the runway (the fit tests) ─────────────────────────────────────
-_GAPS = """
-  const g = document.getElementById('plbGrad');
-  const runway = g.querySelector('.plb-rw');
-  const band = g.getBoundingClientRect();
-  const textBox = (n) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect(); };
-  const least = (nodes) => {
-    const b = nodes.filter((n) => n.textContent.trim()).map(textBox).sort((x, y) => x.left - y.left);
-    let m = 1e9;
-    for (let i = 1; i < b.length; i += 1) m = Math.min(m, b[i].left - b[i - 1].right);
-    return m;
-  };
-  const cells = [...runway.querySelectorAll('.plb-ax')];
-  const axisGap = () => least(cells);
-  const tickGap = () => Math.min(
-    least([...runway.querySelectorAll('.plb-rwl--opt .plb-tk')]),
-    least([...runway.querySelectorAll('.plb-rwl--reg .plb-tk')]));
-  const insideBand = (n) => { const r = n.getBoundingClientRect(); return r.left >= band.left - 1 && r.right <= band.right + 1; };
-  const inside = () => [...runway.querySelectorAll('.plb-rl, .plb-land, .plb-land > *')].every(insideBand);
-  const isRow = () => getComputedStyle(runway).display === 'grid';
-  const won = runway.querySelector('.plb-rwl--opt .plb-won');
-  const wonState = () => {
-    if (!won) return {oneLine: null, wonInside: null};
-    const r = won.getBoundingClientRect();
-    return {oneLine: r.height < parseFloat(getComputedStyle(won).lineHeight) * 1.5, wonInside: insideBand(won)};
-  };
-"""
-MEASURE = (
-    "() => {"
-    + _GAPS
-    + """
-  const unit = runway.querySelector('.plb-u');
-  return {
-    row: isRow(), fit: runway.dataset.fit || '', unit: runway.dataset.unit || '',
-    unitShown: !!unit && getComputedStyle(unit).display !== 'none',
-    columns: cells.length,
-    labelled: cells.map((c, i) => (c.textContent.trim() ? i : -1)).filter((i) => i >= 0),
-    axisGap: axisGap(), tickGap: tickGap(), inside: inside(),
-    result: won ? won.dataset.result : null,
-    size: won ? (won.dataset.size || '') : null,
-    fontSize: won ? getComputedStyle(won).fontSize : null,
-    ...wonState(),
-  };
+# The hours of each term, as the table says them: the option, the registration, or both.
+COLUMN = """(line) => {
+  const of = (part) => [...document.querySelectorAll(`#plbGradRunway ${part} [data-line='${line}']`)].map((n) => n.textContent.trim());
+  const [terms = '', ends = ''] = of('tfoot');
+  return {name: of('thead')[0] || '', hours: of('tbody'), terms, ends};
 }"""
-)
-# The band is given a width (null = the page's own), and the script is left the frames it needs
-# to notice and fit again.
-RESIZE = """async (w) => {
-  const g = document.getElementById('plbGrad');
-  g.style.width = w === null ? '' : w + 'px';
-  g.style.justifySelf = w === null ? '' : 'start';
-  for (let i = 0; i < 3; i += 1) await new Promise((done) => requestAnimationFrame(done));
-}"""
-# What one step more would have cost. Each changes the runway; a redraw puts it back.
-PROBE_LABELS = (
-    "(step) => {"
-    + _GAPS
-    + """
-  cells.forEach((c, i) => { c.textContent = c.dataset.term && i % step === 0 ? c.dataset.term : ''; });
-  return axisGap();
-}"""
-)
-PROBE_UNIT = "() => {" + _GAPS + " delete runway.dataset.unit; return tickGap(); }"
-PROBE_ROW = (
-    "() => {"
-    + _GAPS
-    + """
-  delete runway.dataset.fit;
-  runway.dataset.unit = 'off';
-  cells.forEach((c, i) => { c.textContent = c.dataset.term && i % 2 === 0 ? c.dataset.term : ''; });
-  return {row: isRow(), tickGap: tickGap(), axisGap: axisGap(), inside: inside()};
-}"""
-)
-# One style element whose rules exaggerate a text; replaced on each call.
-STRESS = """(css) => {
-  let style = document.getElementById('plbStress');
-  if (!style) { style = document.createElement('style'); style.id = 'plbStress'; document.head.append(style); }
-  style.textContent = css;
-}"""
-TEXT_WIDTH = """(selector) => {
-  const r = document.createRange();
-  r.selectNodeContents(document.querySelector(selector));
-  return r.getBoundingClientRect().width;
+# What does not fit: a cell whose words stand out of it, or a part of the section outside it.
+CUT = """() => {
+  const grad = document.getElementById('plbGrad'), all = grad.getBoundingClientRect();
+  const out = [], words = document.createRange();
+  const walker = document.createTreeWalker(grad, NodeFilter.SHOW_TEXT);
+  let read = 0;
+  while (walker.nextNode()) {
+    const node = walker.currentNode, n = node.parentElement, said = node.textContent.trim().slice(0, 40);
+    if (!said || !n.checkVisibility() || n.closest('.visually-hidden')) continue;
+    words.selectNodeContents(node);
+    const r = words.getBoundingClientRect(), cell = n.closest('th, td');
+    read += 1;
+    if (r.left < all.left - 1 || r.right > all.right + 1) out.push(`outside: ${said}`);
+    const box = cell && cell.getBoundingClientRect();
+    if (box && (r.left < box.left - 1 || r.right > box.right + 1)) out.push(`cut: ${said}`);
+  }
+  return read > 4 ? out : [`only ${read} texts were read`];
 }"""
 
 
@@ -157,50 +100,42 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
     def _more(self, page, name: str) -> None:
         self._pick(page, name)  # a tab, or one of "More options"
 
-    def _line(self, page, kind: str) -> dict:
-        base = f"#plbGrad .plb-rwl--{kind}"
-        return {
-            "num": self._grad(page, f".plb-rwl--{kind} .plb-num"),
-            "word": self._grad(page, f".plb-rwl--{kind} .plb-st b"),
-            "label": self._grad(page, f".plb-rwl--{kind} .plb-mic"),
-            "ticks": self._grad(page, f".plb-rwl--{kind} .plb-tk"),
-            "won": self._grad(page, "#plbGradPill:not([hidden])") if kind == "opt" else [],
-            "land": (
-                self._grad(page, "#plbGradTop:not([hidden]) #plbGradTerm")
-                if kind == "opt"
-                else self._grad(page, f".plb-rwl--{kind} .plb-land b")
-            ),
-            "units": page.locator(f"{base} .plb-u").count(),
-            "ends": page.locator(f"{base} .plb-tk--end").count(),
-        }
+    def _line(self, page, line: str) -> dict:
+        """One column of "Hours per term": "opt", the option on screen, or "reg", the registration."""
+        return page.evaluate(COLUMN, line)
 
-    @staticmethod
-    def _boxes(page, selector: str) -> list[dict]:
-        return page.eval_on_selector_all(
-            selector,
-            "ns => ns.map(n => { const r = n.getBoundingClientRect();"
-            " return {left: r.left, right: r.right, top: r.top, bottom: r.bottom, x: (r.left + r.right) / 2}; })",
-        )
+    def _terms(self, page) -> list[str]:
+        """The terms the table goes through, by their names."""
+        return self._grad(page, "tbody th")
+
+    def _said(self, page) -> tuple[str, str]:
+        """The head of the section: the term of graduation, and the line under it."""
+        shown = [
+            self._text(page, node) if page.locator(node).is_visible() else ""
+            for node in ("#plbGradTerm", "#plbGradPill")
+        ]
+        return shown[0], shown[1]
 
     # ── before, during and without a projection ─────────────────────────────
-    def test_the_band_says_so_before_any_build(self) -> None:
+    def test_the_section_says_so_before_any_build(self) -> None:
         fake = BuildFake()
         page = self._open(fake)
         expect(page.locator("#plbGradLine")).to_have_text(NONE)
         self.assertEqual(page.get_attribute("#plbGradLine", "role"), "status")
-        self.assertEqual(page.locator("#plbGrad .plb-rw").count(), 0)
-        self.assertTrue(page.locator("#plbGradWhyBtn").is_hidden())
-        self.assertTrue(page.locator("#plbGradRetry").is_hidden())
+        self.assertEqual(self._said(page), ("", ""))
+        for waiting in ("#plbGradTerms", "#plbGradWhyBtn", "#plbGradRetry"):
+            self.assertTrue(page.locator(waiting).is_hidden(), waiting)
         self.assertEqual(fake.projection_bodies, [])
 
-    def test_loading_line_while_the_reply_is_held_then_the_runway(self) -> None:
+    def test_loading_line_while_the_reply_is_held_then_the_forecast(self) -> None:
         page, fake = self._held()
-        self.assertEqual(page.locator("#plbGrad .plb-rw").count(), 0)
+        self.assertTrue(page.locator("#plbGradTerms").is_hidden())
         self.assertEqual(page.get_attribute("#plbGrad", "data-state"), "loading")
         fake.pending_projection.pop().fulfill(json=READY)
         expect(page.locator("#plbGradLine")).to_be_hidden()
         self.assertEqual(self._text(page, "#plbGradLine"), "")
-        self.assertEqual(page.locator("#plbGrad .plb-rw").count(), 1)
+        self.assertEqual(self._said(page), ("Term 2, 1449", "1 term sooner"))
+        expect(page.locator("#plbGradTerms")).to_be_visible()
 
     def test_the_request_carries_the_builds_token(self) -> None:
         page, fake = self._projected()
@@ -225,144 +160,118 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
             page.wait_for_timeout(150)
             self.assertEqual(fake.projection_bodies, [])
             expect(page.locator("#plbGradLine")).to_have_text(NONE)
-            self.assertEqual(page.locator("#plbGrad .plb-rw").count(), 0)
+            self.assertEqual(page.locator("#plbGradRunway table").count(), 0)
 
-    # ── the runway ───────────────────────────────────────────────────────────
-    def test_runway_of_the_selected_option_against_the_registered_week(self) -> None:
+    # ── the forecast, and the hours of each term ─────────────────────────────
+    def test_the_option_against_the_registration(self) -> None:
         page, _fake = self._projected()
-        opt = self._line(page, "opt")
-        self.assertEqual(opt["num"], ["4"])
-        self.assertEqual(opt["word"], ["terms"])
-        self.assertEqual(opt["label"], ["Option B1"])
-        self.assertEqual(opt["ticks"], ["15cr", "18", "18", "15"])
-        self.assertEqual(opt["units"], 1)
+        self.assertEqual(self._said(page), ("Term 2, 1449", "1 term sooner"))
+        # Folded: the head of the section has said what it comes to.
+        expect(page.locator("#plbGradTerms > summary")).to_have_text("Hours per term")
+        expect(page.locator("#plbGradRunway table")).to_be_hidden()
+        page.click("#plbGradTerms > summary")
+        expect(page.locator("#plbGradRunway table")).to_be_visible()
         self.assertEqual(
-            page.locator("#plbGrad .plb-rwl--opt .plb-tk:first-child .plb-u").count(), 0
+            self._line(page, "opt"),
+            {"name": "B1", "hours": ["15", "18", "18", "15", ""], "terms": "4", "ends": "1449/2"},
         )
         self.assertEqual(
-            page.locator("#plbGrad .plb-rwl--opt .plb-tk").first.locator(".plb-u").count(), 1
+            self._line(page, "reg"),
+            {
+                "name": "Registered",
+                "hours": ["6", "18", "18", "18", "6"],
+                "terms": "5",
+                "ends": "1450/1",
+            },
         )
-        self.assertEqual(opt["ends"], 1)
-        self.assertIn(
-            "plb-tk--end",
-            page.locator("#plbGrad .plb-rwl--opt .plb-tk").last.get_attribute("class"),
-        )
-        self.assertEqual(opt["won"], ["1 term sooner"])
-        self.assertEqual(opt["land"], ["Term 2, 1449"])
-        reg = self._line(page, "reg")
-        self.assertEqual(reg["num"], ["5"])
-        self.assertEqual(reg["label"], ["As registered"])
-        self.assertEqual(reg["ticks"], ["6cr", "18", "18", "18", "6"])
-        self.assertEqual(reg["units"], 1)
-        self.assertEqual(reg["won"], [])
-        self.assertEqual(reg["land"], ["Term 1, 1450"])
-        self.assertEqual(
-            self._grad(page, ".plb-ax"), ["1448/1", "1448/2", "1449/1", "1449/2", "1450/1"]
-        )
-        self.assertEqual(self._grad(page, ".plb-ax--now"), ["1448/1"])
-        self.assertEqual(page.locator("#plbGrad .plb-ax--now").count(), 1)
-        self.assertEqual(self._grad(page, ".plb-axn"), ["Credits per term"])
-        # Every tick says its term and credits.
-        self.assertEqual(
-            page.eval_on_selector_all(
-                "#plbGrad .plb-rwl--opt .plb-tk", "ns => ns.map(n => n.title)"
-            ),
-            ["1448/1 · 15 hours", "1448/2 · 18 hours", "1449/1 · 18 hours", "1449/2 · 15 hours"],
-        )
+        self.assertEqual(self._terms(page), ["1448/1", "1448/2", "1449/1", "1449/2", "1450/1"])
+        self.assertEqual(self._grad(page, "tfoot th"), ["Terms", "Completes"])
 
-    def test_one_axis_for_both_lines_in_the_row_layout(self) -> None:
+    def test_a_term_is_one_row_and_a_timetable_one_column(self) -> None:
+        # By the eye and for a screen reader: each number belongs to its term and its timetable.
         page, _fake = self._projected()
-        self.assertEqual(
-            page.evaluate("getComputedStyle(document.querySelector('#plbGrad .plb-rw')).display"),
-            "grid",
+        page.click("#plbGradTerms > summary")
+        rows = page.eval_on_selector_all(
+            "#plbGradRunway tr",
+            "rs => rs.map(r => [...r.children].map(c => { const w = document.createRange(); w.selectNodeContents(c);"
+            " const b = w.getBoundingClientRect(); return {tag: c.tagName, scope: c.scope || '', line: c.dataset.line || '',"
+            " top: Math.round(c.getBoundingClientRect().top), end: Math.round(b.right), width: b.width}; }))",
         )
-        opt = self._boxes(page, "#plbGrad .plb-rwl--opt .plb-tk")
-        reg = self._boxes(page, "#plbGrad .plb-rwl--reg .plb-tk")
-        axis = self._boxes(page, "#plbGrad .plb-ax")
-        for i, box in enumerate(opt):
-            self.assertAlmostEqual(box["x"], reg[i]["x"], delta=1)
-            self.assertAlmostEqual(box["x"], axis[i]["x"], delta=1)
-        self.assertAlmostEqual(reg[4]["x"], axis[4]["x"], delta=1)
-        # Only the registered line ends with its term; the option's result is the header's.
-        self.assertEqual(page.locator("#plbGrad .plb-rwl--opt .plb-land").count(), 0)
-        self.assertAlmostEqual(
-            self._boxes(page, "#plbGrad .plb-rwl--reg .plb-land")[0]["left"],
-            reg[4]["right"],
-            delta=40,
-        )
-        # The option's ticks are taller than the quiet line's.
-        self.assertGreater(opt[0]["bottom"] - opt[0]["top"], reg[0]["bottom"] - reg[0]["top"])
+        self.assertEqual(len(rows), 1 + 5 + 2)
+        self.assertEqual([c["scope"] for c in rows[0]], ["", "col", "col"])
+        for row in rows:
+            self.assertEqual(len({c["top"] for c in row}), 1)
+            self.assertEqual([c["line"] for c in row], ["", "opt", "reg"])
+            for cell, head in zip(row[1:], rows[0][1:], strict=True):
+                if cell["width"]:
+                    self.assertAlmostEqual(cell["end"], head["end"], delta=1)
+        for row in rows[1:]:
+            self.assertEqual((row[0]["tag"], row[0]["scope"]), ("TH", "row"))
 
-    def test_sooner_later_same_and_no_result(self) -> None:
+    def test_sooner_later_and_the_same_term(self) -> None:
         page, _fake = self._projected()
         pill = page.locator("#plbGradPill")
-        color = "n => getComputedStyle(n).backgroundColor"
-        self.assertEqual(pill.get_attribute("data-result"), "sooner")
-        self.assertEqual(self._text(page, "#plbGradPill"), "1 term sooner")
-        sooner = pill.evaluate(color)
-        self._pick(page, "B3")
-        self.assertEqual(self._text(page, "#plbGradPill"), "1 term later")
-        self.assertEqual(pill.get_attribute("data-result"), "later")
-        self.assertNotEqual(pill.evaluate(color), sooner)
-        self._pick(page, "B2")
-        self.assertEqual(self._text(page, "#plbGradPill"), "Same term")
-        self.assertEqual(pill.get_attribute("data-result"), "same")
-        self.assertEqual(self._text(page, "#plbGradTerm"), "Term 1, 1450")
-        # The runway no longer repeats the result: no big result, no landing on the option's line.
-        self.assertEqual(page.locator("#plbGrad .plb-won").count(), 0)
-        self.assertEqual(page.locator("#plbGrad .plb-rwl--opt .plb-land").count(), 0)
-        # A screen reader hears the line alone: its sentence says which term is meant.
-        self.assertIn(
-            "completes Term 1, 1450, the same term as registered. Credits per term:",
-            self._text(page, "#plbGrad .plb-rwl--opt .sr-only"),
-        )
+        ink = "n => getComputedStyle(n).color"
+        seen = {}
+        for name, said, result in (
+            ("B1", ("Term 2, 1449", "1 term sooner"), "sooner"),
+            ("B3", ("Term 2, 1450", "1 term later"), "later"),
+            ("B2", ("Term 1, 1450", "Same term as now"), "same"),
+        ):
+            self._pick(page, name)
+            self.assertEqual(self._said(page), said, name)
+            self.assertEqual(pill.get_attribute("data-result"), result, name)
+            seen[result] = pill.evaluate(ink)
+            # A screen reader hears whose term it is; the eye sees it on the tab.
+            self.assertEqual(
+                self._text(page, "#plbGradTop"), f"Graduates with {name} {said[0]}", name
+            )
+        self.assertEqual(len(set(seen.values())), 3, seen)  # sooner, later and the same differ
 
     def test_a_null_difference_shows_no_result(self) -> None:
         page, _fake = self._projected(_reply(B1=forecast([15, 18, 18, 15], delta=None)))
-        self.assertEqual(page.locator("#plbGrad .plb-won").count(), 0)
-        self.assertEqual(self._text(page, "#plbGradTerm"), "Term 2, 1449")
+        self.assertEqual(self._said(page), ("Term 2, 1449", ""))
         expect(page.locator("#plbGradPill")).to_be_hidden()
-        self.assertEqual(self._grad(page, ".plb-rwl--opt .plb-num"), ["4"])
+        self.assertEqual(self._line(page, "opt")["terms"], "4")
 
-    def test_another_tab_redraws_its_own_figures(self) -> None:
+    def test_another_tab_shows_its_own_figures(self) -> None:
         page, _fake = self._projected()
+        page.click("#plbGradTerms > summary")
         self._pick(page, "B2")
         opt = self._line(page, "opt")
-        self.assertEqual((opt["num"], opt["label"]), (["5"], ["Option B2"]))
-        self.assertEqual(opt["ticks"], ["12cr", "18", "18", "18", "6"])
-        self.assertEqual(self._grad(page, ".plb-ax")[-1], "1450/1")
-        self.assertEqual(self._line(page, "reg")["num"], ["5"])
+        self.assertEqual((opt["name"], opt["terms"], opt["ends"]), ("B2", "5", "1450/1"))
+        self.assertEqual(opt["hours"], ["12", "18", "18", "18", "6"])
+        self.assertEqual(self._terms(page)[-1], "1450/1")
+        self.assertEqual(self._line(page, "reg")["terms"], "5")
         self._pick(page, "B3")
-        self.assertEqual(self._line(page, "opt")["num"], ["6"])
-        self.assertEqual(len(self._grad(page, ".plb-ax")), 6)
-        # The band follows the tab without announcing itself.
+        self.assertEqual(self._line(page, "opt")["terms"], "6")
+        self.assertEqual(len(self._terms(page)), 6)
+        # What was opened stays open, and the section follows the tab without announcing itself.
+        expect(page.locator("#plbGradRunway table")).to_be_visible()
         self.assertEqual(self._text(page, "#plbGradLine"), "")
 
-    def test_the_registered_tab_shows_one_line(self) -> None:
+    def test_the_registered_tab_shows_the_registration_alone(self) -> None:
         page, _fake = self._projected()
         page.click("#plbTabRegistered")
-        self.assertEqual(page.locator("#plbGrad .plb-rwl--opt").count(), 0)
-        self.assertEqual(page.locator("#plbGrad .plb-rwl--reg").count(), 1)
-        self.assertEqual(page.locator("#plbGrad .plb-won").count(), 0)
-        self.assertEqual(self._line(page, "reg")["ticks"], ["6cr", "18", "18", "18", "6"])
-        self.assertEqual(len(self._grad(page, ".plb-ax")), 5)
+        self.assertEqual(self._said(page), ("Term 1, 1450", ""))
+        self.assertEqual(self._text(page, "#plbGradTop"), "As registered Term 1, 1450")
+        self.assertEqual(page.locator("#plbGradRunway [data-line='opt']").count(), 0)
+        reg = self._line(page, "reg")
+        # The tab has the name; the column says what its numbers are.
+        self.assertEqual((reg["name"], reg["hours"]), ("Hours", ["6", "18", "18", "18", "6"]))
+        self.assertEqual(len(self._terms(page)), 5)
         self.assertTrue(page.locator("#plbGradWhyBtn").is_hidden())
         self.assertTrue(page.locator("#plbGradWhy").is_hidden())
 
     def test_a_waiting_term_shows_a_dash_and_says_why(self) -> None:
         page, _fake = self._projected()
+        self.assertNotIn("–", self._text(page, "#plbGradRunway"))
         self._pick(page, "B3")
-        ticks = page.locator("#plbGrad .plb-rwl--opt .plb-tk")
-        self.assertEqual(ticks.nth(1).text_content(), "–")
-        self.assertEqual(ticks.nth(1).get_attribute("title"), "No course can be taken in this term")
-        self.assertIn("plb-tk--wait", ticks.nth(1).get_attribute("class"))
-        self.assertEqual(
-            ticks.nth(1).evaluate("n => getComputedStyle(n).borderBottomStyle"), "dashed"
-        )
-        self.assertEqual(
-            ticks.nth(0).evaluate("n => getComputedStyle(n).borderBottomStyle"), "solid"
-        )
-        self.assertEqual(ticks.nth(2).text_content(), "18")
+        self.assertEqual(self._line(page, "opt")["hours"], ["15", "–", "18", "18", "18", "9"])
+        page.click("#plbGradTerms > summary")
+        note = page.locator("#plbGradRunway > p")
+        expect(note).to_be_visible()
+        expect(note).to_have_text("– No course can be taken in this term")
 
     def test_assumptions_use_the_replys_cap_and_the_retained_sentence(self) -> None:
         page, _fake = self._projected()
@@ -387,42 +296,43 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
 
     # ── terms on every tab ───────────────────────────────────────────────────
     def test_terms_lead_the_facts_of_every_tab(self) -> None:
+        # The eye reads them in the panel; a screen reader hears them on each tab, before it is
+        # chosen, and "More" shows them beside each name.
         page, _fake = self._projected()
-        self.assertEqual(self._tab_names(page), ["C1", "B1", "C2", "(registered)"])
+        self.assertEqual(self._tab_names(page), ["(registered)", "C1", "B1"])
         self.assertEqual(self._tab_lines(page, "C1")[1], "4 terms · 4 days · Thu free")
         self.assertEqual(self._tab_lines(page, "B1")[1], "4 terms · 4 days · Thu free")
-        self.assertEqual(self._tab_lines(page, "C2")[1], "5 days · no free day")  # unresolved
         self.assertEqual(self._text(page, "#plbTabFacts1"), "5 terms · 4 days · Thu free")
-        weight = page.locator("#plbTab_B1 .plb-tab-terms").evaluate(
-            "n => getComputedStyle(n).fontWeight"
-        )
-        self.assertEqual(weight, "700")
         self.assertEqual(page.locator("#plbTabFacts1 b").count(), 1)
         page.click("#plbMoreBtn")
-        self.assertEqual(
-            self._text(page, "#plbMoreList [data-more='B3']"),
-            "B3 · 15 hours · 6 terms · 5 days · no free day",
+        for name, said in (
+            ("C2", "5 days · no free day"),  # unresolved: no number of terms
+            ("B3", "15 hours · 6 terms · 5 days · no free day"),
+            ("B2", "12 hours · 5 terms · 4 days · Thu free"),
+        ):
+            item = self._text(page, f"#plbMoreList [data-more='{name}']")
+            self.assertTrue(item.startswith(name), item)
+            self.assertTrue(item.endswith(said), item)
+            self.assertEqual("terms" in item, name != "C2", item)
+        weight = page.locator("#plbMoreList [data-more='B3'] .plb-tab-terms").evaluate(
+            "n => getComputedStyle(n).fontWeight"
         )
-        self.assertEqual(
-            self._text(page, "#plbMoreList [data-more='B2']"),
-            "B2 · 12 hours · 5 terms · 4 days · Thu free",
-        )
+        self.assertGreaterEqual(int(weight), 600)
 
     def test_no_terms_while_loading_or_when_a_forecast_is_not_complete(self) -> None:
         page, fake = self._held()
         self.assertEqual(self._tab_lines(page, "B1")[1], "4 days · Thu free")
         self.assertEqual(self._text(page, "#plbTabFacts1"), "4 days · Thu free")
         page.click("#plbMoreBtn")
-        self.assertEqual(
-            self._text(page, "#plbMoreList [data-more='B3']"),
-            "B3 · 15 hours · 5 days · no free day",
-        )
+        waiting = self._text(page, "#plbMoreList [data-more='B3']")
+        self.assertTrue(waiting.endswith("15 hours · 5 days · no free day"), waiting)
         fake.pending_projection.pop().fulfill(
             json=_reply(
                 B1=UNRESOLVED, B2=NO_FORECAST, B3={**forecast([15, 18]), "status": "unavailable"}
             )
         )
         expect(page.locator("#plbGradLine")).to_be_hidden()
+        page.keyboard.press("Escape")
         for name in ("B1", "B2", "B3"):
             self._pick(page, name)
             self.assertNotIn("terms", self._tab_lines(page, name)[1])
@@ -489,10 +399,9 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
             expect(page.locator("#plbGradLine")).to_have_text(line)
             self.assertEqual(page.get_attribute("#plbGrad", "data-state"), state)
             self.assertEqual(page.locator("#plbGradRetry").is_visible(), retry, line)
-            self.assertEqual(page.locator("#plbGrad .plb-rw").count(), 0)
+            self.assertEqual(page.locator("#plbGradRunway table").count(), 0)
             if retry:
                 self.assertEqual(self._text(page, "#plbGradRetry"), "Try again")
-                self.assertIn("plb-lk", page.get_attribute("#plbGradRetry", "class"))
 
     def test_try_again_sends_the_token_again_and_recovers(self) -> None:
         fake = BuildFake()
@@ -512,7 +421,7 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
         expect(page.locator("#plbGradLine")).to_be_hidden()
         body = {"token": "token", "add": ["STAT305", "CS351"]}
         self.assertEqual(fake.projection_bodies, [body, body])
-        self.assertEqual(self._line(page, "opt")["num"], ["4"])
+        self.assertEqual(self._line(page, "opt")["terms"], "4")
         self.assertTrue(
             page.evaluate("document.getElementById('plbGrad').contains(document.activeElement)")
         )
@@ -542,7 +451,7 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
         fake.pending_projection.pop().fulfill(json=READY)
         page.wait_for_timeout(150)
         expect(page.locator("#plbGradLine")).to_have_text(NONE)
-        self.assertEqual(page.locator("#plbGrad .plb-rw").count(), 0)
+        self.assertEqual(page.locator("#plbGradRunway table").count(), 0)
         self.assertEqual(self._tab_names(page), ["(registered)"])
         self.assertEqual(self._text(page, "#plbTabFacts1"), "4 days · Thu free")
 
@@ -554,11 +463,11 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
         page.click("#plbBuild")
         self._wait_for(page, lambda: len(fake.projection_bodies) == 2)
         expect(page.locator("#plbGradLine")).to_be_hidden()
-        self.assertEqual(self._line(page, "reg")["num"], ["5"])
+        self.assertEqual(self._line(page, "reg")["terms"], "5")
         fake.pending_projection.pop().fulfill(json=old)
         page.wait_for_timeout(150)
-        self.assertEqual(self._line(page, "reg")["num"], ["5"])
-        self.assertEqual(page.locator("#plbGrad .plb-rw").count(), 1)
+        self.assertEqual(self._line(page, "reg")["terms"], "5")
+        self.assertEqual(page.locator("#plbGradRunway table").count(), 1)
 
     def test_a_save_drops_the_band_and_a_late_reply_cannot_bring_it_back(self) -> None:
         page, fake = self._held()
@@ -568,24 +477,26 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
         fake.pending_projection.pop().fulfill(json=READY)
         page.wait_for_timeout(150)
         expect(page.locator("#plbGradLine")).to_have_text(NONE)
-        self.assertEqual(page.locator("#plbGrad .plb-rw").count(), 0)
+        self.assertEqual(page.locator("#plbGradRunway table").count(), 0)
 
-    def test_a_reply_after_a_plan_change_still_shows_with_the_refresh_line(self) -> None:
+    def test_a_reply_after_a_plan_change_still_shows_as_out_of_date(self) -> None:
         page, fake = self._held()
         self._rules(page, full=True)
         fake.pending_projection.pop().fulfill(json=READY)
         expect(page.locator("#plbGradLine")).to_be_hidden()
-        self.assertEqual(page.locator("#plbGrad .plb-rw").count(), 1)
-        self.assertEqual(self._text(page, "#plbGradStale"), EXPIRED)
+        self.assertEqual(self._said(page), ("Term 2, 1449", "1 term sooner"))
+        # One line over the week says it for the whole build, the forecast with it.
+        expect(page.locator("#plbBuildLine")).to_have_text(STALE)
+        expect(page.locator("#plbBuildLine")).to_be_visible()
         self.assertEqual(page.get_attribute("#plbGrad", "data-stale"), "changed")
         self.assertEqual(self._tab_lines(page, "B1")[1], "4 terms · 4 days · Thu free")
         # A fresh build clears the warning.
         page.click("#plbBuild")
-        expect(page.locator("#plbGradStale")).to_be_hidden()
+        expect(page.locator("#plbBuildLine")).to_have_text("")
         self.assertIsNone(page.get_attribute("#plbGrad", "data-stale"))
 
-    # ── a line that cannot be drawn ─────────────────────────────────────────
-    def test_baseline_unavailable_or_unresolved_keeps_the_option_line_and_the_axis(self) -> None:
+    # ── a forecast that cannot be said ───────────────────────────────────────
+    def test_a_registration_with_no_forecast_leaves_the_options_own(self) -> None:
         for baseline, sentence in (
             (
                 {**NO_FORECAST, "reason_code": "no_registered_timetable"},
@@ -597,13 +508,16 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
             reply = {**copy.deepcopy(READY), "baseline": baseline}
             reply["options"]["B1"] = forecast([15, 18, 18, 15], delta=-1)
             page, _fake = self._projected(reply)
-            self.assertEqual(self._grad(page, ".plb-rwl--reg .plb-rwn"), [sentence])
-            self.assertEqual(self._grad(page, ".plb-rwl--reg .plb-mic"), ["As registered"])
-            self.assertEqual(page.locator("#plbGrad .plb-rwl--reg .plb-tk").count(), 0)
-            self.assertEqual(self._line(page, "opt")["ticks"], ["15cr", "18", "18", "15"])
-            self.assertEqual(len(self._grad(page, ".plb-ax")), 4)
-            self.assertEqual(page.locator("#plbGrad .plb-won").count(), 0)
-            self.assertEqual(page.locator("#plbGrad .plb-rwl--reg .plb-land").count(), 0)
+            # The option's own term, and why there is nothing to compare it with.
+            self.assertEqual(self._said(page), ("Term 2, 1449", f"As registered: {sentence}"))
+            self.assertIsNone(page.get_attribute("#plbGradPill", "data-result"))
+            self.assertEqual(self._line(page, "opt")["hours"], ["15", "18", "18", "15"])
+            self.assertEqual(page.locator("#plbGradRunway [data-line='reg']").count(), 0)
+            self.assertEqual(len(self._terms(page)), 4)
+            # On the registration's own tab there is the sentence alone.
+            page.click("#plbTabRegistered")
+            self.assertEqual(self._said(page), ("", sentence))
+            expect(page.locator("#plbGradTerms")).to_be_hidden()
 
     def test_an_option_that_is_not_complete_lists_its_reasons_open(self) -> None:
         reply = _reply(
@@ -623,11 +537,11 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
         )
         page, _fake = self._projected(reply)
         self._more(page, "C2")
-        self.assertEqual(self._grad(page, ".plb-rwl--opt .plb-mic"), ["Option C2"])
-        self.assertEqual(self._grad(page, ".plb-rwl--opt .plb-rwn"), ["Completion term unresolved"])
-        self.assertEqual(page.locator("#plbGrad .plb-rwl--opt .plb-tk").count(), 0)
-        self.assertEqual(self._line(page, "reg")["ticks"], ["6cr", "18", "18", "18", "6"])
-        self.assertEqual(len(self._grad(page, ".plb-ax")), 5)
+        self.assertEqual(self._said(page), ("", "Completion term unresolved"))
+        self.assertEqual(page.locator("#plbGradRunway [data-line='opt']").count(), 0)
+        self.assertEqual(self._line(page, "reg")["hours"], ["6", "18", "18", "18", "6"])
+        self.assertEqual(self._line(page, "reg")["name"], "Registered")
+        self.assertEqual(len(self._terms(page)), 5)
         self.assertTrue(page.locator("#plbGradWhyBtn").is_hidden())
         # The "could not be placed" reason is skipped: the blocked requirement says it already.
         self.assertEqual(
@@ -635,7 +549,7 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
         )
         self.assertTrue(page.locator("#plbGradWhy").is_visible())
         self._more(page, "C1")
-        self.assertEqual(self._grad(page, ".plb-rwl--opt .plb-rwn"), ["Projection unavailable"])
+        self.assertEqual(self._said(page), ("", "Projection unavailable"))
         self.assertEqual(
             self._grad(page, "#plbGradWhy li"), ["Section data is incomplete for this projection."]
         )
@@ -664,7 +578,6 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
         button = page.locator("#plbGradWhyBtn")
         self.assertEqual(button.get_attribute("aria-controls"), "plbGradWhy")
         self.assertEqual(button.get_attribute("aria-expanded"), "false")
-        self.assertIn("plb-lk", button.get_attribute("class"))
         self.assertTrue(page.locator("#plbGradWhy").is_hidden())
         self.assertIn("Course-level reasons", self._text(page, "#plbGradWhyBtn"))
         button.click()
@@ -682,7 +595,7 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
         self._pick(page, "B2")
         self.assertTrue(button.is_hidden())
         self.assertTrue(page.locator("#plbGradWhy").is_hidden())
-        page.click("#plbTab_B1")
+        self._pick(page, "B1")
         button.click()
         self.assertEqual(button.get_attribute("aria-expanded"), "false")
         self.assertTrue(page.locator("#plbGradWhy").is_hidden())
@@ -780,7 +693,7 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
                 "Graduation forecasts are available for regular terms 1 and 2.",
                 "CS401 requires CS301, CS302 before the planning term.",
                 "Section data is incomplete for this projection.",
-                "AI480 · missing prerequisites NEVER100, X200, 12 more credits required, project sequence requirement",
+                "AI480 · missing prerequisites NEVER100, X200, 12 more hours required, project sequence requirement",
                 "AI481 could not be placed in the projection.",
                 "AI482 · project sequence requirement",
             ],
@@ -811,168 +724,53 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
             # Codes stay left-to-right islands inside the Arabic sentence.
             self.assertGreater(page.locator("#plbGradWhy bdi[dir='ltr']").count(), 10)
 
-    # ── languages, columns and layouts ──────────────────────────────────────
+    # ── languages, and the room it takes ─────────────────────────────────────
     def test_arabic_counts_for_one_two_three_and_eleven_terms(self) -> None:
-        for count, word, tab in (
-            (1, "فصل", "فصل واحد"),
-            (2, "فصلان", "فصلان"),
-            (3, "فصول", "3 فصول"),
-            (11, "فصلًا", "11 فصلًا"),
+        for count, tab, result in (
+            (1, "فصل واحد", "أبكر بـ4 فصول"),
+            (2, "فصلان", "أبكر بـ3 فصول"),
+            (3, "3 فصول", "أبكر بفصلين"),
+            (11, "11 فصلًا", "أبعد بـ6 فصول"),
         ):
             reply = _reply(B1=forecast([9] * count, delta=count - 5))
             page, _fake = self._projected(reply, language="ar")
-            self.assertEqual(self._grad(page, ".plb-rwl--opt .plb-num"), [str(count)])
-            self.assertEqual(self._grad(page, ".plb-rwl--opt .plb-st b"), [word])
-            self.assertEqual(self._grad(page, ".plb-rwl--opt .plb-mic"), ["الخيار B1"])
+            self.assertEqual(self._line(page, "opt")["terms"], str(count))
+            self.assertEqual(self._said(page)[1], result)
             self.assertTrue(
                 self._tab_lines(page, "B1")[1].startswith(f"{tab} · "), self._tab_lines(page, "B1")
             )
-            self.assertEqual(self._grad(page, ".plb-rwl--reg .plb-st b"), ["فصول"])
-            self.assertEqual(self._grad(page, ".plb-rwl--reg .plb-mic"), ["كما هو مسجّل"])
+            self.assertEqual(self._line(page, "reg")["name"], "المسجّل")
 
-    def test_arabic_band_text(self) -> None:
+    def test_the_section_in_arabic(self) -> None:
         page, _fake = self._projected(language="ar")
-        self.assertEqual(self._text(page, "#plbGradPill"), "أبكر بفصل واحد")
-        self.assertEqual(self._text(page, "#plbGradTerm"), "الفصل 2، 1449")
-        self.assertEqual(self._grad(page, ".plb-axn"), ["الساعات في كل فصل"])
+        self.assertEqual(self._text(page, "#plbGradTitle"), "التخرّج")
+        self.assertEqual(self._said(page), ("الفصل 2، 1449", "أبكر بفصل واحد"))
+        self.assertEqual(self._text(page, "#plbGradTop"), "يتخرّج مع B1 الفصل 2، 1449")
+        expect(page.locator("#plbGradTerms > summary")).to_have_text("الساعات في كل فصل")
+        self.assertEqual(self._grad(page, "thead th"), ["الفصل", "B1", "المسجّل"])
+        self.assertEqual(self._grad(page, "tfoot th"), ["عدد الفصول", "يكتمل في"])
         self.assertEqual(
             self._text(page, "#plbGradAsm"),
             "يشمل هذا الفصل (1448/1) · يفترض اجتياز المقررات · حتى 18 ساعة في كل فصل لاحق",
         )
         self._pick(page, "B3")
-        self.assertEqual(self._text(page, "#plbGradPill"), "أبعد بفصل واحد")
+        self.assertEqual(self._said(page)[1], "أبعد بفصل واحد")
         self._pick(page, "B2")
-        self.assertEqual(self._text(page, "#plbGradPill"), "نفس الفصل")
-        # A screen reader hears the line alone: its sentence says which term is meant.
-        self.assertIn(
-            "، نفس فصل التسجيل الحالي.", self._text(page, "#plbGrad .plb-rwl--opt .sr-only")
-        )
+        self.assertEqual(self._said(page)[1], "الفصل نفسه كما هو الآن")
 
-    def test_data_span_and_one_axis_cell_per_column(self) -> None:
-        for columns, span in ((5, "s"), (6, "m"), (8, "m"), (9, "l"), (14, "l"), (15, "xl")):
-            page, _fake = self._projected(_reply(B1=forecast([9] * columns, delta=0)), width=1440)
-            self.assertEqual(page.get_attribute("#plbGrad .plb-rw", "data-span"), span, columns)
+    def test_every_term_has_its_row_however_many_there_are(self) -> None:
+        for count in (3, 5, 8, 15):
+            page, _fake = self._projected(_reply(B1=forecast([9] * count, delta=count - 5)))
+            rows = max(count, 5)  # the registration takes five
+            terms = self._terms(page)
+            self.assertEqual(len(terms), rows)
+            self.assertEqual((terms[0], terms[4]), ("1448/1", "1450/1"))
             self.assertEqual(
-                page.eval_on_selector(
-                    "#plbGrad .plb-rw", "n => n.style.getPropertyValue('--plb-cols')"
-                ),
-                str(max(columns, 5)),
+                self._line(page, "opt")["hours"], ["9"] * count + [""] * (rows - count)
             )
-            labels = self._grad(page, ".plb-ax")
-            self.assertEqual(len(labels), max(columns, 5))
-            self.assertEqual(labels[0], "1448/1")
-            self.assertTrue(page.locator("#plbGrad .plb-axn").is_visible())
-            # The ticks keep a title, labelled or not.
-            self.assertTrue(
-                all(
-                    page.eval_on_selector_all(
-                        "#plbGrad .plb-rwl--opt .plb-tk", "ns => ns.map(n => !!n.title)"
-                    )
-                )
+            self.assertEqual(
+                self._line(page, "reg")["hours"], ["6", "18", "18", "18", "6"] + [""] * (rows - 5)
             )
-
-    def test_the_columns_come_from_the_longer_line(self) -> None:
-        short = _reply(B1=forecast([9, 9, 9], delta=-2))
-        page, _fake = self._projected(short)
-        self.assertEqual(len(self._grad(page, ".plb-ax")), 5)
-        self.assertEqual(page.get_attribute("#plbGrad .plb-rw", "data-span"), "s")
-        longer = _reply(B1=forecast([9] * 7, delta=2))
-        page, _fake = self._projected(longer)
-        self.assertEqual(len(self._grad(page, ".plb-ax")), 7)
-        self.assertEqual(page.get_attribute("#plbGrad .plb-rw", "data-span"), "m")
-
-    def test_stacked_layout_on_a_phone_keeps_one_axis(self) -> None:
-        page, _fake = self._projected(width=390, height=900)
-        self.assertEqual(
-            page.evaluate("getComputedStyle(document.querySelector('#plbGrad .plb-rw')).display"),
-            "flex",
-        )
-        label = self._boxes(page, "#plbGrad .plb-rwl--opt .plb-rl")[0]
-        opt = self._boxes(page, "#plbGrad .plb-rwl--opt .plb-tk")
-        reg = self._boxes(page, "#plbGrad .plb-rwl--reg .plb-tk")
-        axis = self._boxes(page, "#plbGrad .plb-ax")
-        self.assertGreaterEqual(opt[0]["top"], label["bottom"] - 1)
-        # The option's line has no landing block: its result is the band's header.
-        self.assertEqual(page.locator("#plbGrad .plb-rwl--opt .plb-land").count(), 0)
-        # The ticks sit under their label and the axis under the ticks; both lines share the columns.
-        self.assertEqual(len(axis), 5)
-        for i, box in enumerate(opt):
-            self.assertAlmostEqual(box["x"], reg[i]["x"], delta=1)
-            self.assertAlmostEqual(box["x"], axis[i]["x"], delta=1)
-        self.assertAlmostEqual(
-            opt[0]["right"] - opt[0]["left"], axis[0]["right"] - axis[0]["left"], delta=1
-        )
-        self.assertGreater(axis[0]["top"], reg[0]["bottom"] - 1)
-        # The caption that names the numbers is a row of its own under the term labels.
-        self.assertTrue(page.locator("#plbGrad .plb-axn").is_visible())
-        caption = self._boxes(page, "#plbGrad .plb-axn")[0]
-        self.assertGreaterEqual(caption["top"], axis[0]["bottom"] - 1)
-        self.assertLess(caption["left"], axis[0]["right"])
-        # The result is on one line with the completion term, at the smaller size.
-        self.assertEqual(page.evaluate(OVERFLOWS), [])
-
-    def test_the_row_layout_applies_from_each_spans_width(self) -> None:
-        # The band is given an exact width: one pixel under its span's threshold the runway is
-        # stacked, at the threshold it is the row layout.
-        display = "getComputedStyle(document.querySelector('#plbGrad .plb-rw')).display"
-        resize = (
-            "w => { const g = document.getElementById('plbGrad');"
-            " g.style.width = w + 'px'; g.style.justifySelf = 'start';"
-            " return g.getBoundingClientRect().width; }"
-        )
-        for columns, span, threshold in (
-            (5, "s", 440),
-            (7, "m", 580),
-            (9, "l", 620),
-            (15, "xl", 900),
-        ):
-            page, _fake = self._projected(_reply(B1=forecast([9] * columns, delta=0)), width=1440)
-            self.assertEqual(page.get_attribute("#plbGrad .plb-rw", "data-span"), span)
-            self.assertEqual(page.evaluate(resize, threshold - 1), threshold - 1)
-            self.assertEqual(page.evaluate(display), "flex", (span, threshold - 1))
-            self.assertEqual(page.evaluate(resize, threshold), threshold)
-            self.assertEqual(page.evaluate(display), "grid", (span, threshold))
-
-    def test_a_long_runway_fits_the_page_in_either_layout(self) -> None:
-        # Which layout a width gives depends on the band, which the guidance column narrows, and
-        # on the fonts. Whichever it is, the runway has room for its texts and the page does not
-        # scroll sideways.
-        for width, columns in ((1440, 15), (1440, 14), (1152, 15), (600, 9)):
-            page, _fake = self._projected(_reply(B1=forecast([9] * columns, delta=0)), width=width)
-            self._pick(page, "B1")
-            state = self._fit(page)
-            self.assertEqual(state["columns"], columns, (width, columns))
-            self._check_fit(page, state, (width, columns))
-            self.assertEqual(page.evaluate(OVERFLOWS), [], (width, columns))
-
-    def test_screen_reader_sentences_and_hidden_ticks(self) -> None:
-        page, _fake = self._projected()
-        self.assertEqual(
-            self._text(page, "#plbGrad .plb-rwl--opt .sr-only"),
-            "Option B1: 4 terms, completes Term 2, 1449, 1 term sooner. "
-            "Credits per term: 1448/1 15, 1448/2 18, 1449/1 18, 1449/2 15.",
-        )
-        self.assertEqual(
-            self._text(page, "#plbGrad .plb-rwl--reg .sr-only"),
-            "As registered: 5 terms, completes Term 1, 1450. "
-            "Credits per term: 1448/1 6, 1448/2 18, 1449/1 18, 1449/2 18, 1450/1 6.",
-        )
-        self._pick(page, "B3")
-        self.assertIn("1448/2 no courses", self._text(page, "#plbGrad .plb-rwl--opt .sr-only"))
-        self.assertTrue(self._text(page, "#plbGrad .plb-rwl--opt .sr-only").endswith("1450/2 9."))
-        self.assertEqual(
-            page.eval_on_selector_all(
-                "#plbGrad .plb-tk", "ns => ns.every(n => n.getAttribute('aria-hidden') === 'true')"
-            ),
-            True,
-        )
-        self.assertEqual(page.get_attribute("#plbGrad .plb-rwl--ax", "aria-hidden"), "true")
-        page, _fake = self._projected(language="ar")
-        self.assertEqual(
-            self._text(page, "#plbGrad .plb-rwl--opt .sr-only"),
-            "الخيار B1: 4 فصول، يكتمل في الفصل 2، 1449، أبكر بفصل واحد. "
-            "الساعات في كل فصل: 1448/1 15، 1448/2 18، 1449/1 18، 1449/2 15.",
-        )
 
     def test_both_buttons_show_focus_and_are_touch_sized_on_a_phone(self) -> None:
         page, _fake = self._projected(self._disclosure_reply(), width=390)
@@ -1002,35 +800,34 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
             44,
         )
 
-    def test_nothing_overflows_with_a_twelve_column_runway(self) -> None:
+    def test_everything_fits_however_wide_the_page_the_letters_or_the_plan(self) -> None:
         reply = _reply(
             B1=forecast([15] + [18] * 10 + [9], delta=1, reasons=[{"code": "same_course_set"}]),
         )
         reply["baseline"] = forecast([6] + [18] * 10, kind="registered_timetable", reason_code=None)
         for language in ("en", "ar"):
-            for width in (1440, 1152, 390):
-                page, _fake = self._projected(reply, language=language, width=width, font="wide")
-                page.click("#plbGradWhyBtn")
-                self.assertEqual(len(self._grad(page, ".plb-ax")), 12)
-                self.assertEqual(page.evaluate(OVERFLOWS), [], (language, width))
-                grad = self._boxes(page, "#plbGrad")[0]
-                runway = self._boxes(page, "#plbGrad .plb-rw")[0]
-                self.assertLessEqual(runway["right"], grad["right"] + 1, (language, width))
-                self.assertGreaterEqual(runway["left"], grad["left"] - 1, (language, width))
-                for box in self._boxes(page, "#plbGrad .plb-tk, #plbGrad .plb-land"):
-                    self.assertLessEqual(box["right"], grad["right"] + 3, (language, width))
-                    self.assertGreaterEqual(box["left"], grad["left"] - 3, (language, width))
-                self._pick(page, "B3")
-                self.assertEqual(page.evaluate(OVERFLOWS), [], (language, width))
+            for width in (1920, 1440, 1100, 820, 390, 320):
+                for font in ("app", "wide"):
+                    with self.subTest(language=language, width=width, font=font):
+                        page, _fake = self._projected(
+                            reply, language=language, width=width, font=font
+                        )
+                        page.click("#plbGradTerms > summary")
+                        page.click("#plbGradWhyBtn")
+                        self.assertEqual(len(self._terms(page)), 12)
+                        for name in ("B1", "B3"):  # every term with hours, and one without
+                            self._pick(page, name)
+                            self.assertEqual(page.evaluate(CUT), [], name)
+                            self.assertEqual(page.evaluate(OVERFLOWS), [], name)
+                        page.context.close()
 
-    def test_a_projection_for_every_state_leaves_other_options_alone(self) -> None:
-        # An option the reply does not mention is "unavailable", never an exception.
+    def test_an_option_the_reply_does_not_mention_is_unavailable(self) -> None:
         reply = copy.deepcopy(READY)
         del reply["options"]["B2"]
         page, _fake = self._projected(reply)
         self._pick(page, "B2")
-        self.assertEqual(self._grad(page, ".plb-rwl--opt .plb-rwn"), ["Projection unavailable"])
-        self.assertEqual(self._line(page, "reg")["num"], ["5"])
+        self.assertEqual(self._said(page), ("", "Projection unavailable"))
+        self.assertEqual(self._line(page, "reg")["terms"], "5")
         self.assertNotIn("terms", self._tab_lines(page, "B2")[1])
 
     # ── what the forecast does to the page when it lands ────────────────────
@@ -1062,22 +859,22 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
         # A redraw replaces the nodes it draws: mark the ones on screen.
         page.evaluate(
             "() => { document.getElementById('plbTab_B1').dataset.probe = '1';"
-            " document.querySelector('#plbGrad .plb-rw').dataset.probe = '1'; }"
+            " document.querySelector('#plbGradRunway table').dataset.probe = '1'; }"
         )
         fake.pending_projection.pop().fulfill(json=READY)
         page.wait_for_timeout(150)
         self.assertEqual(page.get_attribute("#plbTab_B1", "data-probe"), "1")
-        self.assertEqual(page.get_attribute("#plbGrad .plb-rw", "data-probe"), "1")
+        self.assertEqual(page.get_attribute("#plbGradRunway table", "data-probe"), "1")
 
-    def test_the_tab_strip_is_only_pushed_down_never_up_when_the_forecast_lands(self) -> None:
-        # What this proves: when the forecast lands, and when another tab is chosen, the tab strip
-        # is only ever pushed down, never pulled up. Side by side, the band keeps the height it
-        # reached, so the strip does not move after landing. The band is as
-        # tall as its tallest column. The guidance is there from the build and the runway arrives
-        # with the forecast, so landing may add what the runway has beyond the guidance; after
-        # that the band never gets shorter, so changing tab does not pull the tabs up. On a phone
-        # the columns stack, nothing is held, and the strip is only ever pushed down.
-        top = "document.getElementById('plbStrip').getBoundingClientRect().top - document.getElementById('plbRoot').getBoundingClientRect().top"
+    def test_neither_the_tabs_nor_the_week_move_when_the_forecast_lands(self) -> None:
+        # The forecast has the end of the panel beside the week (on a phone the end of the page):
+        # whoever reads the tabs or the week when it lands, or turns to another tab, keeps them
+        # where they are.
+        tops = (
+            "() => ['plbStrip', 'plbWeekPanel'].map((id) =>"
+            " document.getElementById(id).getBoundingClientRect().top"
+            " - document.getElementById('plbRoot').getBoundingClientRect().top)"
+        )
         for kwargs in (
             {"width": 1152},
             {"width": 1152, "language": "ar"},
@@ -1085,28 +882,14 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
             {"width": 390, "height": 900},
             {"width": 390, "height": 900, "language": "ar"},
         ):
-            side_by_side = kwargs["width"] > 880
             page, fake = self._held(**kwargs)
-            loading = page.evaluate(top)
+            loading = page.evaluate(tops)
             fake.pending_projection.pop().fulfill(json=READY)
-            expect(page.locator("#plbGradLine")).to_be_hidden()
-            expect(page.locator("#plbGrad .plb-rwl--opt .plb-tk")).to_have_count(4)
-            landed = page.evaluate(top)
-            if side_by_side:
-                self.assertGreaterEqual(landed, loading - 2, msg=str(kwargs))
-                for tab in ("#plbTabRegistered", "#plbTab_C1", "#plbTab_B1", "#plbTab_C2"):
-                    page.click(tab)
-                    # Never pulled up; pushed down only by a runway taller than any seen so far.
-                    self.assertGreaterEqual(page.evaluate(top), landed - 2, msg=(kwargs, tab))
-                page.click("#plbTabRegistered")
-                registered = page.evaluate(top)
-                page.click("#plbTab_B1")
-                self.assertAlmostEqual(page.evaluate(top), registered, delta=2, msg=kwargs)
-            else:
-                # One column: the strip sits under the whole band, which now lives in the options
-                # zone below the Build button, so the runway landing pushes it down. It is never
-                # pulled up (the redraw keeps the keyboard without scrolling the page).
-                self.assertGreaterEqual(landed, loading - 2, msg=str(kwargs))
+            expect(page.locator("#plbGradTerms")).to_be_visible()
+            for name in ("B1", "C1", "B3"):
+                self._pick(page, name)
+                for was, now in zip(loading, page.evaluate(tops), strict=True):
+                    self.assertAlmostEqual(was, now, delta=2, msg=(kwargs, name))
 
     def test_no_assumptions_when_no_line_is_drawn(self) -> None:
         nothing = projection_reply(
@@ -1115,14 +898,15 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
             retained_baseline_kind="expected_plan",
         )
         page, _fake = self._projected(nothing)
-        self.assertEqual(self._grad(page, ".plb-rwl--opt .plb-rwn"), ["Projection unavailable"])
+        self.assertEqual(self._said(page), ("", "Projection unavailable"))
         expect(page.locator("#plbGradAsm")).to_be_hidden()
         expect(page.locator("#plbGradRetained")).to_be_hidden()
-        # One line drawn is enough for them to show.
+        # One forecast is enough for them to be there.
         page, _fake = self._projected(
             projection_reply(REG_FORECAST, READY["options"], retained_baseline_kind="expected_plan")
         )
         page.click("#plbTabRegistered")
+        page.click("#plbGradTerms > summary")
         expect(page.locator("#plbGradAsm")).to_be_visible()
         expect(page.locator("#plbGradRetained")).to_be_visible()
 
@@ -1144,7 +928,7 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
         page.keyboard.press("Escape")
         self.assertEqual(page.evaluate("window.__esc"), [False])
         # Back on the option the list is still open, and there Escape closes it.
-        page.click("#plbTab_B1")
+        self._pick(page, "B1")
         expect(page.locator("#plbGradWhy")).to_be_visible()
         page.focus("#plbGradWhyBtn")
         page.keyboard.press("Escape")
@@ -1184,219 +968,10 @@ class PlannerBoardGraduationBrowserTests(PlannerBoardCase):
         )
         self.start_on = None  # the first of the order is the merged tab
         page, _fake = self._projected(reply, fake=fake)
-        self.assertEqual(self._tab_names(page), ["A1", "B1", "(registered)"])
+        self.assertEqual(self._tab_names(page), ["(registered)", "A1", "B1"])
         self.assertIn("A1 | C1", self._text(page, "#plbTab_A1 .plb-tab-n"))
         line = self._line(page, "opt")
-        self.assertEqual(line["num"], ["4"])
-        self.assertEqual(line["label"], ["Option A1"])
-        self.assertEqual(line["won"], ["1 term sooner"])
+        self.assertEqual((line["name"], line["terms"]), ("A1", "4"))
+        self.assertEqual(self._said(page), ("Term 2, 1449", "1 term sooner"))
         self.assertEqual(self._tab_lines(page, "A1")[1][:7], "4 terms")
-        self.assertIn("Option A1: 4 terms", self._text(page, "#plbGrad .plb-rwl--opt .sr-only"))
-
-    # ── the runway is fitted by measurement ─────────────────────────────────
-    # Text widths depend on the language and on the fonts that loaded, and this server loads none
-    # of the web fonts. So nothing here expects a particular outcome at a particular width in the
-    # machine's own fonts. Each rule is pinned twice: by what must hold whatever was chosen, and
-    # by a style that exaggerates one text until the outcome is certain in any font.
-    def _fit(self, page, width="keep") -> dict:
-        if width != "keep":
-            page.evaluate(RESIZE, width)
-        return page.evaluate(MEASURE)
-
-    def _check_fit(self, page, state: dict, where) -> None:
-        """What must hold whatever the script chose, and that it chose the most that fits."""
-        columns, labelled = state["columns"], state["labelled"]
-        steps = {tuple(range(0, columns, step)): step for step in (4, 2, 1)}
-        steps.setdefault((0,), 0)
-        self.assertIn(tuple(labelled), steps, where)
-        step = steps[tuple(labelled)]
-        if len(labelled) > 1:
-            self.assertGreaterEqual(state["axisGap"], 4 - 0.01, where)
-        if state["row"]:
-            self.assertEqual(state["fit"], "", where)
-            self.assertIn(step, (1, 2), where)
-            self.assertGreaterEqual(state["tickGap"], 2 - 0.01, where)
-            self.assertTrue(state["inside"], where)
-        elif state["tickGap"] < 2 - 0.01:
-            self.assertEqual(state["unit"], "off", where)  # nothing more to give up
-        # The most that fits: one step denser, the unit back, the row layout back, one size up.
-        if step != 1 and columns > 1:
-            denser = {2: 1, 4: 2, 0: 4}[step]
-            self.assertLess(page.evaluate(PROBE_LABELS, denser), 4, (where, "labels"))
-        if state["unit"] == "off":
-            self.assertLess(page.evaluate(PROBE_UNIT), 2, (where, "unit"))
-        if state["fit"] == "stacked":
-            forced = page.evaluate(PROBE_ROW)
-            self.assertTrue(forced["row"], where)
-            self.assertTrue(
-                forced["tickGap"] < 2 or forced["axisGap"] < 4 or not forced["inside"],
-                (where, forced),
-            )
-
-    def _sooner(self, registered: int) -> dict:
-        reply = _reply(B1=forecast([15] + [18] * (registered - 3) + [12], delta=-1))
-        reply["baseline"] = forecast(
-            [6] + [18] * (registered - 2) + [9], kind="registered_timetable", reason_code=None
-        )
-        return reply
-
-    # A band so wide that five columns have room to spare in any font (the page's own band at
-    # this viewport is about 810 px; the row needs under 610 px even in the widest font measured).
-    ROOMY = 1150
-
-    def test_with_room_to_spare_nothing_is_given_up(self) -> None:
-        for language in ("en", "ar"):
-            page, _fake = self._projected(language=language)
-            state = self._fit(page, self.ROOMY)
-            where = (language, state)
-            self.assertTrue(state["row"], where)
-            self.assertEqual(state["labelled"], [0, 1, 2, 3, 4], where)
-            self.assertTrue(state["unitShown"], where)
-            self._check_fit(page, state, where)
-
-    def test_whatever_the_width_language_or_font_the_runway_fits(self) -> None:
-        for registered in (5, 8, 14, 20):
-            reply = READY if registered == 5 else self._sooner(registered)
-            for language, font in (("en", "app"), ("ar", "app"), ("en", "wide"), ("ar", "wide")):
-                page, _fake = self._projected(reply, language=language, font=font)
-                for width in (None, 440, 500, 580, 620, 700, 900, 1000):
-                    state = self._fit(page, width)
-                    where = (registered, language, font, width)
-                    self.assertEqual(state["columns"], registered, where)
-                    self._check_fit(page, state, where)
-                    page.click("#plbTab_B1")  # a redraw undoes what the probes changed
-        for registered in (5, 8, 16, 24):
-            reply = READY if registered == 5 else self._sooner(registered)
-            for language in ("en", "ar"):
-                page, _fake = self._projected(
-                    reply, language=language, width=390, height=900, font="wide"
-                )
-                state = self._fit(page)
-                where = (registered, language, "phone")
-                self.assertFalse(state["row"], where)
-                self._check_fit(page, state, where)
-                self.assertEqual(page.evaluate(OVERFLOWS), [], where)
-
-    def test_ticks_that_touch_cost_the_unit_first_and_then_the_row_layout(self) -> None:
-        # Every stretch is taken from the measured width of a tick, so it works in any font.
-        tick = (
-            "() => document.querySelector('#plbGrad .plb-rwl--opt .plb-tk')"
-            ".getBoundingClientRect().width"
-        )
-        page, _fake = self._projected()
-        self.assertTrue(self._fit(page, self.ROOMY)["unitShown"])
-        # A unit wider than two ticks goes; the row layout stays.
-        page.evaluate(
-            STRESS, f"#plbGrad .plb-u {{ letter-spacing: {page.evaluate(tick)}px !important; }}"
-        )
-        state = self._fit(page, self.ROOMY + 1)
-        self.assertEqual(
-            (state["row"], state["unit"], state["unitShown"]), (True, "off", False), state
-        )
-        self._check_fit(page, state, "unit")
-        # Numbers wider than their ticks: the runway is stacked, where each tick is wider.
-        page, _fake = self._projected(self._sooner(14))
-        self.assertTrue(self._fit(page, self.ROOMY)["row"])
-        spacing = page.evaluate(tick) * 0.45
-        page.evaluate(STRESS, f"#plbGrad .plb-tk {{ letter-spacing: {spacing}px !important; }}")
-        state = self._fit(page, self.ROOMY + 1)
-        self.assertEqual((state["row"], state["fit"]), (False, "stacked"), state)
-        self._check_fit(page, state, "ticks")
-        # With the numbers back to normal it is a row again.
-        page.evaluate(STRESS, "")
-        state = self._fit(page, self.ROOMY + 2)
-        self.assertEqual((state["row"], state["fit"]), (True, ""), state)
-
-    def test_labels_that_crowd_are_thinned_and_then_the_runway_is_stacked(self) -> None:
-        page, _fake = self._projected()
-        self.assertEqual(self._fit(page, self.ROOMY)["labelled"], [0, 1, 2, 3, 4])
-        # Every stretch is taken from the measured widths of a column and of a label.
-        cell = page.evaluate(
-            "() => document.querySelector('#plbGrad .plb-ax').getBoundingClientRect().width"
-        )
-        label = page.evaluate(TEXT_WIDTH, "#plbGrad .plb-ax")
-        # Labels wider than one column, narrower than two: every other one, still a row.
-        spacing = (cell * 1.4 - label) / 6
-        page.evaluate(STRESS, f"#plbGrad .plb-ax {{ letter-spacing: {spacing}px !important; }}")
-        state = self._fit(page, self.ROOMY + 1)
-        self.assertEqual((state["row"], state["labelled"]), (True, [0, 2, 4]), state)
-        self._check_fit(page, state, "every other")
-        # Wider than two columns of the row layout: stacked, and as many labels as fit there.
-        spacing = (cell * 2.6 - label) / 6
-        page.evaluate(STRESS, f"#plbGrad .plb-ax {{ letter-spacing: {spacing}px !important; }}")
-        state = self._fit(page, self.ROOMY + 2)
-        self.assertEqual((state["row"], state["fit"]), (False, "stacked"), state)
-        self.assertLess(len(state["labelled"]), 5, state)
-        self._check_fit(page, state, "stacked")
-
-    def test_a_text_that_is_not_drawn_does_not_count_as_outside_the_band(self) -> None:
-        # An element that is not drawn has an empty box at the page's origin.
-        page, _fake = self._projected()
-        page.evaluate(STRESS, "#plbGrad .plb-land b { display: none !important; }")
-        state = self._fit(page, self.ROOMY)
-        self.assertEqual((state["row"], state["fit"]), (True, ""), state)
-
-    def test_the_completion_term_never_leaves_the_band(self) -> None:
-        for registered in (5, 8, 14):
-            reply = READY if registered == 5 else self._sooner(registered)
-            for language, font in (("en", "wide"), ("ar", "wide")):
-                page, _fake = self._projected(reply, language=language, font=font)
-                # Even with a text far too wide for any size, and whatever the layout.
-                page.add_style_tag(
-                    content="#plbGrad .plb-land b { letter-spacing: 5px !important; }"
-                )
-                for tab in ("B1", "B2", "B3") if registered == 5 else ("B1",):
-                    self._pick(page, tab)
-                    for width in (440, 520, 620, 800):
-                        state = self._fit(page, width)
-                        where = (registered, language, tab, width)
-                        self.assertTrue(state["inside"], where)
-
-    def test_stacked_ticks_stay_on_one_row_for_any_number_of_columns(self) -> None:
-        for columns in (6, 7, 11, 13, 16):
-            page, _fake = self._projected(
-                _reply(B1=forecast([9] * columns, delta=0)), width=390, height=900
-            )
-            self.assertEqual(
-                page.evaluate(
-                    "getComputedStyle(document.querySelector('#plbGrad .plb-rw')).display"
-                ),
-                "flex",
-            )
-            # One row each: the same bottom edge (an unlabelled axis cell is shorter, not lower).
-            for selector in ("#plbGrad .plb-rwl--opt .plb-tk", "#plbGrad .plb-ax"):
-                boxes = self._boxes(page, selector)
-                self.assertEqual(len(boxes), columns)
-                self.assertEqual(
-                    len({round(box["bottom"]) for box in boxes}), 1, (columns, selector)
-                )
-            self.assertEqual(page.evaluate(OVERFLOWS), [], columns)
-
-
-def test_the_four_row_layout_blocks_are_one_block_repeated() -> None:
-    """The row layout is written once per span because only the threshold differs.
-
-    A change made to one copy and not the others would give one span a different layout: the four
-    must stay the same text apart from the span they name.
-    """
-    css = (pathlib.Path(__file__).resolve().parents[1] / "static" / "css" / "global.css").read_text(
-        encoding="utf-8"
-    )
-    blocks = {}
-    for threshold, body in re.findall(
-        r"@container plbgrad \(min-width: (\d+)px\) \{\n((?:  [^\n]+\n)+)\}", css
-    ):
-        if "subgrid" not in body:
-            continue
-        spans = set(re.findall(r'data-span="(\w+)"', body))
-        assert len(spans) == 1, spans
-        blocks[spans.pop()] = (int(threshold), re.sub(r'data-span="\w+"', "data-span", body))
-    assert {span: threshold for span, (threshold, _body) in blocks.items()} == {
-        "s": 440,
-        "m": 580,
-        "l": 620,
-        "xl": 900,
-    }
-    bodies = {body for _threshold, body in blocks.values()}
-    assert len(bodies) == 1, "the row-layout blocks differ"
-    assert bodies.pop().count("\n") >= 8
+        self.assertIn("Graduates with A1", self._text(page, "#plbGradTop"))

@@ -674,8 +674,13 @@ class PlannerBoardCase(StaticLiveServerTestCase):
         clock=False,
         source="eligible",
         plan=True,
+        script="on",
+        address="/planner/",
     ):
+        """`script`: "off" = a browser with scripts switched off, "late" = the page's own script has
+        not arrived yet (the first moment of every visit, which a slow connection makes long)."""
         context = self.browser.new_context(
+            java_script_enabled=script != "off",
             locale="ar" if language == "ar" else "en-US",
             extra_http_headers={"Accept-Language": language},
             viewport={"width": width, "height": height},
@@ -709,6 +714,8 @@ class PlannerBoardCase(StaticLiveServerTestCase):
             )
         if font == "wide":
             context.add_init_script(WIDE_FONT)
+        if script == "late":
+            context.route("**/js/page-planner-board*.js*", lambda route: route.abort())
         context.route("**/ops/planner/context/", fake.context)
         context.route("**/report/student-plan/**", fake.plan)
         context.route("**/ops/planner/sections-catalog/", fake.catalog)
@@ -722,8 +729,9 @@ class PlannerBoardCase(StaticLiveServerTestCase):
         page.on("pageerror", lambda error: self.page_errors.append(str(error)))
         if clock:
             page.clock.install()  # the test moves time itself (the 30 minute rule)
-        page.goto(f"{self.live_server_url}/planner/")
-        page.add_style_tag(content=NO_MOTION)
+        page.goto(f"{self.live_server_url}{address}")
+        if script != "off":
+            page.add_style_tag(content=NO_MOTION)
         self.assertEqual(page.evaluate("document.documentElement.lang"), language)
         if load:
             self._fetch(page, STUDENT_ID)
@@ -1034,8 +1042,11 @@ OVERFLOWS = """() => {
   const root = document.documentElement;
   if (root.scrollWidth > W + 1) bad.push(`the page scrolls sideways: ${root.scrollWidth} > ${W}`);
   for (const el of document.querySelectorAll('.page-header *, .plb *')) {
-    // What a closed part holds, and what is there for a screen reader, is laid out unseen.
+    // What a closed part holds, and what is there for a screen reader (by its class, or a line of
+    // the page that is only heard), is laid out unseen.
     if (!el.getClientRects().length || el.closest('.visually-hidden, .sr-only, details:not([open]) > :not(summary)')) continue;
+    const said = el.closest('.plb-said');
+    if (said && said.offsetWidth <= 1) continue;
     const r = el.getBoundingClientRect();
     if (r.width <= 2 && r.height <= 2) continue;
     if (r.left < -0.5 || r.right > W + 0.5)

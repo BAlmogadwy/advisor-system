@@ -28,8 +28,24 @@ from tests.planner_board_support import (
 from tests.test_planner_board_guards_browser import CONTRAST, FALSE_AFFORDANCES
 
 START = {
-    "en": {"name": "Plan next term", "ask": "Enter a student ID", "field": "ID"},
-    "ar": {"name": "خطة الفصل القادم", "ask": "أدخل رقم الطالب", "field": "الرقم"},
+    "en": {
+        "name": "Plan next term",
+        "ask": "Enter a student ID",
+        "field": "ID",
+        "term": "Term 1, 1448",
+        "build": "Build options",
+        "off": "This page needs JavaScript.",
+        "loading": "Loading student…",
+    },
+    "ar": {
+        "name": "خطة الفصل القادم",
+        "ask": "أدخل رقم الطالب",
+        "field": "الرقم",
+        "term": "الفصل 1، 1448",
+        "build": "ابنِ الخيارات",
+        "off": "تحتاج هذه الصفحة إلى تفعيل JavaScript.",
+        "loading": "جارٍ تحميل بيانات الطالب…",
+    },
 }
 WHY = {
     "en": "Add a course to the plan to build options.",
@@ -38,6 +54,23 @@ WHY = {
 MATCH = "The options match these courses and rules"
 STALE = "The plan changed since this build. Rebuild to apply."
 WAITING = ("#plbZoneCourses", "#plbZoneOptions", "#plbGlance")
+
+# What the page shows while it has no student: the controls in sight that say nothing (an empty
+# frame), the lines of the title, and where the field, the term and Build stand.
+FRAME = """() => {
+  const seen = (n) => n.checkVisibility({visibilityProperty: true}) && n.getBoundingClientRect().height > 2;
+  const box = (id) => { const n = document.getElementById(id); const r = (n.closest('.fb-search') || n).getBoundingClientRect();
+    return {top: r.top, bottom: r.bottom, left: r.left, right: r.right, mid: (r.top + r.bottom) / 2}; };
+  const name = document.createRange(); name.selectNodeContents(document.querySelector('.page-header h1'));
+  return {
+    empty: [...document.querySelectorAll('.page-header :is(button, summary, a), main :is(button, summary, a)')].filter(seen)
+      .filter((n) => !n.textContent.trim() && !n.getAttribute('aria-label') && !n.title).map((n) => n.id || n.className),
+    titleLines: new Set([...name.getClientRects()].map((r) => Math.round(r.bottom / 8))).size,
+    lines: [...document.querySelectorAll('#plbRoot p')].filter(seen).map((n) => n.textContent.trim()),
+    field: box('plbStudentId'), term: box('plbTermBtn'), build: box('plbBuild'),
+    height: innerHeight, width: innerWidth,
+  };
+}"""
 
 # The visible filled (primary) buttons, by id.
 FILLED = """() => [...document.querySelectorAll('.btn-primary')]
@@ -77,25 +110,94 @@ class PlannerBoardStartTests(PlannerBoardCase):
                 page = self._open(Fake(), language=language, load=False)
                 self.assertEqual(self._text(page, "h1"), words["name"])
                 expect(page.locator("#plbStart")).to_be_visible()
-                self.assertEqual(self._text(page, "#plbStart"), words["ask"])
+                self.assertEqual(self._text(page, "#plbAsk"), words["ask"])
                 # The page's one load form is in the bar, and the keyboard is in its field.
                 self.assertEqual(page.locator("form#plbLoad").count(), 1)
                 self.assertEqual(page.locator(".page-header #plbLoad").count(), 1)
                 self.assertEqual(self._text(page, "label[for='plbStudentId']"), words["field"])
                 expect(page.locator("#plbStudentId")).to_be_focused()
-                # Nothing can be built yet, and nothing else is on the page.
+                # Nothing can be built yet, and nothing else is on the page. Build says what it
+                # waits for, and the rules come with the student they are for.
+                expect(page.locator("#plbBuild")).to_be_visible()
                 expect(page.locator("#plbBuild")).to_be_disabled()
+                self.assertEqual(page.get_attribute("#plbBuild", "aria-describedby"), "plbAsk")
+                expect(page.locator("#plbRulesBox")).to_be_hidden()
                 for waiting in WAITING:
                     expect(page.locator(waiting)).to_be_hidden()
                 self.assertEqual(page.evaluate(OVERFLOWS), [])
                 page.context.close()
 
+    def _frame(self, language: str, width: int, **kwargs) -> dict:
+        """The page with no student on it: no empty frame, the title on one line, the number and
+        the term beside each other, Build at the foot of a phone and in the bar of a computer."""
+        phone = width < 768
+        page = self._open(
+            Fake(),
+            language=language,
+            width=width,
+            height=844 if phone else 900,
+            load=False,
+            **kwargs,
+        )
+        frame = page.evaluate(FRAME)
+        where = (language, width, kwargs)
+        self.assertEqual(frame["empty"], [], where)
+        self.assertEqual(frame["titleLines"], 1, where)
+        self.assertAlmostEqual(frame["field"]["mid"], frame["term"]["mid"], delta=1, msg=where)
+        self.assertEqual(self._text(page, "#plbBuild"), START[language]["build"], where)
+        expect(page.locator("#plbBuild")).to_be_disabled()
+        if phone:
+            self.assertGreater(frame["build"]["top"], frame["height"] - 64, where)
+            self.assertLessEqual(frame["build"]["bottom"], frame["height"], where)
+        else:
+            self.assertAlmostEqual(frame["build"]["mid"], frame["term"]["mid"], delta=1, msg=where)
+        self.assertEqual(page.evaluate(OVERFLOWS), [], where)
+        frame["page"] = page
+        return frame
+
+    def test_the_page_stands_in_order_before_its_script_and_without_scripts(self) -> None:
+        for language in ("en", "ar"):
+            words = START[language]
+            for width in (1440, 390):
+                for script, lines in (
+                    ("on", [words["ask"]]),
+                    ("late", []),
+                    ("off", [words["off"]]),
+                ):
+                    with self.subTest(language=language, width=width, script=script):
+                        frame = self._frame(language, width, script=script)
+                        # One line says what to do, or what the page lacks; none that is not true yet.
+                        self.assertEqual(frame["lines"], lines)
+                        self.assertEqual(self._text(frame["page"], "#plbTermBtn"), words["term"])
+                        frame["page"].context.close()
+
+    def test_a_link_to_a_student_says_loading_and_never_asks_for_an_id(self) -> None:
+        for language in ("en", "ar"):
+            for width in (1440, 390):
+                with self.subTest(language=language, width=width):
+                    link = f"/planner/?student={STUDENT_ID}&year=1447&term=2"
+                    # Before the script has read the link, the term of the page's own start is not
+                    # this link's: its place is kept, without a word and without a frame.
+                    late = self._frame(language, width, script="late", address=link)
+                    self.assertEqual(late["lines"], [])
+                    self.assertFalse(late["page"].locator("#plbTermBtn").is_visible())
+                    self.assertGreater(late["term"]["right"] - late["term"]["left"], 100)
+                    late["page"].context.close()
+                    fake = Fake()
+                    fake.hold_ids = {STUDENT_ID}
+                    page = self._open(
+                        fake, language=language, width=width, height=844, load=False, address=link
+                    )
+                    self.assertEqual(page.evaluate(FRAME)["lines"], [START[language]["loading"]])
+                    self.assertIn("1447", self._text(page, "#plbTermBtn"))
+                    page.context.close()
+
     def test_on_a_phone_every_control_of_the_bar_is_44px(self) -> None:
         for language in ("en", "ar"):
             with self.subTest(language=language):
                 page = self._open(Fake(), language=language, width=390, height=844, load=False)
-                # The rules and Build wait for a student, here as on a wide screen.
-                for control in ("#plbStudentId", "#plbFetch", "#plbTermBtn"):
+                # The rules wait for a student, here as on a wide screen.
+                for control in ("#plbStudentId", "#plbFetch", "#plbTermBtn", "#plbBuild"):
                     height = page.locator(control).evaluate(
                         "n => (n.closest('.fb-search') || n).getBoundingClientRect().height"
                     )
@@ -129,6 +231,7 @@ class PlannerBoardStartTests(PlannerBoardCase):
         self._fetch(page, "4999999")
         expect(page.locator("#plbStatus")).to_have_text("No student found with that ID.")
         expect(page.locator("#plbStart")).to_be_visible()
+        expect(page.locator("#plbAsk")).to_be_visible()
         self.assertEqual(page.get_attribute("#plbRoot", "data-loaded"), "false")
         for waiting in WAITING:
             expect(page.locator(waiting)).to_be_hidden()

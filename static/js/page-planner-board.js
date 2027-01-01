@@ -99,8 +99,8 @@
       return IS_AR ? `إضافة ${code}، الشُعب ${list}` : `Add ${code}, section${secs.length > 1 ? 's' : ''} ${list}`;
     },
     tickedLine: (k, cr) => (IS_AR
-      ? `${pluralAr(k, forms('مقرر محدد', 'مقرران محددان', '{n} مقررات محددة', '{n} مقررًا محددًا'))} · ${T.credits(cr)}`
-      : `${k} selected · ${T.credits(cr)}`),
+      ? `${pluralAr(k, forms('مقرر محدد', 'مقرران محددان', '{n} مقررات محددة', '{n} مقررًا محددًا'))} · ${T.credits(cr).replace(' ', '\u00a0')}`
+      : `${k} selected · ${T.credits(cr).replace(' ', '\u00a0')}`),
     plannedN: (n) => (IS_AR ? `${n} مخطَّطة` : `${n} planned`),
     registeredN: (n) => (IS_AR ? `${n} مسجّلة` : `${n} registered`),
     overLimitN: (n) => (IS_AR ? `${T.credits(n)} فوق الحد` : `${T.credits(n)} over the limit`),
@@ -124,7 +124,7 @@
     skippedUnknown: (codes, added) => [...(added ? [IS_AR ? `أُضيفت ${T.courseWord(added)}. ` : `Added ${added}. `] : []), IS_AR ? 'لم تُضف لأن ساعاتها غير معروفة: ' : 'Not added, their hours are not known: ', ...codes.flatMap((c, i) => (i ? [T.comma, bdi(c)] : [bdi(c)]))],
     creditsUnknownWhy: IS_AR ? 'عدد ساعات المقرر غير معروف، لذا لا يمكن إضافته.' : 'The hours of this course are not known, so it cannot be added.',
     leftTag: (n) => (IS_AR ? `${n} متبقٍ` : `${n} left`),
-    addOnly: (n) => (IS_AR ? `أضف ${T.sectionWord(n)} فقط` : `Add only these ${T.sectionWord(n)}`),
+    addOnly: (n) => (IS_AR ? `أضف ${T.sectionWord(n)} فقط` : `Add only ${n === 1 ? 'this section' : `these ${T.sectionWord(n)}`}`),
     showAll: (n) => (IS_AR ? `عرض الكل ${n}` : `Show all ${n}`),
     blockedFold: (n) => (IS_AR ? `متطلبات سابقة ناقصة ${n}` : `Prerequisites missing ${n}`),
     // A course with no section this term (the section list is in): a build cannot place it.
@@ -193,19 +193,19 @@
       : 'Nothing can be added: the registered courses use the whole limit of hours.',
     overLimit: (credits, limit) => (IS_AR
       ? `${T.credits(credits)}، أعلى من حد ${limit} ساعة لهذا البناء`
-      : `${T.credits(credits)}, above the ${limit}-hour limit of this build`),
+      : `${T.credits(credits)}, above the limit of ${T.credits(limit)}`),
     noRoom: (limit, kept) => (IS_AR
       ? `لا متّسع ضمن حد ${limit} ساعة: الساعات المسجلة ${kept}`
-      : `No room left under the ${limit}-hour limit: ${kept} hours are registered`),
+      : `No room left under the limit of ${T.credits(limit)}: ${T.credits(kept)} registered`),
     aboveRoom: (credits, room, limit, kept) => (IS_AR
       ? `${T.credits(credits)}، والمتبقي من حد ${limit} ساعة ${room} فقط (المسجّل ${kept})`
-      : `${T.credits(credits)}, above the ${room} left of the ${limit}-hour limit (${kept} registered)`),
+      : `${T.credits(credits)}, and only ${room} of the ${T.credits(limit)} are left (${kept} registered)`),
     besideOthers: (limit, kept) => (IS_AR
       ? `تعذّر إدراجه ضمن حد ${limit} ساعة (المسجّل منها ${kept})، أو أن شُعبه متعارضة`
-      : `Could not fit within the ${limit}-hour limit (${kept} of it registered), or its sections clash`),
+      : `Could not fit within the limit of ${T.credits(limit)} (${kept} registered), or its sections clash`),
     withinLimit: (limit) => (IS_AR
       ? `تعذّر إدراجه ضمن حد ${limit} ساعة، أو أن شُعبه متعارضة`
-      : `Could not fit within the ${limit}-hour limit, or its sections clash`),
+      : `Could not fit within the limit of ${T.credits(limit)}, or its sections clash`),
     notScheduledList: (codes) => [IS_AR ? 'غير مجدولة: ' : 'Not scheduled: ', ...codes.flatMap((c, i) => (i ? [T.comma, bdi(c)] : [bdi(c)]))],
     reason: {
       DID_NOT_FIT: IS_AR ? 'تعذّر إدراجه ضمن حد الساعات، أو أن شُعبه متعارضة' : 'Could not fit within the limit of hours, or its sections clash',
@@ -217,7 +217,8 @@
     },
     noReason: IS_AR ? 'سبب غير محدد' : 'no reason given',
     lastBuild: IS_AR ? 'آخر بناء' : 'Last build',
-    moreOptions: (n) => (IS_AR ? `المزيد ${n}` : `More ${n}`),
+    // A small phone draws its number alone ("+3"); the word is still read out.
+    moreOptions: (n) => el('span', '', el('span', 'plb-more-w', IS_AR ? 'المزيد ' : 'More '), el('span', 'plb-more-n', String(n))),
     moreLabel: IS_AR ? 'خيارات أخرى' : 'More options',
     optionName: (name) => (IS_AR ? ['الخيار ', bdi(name)] : ['Option ', bdi(name)]),
     clashNote: (n) => (IS_AR
@@ -1487,7 +1488,7 @@
   const sectionKey = (m) => `${courseKeyOf(m) || norm(m.course_code)}|${String(m.section || '').trim()}`;
   // The sections an option does not share with every other option: "STAT301 F17".
   function sectionsApart(opt, options) {
-    const others = options.filter((o) => o !== opt).map((o) => new Set((o.mappings || []).map(sectionKey)));
+    const others = options.filter((o) => o !== opt && (o.mappings || []).length).map((o) => new Set(o.mappings.map(sectionKey)));
     return (opt.mappings || []).filter((m) => others.some((set) => !set.has(sectionKey(m))))
       .map((m) => `${courseKeyOf(m) || norm(m.course_code)} ${String(m.section || '').trim()}`.trim());
   }
@@ -3417,7 +3418,9 @@
     const why = $('plbBuildWhy');
     const reason = empty ? T.buildWhy : '';
     if (why.textContent !== reason) why.textContent = reason;
-    if (empty) build.setAttribute('aria-describedby', 'plbBuildWhy'); else build.removeAttribute('aria-describedby');
+    if (empty) build.setAttribute('aria-describedby', 'plbBuildWhy');
+    else if (!state.ctx) build.setAttribute('aria-describedby', 'plbAsk');
+    else build.removeAttribute('aria-describedby');
     // A build out of date has a line over the week, but not over an empty plan: there the line
     // above says what to do, and "rebuild" would stand beside a button that cannot.
     const line = $('plbBuildLine');
@@ -3875,6 +3878,7 @@
       const planning = isObj(ready.planning) && ready.planning.academic_year && ready.planning.term
         ? termLabel(ready.planning)
         : (state.ctx ? `${state.ctx.year}/${state.ctx.term}` : '');
+      asm.hidden = !drawn;
       if (drawn) asm.replaceChildren(...T.gradAssumes(planning, cap));
       const keptText = drawn
         ? { expected_plan: T.gradRetainedExpected, working_timetable: T.gradRetainedWorking }[ready.retainedKind]
@@ -4463,9 +4467,10 @@
       if (button) button.setAttribute('aria-expanded', String(on));
     }
   }
-  // The popover hangs under its course's section button, or above it when the room below (to the end
-  // of the courses column) is too small; failing both it takes the larger side and scrolls inside.
-  // It starts inside the column and may reach over the week.
+  // The popover hangs under its course's section button, or above it when the room below is too small
+  // (to the end of the courses column, or of the window where more of the page follows under them);
+  // failing both it takes the larger side and scrolls inside. It starts inside the column and may
+  // reach over the week.
   function placePop() {
     const pop = $('plbPop');
     const row = state.detail ? document.querySelector(`#plbPlanList .plb-prow[data-code="${CSS.escape(state.detail.code)}"]`) : null;
@@ -4490,7 +4495,8 @@
     const left = rtl
       ? Math.min(at.left - zone.left, zone.width - edge - width)
       : Math.max(at.right - zone.left - width, edge);
-    const below = zone.bottom - edge - lower - gap;
+    const end = Math.max(zone.bottom, Math.min($('plbRoot').getBoundingClientRect().bottom, window.innerHeight));
+    const below = end - edge - lower - gap;
     const above = upper - zone.top - gap - edge;
     let top;
     let room = natural;
@@ -4761,6 +4767,7 @@
     renderWeek();
     renderCourses();
     renderActions();
+    $('plbAsk').hidden = false;
     // /planner/?student=123456&year=1448&term=1 opens a student, as the current page does.
     const params = new URLSearchParams(window.location.search);
     const student = params.get('student') || params.get('student_id') || params.get('sid');

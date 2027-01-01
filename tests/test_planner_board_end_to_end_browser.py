@@ -223,8 +223,15 @@ class PlannerBoardEndToEndTests(StaticLiveServerTestCase):
         expect(page.locator("#plbSwaps")).to_be_hidden(timeout=45000)
         expect(page.locator("#plbReview")).to_be_enabled(timeout=45000)
         week = [block for block in self._week(page) if not block.startswith("AI331")]
-        self.assertEqual(week, ["CS301Changed M2 11:00–12:15", "STAT305New M1 09:00–10:15"])
-        self.assertEqual(len(self._week(page)), 3)
+        self.assertEqual(week, ["CS301 M2 11:00–12:15", "STAT305 M1 09:00–10:15"])
+        # Each class is marked for what it is: added, or moved to another section.
+        self.assertEqual(
+            page.eval_on_selector_all(
+                "#plbWeek .wk-b:not([data-kind='alt'])",
+                "bs => bs.map(b => `${b.dataset.code} ${b.dataset.kind}`).sort()",
+            ),
+            ["AI331 new", "CS301 chg", "STAT305 new"],
+        )
         expect(page.locator("#plbTabs [aria-selected='true']")).to_contain_text("CS301 M1 › M2")
         # Nothing is saved by a swap.
         self.assertEqual(self._saved(), set())

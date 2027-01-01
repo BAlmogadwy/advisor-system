@@ -270,7 +270,7 @@ class PlannerBoardSwapsTests(PlannerBoardCase):
 
     @staticmethod
     def _plan(page) -> dict[str, tuple[bool, str]]:
-        """Your plan: each course, whether it is Required and what its section button says."""
+        """The plan: each course, whether it is Required and what its section button says."""
         rows = page.eval_on_selector_all(
             "#plbPlanList .plb-prow",
             """rows => rows.map(r => [r.dataset.code,
@@ -394,7 +394,7 @@ class PlannerBoardSwapsTests(PlannerBoardCase):
         reply = build_reply([option("B1", ONE), option("B2", other), fewer])
         page, _fake = self._swaps({**reply, "swap_suggestions": [ONE]})
         # B2 is B1 again (the same sections): the page shows it once, as B1.
-        # The week in its own part of the page. Above that, a row of Your plan is higher where "not
+        # The week in its own part of the page. Above that, a row of the plan is higher where "not
         # scheduled in this option" needs a second line, which it does in a wide font.
         week = """['plbWeek', 'plbZoneOptions'].map(id =>
                    document.getElementById(id).getBoundingClientRect().top).reduce((a, b) => a - b)"""
@@ -441,7 +441,7 @@ class PlannerBoardSwapsTests(PlannerBoardCase):
         page, fake = self._swaps(build_reply([option("B1", ONE)]))
         box, rule = page.locator("#plbSwaps"), page.locator("#plbSwapIn")
         expect(rule).to_be_checked()  # on unless somebody turns it off
-        rule.uncheck()
+        self._rule(page, "#plbSwapIn")
         expect(box).to_be_hidden()
         # The options are the same ones with the rule or without it.
         expect(page.locator("#plbReview")).to_be_enabled()
@@ -449,9 +449,9 @@ class PlannerBoardSwapsTests(PlannerBoardCase):
         page.click("#plbBuild")
         expect(page.locator("#plbReview")).to_be_enabled()
         expect(box).to_be_hidden()
-        rule.check()
+        self._rule(page, "#plbSwapIn")
         expect(box).to_be_visible()
-        rule.uncheck()
+        self._rule(page, "#plbSwapIn")
         self._rule(page, "#plbRulesReset")
         expect(rule).to_be_checked()
         expect(box).to_be_visible()

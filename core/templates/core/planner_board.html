@@ -26,7 +26,7 @@
 
 {% block page_header_right %}
       <div class="plb-termwrap">
-        <button type="button" class="btn btn-neutral" id="plbTermBtn" aria-expanded="false" aria-controls="plbTermPop"></button>
+        <button type="button" class="btn btn-neutral" id="plbTermBtn" aria-expanded="false" aria-controls="plbTermPop">{% if request.GET.year or request.GET.academic_year or request.GET.term %}{# The link names a term of its own: the script reads it. #}{% else %}<span>{% if LANGUAGE_CODE == 'ar' %}الفصل {{ default_term }}، {% else %}Term {{ default_term }}, {% endif %}<bdi dir="ltr">{{ default_year }}</bdi></span>{% icon "chevron-down" 14 %}{% endif %}</button>
         <div class="fb-panel plb-termpop" id="plbTermPop" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Term{% endif %}" hidden>
           <label>{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}<input id="plbYear" class="form-control" form="plbLoad" type="text" inputmode="numeric" maxlength="4" autocomplete="off" dir="ltr" value="{{ default_year }}"></label>
           <label>{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Semester{% endif %}<select id="plbTerm" class="form-select" form="plbLoad"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
@@ -57,7 +57,7 @@
           </div>
           <div class="plb-rule">
             <span id="plbProgLabel">{% if LANGUAGE_CODE == 'ar' %}الشُعب من{% else %}Sections from{% endif %}</span>
-            <div class="ux-seg" role="radiogroup" aria-labelledby="plbProgLabel">
+            <div class="ux-seg plb-seg-long" role="radiogroup" aria-labelledby="plbProgLabel">
               <label class="ux-seg-item"><input type="radio" name="plbProgIn" id="plbProgOnly" value="only">{% if LANGUAGE_CODE == 'ar' %}هذا البرنامج{% else %}This program{% endif %}</label>
               <label class="ux-seg-item"><input type="radio" name="plbProgIn" id="plbProgAny" value="any">{% if LANGUAGE_CODE == 'ar' %}أي برنامج (للمقارنة فقط){% else %}Any program (compare only){% endif %}</label>
             </div>
@@ -87,7 +87,11 @@
         {# What a request came to. A refusal or a warning is a line of the page; the rest is for a screen reader. #}
         <p class="page-note plb-said" id="plbStatus" role="status" aria-live="polite"></p>
 
-        <div class="empty-state" id="plbStart"><p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}أدخل رقم الطالب{% else %}Enter a student ID{% endif %}</p></div>
+        {# What to do first. The script shows it, unless the link names the student it then loads. #}
+        <div class="empty-state" id="plbStart">
+          <p class="empty-title" id="plbAsk" hidden>{% if LANGUAGE_CODE == 'ar' %}أدخل رقم الطالب{% else %}Enter a student ID{% endif %}</p>
+          <noscript><p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}تحتاج هذه الصفحة إلى تفعيل JavaScript.{% else %}This page needs JavaScript.{% endif %}</p></noscript>
+        </div>
 
         <div class="plb-cols">
           {# ═══ The plan, and the courses that can be added to it ═══ #}
