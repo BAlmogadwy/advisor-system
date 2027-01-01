@@ -27,42 +27,25 @@
 .side-sec p.rq-quiet { color: var(--t3); font-size: var(--text-xs); }
 .rq-ref { margin-inline-start: auto; color: var(--t3); font-size: var(--text-xs); font-weight: 500; font-variant-numeric: tabular-nums; }
 /* The student in one line. */
-.rq-name { margin: 0; color: var(--t0); font-size: var(--text-md); font-weight: 600; line-height: 1.4; overflow-wrap: break-word; }
 .rq-facts { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 2px 0 0; color: var(--t2); font-variant-numeric: tabular-nums; }
 .rq-facts b { color: var(--t0); font-weight: 600; }
 .alert-chip:is([data-tag="sent_back"], [data-tag="wrote"]) { border-color: var(--edge-info); background: var(--sev-info-bg); color: var(--sev-info); }
 .alert-chip:is([data-tag="final_term"], [data-tag="refused"]) { border-color: var(--edge-warning); background: var(--sev-warning-bg); color: var(--sev-warning); }
 
 /* ── the staff's list ── */
-.rq-search { flex: none; inline-size: 250px; }
 .rq-line > .tab-line-end { flex-wrap: wrap; gap: 6px 16px; }
 .rq-ticks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 .rq-tick { display: inline-flex; align-items: center; }
-.rq-tick > label { display: inline-flex; align-items: center; gap: 7px; margin: 0; color: var(--t1); white-space: nowrap; cursor: pointer; }
-.rq-tick .n { color: var(--t3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .rq-view > .ux-seg-item > svg { display: none; }
-/* What a link narrowed the list to, each with its own way out. */
-.rq-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 calc(-1 * var(--page-pad)); padding: 8px var(--page-pad); border-block-end: 1px solid var(--line); list-style: none; }
-.rq-chips > li { display: inline-flex; align-items: center; min-height: var(--control-h-sm); padding-inline-start: 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 500; }
-.rq-chips a { display: grid; place-items: center; align-self: stretch; inline-size: 28px; color: var(--t3); }
-.rq-chips a:hover { color: var(--t0); }
 
-/* The pane: the rows scroll, and under them stands what is true of all of them. */
-.rq-pane { container: rq / inline-size; }
-.rq-pane > .table-wrap { max-height: none; margin-inline: 0; }
-.rq-pane > .empty-state { min-height: 300px; }
-.rq-pane > .empty-state > .btn { margin-block-start: 12px; }
 /* Of which day the free seats are: over the rows, or at the foot of a list that fills the window. */
 .rq-said { padding: 9px var(--page-pad); border-block-end: 1px solid var(--line); color: var(--t3); font-size: var(--text-xs); line-height: 1.5; }
 .rq-said > p { margin: 0; }
-.rq-pages { justify-content: flex-end; min-block-size: 48px; padding-inline: var(--page-pad); }
-.rq-pages > .pg-info { margin-inline-end: 6px; }
-.rq-pages > .pg-btn { text-decoration: none; }
 @media (min-width: 1025px) and (min-height: 640px) {
-  main[data-fill="viewport"] .rq-pane { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto; overflow: hidden; }
-  main[data-fill="viewport"] .rq-pane > :is(.table-wrap, .empty-state) { grid-area: 1 / 1 / 2 / 3; }
-  main[data-fill="viewport"] .rq-pane > .rq-said { grid-area: 2 / 1; display: grid; align-content: center; min-block-size: 48px; padding-block: 4px; border: 0; }
-  main[data-fill="viewport"] .rq-pane > .rq-pages { grid-area: 2 / 2; }
+  main[data-fill="viewport"] .rq-work > .list-pane { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
+  main[data-fill="viewport"] .rq-work > .list-pane > :is(.table-wrap, .empty-state) { grid-area: 1 / 1 / 2 / 3; }
+  main[data-fill="viewport"] .list-pane > .rq-said { position: sticky; inset-block-end: 0; grid-area: 2 / 1; display: grid; align-content: center; min-block-size: 48px; padding-block: 4px; border-width: 1px 0 0; border-block-start: 1px solid var(--line); background: var(--card); }
+  main[data-fill="viewport"] .rq-work > .list-pane > .list-foot { grid-row: 2; grid-column-end: 3; }
 }
 .rq-list, .rq-by { inline-size: 100%; }
 .table-wrap tbody th { font-weight: 400; text-align: start; }
@@ -70,7 +53,6 @@
 .rq-list .rq-who { inline-size: 250px; min-inline-size: 190px; }
 .rq-list tbody :is(th, td) small { display: block; color: var(--t3); font-size: var(--text-xs); line-height: 1.4; }
 .rq-list tbody tr:hover > th { background: var(--surface); }
-.rq-list tbody tr.selected > * { background: var(--sel); }
 .rq-who > a { color: var(--t0); font-weight: 500; line-height: 1.35; text-decoration: none; overflow-wrap: break-word; }
 .rq-who > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
 .rq-asks { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; padding: 0; list-style: none; }
@@ -91,18 +73,7 @@
 .pill-status[data-status="FINISHED"] { --state: var(--dot-ok); }
 .pill-status:is([data-status="CLOSED"], [data-status="WITHDRAWN"]) { color: var(--t3); }
 
-/* One request beside the list. */
-.rq-side { position: relative; }
-.rq-close { position: absolute; z-index: 1; inset-block-start: 9px; inset-inline-end: 12px; }
-.rq-side[aria-busy="true"] > #ttrChosen { opacity: .55; }
-#ttrChosen { display: flex; min-height: 100%; }
-.rq-beside { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.rq-beside > .side-sec { flex: none; }
-.rq-beside .rq-name { padding-inline-end: 32px; }
 .rq-words { overflow-wrap: break-word; }
-.rq-beside-foot { position: sticky; inset-block-end: 0; display: flex; justify-content: space-between; gap: 8px; margin-block-start: auto; padding: 12px var(--page-pad); border-block-start: 1px solid var(--line); background: var(--card); }
-.rq-beside-foot > :only-child { margin-inline-start: auto; }
-@media (min-width: 1025px) { .rq-list tbody tr { cursor: pointer; } }
 
 /* The list course by course. */
 .table-group-row > th > .n { color: var(--t3); font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -123,51 +94,42 @@
 .rq-why > svg { flex: none; margin-block-start: 2px; color: var(--sev-warning); }
 .rq-by .rqd-0 { color: var(--t4); }
 
-@container rq (min-width: 861px) { .rq-list .rq-who { min-inline-size: 244px; } }
-@container rq (max-width: 860px) { .rq-list :is(th, td):nth-child(3) { display: none; } }
+@container list-pane (min-width: 861px) { .rq-list .rq-who { min-inline-size: 244px; } }
+@container list-pane (max-width: 860px) { .rq-list :is(th, td):nth-child(3) { display: none; } }
 /* Too narrow for columns: a block for each request, and the whole of it leads to the request. */
-@container rq (max-width: 640px) {
+@container list-pane (max-width: 640px) {
   :is(.rq-list, .rq-by) > thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
   :is(.rq-list, .rq-by), :is(.rq-list, .rq-by) > tbody { display: block; }
-  .rq-pane > .bleed > :is(.rq-list, .rq-by) > tbody > tr > * { display: block; height: auto; padding: 0; border: 0; background: none; box-shadow: none; }
+  .list-pane > .bleed > :is(.rq-list, .rq-by) > tbody > tr > * { display: block; height: auto; padding: 0; border: 0; background: none; box-shadow: none; }
   .rq-list > tbody > tr { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 10px var(--page-pad); border-block-end: 1px solid var(--line-soft); }
-  .rq-pane .rq-list > tbody > tr.selected { background: var(--sel); }
-  .rq-pane .rq-list > tbody > tr > .rq-who { flex: 1 1 60%; min-inline-size: 0; }
+  .list-pane .rq-list > tbody > tr.selected { background: var(--sel); }
+  .list-pane .rq-list > tbody > tr > .rq-who { flex: 1 1 60%; min-inline-size: 0; }
   .rq-list > tbody > tr > .rq-sent { text-align: end; }
   .rq-list > tbody > tr > .rq-what { flex: 1 1 100%; }
   /* When it was sent stands beside the name. */
   .rq-list > tbody > tr > :is(.rq-what, .rq-hours, .rq-check, .rq-state) { order: 1; }
   .rq-list > tbody > tr > .rq-state { margin-inline-start: auto; }
   .rq-state > div { flex-flow: row wrap; align-items: center; justify-content: flex-end; }
-  .rq-pane .rq-list > tbody > tr > .rq-check:has(> .rq-nothing) { display: none; }
+  .list-pane .rq-list > tbody > tr > .rq-check:has(> .rq-nothing) { display: none; }
   .rq-list .rq-who > a::after { content: ''; position: absolute; inset: 0; }
   .rq-hours .rq-desk { display: none; }
   .rq-hours .rq-phone { display: inline; }
   .rq-by > tbody > tr { display: block; padding: 10px var(--page-pad); border-block-end: 1px solid var(--line-soft); }
   .rq-by > tbody > .table-group-row { padding-block: 5px; border-color: var(--line); background: var(--surface); }
-  .rq-pane > .bleed > .rq-by > tbody > tr > [data-label] { display: inline-block; margin-block-start: 6px; margin-inline-end: 16px; color: var(--t2); font-size: var(--text-xs); }
+  .list-pane > .bleed > .rq-by > tbody > tr > [data-label] { display: inline-block; margin-block-start: 6px; margin-inline-end: 16px; color: var(--t2); font-size: var(--text-xs); }
   .rq-by [data-label]::before { content: attr(data-label) ": "; color: var(--t3); }
   .rq-people { gap: 0; }
   .rq-people > li { position: relative; padding-block: 7px; }
   .rq-people > li + li { border-block-start: 1px solid var(--line-soft); }
   .rq-section + .rq-who > .rq-people { margin-block-start: 2px; }
-  .rq-people > li > a { flex: 1 1 calc(100% - 110px); }
+  .rq-by > tbody > tr > .rq-who:first-child > .rq-people { margin-block: -7px; }
+  /* Beside the name only how long ago: with the number the line would be full. */
+  .rq-people > li > a { flex: 1 1 calc(100% - 92px); }
   .rq-people > li > a::after { content: ''; position: absolute; inset: 0; }
   .rq-people > li > :not(a, .rq-ago) { order: 1; }
 }
-@media (max-width: 1024px) {
-  .rq-side { display: none; }
-  .rq-work.work { grid-template-columns: minmax(0, 1fr); }
-}
+@media (max-width: 640px) { .rq-line { --tab-gap: 14px; } }
 @media (max-width: 768px) {
-  .page-header:has(> .page-header-right > .rq-find) { flex-wrap: nowrap; padding-block: 0; }
-  .page-header-right:has(> .rq-find) { flex: none; flex-wrap: nowrap; gap: 0; margin-inline-end: -12px; }
-  /* The field is a sign until it is used, and then takes the bar. */
-  .rq-find > .rq-search { inline-size: 44px; min-block-size: 44px; padding: 0; justify-content: center; border-color: transparent; background: none; color: var(--t1); }
-  .rq-find > .rq-search > svg { inline-size: 20px; block-size: 20px; color: inherit; }
-  .rq-search > input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
-  .rq-find > .rq-search:is(:focus-within, :has(> input:not(:placeholder-shown))) { position: absolute; z-index: 1; inset-block: 5px; inset-inline: var(--page-pad); inline-size: auto; max-inline-size: none; padding-inline: 10px; border-color: var(--btn-neutral-border); background: var(--card); }
-  .rq-search:is(:focus-within, :has(> input:not(:placeholder-shown))) > input { position: static; inline-size: auto; block-size: auto; opacity: 1; font-size: 16px; }
   /* One button, to the other view. */
   .page-header-right > .rq-view { border: 0; background: none; }
   .rq-view > [aria-current] { display: none; }
@@ -176,11 +138,7 @@
   .rq-view > .ux-seg-item > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .rq-line > .tab-line-end { justify-content: flex-start; gap: 0 20px; }
   .rq-ticks { gap: 0 20px; }
-  .rq-tick > label { min-block-size: 44px; font-size: var(--text-sm); }
   html body .rq-line .btn.btn-sm { min-block-size: 44px; }
-  .rq-chips > li { min-block-size: 44px; }
-  .rq-chips a { inline-size: 44px; }
-  .rq-pages > .pg-btn { min-inline-size: 44px; block-size: 44px; }
 }
 
 /* ── the pages that are not rebuilt yet ── */

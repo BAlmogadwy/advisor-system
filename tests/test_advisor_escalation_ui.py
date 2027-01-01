@@ -169,7 +169,7 @@ class EscalationUiTests(StaticLiveServerTestCase):
         preview = page.locator(".sa-preview").inner_text()
         for promised in (
             "سؤالك",
-            "إجابة مرشد التخطيط الأكاديمي",
+            "إجابة المساعد الافتراضي",
             "حالة الإجابة وسبب الإحالة",
             "المصادر المعروضة مع الإجابة",
             "المعلومات التي حُدّدت على أنها ناقصة، إن وجدت",

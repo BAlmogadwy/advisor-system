@@ -242,13 +242,13 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         }
         words = {
             "en": (
-                "Could not load your previous conversations.",
+                "Could not load your previous sessions.",
                 "Try again",
                 "Your session has ended. Please sign in again.",
                 "Sign in",
             ),
             "ar": (
-                "تعذّر تحميل محادثاتك السابقة.",
+                "تعذّر تحميل جلساتك السابقة.",
                 "أعد المحاولة",
                 "انتهت جلستك. سجّل الدخول من جديد.",
                 "تسجيل الدخول",
@@ -269,9 +269,8 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
                     )
                     page.route(list_url, failure)
                     self._open(page, f"?c={conversation.id}")
-                    page.click("#saHistoryToggle")
                     note = page.locator("#saConvList .sa-error")
-                    note.wait_for()  # the drawer slides in
+                    note.wait_for()
                     assert failed in note.inner_text()
                     assert page.locator("#saConvEmpty:visible").count() == 0
 
@@ -296,7 +295,6 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
                 )
                 page.route(list_url, failures["500"])
                 self._open(page)
-                page.click("#saHistoryToggle")
                 page.context.clear_cookies(name="sessionid")
                 page.unroute(list_url)
                 page.locator("#saConvList").get_by_role("button", name=again).click()
@@ -310,7 +308,6 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         self._seed()
         page = self._page()
         self._open(page)
-        page.click("#saHistoryToggle")
         page.wait_for_selector("#saConvList .sa-conv >> nth=1")
         list_url = f"**{reverse('advisor_conversation_list')}"
         page.route(list_url, lambda route: route.fulfill(status=500, body="error"))
@@ -527,7 +524,7 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         )
         page = self._page()
         self._open(page, f"?c={theirs.id}")
-        page.wait_for_selector(".sa-error")
+        page.wait_for_selector("#saMessages > .empty-state .sa-retry")
 
         body = page.content()
         assert "معلومة حساسة عن طالب آخر" not in body
@@ -975,7 +972,7 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         assert "DS492" in page.locator(".sa-grad-blockers").inner_text()
         assert "MATH204" in page.locator(".sa-grad-blockers").inner_text()
         scenario_change = " ".join(page.locator(".sa-grad-change").inner_text().split())
-        assert "Assumed not completed after this term DS225" in scenario_change
+        assert "Assumed not completed after this term: DS225" in scenario_change
         assert "Removed DS225" not in scenario_change
         assert "register courses" in card.inner_text()
         assert page.locator(".sa-graduation-map button").count() == 3
@@ -989,9 +986,11 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         assert page.locator(".sa-grad-desktop").is_visible()
         assert not page.locator(".sa-grad-mobile").is_visible()
         drawn = page.locator(".pg-map").text_content()
-        assert "Planning baseline term 1448/1" in drawn
-        assert "Current term 1448/1" not in drawn
-        assert "Projected term 1448/2" in drawn
+        # A term has the name it has everywhere. The stored "Current" is not repeated: the term
+        # a plan starts from is not always the one that is running.
+        assert "Term 1, 1448" in drawn
+        assert "Current" not in drawn
+        assert "Term 2, 1448" in drawn
         page.keyboard.press("Escape")
         assert expand.get_attribute("aria-expanded") == "false"
         assert not card.evaluate("node => node.classList.contains('is-expanded')")
@@ -1053,13 +1052,17 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
                     examples: ex.getBoundingClientRect().height,
                     composerBottom: document.querySelector('.va-composer')
                         .getBoundingClientRect().bottom,
+                    places: document.querySelector('#tabBar').getBoundingClientRect().top,
                 };
             }"""
         )
         assert metrics["scrolls"], "the message thread cannot scroll"
-        assert metrics["thread"] > metrics["examples"], metrics
-        assert metrics["composerBottom"] <= 812 + 1, metrics
-        assert 0 <= 812 - metrics["composerBottom"] <= 40, metrics
+        # The questions to start with leave the phone's small window to the conversation.
+        assert metrics["examples"] == 0, metrics
+        assert metrics["thread"] > 812 / 2, metrics
+        # Above the bar of the five places, and close to it.
+        assert metrics["places"] < 812, metrics
+        assert 0 <= metrics["places"] - metrics["composerBottom"] <= 40, metrics
 
     # ── 15. the desktop thread scrolls inside itself ──
     def test_desktop_thread_scrolls_internally_with_the_composer_in_view(self):
@@ -1088,8 +1091,9 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
                         .getBoundingClientRect().bottom,
                     composerHeight: document.querySelector('.va-composer')
                         .getBoundingClientRect().height,
-                    examplesShown: getComputedStyle(
-                        document.querySelector('.va-examples')).display !== 'none',
+                    examples: document.querySelector('.va-examples')
+                        .getBoundingClientRect().height,
+                    thread: m.clientHeight,
                 };
             }"""
         )
@@ -1100,9 +1104,9 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         assert metrics["composerHeight"] < 120, metrics
         assert metrics["composerBottom"] <= 801, metrics
         assert 0 <= 800 - metrics["composerBottom"] <= 40, metrics
-        # The suggestion chips are onboarding; once there is a conversation they are
-        # clutter between the thread and the input.
-        assert metrics["examplesShown"] is False
+        # The questions stay at hand over the field, and take no more than their lines.
+        assert 0 < metrics["examples"] < 80, metrics
+        assert metrics["thread"] > 800 * 0.6, metrics
 
         messages = page.locator(".va-messages")
         messages.evaluate(
@@ -1117,37 +1121,30 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         )
         assert remaining <= 1
 
-    def test_bare_url_starts_new_and_keeps_history_in_the_drawer(self):
+    def test_bare_url_starts_new_with_the_sessions_beside_it(self):
         conversation = self._seed()
         page = self._page(viewport={"width": 1280, "height": 800})
         self._open(page)
 
         assert page.locator("#main-content").get_attribute("data-page") == "student-advisor"
-        assert not page.locator(".page-header").is_visible()
+        assert page.locator(".page-header h1").inner_text() == "Virtual assistant"
         assert not page.locator(".page-intro").is_visible()
-        assert page.locator("#saEmptyState").is_visible()
-        assert (
-            page.locator(".sa-workspace-kicker")
-            .inner_text()
-            .startswith("Academic planning adviser · AI-supported")
-        )
-        assert page.locator("#saThreadTitle").inner_text() == "New advising session"
+        assert page.locator("#saEmptyState .empty-title").inner_text() == "New session"
+        assert page.locator("#saThreadTitle").inner_text() == "New session"
         assert page.locator(".va-message-user").count() == 0
         assert page.locator(".va-message-assistant").count() == 0
         assert "?c=" not in page.url
 
-        drawer = page.locator("#saConversationDrawer")
-        toggle = page.locator("#saHistoryToggle")
-        assert drawer.get_attribute("aria-hidden") == "true"
-        assert toggle.get_attribute("aria-expanded") == "false"
-        toggle.click()
-        drawer.wait_for(state="visible")
-        assert drawer.locator(".sa-drawer-logout").is_visible()
-        assert drawer.locator(".sa-conv").count() == 1
-        assert drawer.locator(".sa-conv").get_attribute("aria-current") == "false"
+        sessions = page.locator("#saConversationDrawer")
+        assert sessions.is_visible()
+        assert sessions.get_attribute("aria-hidden") is None
+        assert not page.locator("#saHistoryToggle").is_visible()
+        assert sessions.locator(".sa-conv").count() == 1
+        assert sessions.locator(".sa-conv").get_attribute("aria-current") == "false"
 
-        drawer.locator(".sa-conv").click()
+        sessions.locator(".sa-conv").click()
         page.wait_for_selector(".va-message-assistant")
+        page.wait_for_selector("#saConvList .sa-conv.is-active[aria-current='true']")
         assert f"?c={conversation.id}" in page.url
 
         page.locator("#saNewChat").click()
@@ -1173,6 +1170,38 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         composer.fill("First line\nSecond line\nThird line")
         assert composer.bounding_box()["height"] > initial_height
 
+    def test_a_narrow_window_keeps_the_sessions_in_a_drawer(self):
+        self._seed()
+        page = self._page(viewport={"width": 390, "height": 844})
+        self._open(page)
+        sessions = page.locator("#saConversationDrawer")
+        toggle = page.locator("#saHistoryToggle")
+        focused = "() => document.activeElement.id"
+        assert not sessions.is_visible()
+        assert sessions.get_attribute("aria-hidden") == "true"
+        assert toggle.get_attribute("aria-expanded") == "false"
+
+        toggle.click()
+        sessions.wait_for(state="visible")
+        assert sessions.get_attribute("aria-hidden") == "false"
+        assert page.evaluate(focused) == "saHistoryClose", "the keyboard stays behind the drawer"
+        page.keyboard.press("Escape")
+        sessions.wait_for(state="hidden")
+        assert page.evaluate(focused) == "saHistoryToggle"
+
+        toggle.click()
+        sessions.locator(".sa-conv").click()
+        page.wait_for_selector(".va-message-assistant")
+        sessions.wait_for(state="hidden")
+        assert toggle.get_attribute("aria-expanded") == "false"
+
+        # A window made wide has room for both again.
+        toggle.click()
+        page.set_viewport_size({"width": 1280, "height": 800})
+        sessions.wait_for(state="visible")
+        assert sessions.get_attribute("aria-hidden") is None
+        assert not page.locator("#saHistoryBackdrop").is_visible()
+
     def test_arabic_empty_state_uses_formal_starter_questions(self):
         page = self._page(
             locale="ar",
@@ -1183,12 +1212,10 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         )
         self._open(page)
 
-        assert page.locator("#saEmptyState h3").inner_text() == "لنراجع خطتك الأكاديمية"
-        assert (
-            page.locator(".sa-workspace-kicker")
-            .inner_text()
-            .startswith("مرشد التخطيط الأكاديمي · مدعوم بالذكاء الاصطناعي")
-        )
+        assert page.locator(".page-header h1").inner_text() == "المساعد الافتراضي"
+        assert page.locator("#saEmptyState .empty-title").inner_text() == "جلسة جديدة"
+        # The hint of the empty field is in the words of the page, and starts where they start.
+        assert page.locator("#saQuestion").evaluate("n => getComputedStyle(n).direction") == "rtl"
         examples = page.locator("#saExamples [data-sa-example]")
         prompts = examples.evaluate_all("nodes => nodes.map(node => node.dataset.saExample)")
         assert prompts == [
@@ -1592,7 +1619,9 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         prompt = page.locator(".sa-feedback-q").inner_text().strip()
         assert labels[0] != labels[1]
         for label, text in zip(labels, texts, strict=True):
-            assert label.startswith(prompt), label
+            # The line shows one word of the question; the button says all of it.
+            assert label.startswith("Was this answer helpful?"), label
+            assert prompt and prompt.casefold() in label.casefold(), (label, prompt)
             assert label.endswith(text), (label, text)
 
         # Toggles announce their state before being pressed, not only after.

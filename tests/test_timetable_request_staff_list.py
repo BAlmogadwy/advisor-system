@@ -172,7 +172,7 @@ def state(cell: str) -> str:
 
 def ticked(html: str) -> dict[str, tuple[str, bool]]:
     """What can be ticked over the list: what it says, and whether it is on."""
-    found = re.findall(r'<label data-tick="(\w+)">(.*?)</label>', html, re.S)
+    found = re.findall(r'<label class="tick" data-tick="(\w+)">(.*?)</label>', html, re.S)
     return {key: (words(label), " checked" in label) for key, label in found}
 
 
