@@ -35,7 +35,8 @@ label.sgr-answer > .sgr-left { grid-column: 2 / -1; font-size: var(--text-sm); }
 .sgr-top:has([value="recommended"]:checked) ~ .sgr > [data-plan="registered"] { display: none; }
 
 /* ── the terms until then ── */
-.sgr { container: sgr / inline-size; margin-inline: calc(-1 * var(--page-pad)); }
+/* Words for a screen reader stand where their row is, also while the list scrolls: it holds them. */
+.sgr { position: relative; container: sgr / inline-size; margin-inline: calc(-1 * var(--page-pad)); }
 .sgr:focus-visible { outline: 2px solid var(--text-brand); outline-offset: -2px; }
 .sgr-terms { --sgr-cols: 4; display: grid; grid-template-columns: repeat(var(--sgr-cols), minmax(0, 1fr)); box-sizing: border-box; min-block-size: 100%; margin: 0; padding: 0; overflow: clip; list-style: none; }
 /* The lines between them: those along the edges lie outside the list. */

@@ -69,7 +69,12 @@ BARS = r"""(bars) => bars.map((bar) => {
   return [from, from + adds.width].map((at) => Math.round(at / line.width * 100));
 })"""
 
-# A key scrolls what the browser has drawn.
+# The list has more than its window shows, and its last line is in sight.
+AT_THE_END = """() => {
+  const list = document.querySelector('.sgr'), hidden = list.scrollHeight - list.clientHeight;
+  return hidden > 200 && list.scrollTop > hidden - 2;
+}"""
+# What was changed is measured, and scrolled, once the browser has drawn it.
 DRAWN = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
 
 
@@ -146,14 +151,15 @@ class GraduationPageTests(_Browsers):
                 expect(page.locator(".sgr-back")).to_be_hidden()
             # What is under the edge of the window is scrolled to, by the keyboard too.
             page.set_viewport_size({"width": 1100, "height": 660})
-            page.evaluate("document.querySelector('.sgr-terms').style.minHeight = '2000px'")
+            page.add_style_tag(content=".sgr .sgr-courses > li { padding-block: 60px; }")
+            page.evaluate(DRAWN)
+            self.assertEqual(page.evaluate(SIGHT)["faults"], [], f"{language}, a long list")
             page.locator(".page-header-right a").focus()
             for _ in range(2):
                 page.keyboard.press("Tab")
             expect(page.locator(".sgr")).to_be_focused()
-            page.evaluate(DRAWN)
             page.keyboard.press("End")
-            page.wait_for_function("document.querySelector('.sgr').scrollTop > 900")
+            page.wait_for_function(AT_THE_END)
             self.assertEqual(page.evaluate("document.querySelector('main').scrollTop"), 0)
             expect(page.locator(".sgr-when")).to_be_in_viewport()
         self.assertEqual(self.trouble, [])
