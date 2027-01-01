@@ -1004,7 +1004,7 @@ html body .page-note[tabindex="-1"]:focus-visible { outline: none !important; bo
   .tab-line > .ux-overflow > .ux-tabs > .ux-tab { min-inline-size: min-content; }
   .tab-line > .ux-overflow > .ux-tabs > .ux-tab::after { content: ''; inline-size: 44px; }
   .tab-line-end { inline-size: 100%; min-height: 44px; justify-content: space-between; margin: 0; }
-  .tab-line-end:has(.btn) { padding-block: 6px; }
+  .tab-line-end:has(.btn, .form-select, .ux-seg) { padding-block: 6px; }
 }
 /* Short names with a figure each, which a phone has room for in one line. */
 @media (max-width: 640px) {

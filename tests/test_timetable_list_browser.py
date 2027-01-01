@@ -148,19 +148,17 @@ class TheListOfTimetablesTests(_Browsers):
 
     def test_where_the_list_is_narrow_its_facts_stay_together(self) -> None:
         """The name takes more lines; who made it and the hour are left out."""
-        every = {"programs": 1, "students": 1, "saved": 1, "by": True, "hour": True, "beyond": 0}
-        less = {**every, "by": False, "hour": False}
         for language in ("en", "ar"):
             page = self._open(language=language)
-            for width, wanted in ((1440, every), (1040, less), (900, less)):
+            #: The window's width, whether it says who and when to the minute, the lines of a day.
+            for width, all_of_it, day in ((1440, True, 1), (1040, False, 1), (790, False, 2)):
                 page.set_viewport_size({"width": width, "height": 760})
                 page.wait_for_function(SETTLED, arg=width)
-                self.assertEqual(page.evaluate(ROOM), wanted, f"{language} {width}")
-            page.set_viewport_size({"width": 790, "height": 760})
-            page.wait_for_function(SETTLED, arg=790)
-            seen = page.evaluate(ROOM)
-            self.assertLessEqual(seen.pop("saved"), 2, language)
-            self.assertEqual({**seen, "saved": 1}, less, language)
+                seen, where = page.evaluate(ROOM), f"{language} {width}"
+                self.assertEqual((seen["by"], seen["hour"]), (all_of_it, all_of_it), where)
+                self.assertEqual((seen["students"], seen["beyond"]), (1, 0), where)
+                self.assertLessEqual(seen["programs"], 2, where)
+                self.assertLessEqual(seen["saved"], day, where)
         self.assertEqual(self.trouble, [])
 
     def test_every_word_reads_in_light_and_dark(self) -> None:

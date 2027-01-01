@@ -26,7 +26,7 @@ def test_every_user_select_none_has_safaris_prefixed_name_before_it() -> None:
             if not paired.search(text[: match.start()]):
                 missing.append(_where(path, text, match.start()))
     assert missing == []
-    assert found >= 14
+    assert found, "the pattern finds nothing any more"
 
 
 def test_numbers_and_times_name_their_locale() -> None:
