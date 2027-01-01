@@ -3741,17 +3741,17 @@ def test_option_zero_is_not_swallowed_by_a_falsy_default(client):
         client,
         sign_card(message_id=m.pk, option_index=0),
     ).content.decode("utf-8")
-    assert "var wanted = 0;" in body, "option 0 was turned into a fallback"
+    assert "const wanted = 0;" in body, "option 0 was turned into a fallback"
 
     body_one = _card_request(
         client,
         sign_card(message_id=m.pk, option_index=1),
     ).content.decode("utf-8")
-    assert "var wanted = 1;" in body_one
+    assert "const wanted = 1;" in body_one
 
     # And no index at all still means "render as the screen draws it".
     body_none = _card_request(client, sign_card(message_id=m.pk)).content.decode("utf-8")
-    assert "var wanted = -1;" in body_none
+    assert "const wanted = -1;" in body_none
 
 
 @IMAGES_ON
