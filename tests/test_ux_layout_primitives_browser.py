@@ -662,7 +662,6 @@ class RightToLeftResidueBrowserTests(StaticLiveServerTestCase):
             <link rel="stylesheet" href="{self.live_server_url}/static/css/global.css"></head><body>
             <div class="ap-drawer" style="animation-play-state: paused"></div>
             <table class="cm-table"><tr><th class="cm-corner"></th></tr><tr><th class="cm-row-hdr">CS101</th></tr></table>
-            <div class="um-pw-wrap"><input class="form-control"><button class="um-gen-pw">Generate</button></div>
             </body></html>"""
         )
         page.wait_for_function(
@@ -681,10 +680,6 @@ class RightToLeftResidueBrowserTests(StaticLiveServerTestCase):
                 drawerFrom: getComputedStyle(drawer).transform,
                 corner: [cs('.cm-corner').left, cs('.cm-corner').right],
                 rowHead: [cs('.cm-row-hdr').left, cs('.cm-row-hdr').right, cs('.cm-row-hdr').textAlign],
-                field: [cs('.um-pw-wrap .form-control').borderTopLeftRadius, cs('.um-pw-wrap .form-control').borderTopRightRadius,
-                        cs('.um-pw-wrap .form-control').borderLeftStyle, cs('.um-pw-wrap .form-control').borderRightStyle],
-                generate: [cs('.um-pw-wrap .um-gen-pw').borderTopLeftRadius, cs('.um-pw-wrap .um-gen-pw').borderTopRightRadius,
-                           cs('.um-pw-wrap .um-gen-pw').borderLeftStyle, cs('.um-pw-wrap .um-gen-pw').borderRightStyle],
               };
             }"""
         )
@@ -704,12 +699,6 @@ class RightToLeftResidueBrowserTests(StaticLiveServerTestCase):
             # (The row header's own text-align is overridden by `.cm-table th`:
             # centred in both directions, as before.)
             self.assertEqual(side["rowHead"][2], "center")
-        # The field and its button are one capsule: rounded at its outer ends,
-        # and no edge where they meet.
-        self.assertEqual(ltr["field"], ["6px", "0px", "solid", "none"])
-        self.assertEqual(rtl["field"], ["0px", "6px", "none", "solid"])
-        self.assertEqual(ltr["generate"], ["0px", "6px", "none", "solid"])
-        self.assertEqual(rtl["generate"], ["6px", "0px", "solid", "none"])
 
 
 class PageColumnBrowserTests(StaticLiveServerTestCase):

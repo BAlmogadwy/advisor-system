@@ -134,7 +134,7 @@ def test_the_scan_still_sees_the_controls_it_was_written_for():
         ("core/templates/core/partials/dashboard/_panel_batch.html", "batchXlsx"),
         ("core/templates/core/partials/dashboard/_panel_debug.html", "dbgXlsx"),
         ("core/templates/core/advisor_portfolio.html", "apCsvLink"),
-        ("core/templates/core/user_management.html", "exportCSV"),
+        ("core/templates/core/user_management.html", "umExport"),
         ("core/templates/core/section_planning.html", "spExportRosters"),
         ("core/templates/core/partials/dashboard/_panel_exports.html", "exHighPriorityXlsx"),
         # The copy-out controls the owner's second screenshot showed.
