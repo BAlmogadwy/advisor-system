@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from django.contrib.auth.models import User
 from django.db.models import Count, F, Q
 from django.db.models.functions import Trim, Upper
+from django.utils import timezone
 
 from core.models import (
     AcademicAdvisor,
@@ -24,6 +26,7 @@ from core.services.access.catalogue import STUDENTS_VIEW, TIMETABLE_VIEW
 from core.services.access.resolver import Access
 from core.services.access.targets import scenario_areas
 from core.services.audit import validate_hash_chain
+from core.services.credit_policy import EXPECTED_GRADUATE_STATUS
 from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN
 from core.services.timetable_online import OnlineCourseLookup, exclude_online_courses_for_board
 
@@ -48,14 +51,22 @@ def _student_scope_q(scope: dict[str, Any]) -> Q:
 
 
 def _program_breakdown(students_qs) -> list[dict[str, Any]]:
-    rows = (
+    rows = list(
         students_qs.exclude(program__isnull=True)
         .exclude(program="")
         .values("program")
         .annotate(count=Count("student_id"))
-        .order_by("-count", "program")[:6]
+        .order_by("-count", "program")[:12]
     )
-    return [{"program": str(row["program"]), "count": int(row["count"])} for row in rows]
+    return [
+        {
+            "program": str(row["program"]),
+            "count": int(row["count"]),
+            # Of the largest, for the length of its bar.
+            "width": round(100 * int(row["count"]) / int(rows[0]["count"])),
+        }
+        for row in rows
+    ]
 
 
 def _own_timetables(scope: dict[str, Any]) -> list[int] | None:
@@ -66,6 +77,18 @@ def _own_timetables(scope: dict[str, Any]) -> list[int] | None:
     if not access.has(TIMETABLE_VIEW):
         return []
     return [pk for pk, area in scenario_areas().items() if access.covers(TIMETABLE_VIEW, area)]
+
+
+def _latest_timetables(only: list[int] | None) -> list[dict[str, Any]]:
+    """The three somebody worked on last, with how many sections each has placed."""
+    scenarios = TimetableScenario.objects.all()
+    if only is not None:
+        scenarios = scenarios.filter(pk__in=only)
+    return list(
+        scenarios.annotate(sections=Count("boards__placements__term_section", distinct=True))
+        .order_by("-updated_at", "-id")
+        .values("id", "name", "status", "academic_year", "term", "sections")[:3]
+    )
 
 
 def _latest_timetable_snapshot(only: list[int] | None = None) -> dict[str, Any]:
@@ -137,7 +160,15 @@ def _latest_timetable_snapshot(only: list[int] | None = None) -> dict[str, Any]:
     }
 
 
-def _recent_audit_activity(role: str, username: str) -> list[dict[str, str]]:
+def _moment(written: object) -> datetime | None:
+    """When an entry was written, in the time of the college."""
+    try:
+        return timezone.localtime(datetime.fromisoformat(str(written)))
+    except ValueError:
+        return None
+
+
+def _recent_audit_activity(role: str, username: str) -> list[dict[str, Any]]:
     """The last six audit entries this account may read.
 
     The audit page is for SUPER_ADMIN only, and the same rule holds here: every
@@ -150,10 +181,12 @@ def _recent_audit_activity(role: str, username: str) -> list[dict[str, str]]:
         entries = entries.exclude(actor_username="").exclude(actor_role="SYSTEM")
         entries = entries.filter(actor_username=username)
     rows = entries.order_by("-id")[:6]
+    today = timezone.localdate()
     return [
         {
             "id": str(row.id),
-            "ts": str(row.ts_utc or "")[:19].replace("T", " "),
+            "at": (at := _moment(row.ts_utc)),
+            "today": at is not None and at.date() == today,
             "actor": str(row.actor_username or "system"),
             "action": str(row.action or ""),
             "status": str(row.status or ""),
@@ -167,10 +200,11 @@ def build_dashboard_command_center(scope: dict[str, Any], *, username: str) -> d
     students_qs = Student.objects.filter(student_scope)
     total_students = students_qs.count()
     mapped_students = students_qs.exclude(advisor_id__isnull=True).exclude(advisor_id="").count()
-    low_gpa_students = students_qs.filter(gpa__isnull=False, gpa__lt=2.0).count()
-    zero_load_students = students_qs.filter(
-        Q(current_registered_credits__isnull=True) | Q(current_registered_credits__lte=0)
-    ).count()
+    low_gpa = Q(gpa__isnull=False, gpa__lt=2.0)
+    zero_load = Q(current_registered_credits__isnull=True) | Q(current_registered_credits__lte=0)
+    final_term = Q(status=EXPECTED_GRADUATE_STATUS)
+    low_gpa_students = students_qs.filter(low_gpa).count()
+    zero_load_students = students_qs.filter(zero_load).count()
     near_graduation_students = students_qs.filter(total_earned_credits__gte=85).count()
 
     audit_chain = validate_hash_chain(limit=2000)
@@ -206,8 +240,12 @@ def build_dashboard_command_center(scope: dict[str, Any], *, username: str) -> d
         "kpis": {
             "students": total_students,
             "mapped_students": mapped_students,
+            "unmapped_students": total_students - mapped_students,
             "low_gpa": low_gpa_students,
+            "low_gpa_final": students_qs.filter(low_gpa & final_term).count(),
             "zero_load": zero_load_students,
+            "attention": students_qs.filter(low_gpa | zero_load).count(),
+            "final_term": students_qs.filter(final_term).count(),
             "near_graduation": near_graduation_students,
             "urgent": urgent_count,
         },
@@ -218,6 +256,7 @@ def build_dashboard_command_center(scope: dict[str, Any], *, username: str) -> d
             "prerequisites": Prerequisite.objects.count(),
         },
         "timetable": latest_timetable,
+        "timetables": _latest_timetables(own),
         "operations": {
             # Of the whole college, so for whoever looks after the accounts.
             "advisors": AcademicAdvisor.objects.count() if own is None else None,

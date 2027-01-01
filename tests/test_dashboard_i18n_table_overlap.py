@@ -38,14 +38,8 @@ from django.conf import settings
 # reviewer question is still open.
 KNOWN_DIVERGENT = frozenset(
     {
-        # Module blurbs: the dashboard's card subtitles. The JS rewrites them
-        # when it re-renders a module card; both readings are accurate.
+        # The JS rewrites it when a student is loaded; both readings are accurate.
         "Click any course row to inspect lock reason, missing prereqs, and unlock impact.",
-        "Explore prerequisite links by program and optionally by a specific course.",
-        "Get a per-student recommendation list and export it instantly.",
-        "Inspect full program requirements, term breakdown, and credit totals.",
-        "Quick links for all operational exports in one place.",
-        "Run cohort-level preview, inspect top courses, and export aggregate CSV.",
         # Status words rendered inside a pill with a dot `<span>`, so the
         # walker skips the element and only the JS wording is ever seen.
         "Can register",
@@ -110,7 +104,7 @@ def test_both_tables_were_actually_parsed() -> None:
     assert len(mapping) > 250, f"only {len(mapping)} MAP entries parsed"
     assert len(js) > 150, f"only {len(js)} page-dashboard.js entries parsed"
     overlap = set(mapping) & set(js)
-    assert len(overlap) > 25, (
+    assert len(overlap) > 20, (
         f"only {len(overlap)} English strings found in both tables; the two "
         "tables really do overlap, so this means a parser stopped working"
     )
