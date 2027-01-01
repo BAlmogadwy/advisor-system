@@ -60,9 +60,8 @@
 .ts-tick > small { font-size: var(--text-xs); font-weight: 500; color: var(--t2); }
 
 /* ── while the numbers are on their way ── */
-.ts-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-block: 28px; font-size: var(--text-base); color: var(--t2); }
-.ts-wait:has(> p:empty) { padding: 0; }
-.ts-wait > p { margin: 0; }
+.ts-wait { margin: 0; padding-block: 28px; font-size: var(--text-base); color: var(--t2); }
+.ts-wait:empty { padding: 0; }
 .ts[data-wait] > [data-panel]:not([data-panel="1"]) > :not(h2) { display: none; }
 /* Numbers from before the last change are there, and are seen to be. */
 .ts[data-stale] :is(.el-can, .el-need, .el-state, .ts-facts, .ts-t .n) { opacity: .5; }

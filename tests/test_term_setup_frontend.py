@@ -149,6 +149,12 @@ def _story(boss: _Told, other: _Told) -> None:
     boss.ask("the list without AI473", address)
     boss.numbers("the choice without AI473", AI=_rows(*own))
 
+    # At last the limit of one programme is given to the other too.
+    boss.numbers("the men at last")
+    look = boss.save_limits("a look at one limit for both", {"MATH205": 35})
+    boss.save_limits("one limit for both", {"MATH205": 35}, token=look["preview_token"])
+    boss.numbers("the men with one limit for both")
+
 
 @pytest.mark.parametrize("language", ["en", "ar"])
 def test_the_page_as_it_is_used(

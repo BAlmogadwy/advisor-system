@@ -35,7 +35,8 @@ p.el-doubt { padding-block: 12px 0; border-top: 1px solid var(--line); font-size
 .el-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
 
 /* ── The courses to choose from ── */
-.el-offer { display: grid; gap: 8px; margin-block-start: 10px; }
+/* A search field has a width of its own, by its font: the column is never wider than the board. */
+.el-offer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-block-start: 10px; }
 .el-find { max-width: none; }
 .el-find input { min-width: 0; }
 .el-options { max-height: 16rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border: 1px solid var(--line); border-radius: var(--radius-md); }

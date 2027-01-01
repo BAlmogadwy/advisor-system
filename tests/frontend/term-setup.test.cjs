@@ -22,13 +22,15 @@ const settle = async () => { for (let i = 0; i < 12; i += 1) await new Promise(r
 const inSight = node => !node.closest('[hidden]');
 
 const NEXT = say('Continue', 'متابعة'), SAVE_NEXT = say('Save and continue', 'حفظ ومتابعة'), SAVE = say('Save', 'حفظ');
-const BACK = say('Back', 'رجوع'), UNDO = say('Undo', 'تراجع'), GENERATE = say('Generate timetable…', 'توليد الجدول…');
+const BACK = say('Back', 'رجوع'), UNDO = say('Undo', 'تراجع'), GENERATE = say('Generate timetable…', 'توليد الجدول…'), AGAIN = say('Try again', 'أعد المحاولة');
 const COUNTING = say('Calculating…', 'جارٍ الحساب…'), NONE = say('No course chosen', 'لم يُختر مقرر'), COVERED = say('Every student has a course', 'لكل طالب مقرر');
 const FIRST = [say('Save or undo your changes first.', 'احفظ تعديلاتك أو تراجع عنها أولاً.'), 'warning'];
+const KEPT = why => [`${say('The limits were not saved.', 'لم تُحفظ الحدود.')} ${why}`, 'warning'];
 const WITHOUT = n => say(`Students without a course: ${n}`, `طلاب بلا مقرر: ${n}`);
 const UNSAVED = [say('Not saved yet: AI (M)', 'لم يُحفظ بعد: AI (M)'), 'unsaved'];
 const ONE_LIMIT = [say('Not saved yet: 1 limit, for men only', 'حدود لم تُحفظ بعد، للطلاب فقط: 1'), 'unsaved'];
 const SAVED_LIMITS = [say('Limits saved, for men only.', 'حُفظت الحدود، للطلاب فقط.'), ''];
+const SAVED_LIST = say('Electives saved: AI (M)', 'حُفظت المقررات الاختيارية: AI (M)');
 const NO_ANSWER = say('The server could not be reached. Check your connection, then try again.', 'تعذّر الوصول إلى الخادم. تحقّق من الاتصال ثم حاول مرة أخرى.');
 const OF = (n, all) => say(`${n} of ${all}`, `${n} من ${all}`);
 const MEN = '?year=1448&term=1&section=M&department=AIDS&programs=AI,AI2';
@@ -97,6 +99,8 @@ async function open(t, address = '', { page = 'college' } = {}) {
   Object.assign(h, {
     $, on, event, side, tick, fields,
     text: id => plain($(id).textContent),
+    /* Whether the numbers on the page are shown as old ones. */
+    old: () => $('tsRoot').hasAttribute('data-stale'),
     press: async what => { (typeof what === 'string' ? $(what) : what).click(); await settle(); },
     choose: (id, value) => { $(id).value = value; event($(id), 'change'); },
     /* The browser's Back and Forward. jsdom goes there with a timer. */
@@ -110,7 +114,8 @@ async function open(t, address = '', { page = 'college' } = {}) {
     /* The bar: what it says, and the buttons there are. */
     says: () => [plain($('tsSays').lastElementChild.textContent), $('tsSays').dataset.tone],
     bar: () => [...$('tsBar').querySelectorAll('button')].filter(inSight).map(one => plain(one.textContent)),
-    wait: () => [$('tsRoot').hasAttribute('data-wait'), plain($('tsWait').querySelector('p').textContent), inSight($('tsRetry'))],
+    /* What stands in place of the numbers, and whether they can be asked for again. */
+    wait: () => [$('tsRoot').hasAttribute('data-wait'), plain($('tsWait').textContent), plain($('tsNext').textContent) === AGAIN],
     chosen: () => [$('tsTerm').value, side('M').checked ? 'M' : side('F').checked ? 'F' : '', [...$('tsProgrammes').querySelectorAll('input:checked')].map(one => one.value).join()],
     /* A limit as somebody types it. */
     type: (code, text, index = 0) => { const field = fields(code)[index]; field.focus(); field.value = text; event(field, 'input'); },
@@ -485,6 +490,80 @@ test('the numbers of before a change come back with Undo', async t => {
   await h.pass(400);
   await h.told('the men');
   assert.equal(h.steps()[2][1], say('8 sections', '8 شعب'));
+
+  // That others did not come says nothing about them.
+  const failed = await men(t, 2);
+  await failed.add('AI', 'AI3', 'AI472');
+  await failed.pass(400);
+  await failed.lost('a course in AI3');
+  await failed.press('tsUndo');
+  await failed.pass(400);
+  assert.deepEqual([failed.says(), failed.bar(), failed.old(), failed.stands('AI', 'AI3')[2], failed.waiting.length], [['', ''], [BACK, NEXT], false, NONE, 0]);
+});
+
+test('what goes with a save is gone from the page after it', async t => {
+  const h = await open(t, `${MEN}&step=2`);
+  await h.told('the men', answer => { answer.programmes[0].lists.lists.M.own.push(['AI9', 'AI470']); });
+  const gone = () => [...h.$('tsPlans').querySelectorAll('.el-doubt')].map(one => plain(one.textContent));
+  assert.deepEqual(gone(), [say('Not in the plan any more. They go when you save: AI9: AI470', 'لم تعد هذه في الخطة، وتُزال عند الحفظ: AI9: AI470')]);
+  await h.add('AI', 'AI3', 'AI472');
+  await h.add('AI', 'AI3', 'AI474');
+  await h.press('tsNext');
+  await h.told('the list is saved');
+  await h.told('the men after the list');
+  assert.deepEqual([h.panel(), h.says(), gone()], [3, [SAVED_LIST, ''], []]);
+});
+
+test('a save whose answer is lost is nobody else\'s', async t => {
+  const onFile = TOLD.answers['the men after the list'].answer.programmes;
+  const saving = async () => {
+    const h = await men(t, 2);
+    await h.add('AI', 'AI3', 'AI472');
+    await h.add('AI', 'AI3', 'AI474');
+    await h.press('tsNext');
+    await h.lost('the list is saved');
+    assert.deepEqual([h.panel(), h.says(), h.bar()], [2, [`${say('Not saved: AI (M).', 'لم يُحفظ: AI (M).')} ${NO_ANSWER}`, 'warning'], [BACK, UNDO, SAVE_NEXT]]);
+    return h;
+  };
+  // The numbers come with the list as it is on file.
+  const h = await saving();
+  await h.told('two courses in AI3', answer => { answer.programmes.forEach((one, index) => { one.lists = onFile[index].lists; }); });
+  assert.deepEqual([h.panel(), h.says(), h.bar()], [2, [SAVED_LIST, ''], [BACK, NEXT]]);
+  await h.told('the men after the list');
+  assert.deepEqual([h.stands('AI', 'AI3')[2], h.waiting.length], [COVERED, 0]);
+
+  // They do not come either, and the list is saved once more.
+  const again = await saving();
+  await again.lost('two courses in AI3');
+  await again.press('tsNext');
+  await again.refused('the list is saved', 409, { ok: false, code: 'LIST_CHANGED', error: 'Somebody else has changed this list meanwhile.' });
+  await again.told('the list as it is', answer => { answer.lists = onFile[0].lists.lists; });
+  assert.deepEqual([again.panel(), again.says()], [3, [SAVED_LIST, '']]);
+});
+
+test('numbers that do not come after a save are missed, and asked for again', async t => {
+  const h = await men(t, 2);
+  await h.add('AI', 'AI3', 'AI472');
+  await h.add('AI', 'AI3', 'AI474');
+  await h.press('tsNext');
+  await h.told('the list is saved');
+  await h.lost('the men after the list');
+  assert.deepEqual([h.panel(), h.says(), h.bar(), h.old()], [3, [`${SAVED_LIST}. ${NO_ANSWER}`, 'warning'], [BACK, AGAIN], true]);
+  await h.press('tsNext');
+  assert.deepEqual([h.says(), h.bar(), h.old(), h.panel()], [[SAVED_LIST, ''], [BACK, GENERATE], true, 3]);
+  await h.told('the men after the list');
+  assert.deepEqual([h.says(), h.old(), h.steps()[2][1]], [[SAVED_LIST, ''], false, say('9 sections', '9 شعب')]);
+
+  // Also by who may make no timetable, and has nothing else to press there.
+  const part = await open(t, `${MEN}&step=3`);
+  const none = answer => { answer.may.timetable = false; };
+  await part.told('the men', none);
+  part.w.dispatchEvent(Object.assign(new part.w.Event('pageshow'), { persisted: true }));
+  await part.lost('the men');
+  assert.deepEqual([part.says(), part.bar()], [[NO_ANSWER, 'warning'], [BACK, AGAIN]]);
+  await part.press('tsNext');
+  await part.told('the men', none);
+  assert.deepEqual([part.says(), part.bar()], [['', ''], [BACK]]);
 });
 
 test('the sections, with the limit that somebody types, before it is saved', async t => {
@@ -531,8 +610,13 @@ test('the sections, with the limit that somebody types, before it is saved', asy
   assert.deepEqual([h.row('MATH205', 0).slice(3), h.row('MATH205', 1).slice(3), h.says()], [[say('was 35', 'كان 35'), '5', `1 ${ARROW} 4`, '5'], [say('was 35', 'كان 35'), '5', `2 ${ARROW} 8`, '5'], ONE_LIMIT]);
   h.type('MATH205', '');
   assert.deepEqual([h.row('MATH205', 0).slice(3), h.row('MATH205', 1).slice(3)], [[say('was 35', 'كان 35'), '(50)', '1', '20'], [say('was 35', 'كان 35'), '(50)', `2 ${ARROW} 1`, '40']]);
+  await h.press('tsUndo');
+
+  // The lowest limit of its programmes stands in the field. Typed, it becomes the limit of each.
+  assert.equal(h.fields('MATH205')[0].value, '35');
   h.type('MATH205', '35');
-  assert.deepEqual(h.says(), ['', '']);
+  assert.deepEqual([h.says(), h.row('MATH205', 0).slice(3), row('MATH205').hasAttribute('data-changed')], [ONE_LIMIT, ['', '35', '1', '20'], true]);
+  await h.press('tsUndo');
 
   // Down and up as in a sheet.
   h.fields('AI331')[0].focus();
@@ -571,7 +655,7 @@ test('a limit is looked at, saved for this side only, and then the numbers are t
   await h.told('AI331 is saved');
   assert.equal(h.says()[0], say('Saving…', 'جارٍ الحفظ…'), 'until the new numbers are there');
   await h.told('the men after the limit');
-  assert.deepEqual([h.says(), h.bar(), h.panel()], [SAVED_LIMITS, [BACK, GENERATE], 3]);
+  assert.deepEqual([h.says(), h.bar(), h.panel(), h.old()], [SAVED_LIMITS, [BACK, GENERATE], 3, false]);
   assert.deepEqual([h.row('AI331').slice(3), h.$('tsLimits').querySelectorAll('[data-changed]').length, h.d.querySelector('[data-panel="3"]').inert], [['', '10', '4', '10'], 0, false]);
 
   // Emptied it goes back to the rule.
@@ -582,6 +666,32 @@ test('a limit is looked at, saved for this side only, and then the numbers are t
   await h.told('AI331 has none');
   await h.told('the men after the list');
   assert.deepEqual([h.says(), h.row('AI331').slice(3)], [SAVED_LIMITS, ['', '(25)', '2', '20']]);
+});
+
+test('the limit of one programme can be given to the others too', async t => {
+  const h = await men(t, 3, 'the men at last');
+  const apart = of => plain(of.$('tsLimits').querySelector('tr[data-code="MATH205"] .ts-apart')?.textContent ?? '');
+  assert.deepEqual([h.fields('MATH205')[0].value, apart(h)], ['35', say('AI 45, AI2 35', 'AI 45، AI2 35')]);
+  h.type('MATH205', '35');
+  // New numbers that say the same change nothing about that.
+  h.w.dispatchEvent(Object.assign(new h.w.Event('pageshow'), { persisted: true }));
+  await h.told('the men at last');
+  assert.deepEqual([h.says(), h.bar()], [ONE_LIMIT, [BACK, UNDO, SAVE]]);
+  await h.press('tsNext');
+  await h.told('a look at one limit for both');
+  await h.told('one limit for both');
+  await h.told('the men with one limit for both');
+  assert.deepEqual([h.says(), h.fields('MATH205')[0].value, apart(h)], [SAVED_LIMITS, '35', '']);
+  h.type('MATH205', '35');
+  assert.deepEqual(h.says(), ['', ''], 'now it is the limit of both');
+
+  const women = await open(t, `${MEN.replace('section=M', 'section=F')}&step=3`);
+  await women.told('the women');
+  assert.deepEqual([women.fields('MATH205')[0].value, apart(women)], ['45', 'AI 45']);
+  for (const text of ['45', '']) {
+    women.type('MATH205', text);
+    assert.equal(women.says()[1], 'unsaved', text);
+  }
 });
 
 test('a limit that somebody else has saved meanwhile is shown before anything replaces it', async t => {
@@ -607,6 +717,28 @@ test('a limit that somebody else has saved meanwhile is shown before anything re
   await save.told('the men after somebody else');
   assert.deepEqual([save.says(), save.row('AI331').slice(3)], [words, shown], 'seen in the save: it was refused');
 
+  // Without the new numbers nobody has seen it, so it is looked at again.
+  const unseen = async () => {
+    const h = await men(t, 3);
+    h.type('AI331', '10');
+    await h.press('tsNext');
+    await h.told('a look at the other limit');
+    await h.lost('the men after somebody else');
+    assert.deepEqual([h.says(), h.row('AI331').slice(3, 5), h.bar(), h.old()], [KEPT(NO_ANSWER), [say('was 25', 'كان 25'), '10'], [BACK, UNDO, SAVE], true]);
+    return h;
+  };
+  const again = await unseen();
+  await again.press('tsNext');
+  await again.told('a look at the other limit');
+  await again.told('the men after somebody else');
+  assert.deepEqual([again.says(), again.row('AI331').slice(3)], [words, shown]);
+  const left = await unseen();
+  await left.press('tsUndo');
+  assert.deepEqual([left.says(), left.old()], [['', ''], true]);
+  await left.pass(400);
+  await left.told('the men after somebody else');
+  assert.deepEqual([left.row('AI331').slice(3), left.old()], [['', '12', '4', '10'], false]);
+
   // Two who have the same in mind are in nobody's way.
   const same = await men(t, 3);
   same.type('AI331', '12');
@@ -619,25 +751,24 @@ test('a limit that somebody else has saved meanwhile is shown before anything re
 });
 
 test('a limit that is not saved stays in its field, with the reason', async t => {
-  const kept = why => [`${say('The limits were not saved.', 'لم تُحفظ الحدود.')} ${why}`, 'warning'];
   const h = await men(t, 3);
   const press = async () => { h.type('AI331', '10'); await h.press('tsNext'); };
   await press();
   await h.lost('a look at AI331');
-  assert.deepEqual([h.says(), h.row('AI331').slice(3, 5), h.waiting.length], [kept(NO_ANSWER), [say('was 25', 'كان 25'), '10'], 0]);
+  assert.deepEqual([h.says(), h.row('AI331').slice(3, 5), h.waiting.length, h.old()], [KEPT(NO_ANSWER), [say('was 25', 'كان 25'), '10'], 0, false]);
 
   await press();
   await h.told('a look at AI331');
   await h.refused('AI331 is saved', 503, { ok: false, code: 'audit_unavailable', error: 'The audit log could not be written.' });
   await h.told('the men');
-  assert.deepEqual([h.says(), h.row('AI331').slice(3, 5), h.bar()], [kept(say('The change could not be recorded in the audit log. Try again.', 'تعذّر تسجيل التغيير في سجل التدقيق. حاول مرة أخرى.')), [say('was 25', 'كان 25'), '10'], [BACK, UNDO, SAVE]]);
+  assert.deepEqual([h.says(), h.row('AI331').slice(3, 5), h.bar()], [KEPT(say('The change could not be recorded in the audit log. Try again.', 'تعذّر تسجيل التغيير في سجل التدقيق. حاول مرة أخرى.')), [say('was 25', 'كان 25'), '10'], [BACK, UNDO, SAVE]]);
 
   // The answer of a save is lost: the new numbers say whether it was saved.
   await press();
   await h.told('a look at AI331');
   await h.lost('AI331 is saved');
   await h.lost('the men');
-  assert.deepEqual([h.says(), h.row('AI331')[4]], [kept(NO_ANSWER), '10']);
+  assert.deepEqual([h.says(), h.row('AI331')[4], h.old()], [KEPT(NO_ANSWER), '10', true], 'they can be from before the save');
   await press();
   await h.told('a look at AI331');
   await h.lost('AI331 is saved');
@@ -652,9 +783,9 @@ test('after a save without new numbers no old ones are shown', async t => {
   await h.told('a look at AI331');
   await h.told('AI331 is saved');
   await h.lost('the men after the limit');
-  assert.deepEqual([h.says(), h.bar(), h.wait(), h.steps()[2][1]], [SAVED_LIMITS, [BACK, GENERATE], [true, NO_ANSWER, true], '']);
-  await h.press('tsRetry');
-  assert.deepEqual(h.wait(), [true, COUNTING, false]);
+  assert.deepEqual([h.says(), h.bar(), h.wait(), h.steps()[2][1]], [SAVED_LIMITS, [BACK, AGAIN], [true, NO_ANSWER, true], '']);
+  await h.press('tsNext');
+  assert.deepEqual([h.wait(), h.bar()], [[true, COUNTING, false], [BACK, GENERATE]]);
   await h.told('the men after the limit');
   assert.deepEqual([h.wait(), h.row('AI331')[4]], [[false, '', false], '10']);
 });
@@ -664,9 +795,19 @@ test('when the numbers do not come, the page says why and asks again', async t =
   await h.refused('the men', 500, { ok: false });
   const failed = say('The server answered with error 500. Try again.', 'ردّ الخادم بالخطأ 500. حاول مرة أخرى.');
   assert.deepEqual([h.wait(), h.says()], [[true, failed, true], ['', '']]);
-  await h.press('tsRetry');
+  await h.press('tsNext');
   await h.told('the men');
   assert.deepEqual([h.wait(), h.rows().length], [[false, '', false], 5]);
+
+  // On the first step they are not missed yet.
+  const first = await open(t, `${MEN}&step=1`);
+  await first.refused('the men', 500, { ok: false });
+  assert.deepEqual([first.says(), first.bar(), first.wait()], [['', ''], [NEXT], [false, '', false]]);
+  await first.press('tsNext');
+  assert.deepEqual([first.panel(), first.wait(), first.bar()], [2, [true, failed, true], [BACK, AGAIN]]);
+  await first.press('tsNext');
+  await first.told('the men');
+  assert.deepEqual([first.panel(), first.bar()], [2, [BACK, NEXT]]);
 
   // Too many questions: it waits as long as the server says, and asks by itself.
   h.side('F', 'tsSideTop').click();

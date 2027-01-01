@@ -296,7 +296,20 @@ test('a list somebody else has changed meanwhile is read again, and what was cha
   await h.writes[1].reply({ code: 'LIST_CHANGED', message: 'Somebody else has changed this list meanwhile.' });
   // This time the other one made the very same changes.
   await h.reads[2].reply({ data: AI({ lists: { M: list('m6', [['AI1', 'AI411'], ['AI2', 'AI463'], ['AI2', 'AI487']]), F: list('f1') } }) });
-  assert.deepEqual([text(h, 'Note'), el(h, 'Save').disabled], ['', true], 'nothing is left to save');
+  assert.deepEqual([isOpen(h), h.said], [false, [['Electives saved: AI (M)', false]]], 'nothing is left to save');
+});
+
+test('a save whose answer was lost is nobody else\'s', async t => {
+  const h = await opened(t);
+  button(h, 'AI2', 'Add a course').click();
+  add(h, 'AI2', 'AI487').click();
+  await save(h);
+  await h.writes[0].reply({ code: 'NETWORK', message: 'The server could not be reached.' });
+  assert.deepEqual([alert(h), text(h, 'Note')], ['Not saved: AI (M). The server could not be reached.', 'Not saved yet: AI (M)']);
+  await save(h);
+  await h.writes[1].reply({ code: 'LIST_CHANGED', message: 'Somebody else has changed this list meanwhile.' });
+  await h.reads[1].reply({ data: AI({ lists: { M: list('m2', [['AI1', 'AI463'], ['AI2', 'AI487']]), F: list('f1') } }) });
+  assert.deepEqual([isOpen(h), h.said], [false, [['Electives saved: AI (M)', false]]]);
 });
 
 test('a list that was read again is the one a later version of the plan draws on, and a course gone from the catalogue keeps its name', async t => {

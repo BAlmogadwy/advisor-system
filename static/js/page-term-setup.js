@@ -200,20 +200,22 @@
     boards.forEach((board, programme) => board.show(lists, programme, choice.side));
     return true;
   }
-  /* Whether its numbers are for the lists on the page. They are not when somebody else has saved
-     one that is being changed here: the changes stand on the new one from now on. */
+  /* Whether its numbers are for the lists on the page. They are not when one that is being
+     changed here has been saved meanwhile. By somebody else: the changes stand on the new one from
+     now on. Or by a save from here whose answer got lost: then nothing is left to save. */
   function take(data, sent) {
     const before = JSON.stringify(answer?.programmes.map(one => one.lists)), rows = JSON.stringify([answer?.sections, answer?.may]);
-    const changing = lists.changed().map(one => one.programme);
-    const theirs = data.programmes.filter(one => lists.take({ ...one.lists, programmes: data.may.electives }).includes(choice.side)).map(one => ({ programme: one.code, side: choice.side }));
-    const mine = theirs.filter(one => changing.includes(one.programme));
+    const changing = lists.changed();
+    const others = data.programmes.filter(one => lists.take({ ...one.lists, programmes: data.may.electives }).includes(choice.side)).map(one => one.code);
+    const mine = changing.filter(one => others.includes(one.programme)), left = mine.filter(lists.left);
     answer = data;
     counted = JSON.stringify(sent);
     const current = !stale();
     countedIn = current ? new Map(data.programmes.flatMap(one => one.lists.slots.map(slot => [`${one.code} ${slot.code}`, coursesIn(one.code, slot.code)]))) : null;
-    if (mine.length) said = { words: SAID.changed(ELECTIVES.named(mine)), bad: true };
+    if (left.length) said = { words: SAID.changed(ELECTIVES.named(left)), bad: true };
+    else if (mine.length) said = { words: SAID.saved(ELECTIVES.named(mine)) };
     // What is on file by now is no change any more.
-    typed.forEach((text, code) => { if (limitIn(text) === ownLimit(rowOf(code))) typed.delete(code); });
+    typed.forEach((text, code) => { if (onFile(code, limitIn(text))) typed.delete(code); });
     drawPlans(JSON.stringify(data.programmes.map(one => one.lists)) !== before);
     if (JSON.stringify([data.sections, data.may]) !== rows) drawSections(); else drawSizes();
     draw();
@@ -262,8 +264,10 @@
   const rowsOf = () => answer.sections.filter(row => !row.off_timetable);
   // A limit belongs to a code, and two courses can have one code: their limits are the same.
   const rowOf = code => answer.sections.find(one => one.course_code === code);
-  /* The limit the programmes have set for a course themselves, or null. */
-  const ownLimit = row => (row && Object.keys(row.programme_limits).length ? row.max_per_section : null);
+  /* The limit the programmes have set for a course themselves, or null: the lowest holds. */
+  const ownLimit = row => (Object.keys(row.programme_limits).length ? row.max_per_section : null);
+  /* Whether each programme that teaches a course has this limit already, or, for null, none has one. */
+  const onFile = (code, limit) => !rowOf(code)?.limit_programmes.some(one => (rowOf(code).programme_limits[one] ?? null) !== limit);
   /* What stands in a field: a limit, null for none, or undefined for what is no limit. The digits
      of any keyboard are read. */
   function limitIn(text) {
@@ -351,7 +355,7 @@
   }
   function limitTyped(field) {
     const { code } = fieldOf(field);
-    if (limitIn(field.value) === ownLimit(rowOf(code))) typed.delete(code); else typed.set(code, field.value);
+    if (onFile(code, limitIn(field.value))) typed.delete(code); else typed.set(code, field.value);
     fieldsOf(code).forEach(one => { if (one !== field) one.value = field.value; });
     said = null;
     drawSizes();
@@ -374,6 +378,8 @@
     if (lists.changed().length) return SAID.unsaved(ELECTIVES.named(lists.changed()));
     return typed.size ? WORDS.limits(typed.size, choice.side) : '';
   }
+  /* The numbers did not come, and nothing is left to save: they are asked for again first. */
+  const lost = () => step > 1 && Boolean(failure) && !unsaved();
   const CHECK = safeHtml`<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
 
   function draw() {
@@ -384,8 +390,7 @@
       panel.hidden = Number(panel.dataset.panel) !== step;
       panel.inert = Boolean(busy);
     });
-    setText(q('tsWait').querySelector('p'), waiting ? failure || WORDS.counting : '');
-    q('tsRetry').hidden = !waiting || !failure;
+    setText(q('tsWait'), waiting ? failure || WORDS.counting : '');
 
     stepLines().forEach(({ words, tone = '' }, index) => {
       const button = root.querySelector(`[data-step="${index + 1}"]`), now = index + 1 === step;
@@ -403,13 +408,13 @@
       radio.disabled = !sidesOf(choice.department).includes(side);
     }));
 
-    const now = busy ? { words: busy } : said || (answer && failure ? { words: failure, bad: true } : { words: left });
+    const now = busy ? { words: busy } : answer && failure && !said?.bad ? { words: [said?.words, failure].filter(Boolean).join('. '), bad: true } : said || { words: left };
     setText(q('tsSays').querySelector('span:last-child'), now.words);
     q('tsSays').dataset.tone = now.bad ? 'warning' : now.words && now.words === left ? 'unsaved' : '';
     q('tsBack').hidden = step === 1;
     q('tsUndo').hidden = !left;
-    q('tsNext').hidden = last && !left && answer?.may.timetable === false;
-    q('tsNext').textContent = left ? (last ? WORDS.save : WORDS.saveNext) : last ? WORDS.generate : WORDS.next;
+    q('tsNext').hidden = last && !left && !lost() && answer?.may.timetable === false;
+    q('tsNext').textContent = lost() ? SAID.retry : left ? (last ? WORDS.save : WORDS.saveNext) : last ? WORDS.generate : WORDS.next;
     ['tsUndo', 'tsNext', 'tsBack'].forEach(id => q(id).setAttribute('aria-disabled', String(Boolean(busy))));
   }
   // What did not change is not said again.
@@ -464,6 +469,7 @@
     if (busy) return;
     const needed = missing();
     if (needed) { say(...needed); return; }
+    if (lost()) { ask(); draw(); return; }
     if (unsaved()) {
       if (await save() && step < LAST) go(step + 1, said);
       return;
@@ -489,13 +495,15 @@
   async function saveLists() {
     const current = !stale();
     const answers = await alone(lists.save);
-    const [saved, refused] = [answers.filter(one => !one.code), answers.filter(one => one.code)];
     // A list that is another one by now is read again.
     const again = new Set();
-    for (const { programme } of refused.filter(one => one.code in ELECTIVES.OUTDATED)) if (await readAgain([programme])) again.add(programme);
+    for (const { programme } of answers.filter(one => one.code in ELECTIVES.OUTDATED)) if (await readAgain([programme])) again.add(programme);
+    const refused = answers.filter(lists.left), saved = answers.filter(one => !refused.includes(one));
     // What was counted is what is saved now, or the numbers on the page are old by now.
     counted = current && !refused.length ? JSON.stringify(unsavedLists()) : '';
     ask();
+    // What goes with a save is gone by now.
+    drawPlans(true);
     const good = saved.length > 0 && `${SAID.saved(ELECTIVES.named(saved))}${refused.length ? '.' : ''}`;
     said = { words: [good, refused.length > 0 && ELECTIVES.why(refused, again)].filter(Boolean).join(' '), bad: refused.length > 0 };
     return !refused.length;
@@ -516,12 +524,19 @@
     if (!others.length && !refused) typed.clear();
     const before = answer;
     await ask();
+    const old = answer === before;
+    if (old) counted = '';
     // The answer of a save can get lost: whether it was saved is what the new numbers say.
-    if (refused && (answer === before || typed.size)) return refusedLimits(refused);
-    // Without an answer the numbers on the page are the ones from before the save.
-    if (answer === before) answer = null;
-    said = others.length ? { words: WORDS.limitsChanged(others.map(isolate).join(WORDS.join)), bad: true } : { words: WORDS.limitsSaved(choice.side) };
-    return !others.length;
+    if (refused && (old || typed.size)) return refusedLimits(refused);
+    if (others.length) {
+      if (old) return refusedLimits({ message: failure });
+      said = { words: WORDS.limitsChanged(others.map(isolate).join(WORDS.join)), bad: true };
+      return false;
+    }
+    // After a save the numbers from before it are not shown.
+    if (old) answer = null;
+    said = { words: WORDS.limitsSaved(choice.side) };
+    return true;
   }
   function refusedLimits({ code, message }) {
     said = { words: `${WORDS.limitsKept} ${code === 'audit_unavailable' ? WORDS.noRecord : message}`, bad: true };
@@ -532,6 +547,7 @@
     typed.clear();
     lists.undo();
     said = null;
+    failure = '';
     drawPlans(true);
     drawSections();
     draw();
@@ -564,7 +580,6 @@
   q('tsBack').addEventListener('click', () => goTo(step - 1));
   q('tsNext').addEventListener('click', next);
   q('tsUndo').addEventListener('click', undo);
-  q('tsRetry').addEventListener('click', () => { ask(); draw(); });
   q('tsForm').addEventListener('change', event => {
     const { target } = event;
     if (target === q('tsTerm')) chosenAgain({ ...choice, term: target.value });

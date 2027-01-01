@@ -150,6 +150,10 @@
     }
 
     const changed = () => [...drafts.keys()].sort().map(one => one.split(' ')).map(([programme, side]) => ({ programme, side }));
+    /* Whether something is still to be saved in a list. After a save that was refused nothing is
+       when the list on file, read again, is the one that was chosen: the answer of a save can get
+       lost. */
+    const left = ({ programme, side }) => drafts.has(key(programme, side));
 
     /* A list as a save sends it. What fits no more goes with the save. */
     function mappings(programme, side) {
@@ -179,7 +183,7 @@
     }
 
     return {
-      take, read, view, set, changed, mappings, save,
+      take, read, view, set, changed, left, mappings, save,
       undo: () => drafts.clear(),
       has: programme => plans.has(programme),
       programmes: () => Object.keys(mayAll),
@@ -497,13 +501,13 @@
       say('');
       sync();
       const answers = await mine.lists.save();
-      const saved = answers.filter(one => !one.code);
-      const refused = answers.filter(one => one.code);
       // A list that is another one by now is read again.
-      const again = new Set(refused.filter(one => one.code in OUTDATED).map(one => one.programme));
+      const again = new Set(answers.filter(one => one.code in OUTDATED).map(one => one.programme));
       for (const programme of again) {
         if (session === mine && (await mine.lists.read(programme)).code) again.delete(programme);
       }
+      const refused = answers.filter(mine.lists.left);
+      const saved = answers.filter(one => !refused.includes(one));
       mine.pending = false;
       if (session === mine && refused.length) {
         // The first that was refused is shown.
