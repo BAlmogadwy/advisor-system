@@ -69,13 +69,13 @@ class Command(BaseCommand):
 
 def _lists_of(year: str, term: int) -> dict[str, Any]:
     rows = [
-        {"programme": normalize_code(row.programme), "section": side, "row": row}
+        (side, row)
         for side in SIDES
         for row in offered(year, term, side).select_related("elective").order_by("pk")
     ]
     if not rows:
         raise CommandError(f"No programme has electives in {year}/{term}.")
-    courses = {one["row"].elective_id: one["row"].elective for one in rows}
+    courses = {row.elective_id: row.elective for _side, row in rows}
     return {
         "academic_year": str(year),
         "term": term,
@@ -89,12 +89,12 @@ def _lists_of(year: str, term: int) -> dict[str, Any]:
         ],
         "mappings": [
             {
-                "programme": one["programme"],
-                "section": one["section"],
-                "placeholder_code": one["row"].placeholder_code,
-                "course_code": one["row"].elective.course_code,
+                "programme": normalize_code(row.programme),
+                "section": side,
+                "placeholder_code": row.placeholder_code,
+                "course_code": row.elective.course_code,
             }
-            for one in rows
+            for side, row in rows
         ],
     }
 

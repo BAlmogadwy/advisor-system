@@ -3,6 +3,7 @@ elective slots of one plan, the courses that fit each, and the lists of both sid
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from core.services.elective_validation import (
@@ -44,7 +45,7 @@ def lists_to_edit(program: Any, year: Any, term: Any) -> dict[str, Any]:
         for code in plan.requirements
         if (slot := plan.requirement(code)[0]) is not None
     ]
-    lists = {}
+    lists: dict[str, dict[str, Any]] = {}
     for side in SIDES:
         of_side = plan.for_side(side)
         own, inherited = (pairs_in(of_side.rows_under(owner)) for owner in (plan.program, base))
@@ -67,5 +68,5 @@ def lists_to_edit(program: Any, year: Any, term: Any) -> dict[str, Any]:
     }
 
 
-def _code(option: dict[str, Any]) -> str:
+def _code(option: Mapping[str, Any]) -> str:
     return normalize_code(option["course_code"])

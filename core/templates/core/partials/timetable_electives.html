@@ -7,7 +7,7 @@
 <dialog id="electivesDialog" class="ux-dialog ux-dialog-scroll el-dialog" aria-labelledby="electivesTitle">
   <form method="dialog" id="electivesForm" novalidate>
     <div class="ux-dialog-head">
-      <h2 class="ux-dialog-title" id="electivesTitle"></h2>
+      <div><h2 class="ux-dialog-title" id="electivesTitle"></h2></div>
       <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
@@ -22,8 +22,8 @@
         <label class="ux-seg-item"><input type="radio" name="electivesSide" value="F">{% if LANGUAGE_CODE == 'ar' %}طالبات (F){% else %}Female (F){% endif %}</label>
       </div>
     </div>
+    <p class="ux-choice-status el-state" id="electivesState" role="status"></p>
     <div class="ux-dialog-body" tabindex="-1" data-electives-work>
-      <p class="ux-choice-status el-state" id="electivesState" role="status"></p>
       <div class="el-board" id="electivesBoard"></div>
     </div>
     <p class="el-alert" id="electivesAlert" role="alert" hidden></p>

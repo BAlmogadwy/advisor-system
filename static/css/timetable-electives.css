@@ -7,7 +7,7 @@
 .el-dialog > form, .el-dialog .ux-dialog-body { flex: 1 1 auto; }
 .el-which { flex: none; align-items: center; justify-content: space-between; padding: 10px 20px 14px; border-bottom: 1px solid var(--line); }
 .el-dialog .ux-dialog-body { align-content: start; gap: 0; padding-block: 4px 20px; }
-.el-state { padding-block: 12px 0; }
+.el-state { flex: none; padding: 12px 20px 0; }
 .el-state:empty { display: none; }
 
 /* ── One elective: its name, its courses, and what can be done ── */
@@ -54,7 +54,7 @@ p.el-doubt { padding-block: 12px 0; border-top: 1px solid var(--line); font-size
 
 @media (max-width: 560px) {
   .el-dialog { width: calc(100vw - 16px); max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
-  .el-which { padding-inline: 16px; }
+  .el-which, .el-state { padding-inline: 16px; }
   /* The name and the rest take lines of their own, the button stays beside them. */
   .el-row { grid-template-columns: minmax(0, 1fr) auto; padding-block: 8px; }
   .el-row > * { grid-column: 1; }

@@ -9,7 +9,7 @@ reader in academic_state and is deliberately not rewritten by this service.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from copy import copy
 from dataclasses import asdict, dataclass
 from hashlib import sha256
@@ -106,7 +106,7 @@ def validate_scope(year: Any, term: Any, program: Any) -> tuple[str, int, str]:
 
 
 def option_problems(
-    program: str, slot_credits: int | None, options: list[dict[str, Any]]
+    program: str, slot_credits: int | None, options: Sequence[Mapping[str, Any]]
 ) -> list[str]:
     """A missing/zero credit value cannot establish compatibility for a new choice."""
     problems = []
@@ -158,7 +158,7 @@ class ElectiveSelection:
     def __init__(self, program: str, year: str, term: int | str, *, side: str) -> None:
         self.year, self.term, self.program = validate_scope(year, term, program)
         self.variants = programme_variants(self.program)
-        self.requirements: dict[str, list[dict]] = defaultdict(list)
+        self.requirements: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
         for row in ProgrammeRequirement.objects.values(
             "id",
             "program",
@@ -170,20 +170,20 @@ class ElectiveSelection:
         ):
             if normalize_code(row["program"]) == self.program:
                 self.requirements[normalize_code(row["course_code"])].append(row)
-        self.catalogue: dict[tuple[str, str], list[dict]] = defaultdict(list)
-        self.by_id = {}
-        for row in ElectiveCourse.objects.values(
+        self.catalogue: dict[tuple[str, str], list[Mapping[str, Any]]] = defaultdict(list)
+        self.by_id: dict[int, Mapping[str, Any]] = {}
+        for course in ElectiveCourse.objects.values(
             "id", "programme", "course_code", "course_name", "credit_hours", "prerequisites_csv"
         ):
-            self.by_id[row["id"]] = row
+            self.by_id[course["id"]] = course
             self.catalogue[
-                (normalize_code(row["programme"]), normalize_code(row["course_code"]))
-            ].append(row)
+                (normalize_code(course["programme"]), normalize_code(course["course_code"]))
+            ].append(course)
         self._read_list(side)
 
     def _read_list(self, side: str) -> None:
         self.side = side
-        self.mappings: dict[str, list[dict]] = defaultdict(list)
+        self.mappings: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
         for row in offered(self.year, self.term, side).values(
             "id", "programme", "placeholder_code", "elective_id"
         ):
@@ -196,7 +196,7 @@ class ElectiveSelection:
         other._read_list(side)
         return other
 
-    def rows_under(self, owner: str) -> list[dict]:
+    def rows_under(self, owner: str) -> list[Mapping[str, Any]]:
         """The rows that stand under one programme: this very one, whose rows a save replaces,
         or the one it is a later version of."""
         return [
@@ -206,7 +206,7 @@ class ElectiveSelection:
             if normalize_code(row["programme"]) == owner
         ]
 
-    def requirement(self, code: str) -> tuple[dict | None, list[str]]:
+    def requirement(self, code: str) -> tuple[Mapping[str, Any] | None, list[str]]:
         rows = self.requirements.get(normalize_code(code), [])
         if len(rows) > 1:
             return None, ["ambiguous canonical placeholder identity"]
@@ -214,7 +214,7 @@ class ElectiveSelection:
             return None, ["not an elective slot for this programme"]
         return rows[0], []
 
-    def catalogue_option(self, code: str) -> tuple[dict | None, list[str]]:
+    def catalogue_option(self, code: str) -> tuple[Mapping[str, Any] | None, list[str]]:
         code = normalize_code(code)
         for owner in self.variants:
             rows = self.catalogue.get((owner, code), [])
@@ -316,13 +316,11 @@ class ElectiveSelection:
             errors = slot_errors + course_errors
             if requirement is not None and option is not None:
                 errors.extend(option_problems(self.program, requirement["credit_hours"], [option]))
-            if errors:
-                problems.extend(
-                    MappingProblem("INVALID_MAPPING", f"{slot} -> {code}: {error}", index)
-                    for error in errors
-                )
-            else:
                 planned.append((slot, option["id"]))
+            problems.extend(
+                MappingProblem("INVALID_MAPPING", f"{slot} -> {code}: {error}", index)
+                for error in errors
+            )
         if problems:
             raise ElectiveMappingError(problems)
         return planned

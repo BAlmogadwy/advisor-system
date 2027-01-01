@@ -3895,7 +3895,7 @@ def _exec_build_timetable_proposal(
         or ""
     ).strip()
     permitted = permitted_course_codes(
-        program, side=student_gender(int(student_id)), academic_year=str(year), term=term
+        program, side=student_gender(student_id or 0), academic_year=str(year), term=term
     )
     raw_recommended = [
         normalize_code(code)
