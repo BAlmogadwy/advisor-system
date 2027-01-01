@@ -757,7 +757,6 @@ html[dir="rtl"] .et-lookup-table th.et-col-period { inline-size: 124px; }
   :is(.et-roster-layout, .et-roster-drawer, .sx-dialog) :is(.form-control-sm, .form-select-sm, .fb-sm) { min-height: var(--control-h); }
   html body .sx-shortcuts .btn.btn-sm { min-height: var(--control-h); }
   .sx-choices .tick, .sx-dates > summary { min-block-size: 44px; }
-  html body .sx-dialog .ux-dialog-head .btn.btn-icon { flex: none; inline-size: 44px; block-size: 44px; }
   .et-sort { min-block-size: 44px; }
   .et-section-tab { min-block-size: 44px; min-inline-size: 44px; }
   .et-roster-link { min-block-size: 40px; padding-inline: 6px; }

@@ -759,21 +759,24 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
     def _states(self, page, run):
         """The page in each of its states, one after the other: (name, the part to measure)."""
         base = f"{self.live_server_url}/exam-timetable/rosters/?run={run.pk}"
+        rooms = page.locator("#examRostersRooms .et-nav-item").first
         rows = page.locator("#examRostersRoster tr.et-roster-row").first
+
+        def open_at(address: str, shown) -> None:
+            page.goto(f"{base}&{address}")
+            expect(shown).to_be_visible()
+            expect(page.locator("#examRostersExport")).to_have_attribute("aria-disabled", "false")
+            self._has_its_colours(page, "examRostersExport")
+
         # The page opens in the view it was left in, unless the address names one.
-        page.goto(f"{base}&view=room")
-        expect(page.locator("#examRostersRooms .et-nav-item").first).to_be_visible()
-        expect(page.locator("#examRostersExport")).to_have_attribute("aria-disabled", "false")
-        self._has_its_colours(page, "examRostersExport")
+        open_at("view=room", rooms)
         yield "rooms", "main"
         page.locator('#examRostersViews [data-view="course"]').click()
         expect(page.locator("#examRostersCourses .et-nav-item").first).to_be_visible()
         yield "courses", "main"
-        page.goto(f"{base}&view=room&slot=0&room=M-B")
-        expect(rows).to_be_visible()
+        open_at("view=room&slot=0&room=M-B", rows)
         yield "a room", "main"
-        page.goto(f"{base}&view=course&course=MATH101")
-        expect(rows).to_be_visible()
+        open_at("view=course&course=MATH101", rows)
         yield "a course", "main"
         self._find_student(page)
         yield "a student", "main"
@@ -792,10 +795,10 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
         # has no need of their arrows. A field is as tall as the frame it stands in, and the
         # headings of a list in rows are there for a screen reader alone.
         strips = ("scrolls sideways: div.ux-seg", "scrolls sideways: div.ux-tabs")
-        unseen = "'.sr-only, .visually-hidden'"
+        unseen = ".visually-hidden, .ux-overflow-btn'"
         self.assertIn(unseen, SMALL_TARGETS)
         by_finger = SMALL_TARGETS.replace(
-            unseen, "'.sr-only, .visually-hidden, .ux-overflow-btn, .fb-search, thead'"
+            unseen, ".visually-hidden, .ux-overflow-btn, .fb-search, thead'"
         )
         run = build_saved_run(label=LONG_NAME, days=["Sun", "Mon", "Tue", "Wed", "Thu"])
         path = f"/exam-timetable/rosters/?run={run.pk}"

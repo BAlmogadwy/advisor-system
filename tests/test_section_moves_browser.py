@@ -57,7 +57,7 @@ SMALL_TARGETS = """() => [...document.querySelectorAll('main :is(a[href], button
   .map(([node, height]) => `${node.id || node.parentElement.className} "${node.textContent.trim().slice(0, 30)}": ${height.toFixed(0)}px`)"""
 
 # A field in a label shows on the label that the keyboard is in it.
-FOCUS = shared.FOCUS.replace(": node;", ": node.closest('.fb-search') || node;", 1)
+FOCUS = shared.FOCUS.replace("|| node;", "|| node.closest('.fb-search') || node;", 1)
 
 
 class _Browsers(shared._Browsers):
