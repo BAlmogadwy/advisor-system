@@ -10,11 +10,9 @@ import pytest
 from django.db import connection
 from django.urls import reverse
 
-from tests.electives_support import map_elective
 
-
-# Nothing of `core` is imported up here: the worker below is a process of its own that
-# loads this file before its Django is set up.
+# Nothing of `core` is imported up here, nor a helper that does: the worker below is a
+# process of its own that loads this file before its Django is set up.
 def _start_worker(test_db, defaults_path):
     import django
     from django.conf import settings
@@ -137,6 +135,7 @@ def test_db_admin_shows_what_is_on_file_for_each_term(admin_client):
         TimetableScenario,
     )
     from core.services.academic_settings import save_defaults
+    from tests.electives_support import map_elective
 
     def section(label, term, scenario=None):
         when = {} if scenario else {"academic_year": "1448", "term": term}
