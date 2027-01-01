@@ -91,7 +91,10 @@ def regular_student_ids(
     timetabled = {_code(code) for code in offered}
     passed: dict[int, set[str]] = defaultdict(set)
     studying: dict[int, set[str]] = defaultdict(set)
-    record = {StudentCourse.Status.PASSED: passed, StudentCourse.Status.STUDYING: studying}
+    record: dict[str, dict[int, set[str]]] = {
+        StudentCourse.Status.PASSED: passed,
+        StudentCourse.Status.STUDYING: studying,
+    }
     for student_id, code, status in StudentCourse.objects.filter(
         student_id__in=list(own_term), status__in=list(record)
     ).values_list("student_id", "course__course_code", "status"):
