@@ -4,5 +4,5 @@
 {% endcomment %}{% if now.week %}<aside class="work-side"><section class="fbk-week" id="ttfNow" aria-labelledby="ttfNowTitle">
   <h2 class="side-h" id="ttfNowTitle">{{ t.week_now }}</h2>
   <div class="fbk-drawn">{% include "core/partials/week.html" with week=now.week %}</div>
-  {% if now.untimed %}<p class="fbk-quiet">{{ t.new_no_times }}: {% for one in now.untimed %}<bdi dir="ltr">{{ one }}</bdi>{% if not forloop.last %}{{ t.list_separator }}{% endif %}{% endfor %}</p>{% endif %}
+  {% if now.untimed %}<p class="quiet">{{ t.new_no_times }}: {% for one in now.untimed %}<bdi dir="ltr">{{ one }}</bdi>{% if not forloop.last %}{{ t.list_separator }}{% endif %}{% endfor %}</p>{% endif %}
 </section></aside>{% endif %}

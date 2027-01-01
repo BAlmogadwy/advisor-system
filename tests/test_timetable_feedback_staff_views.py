@@ -454,7 +454,7 @@ def _text(html):
 
 def _facts(html):
     """What the page lists about a case: the name of each fact and its value."""
-    listed = html.split('<dl class="fbk-facts">')[1].split("</dl>")[0]
+    listed = html.split('<dl class="facts">')[1].split("</dl>")[0]
     pairs = re.findall(r"<dt>(.*?)</dt><dd[^>]*>(.*?)</dd>", listed, flags=re.S)
     return {_text(name.split("<button")[0]): _text(value) for name, value in pairs}
 
@@ -478,7 +478,7 @@ def _said(html):
 
 def _history_of(html):
     """What the history says: (what was done, by whom)."""
-    entries = html.split('<ol class="fbk-history"')[1].split("</ol>")[0].split("<li>")[1:]
+    entries = html.split('<ol class="history"')[1].split("</ol>")[0].split("<li>")[1:]
     return {
         (
             _text(re.search(r"<p>(.*?)</p>", one)[1]),

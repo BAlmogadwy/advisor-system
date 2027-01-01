@@ -11,7 +11,7 @@
     {% if point.requested_section %}<p class="fbk-wants">{{ t.point_requested_section }}: <b><bdi dir="ltr">{{ point.requested_section }}</bdi></b></p>{% endif %}
     {% if point.requested_course %}<p class="fbk-wants">{{ t.point_requested_course }}: <b><bdi dir="ltr">{{ point.requested_course }}</bdi></b></p>{% endif %}
     {% if point.note %}<div class="fbk-words" dir="auto">{{ point.note|linebreaksbr }}</div>{% endif %}
-    {% if point.note_redacted %}<p class="fbk-quiet">{{ t.point_note_redacted }}</p>{% endif %}
+    {% if point.note_redacted %}<p class="quiet">{{ t.point_note_redacted }}</p>{% endif %}
     {% if point.changed %}<p class="fbk-changed">{% icon "warning" 15 %}<span>{{ t.point_changed }}</span></p>{% endif %}
     {% if offered.redact and point.note and not brief %}<a class="fbk-cut" href="{% url 'staff_timetable_feedback_redact' case.reference %}?point={{ point.id }}" aria-describedby="ttfsPoint-{{ point.id }}">{{ t.redact_link }}</a>{% endif %}
   </li>

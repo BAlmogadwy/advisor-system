@@ -61,7 +61,7 @@
       <label class="ux-choice"><input type="radio" name="requested_section" value=""{% if not values.requested_section %} checked{% endif %}><span class="ux-choice-title">{{ t.new_requested_none }}</span></label>
       {% for alt in alternatives %}<label class="ux-choice"><input type="radio" name="requested_section" value="{{ alt.id }}"{% if values.requested_section == alt.id|stringformat:"s" %} checked{% endif %}><span class="ux-choice-title">{{ t.section_word }} <bdi dir="ltr">{{ alt.section }}</bdi></span><span class="ux-choice-desc">{% if alt.times %}{{ alt.times }}{% else %}{{ t.new_no_times }}{% endif %}</span></label>{% endfor %}
     </div>
-    {% else %}<p class="fbk-quiet">{{ t.new_requested_empty }}</p>{% endif %}
+    {% else %}<p class="quiet">{{ t.new_requested_empty }}</p>{% endif %}
   </fieldset>
   {% else %}
   <fieldset role="radiogroup" aria-labelledby="ttfMissingLegend" data-ttf-for="MISSING_COURSE" aria-describedby="ttfMissingHint{% if error_for.requested_course %} {{ error_for.requested_course.id }}-field{% endif %}"{% if error_for.requested_course %} aria-invalid="true"{% endif %}>
@@ -74,7 +74,7 @@
       <label class="ux-choice"><input type="radio" name="requested_course" value=""{% if not values.requested_course %} checked{% endif %}><span class="ux-choice-title">{{ t.new_missing_none }}</span></label>
       {% for course in candidates %}<label class="ux-choice"><input type="radio" name="requested_course" value="{{ course.course_key }}"{% if values.requested_course == course.course_key %} checked{% endif %}><span class="ux-choice-title"><bdi dir="ltr">{{ course.course_key }}</bdi>{% if course.course_name %} <bdi class="asked-name">{{ course.course_name|course_name }}</bdi>{% endif %}</span></label>{% endfor %}
     </div>
-    {% else %}<p class="fbk-quiet">{{ t.new_missing_empty }}</p>{% endif %}
+    {% else %}<p class="quiet">{{ t.new_missing_empty }}</p>{% endif %}
   </fieldset>
   {% endif %}
   {% include "core/partials/fbk_field.html" with field_id="ttfNote" field_name="note" label=t.new_note_label about=note_about hint=note_limit value=values.note error=error_for.note text_max=note_max rows=4 optional=True %}

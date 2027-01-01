@@ -363,7 +363,7 @@ class StaffTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
             "() => { const pane = document.querySelector('.list-pane');"
             " const wrap = pane.querySelector('.table-wrap');"
             " const table = document.querySelector('#ttfsQueue');"
-            " const over = [...table.querySelectorAll('tbody td:not(.fbk-pick), tbody th')].filter((cell) =>"
+            " const over = [...table.querySelectorAll('tbody td:not(.pick), tbody th')].filter((cell) =>"
             " cell.scrollWidth - cell.clientWidth > 1).map((cell) => cell.className);"
             " return [Math.max(wrap.scrollWidth - wrap.clientWidth, pane.scrollWidth - pane.clientWidth),"
             " getComputedStyle(table).display,"
@@ -426,7 +426,7 @@ class StaffTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         expect(page.locator("#ttfsFiltersBox summary .n")).to_have_text("1")
         expect(page.locator("#ttfsChips li")).to_have_count(1)
         # Pressed away from its number, the case opens; its tick only ticks it.
-        row.locator(".fbk-pick").click()
+        row.locator(".pick").click()
         expect(row.locator('input[name="pick"]')).to_be_checked()
         row.locator(".fbk-what").click(force=True)
         page.wait_for_url(f"**/ops/timetable-feedback/{case.reference}/")

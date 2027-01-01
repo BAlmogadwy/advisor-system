@@ -60,7 +60,7 @@
       <ol class="fbk-bars" role="list">
         {% for row in reasons %}<li><a href="{{ row.url }}" id="ttfrReason-{{ row.code }}"><span dir="auto">{{ row.label }}</span>{% include "core/partials/bar_of.html" with share=row.bar %}<b><span class="visually-hidden">{{ t.report_col_students }}: </span><bdi dir="ltr">{{ row.students }}</bdi></b><small><span class="visually-hidden">{{ t.report_col_share }}: </span><bdi dir="ltr">{{ row.share }}%</bdi></small></a></li>{% endfor %}
       </ol>
-      {% else %}<p class="fbk-quiet">{{ t.report_reasons_none }}</p>{% endif %}
+      {% else %}<p class="quiet">{{ t.report_reasons_none }}</p>{% endif %}
     </section>
 
     <section class="side-sec" id="ttfrSections" aria-labelledby="ttfrSectionsTitle">
@@ -90,8 +90,8 @@
           </tbody>
         </table>
       </div>
-      {% if sections_more %}<p class="fbk-quiet" dir="auto">{{ sections_more }}</p>{% endif %}
-      {% else %}<p class="fbk-quiet">{{ t.report_none_listed }}</p>{% endif %}
+      {% if sections_more %}<p class="quiet" dir="auto">{{ sections_more }}</p>{% endif %}
+      {% else %}<p class="quiet">{{ t.report_none_listed }}</p>{% endif %}
     </section>
 
     <section class="side-sec" id="ttfrProgrammes" aria-labelledby="ttfrProgrammesTitle">
@@ -137,7 +137,7 @@
         <svg viewBox="0 0 {{ timeline|length }} 100" preserveAspectRatio="none" focusable="false">{% for day in timeline %}{% if day.count %}<rect x="{{ forloop.counter0 }}" y="{{ day.gap }}" width="1" height="{{ day.height }}"><title>{{ day.day }}: {{ day.count }}</title></rect>{% endif %}{% endfor %}</svg>
         {% with first=timeline|first last=timeline|last %}<p><bdi>{{ first.said }}</bdi><bdi>{{ last.said }}</bdi></p>{% endwith %}
       </div>
-      <p class="fbk-quiet" id="ttfrTimelineSummary" dir="auto">{{ timeline_summary }}</p>
+      <p class="quiet" id="ttfrTimelineSummary" dir="auto">{{ timeline_summary }}</p>
       <table class="visually-hidden" id="ttfrTimelineTable">
         <caption>{{ t.report_timeline_title }}</caption>
         <thead><tr><th scope="col">{{ t.report_col_day }}</th><th scope="col">{{ t.report_col_cases }}</th></tr></thead>
@@ -157,7 +157,7 @@
           </tr>{% endfor %}</tbody>
         </table>
       </div>
-      {% else %}<p class="fbk-quiet">{{ t.report_none_listed }}</p>{% endif %}
+      {% else %}<p class="quiet">{{ t.report_none_listed }}</p>{% endif %}
     </section>
 
     <section class="side-sec" id="ttfrMissing" aria-labelledby="ttfrMissingTitle">
@@ -172,7 +172,7 @@
           </tr>{% endfor %}</tbody>
         </table>
       </div>
-      {% else %}<p class="fbk-quiet">{{ t.report_none_listed }}</p>{% endif %}
+      {% else %}<p class="quiet">{{ t.report_none_listed }}</p>{% endif %}
     </section>
   </div>
 </div>

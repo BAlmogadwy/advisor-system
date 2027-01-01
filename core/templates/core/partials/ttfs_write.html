@@ -10,7 +10,7 @@
     <p>{{ t.case_handler }}: {% if case.handler %}<b dir="auto">{{ case.handler }}</b>{% else %}<b>{{ t.nobody }}</b>{% endif %}</p>
     <div class="fbk-moves">{% if offered.take %}<form method="post" action="{% url 'staff_timetable_feedback_action' case.reference %}" id="ttfsTakeForm">{% csrf_token %}<input type="hidden" name="action" value="take"><input type="hidden" name="version" value="{{ case.version }}"><button type="submit" class="btn btn-sm btn-outline-secondary">{% if taking_over %}{{ t.action_take_over }}{% else %}{{ t.action_take }}{% endif %}</button></form>{% endif %}</div>
   </div>{% endif %}
-  {% if view_only %}<p class="fbk-quiet">{{ view_only }}</p>{% endif %}
+  {% if view_only %}<p class="quiet">{{ view_only }}</p>{% endif %}
   {% if offered.answer %}
   <form method="post" action="{% url 'staff_timetable_feedback_action' case.reference %}" class="fbk-form" id="ttfsAnswerForm" data-name="{{ t.short_answer }}"{% if refused_action == "answer" %} data-refused{% endif %} data-say novalidate>
     {% csrf_token %}<input type="hidden" name="action" value="answer"><input type="hidden" name="version" value="{{ case.version }}">

@@ -11,7 +11,7 @@
     {% if point.requested_section %}<p class="fbk-wants">{{ t.detail_requested_section }}: <b><bdi dir="ltr">{{ point.requested_section }}</bdi></b></p>{% endif %}
     {% if point.requested_course %}<p class="fbk-wants">{{ t.detail_requested_course }}: <b><bdi dir="ltr">{{ point.requested_course }}</bdi></b></p>{% endif %}
     {% if point.note %}<div class="fbk-words" dir="auto">{{ point.note|linebreaksbr }}</div>{% endif %}
-    {% if point.note_removed %}<p class="fbk-quiet">{{ t.detail_note_removed }}</p>{% endif %}
+    {% if point.note_removed %}<p class="quiet">{{ t.detail_note_removed }}</p>{% endif %}
     {% if can_withdraw_point and not point.withdrawn %}<a class="fbk-cut" href="{% url 'student_timetable_feedback_withdraw_point' case.reference point.id %}" aria-describedby="ttfPoint-{{ point.id }}">{{ t.detail_withdraw_point }}</a>{% endif %}
   </li>
   {% endfor %}
