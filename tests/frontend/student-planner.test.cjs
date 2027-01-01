@@ -25,6 +25,7 @@ const say = (en, ar) => (AR ? ar : en);
 // A checkout on Windows writes CRLF; what is looked for in the source below is written with LF.
 const read = (name) => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8').replace(/\r\n/g, '\n');
 const SHARED = read('shared-utils.js');
+const ICONS = read('icons.js');
 const WEEK = read('plan-week.js');
 const PAGE = read('page-student-planner.js');
 const START = '/student/planner/';
@@ -54,7 +55,7 @@ function saved(now, body) {
 }
 
 /* Open the page. `answers` may script a reply for a step: (request) => {status, body, wait} or a promise. */
-async function open(t, { first = REPLIES.start, built = REPLIES.built, answers = {}, clipboard = true, expose = false, html = HTML } = {}) {
+async function open(t, { first = REPLIES.start, built = REPLIES.built, answers = {}, clipboard = true, expose = false, html = HTML, kept = {} } = {}) {
   const errors = [];
   let navigations = 0;
   const virtualConsole = new VirtualConsole();
@@ -65,12 +66,13 @@ async function open(t, { first = REPLIES.start, built = REPLIES.built, answers =
   const { document } = window;
   t.after(() => { window.close(); assert.deepEqual(errors.map((error) => error.message), []); });
   const DRAFT = document.getElementById('stpRoot').dataset.draft;
+  for (const [name, value] of Object.entries(kept)) window.sessionStorage.setItem(name, value);
 
   const timers = new Map();
   let nextTimer = 0;
   window.setTimeout = (callback, wait) => { nextTimer += 1; timers.set(nextTimer, { callback, wait }); return nextTimer; };
   window.clearTimeout = (id) => { timers.delete(id); };
-  window.Element.prototype.scrollIntoView = function scrolled() { page.scrolled = this.id; };
+  window.Element.prototype.scrollIntoView = function scrolled() { page.scrolled = this.dataset.key || this.id; };
   const toasts = [];
   window.notify = Object.fromEntries(['success', 'info', 'error'].map((kind) => [kind, (text) => toasts.push([kind, text])]));
   const copied = [];
@@ -95,6 +97,8 @@ async function open(t, { first = REPLIES.start, built = REPLIES.built, answers =
     text: (node) => (node ? clean(node.textContent) : null),
     codes: (id) => [...document.querySelectorAll(`#${id} [data-code]`)].map((node) => node.dataset.code),
     row: (id, code) => document.querySelector(`#${id} [data-code="${code}"]`),
+    /* A line that is made of several. */
+    parts: (id) => [...document.getElementById(id).children].map((node) => clean(node.textContent)),
     focused: () => document.activeElement.dataset.key || document.activeElement.id,
     edits: () => page.requests.filter((request) => request.step === 'edit'),
     /* The choices each save carried, without the version of the plan they were made on. */
@@ -144,6 +148,7 @@ async function open(t, { first = REPLIES.start, built = REPLIES.built, answers =
 
   const context = dom.getInternalVMContext();
   vm.runInContext(SHARED, context, { filename: 'shared-utils.js' });
+  vm.runInContext(ICONS, context, { filename: 'icons.js' });
   vm.runInContext(WEEK, context, { filename: 'plan-week.js' });
   const source = expose ? PAGE.replace("  load();\n})();", '  window.words = { N, T, plain, say };\n  load();\n})();') : PAGE;
   assert.ok(!expose || source !== PAGE);
@@ -186,37 +191,39 @@ test('a plan for the next term says "next term": "this term" and "now" are the r
     : value && typeof value === 'object' ? Object.values(value).flatMap(every) : [String(value)]);
   const { N, T } = page.window.words;
   const wrong = every([N, T]).filter((sentence) => (AR ? /هذا الفصل|المسجّل الآن/ : /this term|this one|registered now$/i).test(sentence));
-  // The terms to go are counted after the running one, and "as registered now" stands under a week
-  // of that very term.
-  assert.deepEqual(wrong, AR ? ['المتبقي للتخرّج بعد هذا الفصل: {n}'] : ['To graduation, after this term: {n}', 'as registered now']);
-  assert.ok(page.text(page.$('stpFacts')).startsWith(say('Registered for next term: 0 hours', 'المسجّل للفصل القادم: 0 ساعات')));
+  // The terms to go are counted after the running one.
+  assert.deepEqual(wrong, [say('To graduation, after this term: {n}', 'المتبقي للتخرّج بعد هذا الفصل: {n}')]);
   assert.equal(T.registeredNow, say('Registered for next term', 'المسجّل للفصل القادم'));
   const holding = await open(t, { html: later });
-  assert.equal(holding.text(holding.$('stpFacts')), say('Registered for next term: 8 hours · To graduation, after this term: 5 terms',
-    'المسجّل للفصل القادم: 8 ساعات · المتبقي للتخرّج بعد هذا الفصل: 5 فصول'));
+  assert.deepEqual(holding.parts('stpLine'), [say('8 registered for next term', '8 مسجّلة للفصل القادم')]);
+  assert.equal(holding.text(holding.$('stpFacts')), say('To graduation, after this term: 5 terms', 'المتبقي للتخرّج بعد هذا الفصل: 5 فصول'));
 });
 
 test('two short facts say where the student is', async (t) => {
-  const where = async (change = () => {}, line = 'stpFacts') => {
+  const where = async (change = () => {}) => {
     const first = copy(REPLIES.start);
     change(first.workspace);
     const page = await open(t, { first });
-    return page.text(page.$(line));
+    assert.equal(page.text(page.$('stpGoFacts')), page.text(page.$('stpFacts')), 'the same in its two places: the styles show one');
+    return [page.parts('stpLine'), page.text(page.$('stpFacts'))];
   };
+  const FIVE = say('To graduation: 5 terms', 'المتبقي للتخرّج: 5 فصول');
   // What can still be added is not among them: every student knows the limit, and the bar shows it.
-  assert.equal(await where(), say('Registered: 8 hours · To graduation: 5 terms', 'المسجّل: 8 ساعات · المتبقي للتخرّج: 5 فصول'));
-  assert.equal(await where(({ graduation }) => { graduation.terms = 1; }), say('Registered: 8 hours · To graduation: 1 term', 'المسجّل: 8 ساعات · المتبقي للتخرّج: فصل واحد'));
-  assert.equal(await where(({ plan }) => { plan.held_hours = 21; }), say('Registered: 21 hours · To graduation: 5 terms', 'المسجّل: 21 ساعة · المتبقي للتخرّج: 5 فصول'));
+  assert.deepEqual(await where(), [[say('8 registered', '8 مسجّلة')], FIVE]);
+  assert.equal((await where(({ graduation }) => { graduation.terms = 1; }))[1], say('To graduation: 1 term', 'المتبقي للتخرّج: فصل واحد'));
   // Who holds more than the limit already is told what they can do, with their courses.
-  assert.equal(await where(({ plan }) => { plan.held_hours = 21; plan.cap = 21; }, 'stpLine'), say(
-    '21 registered · The limit is 19. You can still exchange courses within the hours you have.',
-    '21 مسجّلة · الحد الأعلى 19 ساعة، ويمكن استبدال مقررات ضمن ساعاتك الحالية.'));
-  assert.equal(await where((space) => { space.graduation = null; space.progress = null; }),
-    say('Registered: 8 hours · Your study plan is not on file.', 'المسجّل: 8 ساعات · خطتك الدراسية غير متوفرة لدينا.'));
+  assert.deepEqual(await where(({ plan }) => { plan.held_hours = 21; plan.cap = 21; }), [[
+    say('21 registered', '21 مسجّلة'),
+    say('The limit is 19. You can still exchange courses within the hours you have.', 'الحد الأعلى 19 ساعة، ويمكن استبدال مقررات ضمن ساعاتك الحالية.'),
+  ], FIVE]);
+  assert.equal((await where((space) => { space.graduation = null; space.progress = null; }))[1],
+    say('Your study plan is not on file.', 'خطتك الدراسية غير متوفرة لدينا.'));
 });
 
 const steps = (page) => ['stpStepCourses', 'stpStepTimetables'].map((id) => page.$(id).dataset.is);
 const shownPart = (page) => ['stpCourses', 'stpGo', 'stpFound', 'stpTabs', 'stpBar'].filter((id) => !page.$(id).hidden);
+/* What a phone shows of the steps: the name of the one on screen, where it stands, and the way back. */
+const stepName = (page) => [page.text(page.$('stpStepName')), page.text(page.$('stpOf')), page.$('stpBack').hidden];
 
 test('one step is on screen at a time, and the steps say which', async (t) => {
   const page = await open(t);
@@ -224,8 +231,10 @@ test('one step is on screen at a time, and the steps say which', async (t) => {
   assert.equal(page.$('stpStepCourses').getAttribute('aria-current'), 'step');
   assert.equal(page.$('stpStepTimetables').disabled, true, 'there are none to compare yet');
   assert.deepEqual(shownPart(page), ['stpCourses', 'stpGo']);
+  assert.deepEqual(stepName(page), AR ? ['اختيار المقررات', '1 من 2', true] : ['Choose courses', '1 of 2', true]);
   await build(page, 'add:SP211');
   assert.deepEqual(steps(page), ['done', 'now']);
+  assert.deepEqual(stepName(page), AR ? ['مقارنة الجداول', '2 من 2', false] : ['Compare timetables', '2 of 2', false]);
   assert.equal(page.$('stpStepCourses').getAttribute('aria-current'), null);
   assert.deepEqual(shownPart(page), ['stpFound', 'stpTabs', 'stpBar']);
   await page.press('step:courses');
@@ -236,6 +245,8 @@ test('one step is on screen at a time, and the steps say which', async (t) => {
   assert.deepEqual(shownPart(page), ['stpFound', 'stpTabs', 'stpBar']);
   assert.equal(page.focused(), 'stpTimetablesTitle');
   await page.press('step:timetables');
+  await click(page, 'stpBack');
+  assert.deepEqual(shownPart(page), ['stpCourses', 'stpGo']);
   assert.equal(page.requests.length, 3, 'to go between them asks the server for nothing');
 });
 
@@ -254,8 +265,8 @@ test('one question decides for every registered course', async (t) => {
   await page.press('mode:any');
   assert.deepEqual(answer(page), ['any']);
   assert.equal(page.$('stpShow').disabled, false, 'that is something to ask for');
-  assert.equal(page.text(page.$('stpGoHelp')), say('your sections may change', 'قد تتغيّر شُعبك'), 'said once');
-  assert.equal(page.text(page.row('stpPlan', 'SP202').querySelector('.stp-m')), say('Section: M1', 'الشعبة: M1'), 'the one held now');
+  assert.equal(page.text(page.$('stpGoHelp')), '', 'the answer is in sight and is not said again');
+  assert.equal(page.text(page.row('stpPlan', 'SP202').querySelector('.stp-m')), say('3 hours, section M1', '3 ساعات، الشعبة M1'), 'the one held now');
   await page.wait();
   assert.deepEqual(page.saves()[0].open_courses, ['SP202']);
   await page.press('mode:keep');
@@ -269,7 +280,6 @@ test('a section chosen for one course answers for that one alone, and the questi
   await page.press('section:SP202');
   await page.press(`choice:SP202:${m2}`);
   assert.deepEqual(answer(page), ['each'], 'no other is true of all of them');
-  assert.equal(page.text(page.$('stpGoHelp')), say('sections you chose', 'شُعب اخترتها بنفسك'));
   await page.press('mode:keep');
   assert.deepEqual(answer(page), ['keep']);
   assert.deepEqual(choosers(page), []);
@@ -280,14 +290,13 @@ test('a section chosen for one course answers for that one alone, and the questi
 test('to choose the sections oneself brings the buttons, and changes nothing yet', async (t) => {
   const page = await open(t, { first: REPLIES.built });
   await page.press('step:courses');
-  const before = page.text(page.$('stpGoHelp'));
   await page.press('mode:each');
   assert.deepEqual(answer(page), ['each']);
-  assert.deepEqual(choosers(page), ['SP211', 'SP202'], 'where there is more than one section');
+  assert.deepEqual(choosers(page), ['SP202', 'SP211'], 'where there is more than one section');
+  assert.equal(page.scrolled, 'section:SP202', 'the first of them is brought into sight');
   assert.equal(page.focused(), 'mode:each', 'the keyboard stays');
   assert.equal(page.timers.size, 0, 'there is nothing to save');
   assert.equal(page.$('stpStepTimetables').disabled, false, 'and the timetables stay');
-  assert.equal(page.text(page.$('stpGoHelp')), before);
   assert.deepEqual(page.edits(), []);
 });
 
@@ -416,14 +425,12 @@ test('the bar says what the timetables would be made for', async (t) => {
   const page = await open(t);
   const bar = () => [page.text(page.$('stpGoTitle')), page.text(page.$('stpGoHelp'))];
   assert.deepEqual(bar(), AR
-    ? ['3 مقررات · 8 من 19 ساعة', 'تظهر الجداول بعد إضافة مقرر أو السماح بتغيير شُعبك.']
-    : ['3 courses · 8 of 19 hours', 'Add a course, or let your sections change, to see timetables.']);
+    ? ['3 مقررات، 8 ساعات', 'تظهر الجداول بعد إضافة مقرر أو السماح بتغيير شُعبك.']
+    : ['3 courses, 8 hours', 'Add a course, or let your sections change, to see timetables.']);
   await page.press('add:SP211');
   await page.press('drop:SP203');
   await page.press('mode:any');
-  assert.deepEqual(bar(), AR
-    ? ['3 مقررات · 9 من 19 ساعة', 'إضافة مقرر واحد · حذف مقرر واحد · قد تتغيّر شُعبك']
-    : ['3 courses · 9 of 19 hours', '1 course to add · 1 course to drop · your sections may change']);
+  assert.deepEqual(bar(), [say('3 courses, 9 hours', '3 مقررات، 9 ساعات'), ''], 'the list above says which');
 });
 
 test('where the kept sections leave no room, one press lets them change and looks again', async (t) => {
@@ -453,13 +460,19 @@ test('where the kept sections leave no room, one press lets them change and look
 test('a forecast is never called a registration', async (t) => {
   const page = await open(t, { first: REPLIES.expected, built: REPLIES.expected_built });
   const all = page.text(page.document.getElementById('stpRoot'));
-  assert.doesNotMatch(all, AR ? /المسجّل الآن|مسجّل في|كما هو مسجّل|أسبوعك المسجّل/ : /Registered now|Registered in|as registered|your registered/i);
-  assert.match(all, AR ? /المتوقع، وليس مسجّلًا: 8 ساعات/ : /Expected, not registered: 8 hours/);
+  assert.doesNotMatch(all, AR ? /المسجّل الآن|أسبوعي المسجّل/ : /Registered now|registered week/i);
+  assert.match(all, AR ? /أسبوعي المتوقع/ : /my expected week/);
+  assert.deepEqual(page.parts('stpLine'), [say('8 expected, not registered', '8 متوقعة وغير مسجّلة')]);
+  assert.equal(page.$('stpLine').firstChild.dataset.must, 'true', 'on a phone too');
   await build(page, 'add:SP211');
   await page.press('tab:held');
   const shown = `${page.text(page.$('stpTabs'))} ${page.text(page.$('stpPane'))}`;
-  assert.doesNotMatch(shown, AR ? /المسجّل|كما هو مسجّل|هذا تسجيلك/ : /Registered now|as registered|you are registered/i);
+  assert.doesNotMatch(shown, AR ? /المسجّل/ : /registered/i);
   assert.match(shown, AR ? /الجدول المتوقع/ : /Expected timetable/);
+  // Beside a timetable its column has the same name.
+  await page.press('tab:0');
+  const columns = [...page.$('stpPane').querySelectorAll('.stp-cmp thead th')].map((node) => page.text(node));
+  assert.deepEqual(columns, AR ? ['هذا الجدول', 'المتوقع'] : ['This timetable', 'Expected']);
 });
 
 test('a student with no courses is asked to add one', async (t) => {
@@ -481,7 +494,7 @@ test('a plan that cannot be read says so and offers nothing', async (t) => {
 test('a choice shows at once and is saved after the last of them', async (t) => {
   const page = await open(t);
   await page.press('add:SP211');
-  assert.deepEqual(page.codes('stpPlan'), ['SP211', 'SP201', 'SP202', 'SP203']);
+  assert.deepEqual(page.codes('stpPlan'), ['SP201', 'SP202', 'SP203', 'SP211'], 'after those held now');
   assert.deepEqual(page.codes('stpAvailable'), ['SP212']);
   assert.equal(page.$('stpShow').disabled, false);
   assert.equal(page.edits().length, 0, 'nothing is sent while the student is still choosing');
@@ -503,11 +516,11 @@ test('what the server makes of a choice is what the page shows', async (t) => {
     return { status: 200, body };
   } } });
   await page.press('add:SP211');
-  assert.match(page.text(page.$('stpLine')), /3/);
+  assert.equal(page.parts('stpLine').length, 2);
   await page.wait();
   assert.match(page.text(page.row('stpPlan', 'SP211')), AR ? /سبق اجتيازه/ : /passed before/);
   assert.equal(page.$('stpShow').disabled, true, 'nothing that can be placed is asked for');
-  assert.equal(page.text(page.$('stpLine')), say('8 registered', '8 مسجّلة'), 'and it takes no hours');
+  assert.deepEqual(page.parts('stpLine'), [say('8 registered', '8 مسجّلة')], 'and it takes no hours');
 });
 
 test('one save at a time: a choice made during a save follows it', async (t) => {
@@ -522,12 +535,14 @@ test('one save at a time: a choice made during a save follows it', async (t) => 
   first.release();
   await settle();
   assert.deepEqual(page.edits().map((request) => request.body.course_codes), [['SP211'], ['SP211', 'SP212']]);
-  assert.deepEqual(page.codes('stpPlan').slice(0, 2), ['SP211', 'SP212'], 'the first reply does not undo the second choice');
+  assert.deepEqual(page.codes('stpPlan').slice(-2), ['SP211', 'SP212'], 'the first reply does not undo the second choice');
 });
 
 test('a build saves the last choice first, and one press asks once', async (t) => {
   const reply = held();
   const page = await open(t, { answers: { build: async () => { await reply.promise; return null; } } });
+  const main = page.document.querySelector('main');
+  main.scrollTop = 300;
   await page.press('add:SP211');
   await page.press('show');
   assert.deepEqual(page.requests.map((request) => request.step), ['read', 'edit', 'build']);
@@ -543,7 +558,7 @@ test('a build saves the last choice first, and one press asks once', async (t) =
   assert.equal(show.getAttribute('aria-busy'), 'false');
   assert.equal(page.$('stpPick').inert, false);
   assert.equal(page.focused(), 'stpTimetablesTitle', 'the keyboard goes where the answer is');
-  assert.equal(page.scrolled, 'stpSteps', 'and the step begins at its top');
+  assert.equal(main.scrollTop, 0, 'and the step begins at its top');
   assert.equal(page.timers.size, 0);
 });
 
@@ -553,7 +568,7 @@ test('a failed save keeps the choices, says so once and tries again by itself', 
   await page.press('add:SP211');
   await page.wait();
   assert.equal(page.$('stpStatus').dataset.kind, 'error');
-  assert.deepEqual(page.codes('stpPlan')[0], 'SP211');
+  assert.equal(page.codes('stpPlan').at(-1), 'SP211');
   assert.deepEqual([await page.wait(), await page.wait(), await page.wait(), await page.wait()], [5000, 15000, 30000, 60000]);
   assert.equal(page.toasts.length, 1, 'said once, not at every try');
   down = false;
@@ -581,7 +596,7 @@ test('a plan changed in another window is shown as it is now', async (t) => {
   await page.press('add:SP211');
   page.now = saved(page.now, { course_codes: ['SP212'], fixed_sections: {}, open_courses: [], dropped_courses: [] });
   await page.wait();
-  assert.deepEqual(page.codes('stpPlan')[0], 'SP212');
+  assert.equal(page.codes('stpPlan').at(-1), 'SP212');
   assert.equal(page.toasts.length, 1);
   assert.match(page.toasts[0][1], AR ? /نافذة أخرى/ : /another window/);
   assert.equal(page.requests.at(-1).step, 'read');
@@ -642,7 +657,7 @@ test('a course added in another window is not written over', async (t) => {
   await page.wait();
   assert.equal(page.edits()[0].body.version, REPLIES.start.draft.version, 'the plan this page was showing');
   assert.deepEqual(page.now.workspace.plan.added.map((row) => row.course_code), ['SP212'], 'nothing was taken out');
-  assert.equal(page.codes('stpPlan')[0], 'SP212');
+  assert.equal(page.codes('stpPlan').at(-1), 'SP212');
   assert.match(page.toasts[0][1], AR ? /نافذة أخرى/ : /another window/);
   await page.press('add:SP211');
   await page.wait();
@@ -766,22 +781,23 @@ test('a plan made to rebuild the whole week needs no second question', async (t)
 
 test('the hours follow every choice, and going over the limit is said', async (t) => {
   const page = await open(t);
-  const line = () => [page.text(page.$('stpHours')), page.text(page.$('stpLine'))];
+  const line = (at = page) => [at.text(at.$('stpHours')), ...at.parts('stpLine')];
+  // Each with the colour it has in the bar above, and whether a phone, which shows the bar alone, says it too.
+  const colours = (at = page) => [...at.$('stpLine').children].map(({ dataset }) => [dataset.of, dataset.must]);
   assert.deepEqual(line(), AR ? ['8 من 19 ساعة', '8 مسجّلة'] : ['8 of 19 hours', '8 registered']);
   await page.press('add:SP211');
-  assert.deepEqual(line(), AR ? ['11 من 19 ساعة', '8 مسجّلة · 3 مضافة'] : ['11 of 19 hours', '8 registered · 3 added']);
+  assert.deepEqual(line(), AR ? ['11 من 19 ساعة', '8 مسجّلة', '3 مضافة'] : ['11 of 19 hours', '8 registered', '3 added']);
   await page.press('drop:SP203');
-  assert.deepEqual(line(), AR ? ['9 من 19 ساعة', '8 مسجّلة · 2 محذوفة · 3 مضافة'] : ['9 of 19 hours', '8 registered · 2 dropped · 3 added']);
-  assert.equal(page.$('stpLine').dataset.over, 'false');
-  assert.equal(page.$('stpLine').dataset.shown, 'true', 'the coloured bar shows as much');
+  assert.deepEqual(line(), AR ? ['9 من 19 ساعة', '8 مسجّلة', '2 محذوفة', '3 مضافة'] : ['9 of 19 hours', '8 registered', '2 dropped', '3 added']);
+  assert.deepEqual(colours(), [['held', undefined], ['gone', undefined], ['added', undefined]]);
   const first = copy(REPLIES.start);
   Object.assign(first.workspace.plan, { limit: 10, cap: 10 });
   const small = await open(t, { first });
   await small.press('add:SP211');
-  assert.equal(small.$('stpLine').dataset.over, 'true');
-  assert.equal(small.$('stpLine').dataset.shown, 'false', 'and this it does not');
-  assert.equal(small.text(small.$('stpLine')), say('8 registered · 3 added · 1 hour over the limit', '8 مسجّلة · 3 مضافة · ساعة واحدة فوق الحد الأعلى'));
-  assert.equal(small.text(small.$('stpGoHelp')), say('1 hour over the limit. The timetables will leave a course out.', 'ساعة واحدة فوق الحد الأعلى. ستترك الجداول أحد المقررات.'), 'what follows from it stands once, beside the button');
+  assert.deepEqual(line(small), AR
+    ? ['11 من 10 ساعة', '8 مسجّلة', '3 مضافة', 'ساعة واحدة فوق الحد الأعلى'] : ['11 of 10 hours', '8 registered', '3 added', '1 hour over the limit']);
+  assert.deepEqual(colours(small).at(-1), ['over', 'true']);
+  assert.equal(small.text(small.$('stpGoHelp')), say('The timetables will leave a course out.', 'ستترك الجداول أحد المقررات.'), 'what follows from it stands beside the button');
   assert.notEqual(small.$('stpMeterOver').style.width, '0.0%');
 });
 
@@ -792,8 +808,8 @@ test('no limit is quoted for a summer term', async (t) => {
   await page.press('add:SP211');
   assert.equal(page.text(page.$('stpHours')), say('11 hours', '11 ساعة'));
   assert.doesNotMatch(page.text(page.$('stpRoot')), /19 (hours|ساعة)|the limit is|الحد الأعلى|null|NaN|undefined/);
-  assert.match(page.text(page.$('stpLine')), AR ? /لا حد محدد هنا لساعات الفصل الصيفي/ : /No limit is set here for the hours of a summer term/);
-  assert.equal(page.$('stpLine').dataset.shown, 'false', 'no bar shows that');
+  assert.equal(page.parts('stpLine').at(-1), say('No limit is set here for the hours of a summer term.', 'لا حد محدد هنا لساعات الفصل الصيفي.'));
+  assert.equal(page.$('stpLine').lastChild.dataset.must, 'true', 'no bar shows that');
 });
 
 test('a course left out of a summer timetable for its hours says so without a figure', async (t) => {
@@ -803,20 +819,20 @@ test('a course left out of a summer timetable for its hours says so without a fi
     built.alternatives[0].left_out = [{ course_code: 'SP212', reason: 'limit' }];
     const page = await open(t, { built });
     await build(page, 'add:SP211', 'add:SP212');
-    return page.text(page.document.querySelector('.stp-out li'));
+    return page.text(page.document.querySelector('.stp-left li small'));
   };
-  assert.equal(await words(19), say('SP212: it would go over 19 hours', 'SP212: يتجاوز 19 ساعة'));
-  assert.equal(await words(null), say('SP212: it would be more hours than the summer term has room for', 'SP212: تزيد الساعات معه على ما يتسع له الفصل الصيفي'));
+  assert.equal(await words(19), say('it would go over 19 hours', 'يتجاوز 19 ساعة'));
+  assert.equal(await words(null), say('it would be more hours than the summer term has room for', 'تزيد الساعات معه على ما يتسع له الفصل الصيفي'));
 });
 
 test('a dropped course stays in sight and can be kept after all', async (t) => {
   const page = await open(t);
   await page.press('drop:SP202');
-  assert.equal(page.row('stpPlan', 'SP202').dataset.dropped, 'true');
+  assert.equal(page.row('stpPlan', 'SP202').dataset.gone, 'true');
   assert.equal(page.focused(), 'keep:SP202', 'the keyboard is on the way back');
   assert.equal(page.$('stpShow').disabled, false);
   await page.press('keep:SP202');
-  assert.equal(page.row('stpPlan', 'SP202').dataset.dropped, undefined);
+  assert.equal(page.row('stpPlan', 'SP202').dataset.gone, undefined);
   assert.equal(page.focused(), 'drop:SP202');
   assert.equal(page.$('stpShow').disabled, true, 'nothing is asked for any more');
 });
@@ -883,10 +899,10 @@ test('every action is spoken by a screen reader', async (t) => {
 
 test('the list says what waiting costs, once, and what comes next', async (t) => {
   const page = await open(t);
-  const tags = (code) => [...page.row('stpAvailable', code).querySelectorAll('.stp-tag')].map((node) => page.text(node));
-  assert.deepEqual(tags('SP211'), [say('Waiting adds 2 terms', 'تأجيله يؤخّر تخرجك فصلين')]);
-  assert.deepEqual(tags('SP212'), [say('Next in your plan', 'التالي في خطتك الدراسية')]);
-  assert.equal(page.text(page.row('stpAvailable', 'SP211')), say('SP211Algorithms II3 hoursWaiting adds 2 termsAdd', 'SP211الخوارزميات 23 ساعاتتأجيله يؤخّر تخرجك فصلينإضافة'), 'and nothing else');
+  const said = (code) => [...page.row('stpAvailable', code).querySelector('.stp-m').children].map((node) => page.text(node));
+  assert.deepEqual(said('SP211'), AR ? ['3 ساعات، شعبتان', 'تأجيله يؤخّر تخرجك فصلين'] : ['3 hours, 2 sections', 'Waiting adds 2 terms']);
+  assert.deepEqual(said('SP212'), [say('3 hours, 1 section, next in your plan', '3 ساعات، شعبة واحدة، التالي في خطتك الدراسية')]);
+  assert.equal(page.$('stpAvailable').querySelectorAll('.pill').length, 1, 'only what waiting costs is marked');
 });
 
 test('a name written all in capitals is read in normal letters, any other as it is', async (t) => {
@@ -935,7 +951,9 @@ test('an elective row a registered course already counts for says so', async (t)
   first.workspace.catalog = first.workspace.catalog.filter((row) => row.held || row.course_code === 'SPE1');
   first.workspace.catalog.find((row) => row.course_code === 'SPE1').counted_by = 'ZZ150';
   const page = await open(t, { first });
-  assert.match(page.text(page.$('stpBlockedToggle')), AR ? /مقرر واحد غير متاحSPE1 · قد يُحتسب له ZZ150/ : /1 unavailable courseSPE1 · ZZ150 may count for this/, 'one course needs no opening');
+  assert.equal(page.text(page.$('stpBlockedToggle')), say('Cannot take yet1', 'غير متاحة بعد1'));
+  await page.press('blocked');
+  assert.equal(page.text(page.row('stpBlocked', 'SPE1').querySelector('.stp-m')), say('ZZ150 may count for this', 'قد يُحتسب له ZZ150'));
   assert.equal(page.text(page.$('stpAvailable')), say('There is nothing more to add this term.', 'لا مقررات أخرى يمكن إضافتها هذا الفصل.'));
 });
 
@@ -1004,13 +1022,13 @@ test('a chosen section is forgotten with its course', async (t) => {
 
 test('a course with one section has nothing to choose', async (t) => {
   const page = await open(t);
-  const said = (code) => page.text(page.row('stpPlan', code).querySelector('.stp-m'));
+  const said = (code) => page.text(page.row('stpPlan', code).querySelector('.stp-m').firstChild);
   await page.press('mode:each');
   assert.equal(page.key('section:SP201'), null);
-  assert.equal(said('SP201'), say('Section: M1', 'الشعبة: M1'), 'as before');
+  assert.equal(said('SP201'), say('3 hours, section M1', '3 ساعات، الشعبة M1'), 'as before');
   await page.press('add:SP212');
   assert.equal(page.key('section:SP212'), null);
-  assert.equal(said('SP212'), say('Section: M1 · Mon, Wed 09:00–10:15', 'الشعبة: M1 · الاثنين، الأربعاء 09:00–10:15'));
+  assert.equal(said('SP212'), say('3 hours, section M1, Mon, Wed 09:00–10:15', '3 ساعات، الشعبة M1، الاثنين، الأربعاء 09:00–10:15'));
 });
 
 test('choosing what is chosen already is no change', async (t) => {
@@ -1060,32 +1078,49 @@ test('one menu is open at a time, and a press outside closes it', async (t) => {
 
 // ── the timetables ───────────────────────────────────────────────────────
 
-/* What the choice between them turns on. The days they come and the hours of a class are in the week
-   of the chosen one, and only there; what is the same in all of them is on no card. */
+/* A card as it reads: its name, its tags, and its facts. What is the same in all of them is on no
+   card, and the hours of a class are in the week of the chosen one, and only there. */
+function card(page, key) {
+  const node = page.key(key);
+  return [...node.querySelector('.stp-card-n').children, ...node.querySelector('.stp-card-x').children]
+    .map((part) => page.text(part)).filter(Boolean).join(' | ');
+}
 const CARDS = AR ? [
-  '4 أيام حضورالمقترحتنتهي 14:15 · تتغيّر شعبة واحدة · 14 ساعة · SP211 M2',
-  '4 أيام حضورتنتهي 14:15 · تتغيّر شعبة واحدة · 14 ساعة · SP211 M1',
-  '4 أيام حضوربدون SP212تنتهي 11:45 · تبقى شُعبك كما هي · 11 ساعة · SP211 M1',
-  'المسجّل الآن4 أيام حضور · تنتهي 10:15',
-  '4 أيام حضوربدون SP212تنتهي 11:45 · تبقى شُعبك كما هي · 11 ساعة · SP211 M2',
+  'SP211 M2 | المقترح | 4 أيام | تنتهي 14:15 | 3 تغييرات | 14 ساعة',
+  'SP211 M1 | 4 أيام | تنتهي 14:15 | 3 تغييرات | 14 ساعة',
+  'تبقى شُعبك كما هي | بدون SP212 | 4 أيام | تنتهي 11:45 | تغيير واحد | 11 ساعة | SP211 M1',
+  'تبقى شُعبك كما هي | بدون SP212 | 4 أيام | تنتهي 11:45 | تغيير واحد | 11 ساعة | SP211 M2',
+  'المسجّل الآن | 4 أيام | تنتهي 10:15',
 ] : [
-  '4 days on campusSuggestedEnds 14:15 · 1 section changes · 14 hours · SP211 M2',
-  '4 days on campusEnds 14:15 · 1 section changes · 14 hours · SP211 M1',
-  '4 days on campusWithout SP212Ends 11:45 · Your sections stay · 11 hours · SP211 M1',
-  'Registered now4 days on campus · Ends 10:15',
-  '4 days on campusWithout SP212Ends 11:45 · Your sections stay · 11 hours · SP211 M2',
+  'SP211 M2 | Suggested | 4 days | ends 14:15 | 3 changes | 14 hours',
+  'SP211 M1 | 4 days | ends 14:15 | 3 changes | 14 hours',
+  'Your sections stay | Without SP212 | 4 days | ends 11:45 | 1 change | 11 hours | SP211 M1',
+  'Your sections stay | Without SP212 | 4 days | ends 11:45 | 1 change | 11 hours | SP211 M2',
+  'Registered now | 4 days | ends 10:15',
 ];
 
-test('the timetables stand beside the held week, the suggested one first', async (t) => {
+/* The small table beside the chosen week, line by line: a name, what it is there, and what it is now. */
+const table = (page) => [...page.$('stpPane').querySelectorAll('.stp-cmp tr')].map((line) => [...line.cells].map((cell) => {
+  const seen = cell.cloneNode(true);
+  for (const hidden of seen.querySelectorAll('[hidden]')) hidden.remove();
+  return clean(seen.textContent);
+}));
+const lineOf = (page, ...names) => table(page).find(([name]) => names.includes(name));
+
+test('the timetables stand before the held week, the suggested one first', async (t) => {
   const page = await open(t);
   await build(page, 'add:SP211');
-  const tabs = [...page.$('stpTabs').children];
-  assert.deepEqual(tabs.map((node) => node.dataset.key), ['tab:0', 'tab:1', 'tab:2', 'tab:held', 'tab:3']);
-  assert.deepEqual(tabs.map((node) => page.text(node)), CARDS);
-  assert.deepEqual(tabs.map((node) => node.hidden), [false, false, false, false, true], 'three, and the held week');
-  assert.equal(page.$('stpMore').hidden, false);
+  const keys = [...page.$('stpTabs').children].map((node) => node.dataset.key);
+  assert.deepEqual(keys, ['tab:0', 'tab:1', 'tab:2', 'tab:3', 'tab:held']);
+  assert.deepEqual(keys.map((key) => card(page, key)), CARDS);
+  assert.ok(keys.every((key) => !page.key(key).hidden), 'every one of them: the list scrolls where it has to');
   assert.equal(page.text(page.$('stpTimetablesTitle')), say('4 timetables fit your courses', '4 جداول تناسب مقرراتك'));
-  assert.equal(page.text(page.$('stpTimetablesNote')), say('Pick one to see its week.', 'الضغط على أي جدول يعرض أسبوعه.'));
+  // The small week has a column a day and a bar for every class on campus.
+  const mini = page.key('tab:0').querySelector('.stp-mini');
+  assert.equal(mini.getAttribute('aria-hidden'), 'true');
+  assert.equal(mini.children.length, 5);
+  const onCampus = page.now.alternatives[0].meetings.filter((meeting) => !meeting.online);
+  assert.equal(mini.querySelectorAll('.wk-sw').length, onCampus.length);
 });
 
 test('no two cards read the same, and only one that is better in something is praised', async (t) => {
@@ -1109,19 +1144,49 @@ test('no two cards read the same, and only one that is better in something is pr
   assert.doesNotMatch((await cards())[1], praise);
 });
 
-test('cards that would read the same name as few sections as it takes to tell them apart', async (t) => {
+/* Timetables that are all alike but for the sections of two courses. */
+function alike(...pairs) {
   const built = copy(REPLIES.built);
-  const label = (option, code, section) => { option.courses.find((course) => course.course_code === code).section = section; };
-  built.alternatives = [['M1', 'M1'], ['M2', 'M1'], ['M1', 'M2']].map(([first, second]) => {
+  built.alternatives = pairs.map((sections) => {
     const option = copy(REPLIES.built.alternatives[0]);
-    label(option, 'SP211', first);
-    label(option, 'SP212', second);
+    ['SP211', 'SP212'].forEach((code, i) => { option.courses.find((course) => course.course_code === code).section = sections[i]; });
     return option;
   });
+  return built;
+}
+
+test('timetables that are alike in all else are named by as few sections as it takes to tell them apart', async (t) => {
+  const page = await open(t, { built: alike(['M1', 'M1'], ['M2', 'M1'], ['M1', 'M2']) });
+  await build(page, 'add:SP211');
+  const names = [0, 1, 2].map((n) => page.text(page.key(`tab:${n}`).querySelector('.stp-card-n').firstChild));
+  assert.deepEqual(names, [say('SP211 M1, SP212 M1', 'SP211 M1، SP212 M1'), 'SP211 M2', 'SP212 M2']);
+  assert.equal(page.$('stpTabs').querySelector('.stp-card-x b'), null, 'the name says it, and nothing says it again');
+});
+
+test('a week with a class on every day is named by that only where nothing else tells it from the others', async (t) => {
+  const name = async (built) => {
+    const page = await open(t, { built });
+    await build(page, 'add:SP211');
+    return card(page, 'tab:0').split(' | ').slice(0, 2);
+  };
+  // One alone, and two with the very same sections: the days are its name, and not a fact as well.
+  const days = [say('4 days on campus', '4 أيام حضور'), say('ends 14:15', 'تنتهي 14:15')];
+  assert.deepEqual(await name(alike(['M1', 'M1'])), days);
+  assert.deepEqual((await name(alike(['M1', 'M1'], ['M1', 'M1'])))[0], days[0]);
+});
+
+test('two that read the same beside a third say their sections under their facts', async (t) => {
+  const built = alike(['M1', 'M1'], ['M2', 'M1'], ['M1', 'M1']);
+  // The first two leave the same day free, and that is the name of both.
+  for (const { meetings } of built.alternatives.slice(0, 2)) for (const meeting of meetings) if (meeting.day === 'MON') meeting.day = 'SUN';
   const page = await open(t, { built });
   await build(page, 'add:SP211');
-  const named = [0, 1, 2].map((n) => [...page.key(`tab:${n}`).querySelectorAll('.stp-card-x b')].map((node) => page.text(node)));
-  assert.deepEqual(named, [['SP211 M1', 'SP212 M1'], ['SP211 M2'], ['SP212 M2']]);
+  const named = [0, 1, 2].map((n) => page.text(page.key(`tab:${n}`).querySelector('.stp-card-x b')));
+  assert.deepEqual(named, ['SP211 M1', 'SP211 M2', null]);
+  const read = [0, 1, 2].map((n) => card(page, `tab:${n}`));
+  assert.deepEqual(read.map((words) => words.split(' | ')[0]),
+    AR ? ['الاثنين بلا محاضرات', 'الاثنين بلا محاضرات', '4 أيام حضور'] : ['Monday free', 'Monday free', '4 days on campus']);
+  assert.equal(new Set(read).size, 3, read.join('\n'));
 });
 
 test('every timetable, the held week too, opens at the same hour, so no class moves with a tab', async (t) => {
@@ -1137,19 +1202,6 @@ test('every timetable, the held week too, opens at the same hour, so no class mo
   }
 });
 
-test('more timetables open and close, and a closed one is not left on screen', async (t) => {
-  const page = await open(t);
-  await build(page, 'add:SP211');
-  await page.press('more');
-  assert.equal(page.$('stpMore').getAttribute('aria-expanded'), 'true');
-  assert.equal(page.key('tab:3').hidden, false);
-  await page.press('tab:3');
-  assert.equal(page.key('tab:3').getAttribute('aria-selected'), 'true');
-  await page.press('more');
-  assert.equal(page.key('tab:3').hidden, true);
-  assert.equal(page.key('tab:0').getAttribute('aria-selected'), 'true');
-});
-
 test('the tabs follow the reading direction on the keyboard', async (t) => {
   const page = await open(t);
   await build(page, 'add:SP211');
@@ -1161,10 +1213,10 @@ test('the tabs follow the reading direction on the keyboard', async (t) => {
   assert.equal(page.key('tab:1').getAttribute('aria-selected'), 'true');
   await page.type(back);
   await page.type(back);
-  assert.equal(page.focused(), 'tab:held', 'round the start, past what is hidden');
+  assert.equal(page.focused(), 'tab:held', 'round the start');
   await page.type('Home');
   assert.equal(page.focused(), 'tab:0');
-  // On a phone they stand one under the other.
+  // Beside the week they stand one under the other.
   await page.type('ArrowDown');
   assert.equal(page.focused(), 'tab:1');
   await page.type('ArrowUp');
@@ -1172,31 +1224,34 @@ test('the tabs follow the reading direction on the keyboard', async (t) => {
   await page.type('End');
   assert.equal(page.focused(), 'tab:held');
   const tabs = [...page.$('stpTabs').children];
-  assert.deepEqual(tabs.map((node) => node.tabIndex), [-1, -1, -1, 0, -1], 'one stop for the whole row');
+  assert.deepEqual(tabs.map((node) => node.tabIndex), [-1, -1, -1, -1, 0], 'one stop for all of them');
   assert.equal(page.$('stpPane').getAttribute('aria-labelledby'), 'stpTab-held');
   assert.equal(page.$('stpPane').getAttribute('role'), 'tabpanel');
 });
 
-test('a timetable says what it changes, what stays and what it leaves out', async (t) => {
+/* What a timetable changes, as it reads beside its week. */
+const changesOf = (page) => [...page.$('stpPane').querySelectorAll('.stp-diff > li')].map((item) => [...item.children].map((node) => page.text(node)));
+
+test('a timetable says what it changes and what it leaves out', async (t) => {
   const page = await open(t);
   await build(page, 'add:SP211');
-  const changes = () => [...page.$('stpPane').querySelectorAll('.stp-chs li')].map((node) => page.text(node));
-  assert.deepEqual(changes(), AR ? [
-    'إضافةSP211M2الخوارزميات 2الاثنين، الأربعاء 10:30–11:45',
-    'إضافةSP212M1الإحصاءالاثنين، الأربعاء 09:00–10:15',
-    'تغيير الشعبةSP202M1M2نظم قواعد البياناتالاثنين، الأربعاء 13:00–14:15',
+  // A section that changes says where it was, and the arrow between has a word for a screen reader.
+  assert.deepEqual(changesOf(page), AR ? [
+    ['إضافة', 'SP211 M2', 'الاثنين، الأربعاء 10:30–11:45'],
+    ['إضافة', 'SP212 M1', 'الاثنين، الأربعاء 09:00–10:15'],
+    ['تغيير', 'SP202 M1 إلى M2', 'الاثنين، الأربعاء 09:00–10:15 إلى الاثنين، الأربعاء 13:00–14:15'],
   ] : [
-    'AddSP211M2Algorithms IIMon, Wed 10:30–11:45',
-    'AddSP212M1StatisticsMon, Wed 09:00–10:15',
-    'Change sectionSP202M1M2Database SystemsMon, Wed 13:00–14:15',
+    ['Add', 'SP211 M2', 'Mon, Wed 10:30–11:45'],
+    ['Add', 'SP212 M1', 'Mon, Wed 09:00–10:15'],
+    ['Change', 'SP202 M1 to M2', 'Mon, Wed 09:00–10:15 to Mon, Wed 13:00–14:15'],
   ]);
-  assert.equal(page.text(page.$('stpPane').querySelector('.stp-same')), say('Stays the same: SP201 M1 · SP203 M1', 'يبقى كما هو: SP201 M1 · SP203 M1'));
-  assert.equal(page.$('stpPane').querySelector('.stp-out'), null);
+  assert.equal(page.$('stpPane').querySelector('.stp-left'), null);
   await page.press('tab:2');
-  assert.equal(page.text(page.$('stpPane').querySelector('.stp-out')), say('SP212: every section clashes with this week', 'SP212: كل شعبه تتعارض مع هذا الأسبوع'));
+  const [left] = page.$('stpPane').querySelectorAll('.stp-left > li');
+  assert.deepEqual([...left.children].map((node) => page.text(node)), ['SP212', say('every section clashes with this week', 'كل شعبه تتعارض مع هذا الأسبوع')]);
   await page.press('tab:held');
-  assert.deepEqual(changes(), []);
-  assert.match(page.text(page.$('stpPane')), AR ? /لا شيء\. هذا تسجيلك الآن\./ : /Nothing\. This is what you are registered in now\./);
+  assert.deepEqual(changesOf(page), []);
+  assert.equal(page.$('stpPane').querySelectorAll('.stp-cmp thead th').length, 1, 'nothing to compare it with');
   assert.equal(page.key('copy'), null, 'there is nothing to hand over');
 });
 
@@ -1207,18 +1262,19 @@ test('one free day is named in full, several shortly, and none is said', async (
     option.meetings = days.map((day) => ({ ...option.meetings[0], day }));
     const page = await open(t, { built });
     await build(page, 'add:SP211');
-    return [...page.$('stpPane').querySelectorAll('.stp-facts > div')[2].children].map((node) => page.text(node));
+    return lineOf(page, ...(AR ? ['يوم فارغ', 'أيام فارغة'] : ['Free day', 'Free days'])).slice(0, 2);
   };
-  assert.deepEqual(await free('SUN', 'MON', 'TUE', 'WED'), AR ? ['اليوم الفارغ', 'الخميس'] : ['Free day', 'Thursday']);
-  assert.deepEqual(await free('MON', 'WED'), AR ? ['الأيام الفارغة', 'الأحد، الثلاثاء، الخميس'] : ['Free days', 'Sun, Tue, Thu']);
-  assert.deepEqual(await free('SUN', 'MON', 'TUE', 'WED', 'THU'), AR ? ['اليوم الفارغ', 'لا يوجد'] : ['Free day', 'None']);
+  assert.deepEqual(await free('SUN', 'MON', 'TUE', 'WED'), AR ? ['يوم فارغ', 'الخميس'] : ['Free day', 'Thursday']);
+  assert.deepEqual(await free('MON', 'WED'), AR ? ['أيام فارغة', 'الأحد، الثلاثاء، الخميس'] : ['Free days', 'Sun, Tue, Thu']);
+  assert.deepEqual(await free('SUN', 'MON', 'TUE', 'WED', 'THU'), AR ? ['يوم فارغ', 'لا يوجد'] : ['Free day', 'None']);
 });
 
 test('a course taken out is a change too', async (t) => {
   const page = await open(t, { built: REPLIES.dropped });
   await build(page, 'add:SP212', 'drop:SP202');
-  assert.match(page.text(page.$('stpPane').querySelector('.stp-chs')), AR ? /حذفSP202نظم قواعد البيانات/ : /DropSP202Database Systems/);
-  assert.match(page.text(page.$('stpBar')), AR ? /إضافة مقرر واحد · حذف مقرر واحد · 8 من 19 ساعة/ : /1 course to add · 1 course to drop · 8 of 19 hours/);
+  assert.deepEqual(changesOf(page).at(-1), [say('Drop', 'حذف'), 'SP202', say('Database Systems', 'نظم قواعد البيانات')]);
+  assert.equal(page.text(page.$('stpBar').querySelector('strong')), say('2 changes', 'تغييران'));
+  assert.equal(page.text(page.$('stpBar').querySelector('.stp-sum')), say('8 hours', '8 ساعات'));
   await page.press('copy');
   assert.match(page.copied[0].replace(/[\u2066\u2069]/g, ''), AR ? /\nحذف: SP202 نظم قواعد البيانات\n/ : /\nDrop: SP202 Database Systems\n/);
 });
@@ -1226,36 +1282,47 @@ test('a course taken out is a change too', async (t) => {
 test('graduation is compared term by term, as an estimate', async (t) => {
   const page = await open(t);
   await build(page, 'add:SP211');
-  const grad = page.$('stpPane').querySelector('.stp-grad');
-  assert.equal(page.text(grad.querySelector('.stp-grad-v')), say('Term 1, 1449', 'الفصل 1، 1449'));
-  assert.equal(page.text(grad.querySelector('.stp-tag')), say('2 terms sooner', 'أبكر بفصلين'));
-  assert.equal(grad.querySelectorAll('.stp-run-a').length, 5, 'as many terms as the longer of the two');
-  assert.deepEqual([...grad.querySelectorAll('.stp-run-l')].map((node) => page.text(node)), AR
-    ? ['الجدول المقترح', 'كما هو مسجّل'] : ['This timetable', 'As registered now']);
-  assert.match(grad.querySelector('[role="img"]').getAttribute('aria-label'), AR ? /كما هو مسجّل: 8، 3، 11، 3، 3/ : /As registered now: 8, 3, 11, 3, 3 hours/);
-  assert.match(page.text(grad), AR ? /تقدير يفترض/ : /An estimate/);
-  // The figures stand alone, and the corner says what they count.
-  assert.equal(page.text(grad.querySelector('.stp-run-k')), say('Hours each term', 'ساعات كل فصل'));
-  assert.deepEqual([...grad.querySelectorAll('[data-k="own"]')].map((node) => page.text(node)), ['8', '3', '11', '3', '3']);
-  assert.equal(grad.querySelector('.stp-run').dataset.long, 'false');
+  assert.deepEqual(table(page), AR ? [
+    ['', 'هذا الجدول', 'المسجّل'],
+    ['أيام الحضور', '4 أيام', '4 أيام'],
+    ['يوم فارغ', 'لا يوجد', 'لا يوجد'],
+    ['تنتهي', '14:15', '10:15'],
+    ['التخرّج', 'الفصل 1، 1449أبكر بفصلين', 'الفصل 1، 1450'],
+    ['ساعات كل فصل'],
+    ['الفصل 1، 1448', '14', '8'],
+    ['الفصل 2، 1448', '6', '3'],
+    ['الفصل 1، 1449', '8', '11'],
+    ['الفصل 2، 1449', '', '3'],
+    ['الفصل 1، 1450', '', '3'],
+  ] : [
+    ['', 'This timetable', 'Registered'],
+    ['On campus', '4 days', '4 days'],
+    ['Free day', 'None', 'None'],
+    ['Ends', '14:15', '10:15'],
+    ['Graduation', 'Term 1, 14492 terms sooner', 'Term 1, 1450'],
+    ['Hours each term'],
+    ['Term 1, 1448', '14', '8'],
+    ['Term 2, 1448', '6', '3'],
+    ['Term 1, 1449', '8', '11'],
+    ['Term 2, 1449', '', '3'],
+    ['Term 1, 1450', '', '3'],
+  ]);
+  // What it assumes stands behind the sign beside the word.
+  const sign = page.key('sign:estimate');
+  assert.match(page.text(page.$(sign.getAttribute('aria-describedby'))), AR ? /^تقدير يفترض/ : /^An estimate/);
 });
 
-test('a long way to graduation marks its two ends, and a term of waiting has no hours', async (t) => {
+test('a term of waiting says so, and after the last term nothing is written', async (t) => {
   const built = copy(REPLIES.built);
   const { by_term: terms } = built.alternatives[0].graduation;
   terms.splice(0, terms.length, ...Array.from({ length: 12 }, (_, i) => (
     { academic_year: 1448 + Math.floor(i / 2), term: 1 + (i % 2), credits: i === 4 ? 0 : 6 + i, waiting: i === 4 })));
   const page = await open(t, { built });
   await build(page, 'add:SP211');
-  const run = page.$('stpPane').querySelector('.stp-run');
-  assert.equal(run.dataset.long, 'true');
-  assert.equal(run.closest('.stp-grad').style.getPropertyValue('--stp-terms'), '12');
-  assert.deepEqual([...run.querySelectorAll('[data-edge]')].map((node) => [node.dataset.edge, page.text(node)]), [['first', '1448/1'], ['last', '1453/2']]);
-  assert.equal(run.querySelectorAll('.stp-run-a').length, 12);
-  const cells = [...run.querySelectorAll('[data-k="new"]')];
-  assert.equal(page.text(cells[3]), '9');
-  // Two ways to write the same, for a cell with room for the word and one without.
-  assert.deepEqual([...cells[4].children].map((node) => page.text(node)), [say('wait', 'انتظار'), '0']);
+  const each = table(page).slice(-12);
+  assert.deepEqual(each[3].slice(0, 2), [say('Term 2, 1449', 'الفصل 2، 1449'), '9']);
+  assert.equal(each[4][1], say('wait', 'انتظار'));
+  assert.deepEqual(each[11], [say('Term 2, 1453', 'الفصل 2، 1453'), '17', ''], 'as registered it is over before that');
 });
 
 test('the week held now is shown and hidden by one press, and stays as the student left it', async (t) => {
@@ -1278,27 +1345,12 @@ test('the week held now is shown and hidden by one press, and stays as the stude
 test('a change ends the timetables on screen: they answered another question', async (t) => {
   const page = await open(t);
   await build(page, 'add:SP211');
-  page.$('stpEdit').click();
+  await page.press('step:courses');
   await page.press('drop:SP203');
   assert.equal(page.$('stpTabs').hidden, true);
   assert.equal(page.key('copy'), null);
-  assert.equal(page.$('stpMore').hidden, true);
   assert.equal(page.$('stpStepTimetables').disabled, true);
   assert.deepEqual(shownPart(page), ['stpCourses', 'stpGo']);
-});
-
-test('no clash is promised only when it is known', async (t) => {
-  const claim = async (change) => {
-    const built = copy(REPLIES.built);
-    change(built.alternatives[0], built);
-    const page = await open(t, { built });
-    await build(page, 'add:SP211');
-    return page.text(page.$('stpBar')).includes(say('No two classes clash', 'لا تعارض بين المحاضرات'));
-  };
-  assert.equal(await claim(() => {}), true);
-  assert.equal(await claim((option) => { option.meetings = option.meetings.filter((row) => row.course_code !== 'SP201'); }), false, 'a course with no times on file');
-  assert.equal(await claim((option) => { for (const row of option.meetings) if (row.course_code === 'SP201') Object.assign(row, { day: 'MON', start: '09:00', end: '10:00' }); }), false, 'an overlap');
-  assert.equal(await claim((option) => { option.meetings = []; }), false, 'nothing is known of any');
 });
 
 test('courses with no times on file, and two that overlap, are named under the week', async (t) => {
@@ -1424,8 +1476,8 @@ function leftOut(courses, { unplaced = [], edit = () => {} } = {}) {
   edit(reply);
   return reply;
 }
-const sidePanel = (page) => page.$('stpPane').querySelector('.stp-side');
-const items = (page) => [...page.$('stpPane').querySelectorAll('.stp-out > li')];
+const sidePanel = (page) => page.$('stpPane').querySelector('.stp-aside');
+const items = (page) => [...page.$('stpPane').querySelectorAll('.stp-left > li')];
 
 test('the way the server found is said under the reason, with a button and a word on seats', async (t) => {
   const found = REPLIES.none.unplaced[0].ways;
@@ -1628,7 +1680,7 @@ test('while no seat is known the courses say who knows, and no section says anyt
   await build(page);
   assert.equal(page.$('stpCourses').hidden, true, 'the courses are a step back');
   await page.press('tab:0');
-  assert.equal(sidePanel(page).querySelector('.stp-seats'), null, 'nothing there speaks of seats');
+  assert.equal(page.key('sign:seats'), null, 'nothing there speaks of seats');
   // Nothing is said of sections where there are none.
   const none = copy(REPLIES.start);
   for (const course of none.workspace.catalog) course.sections = [];
@@ -1764,7 +1816,7 @@ test('the course a way was tried for is asked for until something else is chosen
   await page.press('try:above:SP212:0');
   await page.press('show');
   assert.deepEqual(builds(page), [{ with_course: 'SP212' }, { with_course: 'SP212' }], 'too many at once: asked again a little later');
-  await click(page, 'stpEdit');
+  await page.press('step:courses');
   await page.press('drop:SP203');
   await page.press('show');
   assert.deepEqual(builds(page).at(-1), {});
@@ -1782,7 +1834,7 @@ test('while timetables are being made a try does nothing', async (t) => {
   const first = copy(REPLIES.built);
   first.unplaced = [{ course_code: 'SP212', course_name: '', reason: '', why: 'clash', ways: [aWay()] }];
   const page = await open(t, { first, answers: { build: async () => { await reply.promise; return null; } } });
-  await click(page, 'stpEdit');
+  await page.press('step:courses');
   await page.press('show');
   const asked = page.requests.length;
   await page.press('try:above:SP212:0');
@@ -1815,14 +1867,14 @@ test('the list is copied as plain text, and says it registers nothing', async (t
     'إضافة: SP211 الخوارزميات 2، الشعبة M2، الاثنين، الأربعاء 10:30–11:45',
     'إضافة: SP212 الإحصاء، الشعبة M1، الاثنين، الأربعاء 09:00–10:15',
     'تغيير الشعبة: SP202 نظم قواعد البيانات، من M1 إلى M2، الاثنين، الأربعاء 13:00–14:15',
-    'يبقى كما هو: SP201 M1 · SP203 M1', '',
+    'يبقى كما هو: SP201 M1، SP203 M1', '',
     'هذه قائمة للمراجعة فقط، ولا تسجّل أي مقرر.',
   ] : [
     'Proposed timetable for Term 1, 1448', '',
     'Add: SP211 Algorithms II, section M2, Mon, Wed 10:30–11:45',
     'Add: SP212 Statistics, section M1, Mon, Wed 09:00–10:15',
     'Change section: SP202 Database Systems, from M1 to M2, Mon, Wed 13:00–14:15',
-    'Stays the same: SP201 M1 · SP203 M1', '',
+    'Stays the same: SP201 M1, SP203 M1', '',
     'This list is for checking only. It registers nothing.',
   ]);
 });
@@ -1874,7 +1926,6 @@ test('both languages say the same things, and neither speaks to a man or promise
   assert.deepEqual(Object.keys(words.ar), Object.keys(words.en));
   const slots = (text) => (text.match(/\{\w+\}/g) || []).sort();
   for (const key of Object.keys(words.en)) {
-    if (key.endsWith('limitPassed')) continue;
     assert.deepEqual(slots(words.ar[key]), slots(words.en[key]), key);
   }
   const page = await open(t);
@@ -1899,10 +1950,19 @@ const canAsk = (page) => !page.$('stpGo').hidden && !page.key('ask').hidden;
 const ADDED = ['add:SP211', 'add:SP212'];
 const dialog = (page) => page.$('stpSend');
 const go = (page) => page.$('stpSendGo');
-const said = (page) => (page.$('stpSendError').hidden ? '' : page.text(page.$('stpSendError').querySelector('span')));
+/* What the box says went wrong, without the link that may stand after it. */
+function said(page) {
+  if (page.$('stpSendError').hidden) return '';
+  const line = page.$('stpSendError').querySelector('div').cloneNode(true);
+  for (const way of line.querySelectorAll('a')) way.remove();
+  return clean(line.textContent);
+}
 const link = (node) => node.querySelector('a');
-const rows = (page) => [...page.$('stpSendWhat').querySelectorAll('tbody tr')].map((row) => [...row.cells].map((cell) => page.text(cell)));
-const codesAsked = (page) => [...page.$('stpSendWhat').querySelectorAll('tbody th .stp-code')].map((node) => page.text(node));
+/* Each change as it is listed: what is asked, the course with its section, its name and its times. */
+const rows = (page) => [...page.$('stpSendWhat').querySelectorAll('.stp-diff > li')].map((item) => [...item.children].map((node) => page.text(node)));
+const codesAsked = (page) => rows(page).map(([, course]) => course.split(' ')[0]);
+/* And under them, in a line each, what is not among the changes. */
+const keptLines = (page) => [...page.$('stpSendWhat').querySelectorAll('.stp-kept')].map((node) => page.text(node));
 const checks = (page) => (page.$('stpSendChecks').hidden ? [] : [...page.$('stpSendChecks').children].map((node) => page.text(node)));
 /* What is left of a part of the page once codes, sections, times and numbers are taken out. */
 const ownWords = (node) => {
@@ -1931,6 +1991,7 @@ async function atTheBox(t, options = {}, tab = 0) {
 async function pressSend(page) { go(page).focus(); go(page).click(); await settle(); }
 /* A sentence about whoever answers this student, as the page they are on says it. */
 const about = (page, sentence) => sentence.replace('{who}', page.$('stpRoot').dataset.who);
+const WITHIN = say('14 hours, the limit is 19', '14 ساعة، والحد الأعلى 19');
 const answering = (reply) => ({ send: () => copy(reply) });
 const TO = (hash) => ({ status: 201, body: { reference: 'TTR-2026-00001', url: hash } });
 
@@ -1953,16 +2014,17 @@ sending('the button of a timetable opens the box, and nothing is sent until Send
 sending('the box lists each change with what is held now and what is asked, and what stays', async (t) => {
   const { T } = await wordsOf(t);
   const page = await atTheBox(t);
-  assert.deepEqual(codesAsked(page), ['SP211', 'SP212', 'SP202']);
-  const listed = rows(page);
-  assert.deepEqual(listed.map((row) => row[0]), [T.kindAdd, T.kindAdd, T.kindMove.join('')]);
-  assert.equal(listed[0][2], T.notRegistered);
-  assert.match(listed[0][3], /^M2.*10:30–11:45/);
-  assert.match(listed[2][2], /^M1.*09:00–10:15/);
-  assert.match(listed[2][3], /^M2.*13:00–14:15/);
-  assert.match(page.text(page.$('stpSendWhat').querySelector('.stp-same')), /SP201 M1 · SP203 M1/);
-  assert.deepEqual(checks(page), [T.passedAll, T.noClash, T.within.replace('{n}', '19')]);
-  assert.match(page.text(page.$('stpSendLine')), /1448/);
+  assert.deepEqual(rows(page), AR ? [
+    ['إضافة', 'SP211 M2', 'الخوارزميات 2', 'الاثنين، الأربعاء 10:30–11:45'],
+    ['إضافة', 'SP212 M1', 'الإحصاء', 'الاثنين، الأربعاء 09:00–10:15'],
+    ['تغيير', 'SP202 M1 إلى M2', 'نظم قواعد البيانات', 'الاثنين، الأربعاء 09:00–10:15 إلى الاثنين، الأربعاء 13:00–14:15'],
+  ] : [
+    ['Add', 'SP211 M2', 'Algorithms II', 'Mon, Wed 10:30–11:45'],
+    ['Add', 'SP212 M1', 'Statistics', 'Mon, Wed 09:00–10:15'],
+    ['Change', 'SP202 M1 to M2', 'Database Systems', 'Mon, Wed 09:00–10:15 to Mon, Wed 13:00–14:15'],
+  ]);
+  assert.deepEqual(keptLines(page), [say('Stays the same: SP201 M1, SP203 M1', 'يبقى كما هو: SP201 M1، SP203 M1')]);
+  assert.deepEqual(checks(page), [T.passedAll, T.noClash, WITHIN]);
   if (AR) {
     assert.doesNotMatch(ownWords(dialog(page)), /[A-Za-z]/, 'no English on an Arabic box');
   }
@@ -1970,7 +2032,7 @@ sending('the box lists each change with what is held now and what is asked, and 
 
 sending('the box vouches only for what is so: prerequisites passed, no clash, within the limit', async (t) => {
   const { T } = await wordsOf(t);
-  const lines = [T.passedAll, T.noClash, T.within.replace('{n}', '19')];
+  const lines = [T.passedAll, T.noClash, WITHIN];
   const without = async (line, change) => {
     const built = copy(REPLIES.built);
     change(built.alternatives[0], built.workspace);
@@ -1986,15 +2048,11 @@ sending('the box vouches only for what is so: prerequisites passed, no clash, wi
   await without(lines[2], (option) => { option.credit_hours = 22; });
 });
 
-sending('a course to drop is listed with the section held and no new one', async (t) => {
-  const { T } = await wordsOf(t);
+sending('a course to drop is listed by its name', async (t) => {
   const page = await open(t, { built: REPLIES.dropped });
   await build(page, 'add:SP212', 'drop:SP202');
   await page.press('send');
-  const dropped = rows(page).find((row) => row[0] === T.kindDrop);
-  assert.match(dropped[1], /SP202/);
-  assert.match(dropped[2], /^M1/);
-  assert.equal(dropped[3], T.leftOut);
+  assert.deepEqual(rows(page).at(-1), [say('Drop', 'حذف'), 'SP202', say('Database Systems', 'نظم قواعد البيانات')]);
 });
 
 sending('a timetable that asks for no change in the portal has no Send', async (t) => {
@@ -2093,7 +2151,7 @@ for (const [name, code] of [
 sending('what the server said is read even when Escape has closed the box while it sent', async (t) => {
   const { T } = await wordsOf(t);
   const refusal = REPLIES.send.section_changed;
-  for (const [answer, words] of [[copy(refusal), clean(refusal.body.error)], ['lost', T.sendFailed]]) {
+  for (const [answer, words] of [[copy(refusal), clean(refusal.body.error)], ['lost', T.sendFailed.replace('{kept}', T.keptBoth)]]) {
     const reply = held();
     const page = await atTheBox(t, { answers: { send: () => reply.promise } });
     page.$('stpSendNote').value = 'kept';
@@ -2142,10 +2200,14 @@ for (const [name, code] of [['rate_limited', 'RATE_LIMITED'], ['too_long', 'BODY
 
 sending('a lost connection, and a reply with no code, are said and can be tried again', async (t) => {
   const { T, N } = await wordsOf(t);
-  const replies = ['lost', { status: 500 }, { status: 429, body: {}, wait: 90 }, TO('#sent')];
+  const replies = ['lost', 'lost', { status: 500 }, { status: 429, body: {}, wait: 90 }, TO('#sent')];
   const page = await atTheBox(t, { answers: { send: () => replies.shift() } });
+  // It says what is not lost, and only that: there is no note yet.
+  await pressSend(page);
+  assert.equal(said(page), say('It could not be sent. Your timetable is kept here. Please try again.', 'تعذّر الإرسال. جدولك محفوظ هنا. يُرجى المحاولة مرة أخرى.'));
   page.$('stpSendNote').value = 'kept';
-  for (const words of [T.sendFailed, T.sendFailed, T.sendTooMany.replace('{n}', N.minutes(2))]) {
+  const failed = say('It could not be sent. Your timetable and your note are kept here. Please try again.', 'تعذّر الإرسال. جدولك ورسالتك محفوظان هنا. يُرجى المحاولة مرة أخرى.');
+  for (const words of [failed, failed, T.sendTooMany.replace('{n}', N.minutes(2))]) {
     await pressSend(page);
     assert.equal(said(page), words);
     assert.equal(go(page).getAttribute('aria-disabled'), 'false');
@@ -2160,24 +2222,78 @@ sending('a lost connection, and a reply with no code, are said and can be tried 
   assert.equal(page.window.location.hash, '#sent');
 });
 
-for (const [name, reply, words] of [
-  ['a session that ended', () => SIGN_IN_PAGE, 'signedOut'],
-  ['a 403', () => ({ status: 403, body: {} }), 'signedOut'],
-  ['a plan that is over', () => REPLIES.send.expired, 'expired'],
-  ['a plan that is gone', () => ({ status: 404 }), 'expired'],
+/* Behind the box the page says the same, with the way to go on, and has nothing left to send. */
+function ended(page, words) {
+  assert.equal(page.$('stpNotice').hidden, false);
+  assert.equal(page.text(page.$('stpNotice').querySelector('p')), words);
+  assert.equal(link(page.$('stpNotice')).getAttribute('href'), START);
+  assert.equal(page.key('send'), null);
+  assert.equal(page.requests.at(-1).step, 'send', 'nothing is read again');
+}
+
+for (const [name, reply] of [
+  ['a plan that is over', () => REPLIES.send.expired],
+  ['a plan that is gone', () => ({ status: 404 })],
 ]) {
   sending(`${name} closes the box, says where to go and takes Send away`, async (t) => {
     const { T } = await wordsOf(t);
     const page = await atTheBox(t, { answers: { send: () => reply() } });
     await pressSend(page);
     assert.equal(dialog(page).open, false);
-    assert.equal(page.$('stpNotice').hidden, false);
-    assert.equal(page.text(page.$('stpNotice').querySelector('span')), T[words]);
-    assert.equal(page.$('stpNotice').querySelector('a').getAttribute('href'), START);
-    assert.equal(page.key('send'), null);
-    assert.equal(page.requests.at(-1).step, 'send', 'nothing is read again');
+    ended(page, T.expired);
   });
 }
+
+/* All that the tab of the browser keeps, for the next page that opens in it. */
+const inTheTab = ({ window: { sessionStorage: store } }) => Object.fromEntries(Array.from({ length: store.length }, (_, i) => [store.key(i), store.getItem(store.key(i))]));
+const unsent = (page) => [...page.$('stpUnsent').querySelectorAll('p, li')].map((node) => page.text(node));
+
+for (const [name, reply] of [
+  ['a session that ended', () => SIGN_IN_PAGE],
+  ['a 403', () => ({ status: 403, body: {} })],
+]) {
+  sending(`after ${name} the box says that nothing was sent and what is kept, and has it again after the sign-in`, async (t) => {
+    const { T } = await wordsOf(t);
+    const page = await atTheBox(t, { answers: { send: () => reply() } }, 1);
+    const note = 'Sundays are hard for me.';
+    page.$('stpSendNote').value = note;
+    await pressSend(page);
+    assert.equal(dialog(page).open, true);
+    assert.equal(page.text(page.$('stpSendTitle')), say('Nothing was sent', 'لم يُرسل شيء'));
+    assert.deepEqual(unsent(page), AR ? ['انتهت جلستك.', 'جدولك محفوظ', 'رسالتك محفوظة'] : ['You were signed out.', 'Your timetable is saved', 'Your note is saved']);
+    assert.equal(dialog(page).dataset.face, 'unsent', 'the styles put it in the place of the rest');
+    const signIn = page.$('stpSignIn');
+    assert.deepEqual([signIn.hidden, signIn.getAttribute('href'), page.focused()], [false, START, 'stpSignIn']);
+    await click(page, 'stpSendClose');
+    assert.equal(dialog(page).open, false);
+    ended(page, T.signedOut);
+
+    // The same tab after the sign-in: the same timetable, the same note, and Send is theirs to press.
+    const kept = inTheTab(page);
+    const back = await open(t, { first: REPLIES.built, kept, answers: answering(TO('#sent')) });
+    assert.equal(dialog(back).open, true);
+    assert.equal(back.key('tab:1').getAttribute('aria-selected'), 'true');
+    assert.equal(back.$('stpSendNote').value, note);
+    assert.equal(back.sends().length, 0);
+    assert.deepEqual(inTheTab(back), {}, 'it is for once');
+    await pressSend(back);
+    assert.deepEqual([back.sends()[0].body.option, back.sends()[0].body.note], [REPLIES.built.alternatives[1].key, note]);
+
+    // Where that timetable is no longer among them, the note waits in the box that the student opens.
+    const other = copy(REPLIES.built);
+    other.alternatives.splice(1, 1);
+    const changed = await open(t, { first: other, kept });
+    assert.equal(dialog(changed).open, false);
+    await changed.press('send');
+    assert.equal(changed.$('stpSendNote').value, note);
+  });
+}
+
+sending('without a note the box does not say that one is kept', async (t) => {
+  const page = await atTheBox(t, { answers: { send: () => SIGN_IN_PAGE } });
+  await pressSend(page);
+  assert.deepEqual(unsent(page), AR ? ['انتهت جلستك.', 'جدولك محفوظ'] : ['You were signed out.', 'Your timetable is saved']);
+});
 
 sending('coming back with the Back button closes the box and reads the plan again', async (t) => {
   const page = await atTheBox(t, { answers: { send: () => TO('#sent') } });
@@ -2205,17 +2321,16 @@ for (const [name, open_] of [['submitted', true], ['question', true], ['finished
     const strip = page.$('stpRequest');
     assert.equal(latest.open, open_);
     assert.equal(strip.hidden, false);
-    assert.equal(page.text(strip.querySelector('strong')), latest.title);
+    assert.equal(page.text(strip.querySelector('.page-note-title')), latest.title);
     assert.ok(page.text(strip).includes(latest.reference));
     assert.equal(page.text(strip).includes(T.oneAtATime), open_);
     assert.equal(link(strip).getAttribute('href'), latest.url);
     if (AR) assert.doesNotMatch(ownWords(strip), /[A-Za-z]/);
     await build(page);
-    const bar = sendBar(page);
     assert.ok(page.key('copy'));
     assert.equal(page.key('send') === null, open_);
-    if (open_) assert.equal(link(bar).getAttribute('href'), latest.url);
-    else assert.equal(link(bar), null);
+    assert.equal(strip.hidden, false, 'it stays above the timetables too');
+    assert.equal(link(sendBar(page)), null, 'so that the bar does not say it again');
   });
 }
 
@@ -2226,10 +2341,8 @@ sending('once nothing can be sent any more, an open request does not say that an
   const page = await open(t, state);
   const { latest } = state.first.request;
   await build(page);
-  for (const place of [page.$('stpRequest'), sendBar(page)]) {
-    assert.equal(link(place).getAttribute('href'), latest.url);
-    assert.ok(!page.text(place).includes(T.oneAtATime));
-  }
+  assert.equal(link(page.$('stpRequest')).getAttribute('href'), latest.url);
+  for (const place of [page.$('stpRequest'), sendBar(page)]) assert.ok(!page.text(place).includes(T.oneAtATime));
 });
 
 sending('a request the student has closed and read leaves no strip', async (t) => {
@@ -2296,7 +2409,7 @@ sending('an expected timetable can be sent as it is: every course is to be regis
   assert.equal(page.sends().length, 0);
   assert.deepEqual(codesAsked(page), ['SP201', 'SP202', 'SP203']);
   assert.deepEqual(rows(page).map((row) => row[0]), [T.kindAdd, T.kindAdd, T.kindAdd]);
-  for (const row of rows(page)) assert.equal(row[2], T.expectedOnly.replace('{s}', 'M1'));
+  assert.deepEqual(keptLines(page), [], 'nothing stays as it is: none of them is registered');
   await pressSend(page);
   assert.deepEqual(page.sends()[0].body, { option: data.option, version: data.built.draft.version, note: '' });
 });
@@ -2341,18 +2454,17 @@ sending('an expected course left out is said so, and is not asked to be dropped'
   await page.press('send');
   assert.deepEqual(codesAsked(page), ['SP201', 'SP202']);
   assert.ok(rows(page).every((row) => row[0] === T.kindAdd));
-  const left = [...page.$('stpSendWhat').querySelectorAll('.stp-same')].map((node) => page.text(node));
-  assert.deepEqual(left, [T.expectedOut.replace('{list}', 'SP203')]);
+  assert.deepEqual(keptLines(page), [T.expectedOut.replace('{list}', 'SP203')]);
 });
 
-sending('the bar names the expected courses that stay: they are part of the request', async (t) => {
+sending('above the week stand the expected courses that stay: they are part of the request', async (t) => {
   const { T } = await wordsOf(t);
   const [opening] = T.expectedToo.split('{');
   const data = REPLIES.expected_week;
-  const line = (page) => [...page.$('stpPane').querySelectorAll('.stp-notice p')].map((node) => page.text(node)).filter((words) => words.startsWith(opening.trim()));
+  const line = (page) => [...page.$('stpPane').querySelectorAll('.stp-note p')].map((node) => page.text(node)).filter((words) => words.startsWith(opening.trim()));
   const page = await open(t, forecast('expected_week', { built: data.without }));
   await build(page, 'drop:SP203');
-  assert.deepEqual(line(page), [T.expectedToo.replace('{list}', 'SP201 M1 · SP202 M1')]);
+  assert.deepEqual(line(page), [T.expectedToo.replace('{list}', say('SP201 M1, SP202 M1', 'SP201 M1، SP202 M1'))]);
   // One in another section than expected is a change, and counted as one.
   const moved = copy(data.without);
   moved.alternatives[0].courses.find((course) => course.course_code === 'SP202').change = 'moved';
@@ -2367,14 +2479,13 @@ sending('the bar names the expected courses that stay: they are part of the requ
   assert.deepEqual(line(closed), []);
   const registered = await open(t);
   await build(registered, ...ADDED);
-  assert.match(page.text(registered.$('stpPane')), /SP201 M1 · SP203 M1/, 'these two stay');
   assert.deepEqual(line(registered), []);
 });
 
 /* An expected timetable with a course the student may not take: SP302 needs SP211, never passed. */
 const notWith = ({ T, say: put, plain }, why) => plain(put(T.notWith, { c: 'SP302', why }));
 
-sending('an expected course the student may not take: the plan and the bar say why, and nothing can be sent', async (t) => {
+sending('an expected course the student may not take: the plan and the page say why, and nothing can be sent', async (t) => {
   const words = await wordsOf(t);
   const { T } = words;
   const data = REPLIES.unmet;
@@ -2383,13 +2494,14 @@ sending('an expected course the student may not take: the plan and the bar say w
   const page = await open(t, forecast('unmet'));
   assert.ok(page.text(page.row('stpPlan', 'SP302')).includes(needs));
   assert.ok(!page.text(page.row('stpPlan', 'SP201')).includes(needs));
-  const notice = (from) => from.text(from.$('stpPane').querySelector('.stp-notice')) || '';
+  const notice = (from) => from.text(from.$('stpPane').querySelector('.stp-note')) || '';
   assert.equal(canAsk(page), false);
-  assert.ok(notice(page).includes(notWith(words, needs)));
+  assert.ok(page.text(page.$('stpOutcome')).includes(notWith(words, needs)));
   assert.ok(!page.text(page.$('stpGo')).includes(about(page, T.expectedBarNote)), 'nobody could register it as it is');
   // Among timetables that hold it, it is the same; without the course there is nothing to say.
   await build(page, 'section:SP202', 'choice:SP202:any');
   assert.ok(notice(page).includes(notWith(words, needs)));
+  assert.equal(page.$('stpOutcome').hidden, true, 'and in one place');
   assert.ok(page.text(sendBar(page)).includes(T.notAsItIs), 'the bar says why there is no button');
   assert.equal(page.key('send'), null);
   assert.ok(!notice(page).includes(T.expectedToo.split('{')[0].trim()), 'there is no request to be part of');
@@ -2409,7 +2521,7 @@ sending('an expected course passed since is not asked for either, and a register
   Object.assign(row(passed.start, 'SP302'), { passed: true, missing_prerequisites: [] });
   const page = await open(t, { html: passed.html, first: passed.start, built: passed.built });
   assert.equal(canAsk(page), false);
-  assert.ok(page.text(page.$('stpPane')).includes(notWith(words, words.T.passedBefore)));
+  assert.ok(page.text(page.$('stpOutcome')).includes(notWith(words, words.T.passedBefore)));
   assert.ok(page.text(page.row('stpPlan', 'SP302')).includes(words.T.passedBefore));
 
   // Taken again for a better grade, or registered by the department in spite of a prerequisite.
@@ -2475,6 +2587,8 @@ const FOUR_SEATS = say('4 free seats', '4 مقاعد شاغرة');
 const INEED = say('I need this course', 'أحتاج هذا المقرر');
 /* What is said of a course under its name, where there is something to say. */
 const meta = (page, id, code) => [...page.row(id, code).querySelectorAll('.stp-m > *')].map((node) => page.text(node));
+const HELD_M1 = say('3 hours, section M1', '3 ساعات، الشعبة M1');
+const COMMA = say(', ', '، ');
 const menu = (page) => [...menuOf(page).children].map((node) => page.text(node.querySelector('small')));
 const sectionId = (page, code, label) => page.now.workspace.catalog.find((row) => row.course_code === code).sections.find((section) => section.label === label).id;
 
@@ -2482,7 +2596,7 @@ seating('a course with no seat left leads to where the student says that they ne
   const page = await open(t);
   const { needs } = page.now.workspace;
   assert.deepEqual(Object.keys(needs), ['SP212', 'SP213'], 'one is full and one has no section');
-  const link = (part) => [...part.querySelectorAll('a:is(.stp-need, .stp-seat)')].map((node) => [page.text(node), node.getAttribute('href'), node.getAttribute('aria-label')]);
+  const link = (part) => [...part.querySelectorAll('a:is(.stp-need, .stp-add)')].map((node) => [page.text(node), node.getAttribute('href'), node.getAttribute('aria-label')]);
   const to = (code, name, words = INEED) => [[words, `/student/courses/${code}/#cdNeed`, `${words}: ${code} ${name}`]];
   const STATISTICS = say('Statistics', 'الإحصاء');
   // In the list it is what the row is for; to add the course all the same is said beside it.
@@ -2499,7 +2613,7 @@ seating('a course with no seat left leads to where the student says that they ne
   // It stays with the course in the plan, and where no timetable can hold it.
   await build(page, 'add:SP212');
   assert.deepEqual(link(page.$('stpOutcome')), to('SP212', STATISTICS));
-  await page.document.getElementById('stpEdit').click();
+  await page.press('step:courses');
   assert.deepEqual(link(page.row('stpPlan', 'SP212')), to('SP212', STATISTICS));
 
   const first = copy(REPLIES.start);
@@ -2515,8 +2629,8 @@ seating('a course with no seat left leads to where the student says that they ne
 
 seating('the list says how many seats a course has, or that none is left', async (t) => {
   const page = await open(t);
-  assert.equal(meta(page, 'stpAvailable', 'SP211')[0], ONE_SEAT);
-  assert.equal(meta(page, 'stpAvailable', 'SP212')[0], say('1 section, full', 'شعبة واحدة وهي ممتلئة'));
+  assert.equal(meta(page, 'stpAvailable', 'SP211')[0], say('3 hours, 2 sections, 1 free seat', '3 ساعات، شعبتان، مقعد شاغر واحد'));
+  assert.equal(meta(page, 'stpAvailable', 'SP212')[0], say('3 hours, 1 section, full, next in your plan', '3 ساعات، شعبة واحدة وهي ممتلئة، التالي في خطتك الدراسية'));
   assert.equal(page.text(page.$('stpSeats')), SEATS_ON(page));
   await build(page, 'add:SP211');
   assert.equal(page.$('stpCourses').contains(page.$('stpSeats')), true, 'with the courses it speaks of');
@@ -2524,10 +2638,10 @@ seating('the list says how many seats a course has, or that none is left', async
   const first = copy(REPLIES.start);
   const both = first.workspace.catalog.find((row) => row.course_code === 'SP211').sections;
   Object.assign(both[1], { free: 0, full: true });
-  assert.equal(meta(await open(t, { first }), 'stpAvailable', 'SP211')[0], say('2 sections, both full', 'شعبتان وكلتاهما ممتلئة'));
+  assert.equal(meta(await open(t, { first }), 'stpAvailable', 'SP211')[0], say('3 hours, 2 sections, both full', '3 ساعات، شعبتان وكلتاهما ممتلئة'));
   // Of one of them nothing is known: then no sum is told, and not that all are full.
   Object.assign(both[1], { free: null, full: false });
-  assert.deepEqual(meta(await open(t, { first }), 'stpAvailable', 'SP211'), [say('Waiting adds 2 terms', 'تأجيله يؤخّر تخرجك فصلين')]);
+  assert.equal(meta(await open(t, { first }), 'stpAvailable', 'SP211')[0], say('3 hours, 2 sections', '3 ساعات، شعبتان'));
 });
 
 seating('a section is chosen by when it meets and its seats, and of the student\'s own seat nothing is said', async (t) => {
@@ -2553,7 +2667,7 @@ seating('a course expected in two sections has the seats of the fuller one, if b
   const said = [];
   for (const free of [[1, 4], [4, 1], [null, 4], [4, null]]) {
     both.forEach((section, i) => Object.assign(section, { free: free[i], full: false }));
-    said.push(meta(await open(t, { first }), 'stpPlan', 'SP202')[0].endsWith(` · ${ONE_SEAT}`));
+    said.push(meta(await open(t, { first }), 'stpPlan', 'SP202')[0].endsWith(COMMA + ONE_SEAT));
   }
   assert.deepEqual(said, [true, true, false, false]);
   // Nothing at all, and not the seats of the other; so too where one of them is not in the list.
@@ -2567,33 +2681,36 @@ seating('a course expected in two sections has the seats of the fuller one, if b
   assert.deepEqual([both[0].free, menu(page)[0]], [4, AT_NINE]);
   // One without a seat is enough to know that there is none.
   Object.assign(both[0], { free: 0, full: true });
-  assert.ok(meta(await open(t, { first }), 'stpPlan', 'SP202')[0].endsWith(` · ${IS_FULL}`));
+  assert.ok(meta(await open(t, { first }), 'stpPlan', 'SP202')[0].endsWith(COMMA + IS_FULL));
 });
 
 seating('the plan says when a course meets, and its seats, once its section is sure', async (t) => {
   const page = await open(t);
   await page.press('add:SP212');
-  assert.deepEqual(meta(page, 'stpPlan', 'SP212'), [`${say('Section: M1', 'الشعبة: M1')} · ${AT_NINE} · ${IS_FULL}`, INEED], 'it has one section');
+  const NEW = say('New', 'جديد');
+  assert.deepEqual(meta(page, 'stpPlan', 'SP212'), [`${HELD_M1}${COMMA}${AT_NINE} · ${IS_FULL}`, NEW, INEED], 'it has one section');
   await page.press('add:SP211');
-  assert.deepEqual(meta(page, 'stpPlan', 'SP211'), [], 'it may be in either');
-  assert.equal(page.text(page.row('stpPlan', 'SP211').querySelector('.stp-n .stp-tag')), say('New', 'جديد'));
+  assert.deepEqual(meta(page, 'stpPlan', 'SP211'), [say('3 hours, any section', '3 ساعات، أي شعبة'), NEW], 'it may be in either');
   await page.press('section:SP211');
   await page.press(`choice:SP211:${sectionId(page, 'SP211', 'M2')}`);
-  assert.deepEqual(meta(page, 'stpPlan', 'SP211'), [say('Only M2', 'M2 فقط'), `${AT_1030} · ${ONE_SEAT}`]);
+  assert.deepEqual(meta(page, 'stpPlan', 'SP211'), [say('3 hours', '3 ساعات'), say('Only M2', 'M2 فقط'), `${AT_1030} · ${ONE_SEAT}`, NEW]);
   await page.press('section:SP202');
   await page.press(`choice:SP202:${sectionId(page, 'SP202', 'M2')}`);
   assert.equal(meta(page, 'stpPlan', 'SP202').at(-1), `${TIMES} · ${FOUR_SEATS}`);
 });
 
+/* The first course that a timetable leaves out: its code, the reason, and what can be done. */
+const without = (page) => [...items(page)[0].children].map((node) => page.text(node));
+
 seating('a course without a seat in any section is marked before timetables are made without it', async (t) => {
   const page = await open(t, { first: REPLIES.none });
   await page.press('remove:SP211');
   await page.press('add:SP211');
-  const tag = page.row('stpPlan', 'SP211').querySelector('.stp-tag[data-t="warn"]');
-  assert.equal(page.text(tag), say('every section is full', 'كل شعبه ممتلئة'));
+  const warning = () => page.text(page.row('stpPlan', 'SP211').querySelector('.stp-no'));
+  assert.equal(warning(), say('every section is full', 'كل شعبه ممتلئة'));
   await page.press('section:SP211');
   await page.press(`choice:SP211:${sectionId(page, 'SP211', 'M1')}`);
-  assert.equal(page.row('stpPlan', 'SP211').querySelector('.stp-tag[data-t="warn"]'), null, 'they chose one all the same');
+  assert.equal(warning(), null, 'they chose one all the same');
   assert.match(page.text(page.row('stpPlan', 'SP211')), new RegExp(`${SUNDAY_1030} · ${IS_FULL}`));
 });
 
@@ -2604,7 +2721,7 @@ seating('a course left out for want of a seat offers its full section all the sa
   assert.deepEqual(lines(page), [say(`You can still choose M1 (${AT_NINE}).`, `يمكن مع ذلك اختيار M1 (${AT_NINE}).`)]);
   assert.equal(times(page.text(box(page)), SEATS_ON(page)), 1);
   // Beside the timetable that lacks it only the reason is said again.
-  assert.equal(page.text(items(page)[0]), say('SP212: its only section is full', 'SP212: شعبته الوحيدة ممتلئة'));
+  assert.deepEqual(without(page), ['SP212', say('its only section is full', 'شعبته الوحيدة ممتلئة')]);
   const button = page.key('try:above-full:SP212:0');
   assert.equal(page.text(button), say('Choose M1', 'اختيار M1'));
   const id = sectionId(page, 'SP212', 'M1');
@@ -2634,7 +2751,7 @@ seating('where another section has a seat and does not fit, only those that fit 
   const beside = copy(REPLIES.built);
   beside.alternatives[0].left_out = [{ course_code: 'SP211', reason: 'full', full_sections: [], ways: null }];
   const timetable = await open(t, { first: beside });
-  assert.equal(timetable.text(items(timetable)[0]), say('SP211: every section that fits this week is full', 'SP211: الشعب التي تناسب هذا الأسبوع ممتلئة'));
+  assert.deepEqual(without(timetable), ['SP211', say('every section that fits this week is full', 'الشعب التي تناسب هذا الأسبوع ممتلئة')]);
 });
 
 seating('beside a timetable that lacks a course another one has, a full section can be chosen there', async (t) => {
@@ -2652,15 +2769,22 @@ seating('a timetable tells the seats of what it changes, and the box before send
   const { T } = await wordsOf(t);
   const page = await open(t, { built: REPLIES.chosen });
   await build(page, ...ADDED);
-  const changes = [...page.$('stpPane').querySelectorAll('.stp-chs li')].map((node) => page.text(node.lastChild));
-  assert.deepEqual(changes, [`${AT_1030} · ${ONE_SEAT}`, `${AT_NINE} · ${IS_FULL}`, `${TIMES} · ${FOUR_SEATS}`]);
-  // SP201 stays, in a section that is full: it is theirs.
-  assert.equal(page.text(page.$('stpPane').querySelector('.stp-same')), say('Stays the same: SP201 M1 · SP203 M1', 'يبقى كما هو: SP201 M1 · SP203 M1'));
+  // Few seats are marked as a full section is: both may be gone when somebody gets to it.
+  const seats = [...page.$('stpPane').querySelectorAll('.stp-diff > li')].map(({ lastChild: node }) => [page.text(node), node.dataset.r]);
+  assert.deepEqual(seats, [[ONE_SEAT, 'few'], [IS_FULL, 'few'], [FOUR_SEATS, undefined]]);
+  // SP201 stays, in a section that is full: it is theirs, and nothing is said of it.
+  assert.doesNotMatch(page.text(page.$('stpPane').querySelector('.stp-diff')), /SP201/);
+  // From which day the seats are stands behind the sign, once.
+  assert.equal(page.text(page.$(page.key('sign:seats').getAttribute('aria-describedby'))), SEATS_ON(page));
   assert.equal(times(page.text(sidePanel(page)), SEATS_ON(page)), 1);
   await page.press('send');
-  const [first, kept] = [...page.$('stpSendWhat').querySelectorAll('.stp-same')].map((node) => page.text(node));
-  assert.equal(first, say(`SP212 M1 was full on ${DAY(page)}. You can still ask for it.`, `كانت الشعبة M1 من SP212 ممتلئة بتاريخ ${DAY(page)}، ويمكن طلبها مع ذلك.`));
-  assert.ok(kept.startsWith(T.same.split('{')[0]), kept);
+  assert.deepEqual(keptLines(page), [say('Stays the same: SP201 M1, SP203 M1', 'يبقى كما هو: SP201 M1، SP203 M1')]);
+  // In the box the same two follow what was checked and is in order.
+  const care = [...page.$('stpSendChecks').children].filter((node) => node.dataset.r === 'care').map((node) => page.text(node));
+  assert.deepEqual(care, AR
+    ? [`كانت الشعبة M1 من SP212 ممتلئة بتاريخ ${DAY(page)}، ويمكن طلبها مع ذلك`, `كان في الشعبة M2 من SP211 مقعد شاغر واحد بتاريخ ${DAY(page)}`]
+    : [`SP212 M1 was full on ${DAY(page)}. You can still ask for it`, `SP211 M2 had 1 free seat on ${DAY(page)}`]);
+  assert.deepEqual(checks(page).slice(0, 3), [T.passedAll, T.noClash, WITHIN]);
 });
 
 seating('a seat that is free again since the timetables were made is told, with a press to make them again', async (t) => {
@@ -2670,10 +2794,9 @@ seating('a seat that is free again since the timetables were made is told, with 
   elsewhere.unplaced = [];
   for (const [first, place] of [[REPLIES.again, 'above'], [elsewhere, 'beside']]) {
     const page = await open(t, { first });
-    const beside = say('SP211: one of its sections has a free seat since these timetables were made',
-      'SP211: أصبح في إحدى شعبه مقعد شاغر بعد إعداد هذه الجداول');
+    const reason = say('one of its sections has a free seat since these timetables were made', 'أصبح في إحدى شعبه مقعد شاغر بعد إعداد هذه الجداول');
     const again = say('Show them again', 'عرض الجداول من جديد');
-    assert.equal(page.text(items(page)[0]), place === 'beside' ? `${beside}${again}` : beside);
+    assert.deepEqual(without(page), ['SP211', reason, ...(place === 'beside' ? [again] : [])]);
     assert.equal(times(page.text(sidePanel(page)), SEATS_ON(page)), 1);
     assert.equal(page.text(page.key(`again:${place}:SP211`)), again);
     await page.press(`again:${place}:SP211`);
@@ -2684,16 +2807,13 @@ seating('a seat that is free again since the timetables were made is told, with 
 
 seating('an expected section is no seat: where it is full the plan, the timetable and the box say so', async (t) => {
   const page = await open(t, { first: REPLIES.expected, built: REPLIES.expected_built });
-  const M1 = say('Section: M1', 'الشعبة: M1');
-  assert.deepEqual(meta(page, 'stpPlan', 'SP202'), [`${M1} · ${IS_FULL}`]);
-  assert.deepEqual(meta(page, 'stpPlan', 'SP203'), [`${M1} · ${FOUR_SEATS}`]);
+  assert.deepEqual(meta(page, 'stpPlan', 'SP202'), [HELD_M1 + COMMA + IS_FULL]);
+  assert.deepEqual(meta(page, 'stpPlan', 'SP203'), [say('2 hours, section M1', 'ساعتان، الشعبة M1') + COMMA + FOUR_SEATS]);
   await page.press('section:SP202');
   assert.equal(menu(page)[0], `${AT_NINE} · ${IS_FULL}`);
   await build(page, 'add:SP211');
-  assert.equal(page.text(page.$('stpPane').querySelector('.stp-same')),
-    say('Stays the same: SP201 M1 (full) · SP202 M1 (full) · SP203 M1', 'يبقى كما هو: SP201 M1 (ممتلئة) · SP202 M1 (ممتلئة) · SP203 M1'));
   await page.press('send');
-  const warned = [...page.$('stpSendWhat').querySelectorAll('.stp-same')].map((node) => page.text(node)).filter((line) => line.includes(DAY(page)));
+  const warned = checks(page).filter((line) => line.includes(say('was full', 'ممتلئة')));
   assert.deepEqual(warned.map((line) => /SP\d+/.exec(line)[0]), ['SP201', 'SP202'], 'they are part of the request');
 });
 

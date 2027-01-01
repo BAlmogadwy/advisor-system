@@ -979,8 +979,9 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
 @media (max-width: 768px) {
   .page-note { gap: 12px; min-height: 60px; padding-block: 10px; }
   .page-note-title, .page-note p { display: block; }
-  /* The whole line is the way to it. */
-  .page-note > .btn:only-of-type { justify-content: flex-end; min-width: var(--control-h); min-height: var(--control-h); margin-inline-start: -12px; padding: 0; border: 0; background: none; box-shadow: none; }
+  /* The whole line is the way to it, and a chevron at its end says so: no box of a button (whose
+     shared rules are written to win). */
+  html body .page-note > .btn:only-of-type { justify-content: flex-end; min-width: var(--control-h); min-height: var(--control-h); margin-inline-start: -12px; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none; }
   .page-note > .btn:only-of-type::after { content: ''; position: absolute; inset: 0; }
   .page-note > .btn:only-of-type > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .page-note > .btn:only-of-type > svg { display: block; margin: 0; color: var(--t4); }
