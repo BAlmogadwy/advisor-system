@@ -391,6 +391,11 @@ KIND: Mapping[str, tuple[str, str]] = {
     Kind.CHANGE: ("Change section", "تغيير الشعبة"),
     Kind.DROP: ("Drop", "حذف"),
 }
+#: The same in one word, where the course and its sections stand beside it.
+KIND_WORD: Mapping[str, tuple[str, str]] = {
+    **KIND,
+    Kind.CHANGE: ("Change", "تغيير"),
+}
 #: A change that was made, by its kind.
 DONE: Mapping[str, tuple[str, str]] = {
     Kind.ADD: ("Registered", "سُجّل"),
@@ -662,6 +667,10 @@ def last_day_text(day: date | None, language: str) -> SafeString:
 
 def kind_label(kind: str, language: str) -> str:
     return _pick(KIND[kind], language)
+
+
+def kind_word(kind: str, language: str) -> str:
+    return _pick(KIND_WORD[kind], language)
 
 
 def answer_label(change: TimetableRequestChange, language: str) -> str:

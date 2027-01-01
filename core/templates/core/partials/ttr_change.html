@@ -1,0 +1,3 @@
+{% comment %}
+  What one change is, in two lines: its course and its sections, and when they meet. Takes: row.
+{% endcomment %}<p class="rq-change"><bdi dir="ltr"><b>{{ row.code }}</b></bdi> {% if row.from_to %}<span aria-hidden="true"><s><bdi dir="ltr">{{ row.from|default:"—" }}</bdi></s> › <b><bdi dir="ltr">{{ row.to }}</bdi></b></span><span class="visually-hidden">{{ row.from_to }}</span>{% else %}<b><bdi dir="ltr">{{ row.to|default:row.from|default:"—" }}</bdi></b>{% endif %}</p>

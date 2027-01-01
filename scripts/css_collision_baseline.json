@@ -29,8 +29,6 @@
     "static/css/global.css||.audit-table-wrap|border-block-end",
     "static/css/global.css||.audit-table-wrap|overflow-x",
     "static/css/global.css||.ca-pop-error|color",
-    "static/css/global.css||.dcc-activity-row|grid-template-columns",
-    "static/css/global.css||.dcc-kpis|gap",
     "static/css/global.css||html[data-theme=\"dark\"] .cmd-item-badge|background",
     "static/css/global.css||html[data-theme=\"dark\"] .cmd-item-badge|border-color",
     "static/css/global.css||html[data-theme=\"dark\"] .cmd-item.selected|background",

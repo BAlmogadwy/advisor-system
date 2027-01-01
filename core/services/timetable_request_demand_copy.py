@@ -14,7 +14,7 @@ from django.utils.html import format_html
 from django.utils.safestring import SafeString
 
 from core.models import TimetableRequest, TimetableRequestChange
-from core.services import open_sections
+from core.services import open_sections, readable_names
 from core.services import timetable_feedback_copy as shared
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as requests_copy
@@ -62,14 +62,12 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     # The figures
     "waiting": ("Students waiting", "طلاب ينتظرون"),
     "waiting_ours": ("Our students waiting", "طلابنا المنتظرون"),
-    "waiting_you": staff_copy.STRINGS["tab_action"],
     "waiting_note": ("of {requests} this term", "من أصل {requests} هذا الفصل"),
     "waiting_note_withdrawn": (
         "of {requests} this term, {n} withdrawn",
         "من أصل {requests} هذا الفصل، سُحب منها {n}",
     ),
     "withdrawn": ("{n} withdrawn", "المسحوب: {n}"),
-    "waiting_elsewhere": ("{n} of them for another term", "منها لفصل آخر: {n}"),
     "final": ("In their final term", "في فصلهم الأخير"),
     "final_note": ("among those waiting", "من بين المنتظرين"),
     "long": ("Waiting {days} working days or more", "ينتظرون {days} أيام عمل فأكثر"),
@@ -117,8 +115,10 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "أكبر عدد لم يجدوا مقعدًا: {course}، {students}.",
     ),
     "ready": ("Ready to register", "جاهزة للتسجيل"),
-    "ready_note": ("nothing stands in the way", "لا يعيقها شيء"),
-    "ready_note_unknown": ("not all free seats are known", "لا تتوفر أرقام كل المقاعد"),
+    "ready_note_unknown": (
+        "Nothing stands in the way, but not all free seats are known.",
+        "لا يعيقها شيء، لكن لا تتوفر أرقام كل المقاعد.",
+    ),
     # On the first page of whoever is in charge
     "open_page": ("Open the full page", "فتح الصفحة كاملة"),
     "upload_seats": ("Upload it", "رفع الصفحة"),
@@ -610,4 +610,5 @@ def side_label(side: str, language: str) -> str:
 
 def course_name(name: str, name_ar: str, language: str) -> SafeString:
     """In the reader's language where the plan has it, and in its own direction."""
-    return format_html("<bdi>{}</bdi>", (name_ar if language == "ar" else "") or name)
+    written = (name_ar if language == "ar" else "") or readable_names.course_name(name)
+    return format_html("<bdi>{}</bdi>", written)
