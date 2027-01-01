@@ -51,7 +51,7 @@ test('a candidate the budget skipped reads Not tested, never Not feasible', () =
   assert.doesNotMatch(gate, /Not feasible|Not solved/);
   assert.equal(w.repairSolverStrategyLabel('not_tested'), 'Not tested');
   // A candidate the solver did run keeps its own status.
-  assert.match(String(w.repairStatusBadge({ status: 'not_solved', solver_status: 'infeasible' }, '')), />infeasible</);
+  assert.match(String(w.repairStatusBadge({ status: 'not_solved', solver_status: 'infeasible' }, '')), />Not feasible</);
 });
 
 test('the run summary counts the candidates the budget left untested', () => {

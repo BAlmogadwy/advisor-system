@@ -5984,11 +5984,11 @@ async function beginGuidedAction(action) {
       action,
       message: action.kind === 'missing_section'
         ? ((action.requires_full_section_pattern && !createPayload)
-          ? (IS_AR ? 'يحتاج هذا المقرر إلى وضع الشعبة بكل لقاءاتها معاً، ولا يوضع لقاء واحد منها.' : 'This course needs a complete multi-meeting section pattern; single-slot placement is disabled.')
+          ? (IS_AR ? 'يحتاج هذا المقرر إلى وضع الشعبة بكل لقاءاتها معاً، ولا يوضع لقاء واحد منها.' : 'This course is placed a whole section at a time, all its meetings together.')
           : createPayload
           ? (IS_AR ? 'انقر خانة فارغة مضاءة لوضع الشعبة الناقصة.' : 'Press a coloured time to place the missing section.')
-          : (IS_AR ? 'لا توجد في القائمة الجانبية شعبة مطلوبة لم توضع.' : 'No remaining required section is available in the sidebar budget.'))
-        : (IS_AR ? 'تحتاج هذه الخطوة إلى إجراء يدوي قبل تحديد لقاء.' : 'This action needs a manual step before a placement can be selected.'),
+          : (IS_AR ? 'لا توجد في القائمة الجانبية شعبة مطلوبة لم توضع.' : 'The list has no required section left to place.'))
+        : (IS_AR ? 'تحتاج هذه الخطوة إلى إجراء يدوي قبل تحديد لقاء.' : 'Something has to be done by hand before a class can be chosen.'),
     };
     if (RP.open) renderRpanel();
     return;
@@ -7187,7 +7187,7 @@ function studentBlockerCourseHtml(row) {
       data-requests="${Number(row.unresolved_course_count || 0)}"
       data-placement-ids="${JSON.stringify(row.placement_ids || [])}">
     <div class="tws-blocker-title">
-      <button type="button" class="tws-open">${row.course_code || row.course_key}</button>
+      <button type="button" class="tws-open">${row.course_code || codeOfKey(row.course_key)}</button>
       <span title="${name}">${name}</span>
     </div>
     <div class="tws-blocker-count"><b>${students}</b>${IS_AR ? 'الطلاب' : 'students'}</div>
@@ -7612,6 +7612,10 @@ const REPAIR_WORDS = {
 
 /* A field of the Moves tab: its name and, beside it, what is chosen. */
 const repairFieldHtml = (words, field) => safeHtml`<label class="tws-repair-field"><span class="ux-field-label">${words}</span>${field}</label>`;
+/* A course or a section that comes by the course's key (CODE::ITS_NAME, CODE::ITS_NAME S1) is
+   said by its code, as everywhere on the page. */
+const withoutKey = key => String(key || '').replace(/::\S*/, '');
+const codeOfKey = key => repairCode(withoutKey(key));
 const repairChip = (text, tone = '') => safeHtml`<span class="tws-repair-chip${tone && ` ${tone}`}">${repairHtml(text)}</span>`;
 
 /* ── The rest of the page in both languages ────────────────────
@@ -7725,18 +7729,21 @@ function repairSolverStrategyCountsHtml(summary) {
   return safeHtml`<div class="tws-repair-reasons">${rows}</div>`;
 }
 
+const SOLVER_STATUS = { optimal: 'Optimal', feasible: 'Feasible', infeasible: 'Not feasible', not_solved: 'Not solved', not_run: 'Not run' };
+const solverStatusSaid = status => (!IS_AR && SOLVER_STATUS[status]) || repairSaid(status);
+
 function repairStatusBadge(candidate, approvalStatus) {
   const exact = candidate?.metrics?.exact_repair || {};
   if (approvalStatus === 'applied') return safeHtml`<span class="badge good">${REPAIR_WORDS.applied}</span>`;
   if (approvalStatus === 'approved') return safeHtml`<span class="badge good">${REPAIR_WORDS.approved}</span>`;
   if (approvalStatus === 'rolled_back') return safeHtml`<span class="badge">${REPAIR_WORDS.rolledBack}</span>`;
   if (candidate?.status === 'feasible' && ['optimal', 'feasible'].includes(candidate?.solver_status)) {
-    if (Number(exact.existing_lost || 0) === 0) return safeHtml`<span class="badge good">${repairSaid(candidate.solver_status)}</span>`;
+    if (Number(exact.existing_lost || 0) === 0) return safeHtml`<span class="badge good">${solverStatusSaid(candidate.solver_status)}</span>`;
     return safeHtml`<span class="badge bad">${REPAIR_WORDS.lossBlocked}</span>`;
   }
   if (candidate?.solver_status === 'budget_exhausted') return safeHtml`<span class="badge warn">${REPAIR_WORDS.notTested}</span>`;
   if (candidate?.status === 'rejected_before_solver') return safeHtml`<span class="badge bad">${REPAIR_WORDS.rejected}</span>`;
-  return safeHtml`<span class="badge warn">${repairHtml(repairSaid(candidate?.solver_status || candidate?.status || 'Not solved'))}</span>`;
+  return safeHtml`<span class="badge warn">${repairHtml(solverStatusSaid(candidate?.solver_status || candidate?.status || 'Not solved'))}</span>`;
 }
 
 function repairDecisionLabel(code) {
@@ -7942,7 +7949,7 @@ function repairBlockedDemandHtml(summary, opts = {}) {
   if (demand.already_registered_count) chips.push(repairChip(REPAIR_WORDS.alreadyRegistered(Number(demand.already_registered_count)), 'muted'));
   if (demand.ignored_request_count) chips.push(repairChip(REPAIR_WORDS.ignored(Number(demand.ignored_request_count)), 'muted'));
   const detailRows = rows.slice(0, limit).map(row => safeHtml`<div class="tws-repair-change-row">
-    <span>${row.student_id} - ${repairHtml(repairCode(row.course_key))} - ${repairHtml(repairSaid(row.source || ''))}</span>
+    <span>${row.student_id} - ${repairHtml(codeOfKey(row.course_key))} - ${repairHtml(repairSaid(row.source || ''))}</span>
     <em>${row.already_registered_target ? REPAIR_WORDS.registered : repairHtml(repairSaid(row.reason || row.priority || ''))}</em>
   </div>`);
   return safeHtml`<div class="tws-repair-explain">
@@ -8061,7 +8068,7 @@ function repairEligibilityDetailHtml(exact) {
       reasonCounts[code] = (reasonCounts[code] || 0) + 1;
     });
     return safeHtml`<div class="tws-repair-explain-row">
-      <b>${sample.student_id} - ${repairHtml(repairCode(sample.course_key || ''))} - ${repairHtml(repairCode(sample.section || ''))}</b>
+      <b>${sample.student_id} - ${repairHtml(codeOfKey(sample.course_key))} - ${repairHtml(repairCode(sample.section || ''))}</b>
       ${repairReasonCountsHtml(reasonCounts, { limit: 3 })}
     </div>`;
   });
@@ -8177,7 +8184,7 @@ function repairCascadeDetailHtml(exact) {
   if (!cascade.required_change_count && !cascade.requires_multi_course_cascade) return '';
   const courses = (cascade.touched_courses || []).map(repairCode).join(IS_AR ? '، ' : ', ') || '-';
   const rows = (cascade.required_change_samples || []).slice(0, 20).map(row => safeHtml`<div class="tws-repair-change-row">
-    <span>${row.student_id} - ${repairHtml(repairCode(row.course_key))} - ${repairHtml(repairState(row.change_type))}</span>
+    <span>${row.student_id} - ${repairHtml(codeOfKey(row.course_key))} - ${repairHtml(repairState(row.change_type))}</span>
     <em>${REPAIR_WORDS.fromTo(row.before_section_id, row.after_section_id, '->', '-')}</em>
   </div>`);
   return safeHtml`<div class="tws-repair-explain">
@@ -8278,7 +8285,7 @@ function repairCandidateCardHtml(candidate, run, isBest) {
     .slice(0, 4);
   const changeRows = changes.length
     ? safeHtml`<div class="tws-repair-changes">${changes.map(ch => safeHtml`<div class="tws-repair-change-row">
-        <span>${ch.student_id} · ${repairHtml(repairCode(ch.course_key))} · ${repairHtml(repairState(ch.change_type))}</span>
+        <span>${ch.student_id} · ${repairHtml(codeOfKey(ch.course_key))} · ${repairHtml(repairState(ch.change_type))}</span>
         <em>${REPAIR_WORDS.fromTo(ch.before_section_id, ch.after_section_id)}</em>
       </div>`)}</div>`
     : '';
@@ -8348,7 +8355,7 @@ function repairCandidateDetailModal(candidate, run) {
   const exact = candidate.metrics?.exact_repair || {};
   const changes = (run.student_changes || []).filter(ch => String(ch.candidate_id) === String(candidate.candidate_id));
   const rows = changes.slice(0, 80).map(ch => safeHtml`<div class="tws-repair-change-row">
-    <span>${ch.student_id} · ${repairHtml(repairCode(ch.course_key))} · ${repairHtml(repairState(ch.change_type))}</span>
+    <span>${ch.student_id} · ${repairHtml(codeOfKey(ch.course_key))} · ${repairHtml(repairState(ch.change_type))}</span>
     <em>${REPAIR_WORDS.fromTo(ch.before_section_id, ch.after_section_id)}</em>
   </div>`);
   openModal({
@@ -8657,7 +8664,7 @@ function globalRepairPlanSummaryHtml(plan) {
     ${skipped.length ? safeHtml`<div class="tws-repair-explain">
       <div class="tws-repair-section-title">${REPAIR_WORDS.skippedTitle}</div>
       ${skipped.slice(0, 5).map(row => safeHtml`<div class="tws-repair-explain-row">
-        <b>${repairHtml(row.course_key ? repairCode(row.course_key) : repairSaid(row.code || 'Skipped'))}</b><span>${repairHtml(repairSaid(row.message || row.code || ''))}</span>
+        <b>${repairHtml(row.course_key ? codeOfKey(row.course_key) : repairSaid(row.code || 'Skipped'))}</b><span>${repairHtml(repairSaid(row.message || row.code || ''))}</span>
       </div>`)}
     </div>` : ''}
   </div>`;
@@ -8688,10 +8695,10 @@ function globalRepairPlanItemHtml(item) {
   const report = item.links?.run_report;
   return safeHtml`<div class="tws-repair-candidate ${item.status === 'applied' ? 'best' : ''}">
     <div class="hd">
-      <div class="when"><b>${repairHtml(repairCode(metrics.section_label || item.course_key) || REPAIR_WORDS.course)}</b><span>${repairHtml(where)}${repairSaid(item.status || '')}</span></div>
+      <div class="when"><b>${repairHtml(codeOfKey(metrics.section_label || item.course_key) || REPAIR_WORDS.course)}</b><span>${repairHtml(where)}${repairSaid(item.status || '')}</span></div>
       ${repairChip(repairCode(item.candidate_id || ''))}
     </div>
-    ${partner ? safeHtml`<div class="tws-repair-reasons">${repairChip(REPAIR_WORDS.movesToo(repairCode(partner.label || partner.course_key) || REPAIR_WORDS.anotherSection))}<span>${REPAIR_WORDS.bothMove}</span></div>` : ''}
+    ${partner ? safeHtml`<div class="tws-repair-reasons">${repairChip(REPAIR_WORDS.movesToo(codeOfKey(partner.label || partner.course_key) || REPAIR_WORDS.anotherSection))}<span>${REPAIR_WORDS.bothMove}</span></div>` : ''}
     <div class="tws-repair-metrics">
       ${globalRepairMetricHtml(REPAIR_WORDS.recovered, metrics.blocked_recovered)}
       ${globalRepairMetricHtml(REPAIR_WORDS.unresolved, metrics.unresolved_blocked)}
@@ -8824,7 +8831,7 @@ function globalRepairPlanProgressText(plan) {
   const current = build.current;
   if (!current) return REPAIR_WORDS.trying;
   const how = GLOBAL_REPAIR_SCOPE_LABELS[current.move_scope] || repairState(current.move_scope);
-  return REPAIR_WORDS.checking(`${current.course_key} ${current.section}`, how, Math.min(finished + 1, total), total);
+  return REPAIR_WORDS.checking(withoutKey(`${current.course_key} ${current.section}`), how, Math.min(finished + 1, total), total);
 }
 
 function globalRepairPlanProgressHtml(plan) {

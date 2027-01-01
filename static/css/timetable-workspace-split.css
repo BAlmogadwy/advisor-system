@@ -752,7 +752,8 @@ html[dir="rtl"] .meeting-row { grid-template-columns: 56px auto minmax(0, 1fr); 
 .tws-form > [role="status"]:empty { margin-block-start: -14px; }
 .tws-modal > .ux-dialog-body > [role="status"]:empty { margin-block-start: -16px; }
 .tws-form > .tws-area:empty { display: none; }
-.tws-form textarea { resize: vertical; font-variant-numeric: tabular-nums; }
+/* (A tab is as wide as the longest name of a time, so that the columns stand under each other.) */
+.tws-form textarea { resize: vertical; font-variant-numeric: tabular-nums; tab-size: 7.5em; }
 .tws-gen-wish { display: flex; align-items: center; gap: 2px; }
 .tws-gen-wish > label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .tws-gen-wish > label:has(input:disabled) { color: var(--off-ink); cursor: not-allowed; }

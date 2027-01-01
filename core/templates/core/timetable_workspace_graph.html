@@ -11,8 +11,8 @@
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}النموذج الرسومي للجدول{% else %}Timetable Graph Twin{% endif %}{% endblock %}
 {% block page_header_right %}
-<a class="btn btn-neutral" id="tgWorkspaceLink" href="/timetable-workspace/{% if initial_scenario %}?scenario={{ initial_scenario|urlencode }}{% endif %}">{% if LANGUAGE_CODE == 'ar' %}مساحة الجداول{% else %}Workspace{% endif %}</a>
-<button class="btn btn-primary" id="tgSync" type="button">{% if LANGUAGE_CODE == 'ar' %}<span>مزامنة <bdi>Neo4j</bdi></span>{% else %}Sync Neo4j{% endif %}</button>
+<a class="btn btn-neutral ph-sign" id="tgWorkspaceLink" href="/timetable-workspace/{% if initial_scenario %}?scenario={{ initial_scenario|urlencode }}{% endif %}">{% icon "grid" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}مساحة الجداول{% else %}Workspace{% endif %}</span></a>
+<button class="btn btn-primary ph-sign" id="tgSync" type="button">{% icon "database" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}مزامنة <bdi>Neo4j</bdi>{% else %}Sync Neo4j{% endif %}</span></button>
 {% endblock %}
 
 {% block content %}

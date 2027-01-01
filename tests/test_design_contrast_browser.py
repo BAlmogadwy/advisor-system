@@ -152,7 +152,7 @@ NAMED = ", ".join(
         "#twValidationBadge",
         ".avatar",
         ".gate-go",
-        ".tg-btn-primary",
+        "#tgSync > span",
     )
 )
 #: What each page must have measured among the named controls (so a page that
@@ -163,7 +163,7 @@ MEASURED = {
     # is drawn on first load.
     "planner": ("#plbFetch",),
     "user-management": ("New user",),
-    "graph": ("#tgSync",),
+    "graph": ("Sync Neo4j",),
     "login": ("gate-go",),
     "student-login": ("gate-go",),
 }

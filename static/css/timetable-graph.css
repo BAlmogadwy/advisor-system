@@ -4,6 +4,8 @@
 /* ── The line under the bar ── */
 .tg-console { margin-inline: calc(-1 * var(--page-pad)); padding: 9px var(--page-pad); border-block-end: 1px solid var(--line); }
 .tg-console > .pill-status { margin-inline-start: 4px; }
+/* The list gives way first, so that the line stays one line. */
+.tg-console > .fb-search:has(> select) { flex: 1 1 300px; max-inline-size: max-content; }
 
 /* ── One colour for each kind of node ──
    The drawing (vendor/timetable-cytoscape-entry.js) asks for the two of them as well. */
@@ -24,16 +26,17 @@
 
 /* ── The drawing, what works on it, and what it says ── */
 .tg-main { display: flex; flex-direction: column; }
-.tg-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px var(--page-pad); }
+.tg-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px var(--page-pad); }
 .tg-tools .ux-seg-item { min-height: calc(var(--control-h-sm) - 2px); font-size: var(--control-fs-sm); }
-.tg-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tg-plan { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tg-plan > .tick { margin-inline: 4px; font-size: var(--control-fs-sm); }
-.tg-find { margin-inline-start: auto; inline-size: 210px; }
+.tg-find { flex: 0 1 260px; min-inline-size: 190px; }
 .tg-legend { display: flex; flex-wrap: wrap; gap: 3px 16px; margin: 0; padding: 2px var(--page-pad) 8px; color: var(--t2); font-size: var(--text-xs); list-style: none; }
 .tg-legend:empty { display: none; }
 .tg-legend > li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .tg-legend b { color: var(--t0); font-weight: 600; font-variant-numeric: tabular-nums; }
-.tg-stage { position: relative; flex: 1 1 auto; block-size: min(62vh, 560px); min-block-size: 300px; border-block: 1px solid var(--line); }
+/* (The library gives the drawing its new size a moment after the window has one.) */
+.tg-stage { position: relative; flex: 1 1 auto; block-size: min(62vh, 560px); min-block-size: 300px; border-block: 1px solid var(--line); overflow: hidden; }
 .tg-stage > :not([hidden]) { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
 /* (The drawing takes its letters from here.) */
 .tg-canvas { color: var(--ink); font-size: var(--text-sm); }
@@ -59,6 +62,7 @@
 /* ── The panel ── */
 .tg-side > .ux-tabs { position: sticky; inset-block-start: 0; z-index: 2; padding-inline: var(--page-pad); background: var(--card); }
 .tg-side .facts dt { min-width: 0; }
+.tg-side .side-sec > p { overflow-wrap: anywhere; }
 .tg-about { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
 .tg-about > .tg-kind { color: var(--t2); font-size: var(--text-xs); }
 .tg-name { margin: 0; color: var(--t0); font-size: var(--text-md); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
@@ -93,13 +97,21 @@
 .tg-steps { display: grid; gap: 6px; margin: 0; padding-inline-start: 18px; color: var(--t2); }
 
 @media (max-width: 768px) {
-  .tg-tools .ux-seg-item { min-height: var(--control-h); }
+  .tg-console, .tg-shell { --control-h-sm: var(--control-h); }
+  /* The list has a line of its own, and all of it for the names: what they are is said, not drawn. */
+  .tg-console > :is(.fb-search, .btn) { flex: 1 1 auto; }
+  .tg-console > .fb-search:has(> select) { flex-basis: 100%; max-inline-size: none; }
+  .tg-console > .fb-search:has(> select) > .fb-lbl { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tg-console > .fb-search > select { flex: 1 1 auto; }
+  :is(.tg-console, .tg-plan) > .fb-search > select { min-block-size: 44px; }
   .tg-modes { flex: 1 1 100%; }
-  .tg-modes > .ux-seg-item { flex: 1 0 auto; }
+  .tg-modes > .ux-seg-item { flex: 1 0 auto; min-height: var(--control-h); padding-inline: 8px; }
+  .tg-side .ux-tab { min-inline-size: 44px; }
   .tg-plan { flex: 1 1 100%; }
   .tg-plan > .fb-search { flex: 1 1 0; }
-  .tg-plan > .tick { min-block-size: 44px; }
-  .tg-find { flex: 1 1 100%; inline-size: auto; }
+  .tg-plan > .fb-search > select { flex: 1 1 auto; }
+  .tg-plan > .tick { flex: 1 1 100%; min-block-size: 44px; margin-inline: 0; }
+  .tg-find { flex: 1 1 100%; max-inline-size: none; }
   .tg-row { min-block-size: 44px; align-items: center; }
   .tg-foot > div { flex: 1 1 100%; flex-wrap: wrap; }
 }
