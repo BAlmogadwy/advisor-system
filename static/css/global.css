@@ -1042,6 +1042,94 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
   .side-h { font-size: var(--text-base); }
 }
 
+/* ── A list that is the work ──────────────────────────────
+   `.list-pane` in a `.work`: a `.table-wrap.bleed` (or an `.empty-state`) and, where there is
+   something to say of all the rows or more than one page of them, a `.list-foot`. On a page that
+   fills the window the rows scroll between their heads and the foot. Its width decides what a row
+   shows: @container list-pane. */
+.list-pane { container: list-pane / inline-size; }
+.list-pane > .table-wrap { max-height: none; margin-inline: 0; }
+.list-pane > .empty-state { min-height: 300px; }
+.list-pane > .empty-state > .btn { margin-block-start: 12px; }
+.list-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; box-sizing: border-box; min-height: 48px; padding: 7px var(--page-pad); border-block-start: 1px solid var(--line); background: var(--card); color: var(--t3); font-size: var(--text-xs); line-height: 1.5; }
+.list-foot > p { margin: 0; }
+.list-foot > .pg-nav { margin-inline-start: auto; }
+.list-foot > .pg-nav > .pg-info { margin-inline-end: 6px; }
+.list-foot .pg-btn { text-decoration: none; }
+@media (min-width: 1025px) and (min-height: 640px) {
+  main[data-fill="viewport"] .work > .list-pane { display: flex; flex-direction: column; overflow: hidden; }
+  main[data-fill="viewport"] .list-pane > :is(.table-wrap, .empty-state) { flex: 1; min-height: 0; }
+  main[data-fill="viewport"] .list-pane > .list-foot { flex: none; }
+}
+
+/* ── One of the list, beside it ───────────────────────────
+   partials/beside.html under the list of a `.work`; list-page.js puts the part of a row's own page in
+   it that says `data-beside-part`. Where the window has no room for it, a row leads to that page. */
+[data-beside] .selected { background: var(--sel); }
+[data-beside] tr.selected > * { background: var(--sel); }
+.beside { position: relative; }
+.beside-close { position: absolute; z-index: 1; inset-block-start: 9px; inset-inline-end: 12px; }
+.beside-in { display: flex; min-height: 100%; }
+.beside[aria-busy="true"] > .beside-in { opacity: .55; }
+.beside-part { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.beside-part > .side-sec { flex: none; }
+/* Whom or what it is about, clear of the button that closes it. */
+.beside-name { margin: 0; padding-inline-end: 32px; color: var(--t0); font-size: var(--text-md); font-weight: 600; line-height: 1.4; overflow-wrap: break-word; }
+/* What can be done with it stays at the foot of the panel. */
+.beside-foot { position: sticky; z-index: 1; inset-block-end: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-block-start: auto; padding: 12px var(--page-pad); border-block-start: 1px solid var(--line); background: var(--card); }
+.beside-foot > :only-child { margin-inline-start: auto; }
+@media (min-width: 1025px) { [data-beside] [data-ref] { cursor: pointer; } }
+@media (max-width: 1024px) {
+  .beside { display: none; }
+  .work:has(> .beside) { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ── What the list is narrowed by ─────────────────────────
+   `.page-find` in the page's bar: a form round one `.fb-search`. On a phone the field is a sign until
+   it is used, and then takes the bar. */
+.page-find { flex: none; }
+.page-find > .fb-search { inline-size: 250px; max-inline-size: 100%; }
+@media (max-width: 768px) {
+  .page-header:has(> .page-header-right > .page-find) { flex-wrap: nowrap; padding-block: 4px; }
+  .page-header-right:has(> .page-find) { flex: none; flex-wrap: nowrap; gap: 0; margin-inline-end: -12px; }
+  .page-find > .fb-search { justify-content: center; inline-size: 44px; min-block-size: 44px; padding: 0; border-color: transparent; background: none; color: var(--t1); }
+  .page-find > .fb-search > svg { inline-size: 20px; block-size: 20px; color: inherit; }
+  .page-find > .fb-search > input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
+  .page-find > .fb-search:is(:focus-within, :has(> input:not(:placeholder-shown))) { position: absolute; z-index: 1; inset-block: 5px; inset-inline: var(--page-pad); inline-size: auto; max-inline-size: none; padding-inline: 10px; border-color: var(--btn-neutral-border); background: var(--card); }
+  .page-find > .fb-search:is(:focus-within, :has(> input:not(:placeholder-shown))) > input { position: static; inline-size: auto; block-size: auto; opacity: 1; font-size: 16px; }
+}
+/* `.tick`: a choice that is on or off, its word beside it, and how many it would leave. */
+.tick { display: inline-flex; align-items: center; gap: 7px; margin: 0; color: var(--t1); white-space: nowrap; cursor: pointer; }
+.tick > .n { color: var(--t3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+/* `.list-chips`: what the list is narrowed to, each with its own way out. */
+.list-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 calc(-1 * var(--page-pad)); padding: 8px var(--page-pad); border-block-end: 1px solid var(--line); list-style: none; }
+.list-chips > li { display: inline-flex; align-items: center; min-height: var(--control-h-sm); padding-inline-start: 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 500; }
+.list-chips a { display: grid; place-items: center; align-self: stretch; inline-size: 28px; color: var(--t3); }
+.list-chips a:hover { color: var(--t0); }
+/* `details.fb-more`: the rest of the filters, in a panel under their button. Its foot has the two
+   ways out: take them all off, or show what they leave. */
+.fb-more { position: relative; }
+.fb-more > summary { list-style: none; }
+.fb-more > summary::-webkit-details-marker { display: none; }
+.fb-more > summary > svg { color: var(--t4); }
+.fb-more[open] > summary { background: var(--surface-2); }
+.fb-panel { position: absolute; z-index: calc(var(--z-sticky) + 20); inset-block-start: calc(100% + 6px); inset-inline-end: 0; display: grid; gap: 12px; box-sizing: border-box; inline-size: 300px; max-inline-size: calc(100vw - 2 * var(--page-pad)); padding: 14px; border-radius: var(--radius-md); background: var(--float); box-shadow: var(--shadow-lift); }
+.fb-panel > label:not(.tick) { display: grid; gap: 4px; margin: 0; color: var(--t2); font-size: var(--text-xs); font-weight: 500; }
+.fb-panel > .tick { white-space: normal; }
+.fb-panel-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px -14px -14px; padding: 10px 14px; border-block-start: 1px solid var(--line); }
+.fb-panel-foot > :only-child { margin-inline-start: auto; }
+@media (forced-colors: active) { .fb-panel { border: 1px solid CanvasText; } }
+@media (max-width: 768px) {
+  .tick { min-block-size: 44px; font-size: var(--text-sm); }
+  .list-chips > li { min-block-size: 44px; }
+  .list-chips a { inline-size: 44px; }
+  .list-foot .pg-btn { min-inline-size: 44px; block-size: 44px; }
+  /* Under the whole line, over the whole width. */
+  .tab-line:has(.fb-more) { position: relative; }
+  .fb-more { position: static; }
+  .fb-panel { inset-inline: 0; inline-size: auto; max-inline-size: none; border-radius: 0 0 var(--radius-md) var(--radius-md); }
+}
+
 /* ── Rows of courses: the code, the name, a few words at the end ── */
 .rows { margin: 0; padding: 0; list-style: none; }
 .rows > li { border-block-end: 1px solid var(--line-soft); }
