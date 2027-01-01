@@ -308,6 +308,10 @@ STUDENT_ADVISOR_V21_ENABLED = os.getenv("STUDENT_ADVISOR_V21_ENABLED", "false").
 ALLOW_DEV_STUDENT_ADVISOR_LAB = (
     os.getenv("ALLOW_DEV_STUDENT_ADVISOR_LAB", "false").lower() == "true"
 )
+# The folder of the Chrome helper (chrome_helper/) for its trial page, /ops/portal-helper/, which
+# tells the person to load it from there. Empty = off, and the address is not found. It needs
+# DEBUG and a browser on the same computer besides, so it cannot be on online.
+PORTAL_HELPER_FOLDER = os.getenv("PORTAL_HELPER_FOLDER", "")
 # Accounts (user names, with commas between) that may open the student pages as any
 # student, without an emailed code, to test them: /ops/open-as-student/. They must be
 # superusers too. Empty = off, and the address is not found.

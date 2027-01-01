@@ -1,0 +1,157 @@
+/* The part of the helper that stands between the site's page and the portal's tab.
+
+   The site's page can ask three things: open the portal, say how it stands there, read one page of
+   one student. It names no address: what is opened and read is written here and in portal.js. The
+   person signs in to the portal themselves; nothing here types, reads or keeps a password or a
+   cookie. One cookie is taken away, in `state`: the one of a session that is stuck on the portal's
+   error page. */
+'use strict';
+
+const SITE = 'http://helper.localhost:8036';
+const SITE_PAGE = '/ops/portal-helper/';
+const PORTAL = 'https://eas.taibahu.edu.sa/TaibahReg/';
+const SIGN_IN = `${PORTAL}staffLogin.do?ex=preLogin`;
+const KINDS = new Set(['plan', 'timetable']);
+/* About one new session in four gets the portal's error page, and keeps it. */
+const NEW_SESSIONS = 6;
+const FORM_WITHIN = 30000;
+const RESULT_WITHIN = 45000;
+const LOOK_EVERY = 400;
+
+const pause = time => new Promise(done => setTimeout(done, time));
+
+class Trouble extends Error {
+  constructor(why) {
+    super(why);
+    this.why = why;
+  }
+}
+
+/* ── the portal's tab ── */
+
+async function portalTab() {
+  const { tab } = await chrome.storage.session.get('tab');
+  if (tab === undefined) return null;
+  try {
+    return await chrome.tabs.get(tab);
+  } catch {
+    return null;
+  }
+}
+
+/* What the page in the tab says; null while it loads, or is not the portal's. */
+async function ask(tab, message) {
+  try {
+    return (await chrome.tabs.sendMessage(tab.id, message, { frameId: 0 })) || null;
+  } catch {
+    return null;
+  }
+}
+
+async function open() {
+  await chrome.storage.session.set({ sessions: 0, left: '' });
+  const tab = await portalTab();
+  if (!tab) {
+    const made = await chrome.tabs.create({ url: SIGN_IN });
+    await chrome.storage.session.set({ tab: made.id });
+    return { ok: true };
+  }
+  /* No answer: the person is signing in at Microsoft in it. That is left alone. */
+  const said = await ask(tab, { ask: 'state' });
+  if (said && said.state !== 'ready') await chrome.tabs.update(tab.id, { url: SIGN_IN });
+  await chrome.tabs.update(tab.id, { active: true });
+  await chrome.windows.update(tab.windowId, { focused: true });
+  return { ok: true };
+}
+
+/* "closed", "elsewhere" (loading, or signing in), or what portal.js says: "ready", "signed_out",
+   "slow", "portal_error", "other". */
+async function state() {
+  const tab = await portalTab();
+  if (!tab) return { ok: true, state: 'closed' };
+  const said = await ask(tab, { ask: 'state' });
+  const { sessions = 0, left } = await chrome.storage.session.get(['sessions', 'left']);
+  if (!said?.ok || said.me === left) return { ok: true, state: 'elsewhere' };
+  if (!said.stuck || sessions >= NEW_SESSIONS) return { ok: true, state: said.state };
+  /* Nobody can sign in with this session, and portal.js has just seen that nobody is. */
+  await chrome.storage.session.set({ sessions: sessions + 1, left: said.me });
+  await chrome.cookies.remove({ url: PORTAL, name: 'JSESSIONID' });
+  await chrome.tabs.update(tab.id, { url: SIGN_IN });
+  return { ok: true, state: 'elsewhere' };
+}
+
+/* ── reading one page of one student ── */
+
+async function until(limit, look) {
+  const end = Date.now() + limit;
+  while (Date.now() < end) {
+    const seen = await look();
+    if (seen) return seen;
+    await pause(LOOK_EVERY);
+  }
+  throw new Trouble('slow');
+}
+
+/* The tab opens the form, sends the number and shows the result, as a person would do it. */
+async function ordinary(tab, kind, student) {
+  const began = Date.now();
+  const before = await ask(tab, { ask: 'go', kind });
+  if (!before) throw new Trouble('closed');
+  const form = await until(FORM_WITHIN, async () => {
+    const here = await ask(tab, { ask: 'where', kind });
+    return here?.ok && here.me !== before.me ? here : null;
+  });
+  if (form.what !== 'form') throw new Trouble(form.what);
+  const sent = await ask(tab, { ask: 'send', kind, student });
+  if (!sent?.ok) throw new Trouble(sent?.why || 'no_form');
+  const result = await until(RESULT_WITHIN, async () => {
+    const here = await ask(tab, { ask: 'take', kind });
+    return here?.ok && here.me !== form.me ? here : null;
+  });
+  if (!result.html) throw new Trouble(result.what === 'form' ? 'form_again' : result.what);
+  return { html: result.html, form: sent.form, ms: Date.now() - began };
+}
+
+/* The quick way, then the ordinary one. Not where that would only say the same, much later. */
+const FINAL = new Set(['no_student', 'slow']);
+
+async function read({ kind, student }) {
+  const report = { kind };
+  try {
+    if (!KINDS.has(kind) || !/^[0-9]{7}$/.test(student)) throw new Trouble('number');
+    const tab = await portalTab();
+    if (!tab) throw new Trouble('closed');
+    let way = 'quick';
+    let got = await ask(tab, { ask: 'quick', kind, student });
+    if (!got?.ok) {
+      Object.assign(report, { quick: got?.why || 'closed', detail: got?.detail });
+      if (got?.form) report.form = got.form;
+      if (FINAL.has(report.quick)) throw new Trouble(report.quick);
+      way = 'ordinary';
+      got = await ordinary(tab, kind, student);
+    }
+    Object.assign(report, { way, form: got.form, ms: got.ms, size: got.html.length });
+    return { ok: true, html: got.html, report };
+  } catch (error) {
+    report.trouble = error.why || String(error).slice(0, 200);
+    return { ok: false, why: error.why || 'helper', report };
+  }
+}
+
+/* ── what the site's page may ask ── */
+
+const DOES = { open, state, read };
+
+function fromTheSite({ frameId, url }) {
+  if (frameId !== 0 || !url) return false;
+  const { origin, pathname } = new URL(url);
+  return origin === SITE && pathname.startsWith(SITE_PAGE);
+}
+
+chrome.runtime.onMessage.addListener((message, sender, answer) => {
+  if (!fromTheSite(sender) || !Object.hasOwn(DOES, message?.ask)) return false;
+  DOES[message.ask](message).then(answer, error =>
+    answer({ ok: false, why: 'helper', report: { trouble: String(error).slice(0, 200) } }),
+  );
+  return true;
+});

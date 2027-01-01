@@ -155,6 +155,7 @@ from .planner_views import (
     planner_save_student_sections_view,
     planner_sections_catalog_view,
 )
+from .portal_helper_views import portal_helper_read_view, portal_helper_view
 from .portfolio_views import (
     admin_graduation_planning_page,
     admin_graduation_student_export_xlsx,
@@ -928,6 +929,8 @@ urlpatterns = [
         "ops/sections-import/preview/", sections_import_preview_view, name="sections_import_preview"
     ),
     path("ops/sections-import/insert/", sections_import_insert_view, name="sections_import_insert"),
+    path("ops/portal-helper/", portal_helper_view, name="portal_helper"),
+    path("ops/portal-helper/read/", portal_helper_read_view, name="portal_helper_read"),
     path("planner/", planner_page, name="planner_page"),
     path("advisor-portfolio/", advisor_portfolio_page, name="advisor_portfolio_page"),
     path(

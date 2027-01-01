@@ -1,0 +1,27 @@
+/* The trial page that reads one student through the Chrome helper (portal_helper.html). Its cards,
+   tables and buttons are those of the timetable requests (page-timetable-request.css). */
+.ph { max-inline-size: 860px; }
+.ph h3 { margin: 22px 0 4px; font-size: var(--text-md); font-weight: 600; line-height: 1.5; color: var(--t0); }
+.ph .form-control { inline-size: 220px; margin-block-end: 14px; }
+
+/* What must be there first: a dot in the colour of its state, and the words that say it. */
+.ph-ready { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ph-ready > li { display: grid; grid-template-columns: 10px 116px minmax(0, 1fr); align-items: baseline; column-gap: 10px; color: var(--t1); }
+.ph-ready > li::before { content: ""; inline-size: 9px; block-size: 9px; border-radius: var(--radius-full); background: var(--t4); }
+.ph-ready > [data-state="act"]::before { background: var(--sev-warning); }
+.ph-ready > [data-state="ok"]::before { background: var(--sev-ok); }
+.ph-ready strong { font-weight: 600; color: var(--t0); }
+
+.ph-how { margin-block-start: 12px; padding: 12px 16px; border-radius: var(--radius-sm); background: var(--surface); font-size: var(--text-sm); color: var(--t1); }
+.ph-how p { margin: 0 0 6px; }
+.ph-how ol { display: grid; gap: 4px; margin: 0; padding-inline-start: 20px; }
+.ph-how code { overflow-wrap: anywhere; color: var(--t0); }
+.ph-said { margin: 10px 0 0; }
+.ph-said:empty { display: none; }
+.ph .stp-t { margin-block-start: 10px; }
+.ph .stp-t td { overflow-wrap: anywhere; }
+
+@media (max-width: 560px) {
+  .ph-ready > li { grid-template-columns: 10px minmax(0, 1fr); }
+  .ph-ready > li > span { grid-column: 2; }
+}

@@ -1,0 +1,270 @@
+"""The trial page of the Chrome helper, on the site's side: who finds it, and what it keeps.
+
+What the helper itself does in a browser is in test_portal_helper_browser.py.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+from django.contrib.auth.models import User
+from django.test import Client
+
+from core.models import (
+    AuditLog,
+    Course,
+    ElectiveCourse,
+    ElectiveTermMapping,
+    ProgrammeRequirement,
+    Student,
+    StudentCourse,
+    StudentTermSection,
+    TermSection,
+    TermSectionMeeting,
+)
+from core.services import section_snapshot_guard
+from core.services.academic_settings import save_defaults
+from core.services.rbac import ROLE_GENERAL_ADVISOR
+from core.services.section_snapshot_guard import section_snapshot_operation_guard
+from tests.access_kit import department, person, role
+from tests.imitation_portal import pages_of
+from tests.test_scrape_student_response_validation import _confirmed_empty_timetable_html
+from tests.timetable_request_support import staff_user
+
+pytestmark = pytest.mark.django_db
+
+PAGE = "/ops/portal-helper/"
+READ = "/ops/portal-helper/read/"
+STUDENT = 4990101
+
+
+@pytest.fixture(autouse=True)
+def _the_trial_is_on(db: None, settings: Any, tmp_path: Any, monkeypatch: Any) -> None:
+    settings.DEBUG = True
+    settings.PORTAL_HELPER_FOLDER = str(settings.BASE_DIR / "chrome_helper")
+    save_defaults(1448, 2, 1448, 1)
+    # A lock of its own: another run of the tests in this folder holds the usual one now and then.
+    monkeypatch.setattr(section_snapshot_guard, "_LOCK_PATH", tmp_path / "import.lock")
+
+
+@pytest.fixture
+def owner() -> Client:
+    client = Client()
+    client.force_login(User.objects.create_superuser("owner", password="not-used-here"))
+    return client
+
+
+@pytest.fixture(autouse=True)
+def student(db: None) -> Student:
+    return Student.objects.create(
+        student_id=STUDENT,
+        registration_no=str(STUDENT),
+        name="Name Before",
+        status="ACTIVE",
+        gpa=3.5,
+        program="CS2",
+        section="M",
+    )
+
+
+def _send(client: Client, **body: object) -> tuple[int, dict[str, Any]]:
+    answer = client.post(READ, json.dumps(body), content_type="application/json")
+    return answer.status_code, answer.json()
+
+
+def _everything() -> dict[str, list[dict[str, Any]]]:
+    """All that a scrape writes."""
+    written = (Student, Course, StudentCourse, TermSection, TermSectionMeeting, StudentTermSection)
+    return {one.__name__: list(one.objects.order_by("pk").values()) for one in written}
+
+
+def _notes() -> list[tuple[str, dict[str, Any]]]:
+    rows = AuditLog.objects.filter(action="portal_helper_read").order_by("pk")
+    return [(row.status, json.loads(row.details_json)) for row in rows]
+
+
+# ── who finds the page ──
+
+
+def test_the_page_names_the_folder_and_the_version_of_the_helper(
+    owner: Client, settings: Any
+) -> None:
+    page = owner.get(PAGE).content.decode()
+    with open(f"{settings.PORTAL_HELPER_FOLDER}/manifest.json", encoding="utf-8") as file:
+        assert f'data-version="{json.load(file)["version"]}"' in page
+    assert settings.PORTAL_HELPER_FOLDER in page
+
+
+@pytest.mark.parametrize("missing", ["debug", "folder", "computer"])
+def test_it_is_not_there_unless_all_three_hold(owner: Client, settings: Any, missing: str) -> None:
+    settings.DEBUG = missing != "debug"
+    if missing == "folder":
+        settings.PORTAL_HELPER_FOLDER = ""
+    # A header that says otherwise does not help.
+    far = {"REMOTE_ADDR": "10.0.0.7", "HTTP_X_FORWARDED_FOR": "127.0.0.1"}
+    more = far if missing == "computer" else {}
+    assert owner.get(PAGE, **more).status_code == 404
+    answer = owner.post(READ, "{}", content_type="application/json", **more)
+    assert answer.status_code == 404
+
+
+@pytest.mark.parametrize("roles", [True, False], ids=["roles on", "roles off"])
+def test_only_who_may_import_data_gets_in(settings: Any, roles: bool) -> None:
+    settings.ACCESS_ROLES_ENABLED = roles
+    # Somebody with much to do on the site, and no right to bring data into it.
+    if roles:
+        head = person("head", role("head", department("CS")))
+    else:
+        head = staff_user("head", ROLE_GENERAL_ADVISOR, departments="CS")
+    client = Client()
+    client.force_login(head)
+    assert client.get(PAGE).status_code == 403
+    assert client.post(READ, "{}", content_type="application/json").status_code == 403
+
+
+# ── looking, and saving ──
+
+
+def test_looking_shows_what_is_new_and_keeps_nothing(owner: Client) -> None:
+    before = _everything()
+    status, found = _send(owner, student=str(STUDENT), pages=pages_of(STUDENT, "Name After"))
+    assert (status, found["ok"], found["saved"]) == (200, True, False)
+    assert _everything() == before
+    assert found["student"] == {"id": str(STUDENT), "name": "Name After", "program": "CS2"}
+    assert (found["term"], found["complete"], found["courses"]) == ("1448/1", True, 30)
+    assert found["week"] == [
+        {
+            "course": "VX101",
+            "name": "Validation Course 101",
+            "section": "M7",
+            "times": "Sun 09:00–10:15",
+        }
+    ]
+    new = {(one["part"], one["what"]): (one["before"], one["after"]) for one in found["changes"]}
+    assert new["The student", "Name"] == ("Name Before", "Name After")
+    assert new["The student", "GPA"] == ("3.5", "3.75")
+    assert new["The student", "Advisor"] == ("", "New Advisor")
+    assert new["Courses", "VX101 Validation Course 101"] == (None, "Studying")
+    assert new["Courses", "VX102 Validation Course 102"] == (None, "Passed · A · 90")
+    assert new["Timetable of 1448/1", "VX101 M7"] == (None, "Sun 09:00–10:15")
+    assert ("The student", "Status") in new and len(new) == len(found["changes"])
+
+
+def test_saving_keeps_what_was_shown_and_then_nothing_is_new(owner: Client) -> None:
+    pages = pages_of(STUDENT, "Name After")
+    _status, shown = _send(owner, student=str(STUDENT), pages=pages)
+    _status, kept = _send(owner, student=str(STUDENT), pages=pages, save=True)
+    assert (kept["saved"], kept["changes"]) == (True, shown["changes"])
+    assert Student.objects.get(pk=STUDENT).name == "Name After"
+    assert StudentTermSection.objects.get().term_section.section == "M7"
+    _status, again = _send(owner, student=str(STUDENT), pages=pages)
+    assert (again["ok"], again["changes"]) == (True, [])
+
+
+@pytest.mark.parametrize("save", ["true", 1, None])
+def test_only_a_plain_yes_saves(owner: Client, save: object) -> None:
+    before = _everything()
+    _status, found = _send(owner, student=str(STUDENT), pages=pages_of(STUDENT), save=save)
+    assert (found["ok"], found["saved"]) == (True, False)
+    assert _everything() == before
+
+
+@pytest.mark.parametrize(
+    ("term", "named", "counted"),
+    [(1, "الأول", ("Studying", "Studying")), (2, "الثاني", (None, "Not taken"))],
+    ids=["running", "next"],
+)
+def test_an_elective_is_counted_for_its_row_as_after_every_scrape(
+    owner: Client, term: int, named: str, counted: tuple[str | None, str]
+) -> None:
+    """Only the timetable of the running term says what is studied now."""
+    ProgrammeRequirement.objects.create(
+        program="CS2", course_code="CS1", programme_term=7, credit_hours=3
+    )
+    elective = ElectiveCourse.objects.create(
+        course_code="CS403", course_name="Chosen Elective", programme="CS", credit_hours=3
+    )
+    ElectiveTermMapping.objects.create(
+        academic_year="1448", term=term, programme="CS", placeholder_code="CS1", elective=elective
+    )
+    pages = pages_of(STUDENT)
+    row = "<td>A</td><td>90</td><td>3</td><td>130</td><td>VX</td>"
+    assert row in pages["plan"]
+    pages["plan"] = pages["plan"].replace(row, "<td></td><td></td><td>3</td><td>1</td><td>CS</td>")
+    for old, new in (("<td>VX</td><td>101</td>", "<td>CS</td><td>403</td>"), ("الأول", named)):
+        assert old in pages["timetable"]
+        pages["timetable"] = pages["timetable"].replace(old, new)
+    _status, found = _send(owner, student=str(STUDENT), pages=pages)
+    assert found["term"] == f"1448/{term}"
+    courses = {
+        one["what"].split()[0]: one["after"] for one in found["changes"] if one["part"] == "Courses"
+    }
+    assert (courses.get("CS403"), courses["CS1"]) == counted
+
+
+def test_a_student_without_a_timetable_is_shown_and_never_saved(owner: Client) -> None:
+    _send(owner, student=str(STUDENT), pages=pages_of(STUDENT), save=True)
+    before = _everything()
+    pages = {**pages_of(STUDENT, "Name After"), "timetable": _confirmed_empty_timetable_html()}
+    status, found = _send(owner, student=str(STUDENT), pages=pages, save=True)
+    assert (status, found["complete"], found["saved"], found["week"]) == (200, False, False, [])
+    assert {one["what"] for one in found["changes"]} >= {"Name"}
+    assert _everything() == before
+
+
+@pytest.mark.parametrize(
+    ("number", "pages", "said"),
+    [
+        (4990102, pages_of(4990102), "not among the students"),
+        (STUDENT, pages_of(4990102), "not requested student"),
+        (
+            STUDENT,
+            {**pages_of(STUDENT), "timetable": pages_of(4990102)["timetable"]},
+            "student",
+        ),
+        (
+            STUDENT,
+            {
+                **pages_of(STUDENT),
+                "timetable": pages_of(STUDENT)["timetable"].replace("1448", "1447"),
+            },
+            "1447/1 is neither the running term (1448/1) nor the next (1448/2)",
+        ),
+        (STUDENT, {**pages_of(STUDENT), "plan": "<p>Another page</p>"}, "Study plan"),
+        (STUDENT, {**pages_of(STUDENT), "timetable": "<p>Another page</p>"}, "imetable"),
+    ],
+    ids=["unknown", "anothers-plan", "anothers-week", "a-term-that-is-over", "no-plan", "no-week"],
+)
+def test_pages_that_must_not_be_used_are_refused(
+    owner: Client, number: int, pages: dict[str, str], said: str
+) -> None:
+    before = _everything()
+    status, found = _send(owner, student=str(number), pages=pages, save=True)
+    assert (status, found["ok"]) == (400, False)
+    assert said in found["error"]
+    assert _everything() == before
+    assert [(one, details["reason"]) for one, details in _notes()] == [("refused", found["error"])]
+
+
+def test_it_waits_for_no_other_import(owner: Client) -> None:
+    before = _everything()
+    with section_snapshot_operation_guard() as held:
+        assert held
+        status, found = _send(owner, student=str(STUDENT), pages=pages_of(STUDENT), save=True)
+    assert (status, found["ok"]) == (400, False)
+    assert _everything() == before
+
+
+def test_a_reading_that_failed_is_noted_with_what_the_helper_said(owner: Client) -> None:
+    before = _everything()
+    report = [{"kind": "plan", "quick": "form_again", "trouble": "other"}]
+    assert _send(owner, student=str(STUDENT), report=report) == (200, {"ok": True})
+    assert _everything() == before
+    [(status, details)] = _notes()
+    assert status == "failed"
+    assert (details["student_id"], json.loads(details["report"])) == (str(STUDENT), report)
+    # However long it is, it stays a note.
+    _send(owner, student=str(STUDENT), report=["x" * 100_000])
+    assert len(_notes()[-1][1]["report"]) == 4000

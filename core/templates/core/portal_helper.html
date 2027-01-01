@@ -1,0 +1,69 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}Read one student from the portal{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=9">
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=5">
+<link rel="stylesheet" href="{% static 'css/page-portal-helper.css' %}?v=1">{% endblock %}
+
+{% block page_heading %}Read one student from the portal{% endblock %}
+
+{% block page_chips %}<span class="plb-kicker">Trial</span>{% endblock %}
+
+{% block page_intro %}<p class="mb-0">Your own Chrome reads the student's study plan and timetable, because you are signed in to the portal there. This page shows what is new. It is only on this computer: nothing goes online.</p>{% endblock %}
+
+{% block content %}
+{% comment %}
+  A trial on one's own computer, in English only. Everything under "data-" is for the script,
+  which talks to the Chrome helper (chrome_helper/) and then to this site.
+{% endcomment %}
+<div class="plb stp ttr ph" id="phRoot" data-version="{{ version }}" data-read="{% url 'portal_helper_read' %}">
+
+<section class="ttr-card" aria-labelledby="phReadyTitle">
+  <h2 id="phReadyTitle">1. Get ready</h2>
+  <ul class="ph-ready" role="list">
+    <li id="phHelper"><strong>Chrome helper</strong><span role="status">Looking for it…</span></li>
+    <li id="phPortal"><strong>The portal</strong><span role="status">Not open yet.</span></li>
+  </ul>
+  <div class="ph-how" id="phHow" hidden>
+    <p>Add it to Chrome once:</p>
+    <ol>
+      <li>Type <code>chrome://extensions</code> in the address bar and press Enter.</li>
+      <li>Switch on <strong>Developer mode</strong>, at the top right.</li>
+      <li>Press <strong>Load unpacked</strong> and choose this folder: <code>{{ folder }}</code></li>
+      <li>Come back here and reload this page.</li>
+    </ol>
+  </div>
+  <div class="ttr-acts"><button type="button" class="btn btn-primary" id="phOpen" disabled>Open the portal</button></div>
+</section>
+
+<section class="ttr-card" aria-labelledby="phStudentTitle">
+  <h2 id="phStudentTitle">2. Read the student</h2>
+  <form id="phForm" novalidate>
+    <label class="stp-lab" for="phNumber">Student number</label>
+    <input class="form-control" type="text" id="phNumber" inputmode="numeric" maxlength="7" dir="ltr" autocomplete="off" aria-describedby="phSaid">
+    <div class="ttr-acts"><button type="submit" class="btn btn-primary" id="phRead" disabled>Read from the portal</button></div>
+  </form>
+  <p class="ph-said" id="phSaid" role="status"></p>
+</section>
+
+<section class="ttr-card" id="phResult" aria-labelledby="phWho" hidden>
+  <h2 id="phWho" tabindex="-1"></h2>
+  <p id="phFound"></p>
+  <table class="stp-t" id="phWeek" aria-label="The timetable as the portal shows it">
+    <thead><tr><th scope="col">Course</th><th scope="col">Section</th><th scope="col">Days and times</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <h3 id="phNewTitle">What is new</h3>
+  <p id="phSame">Nothing: the site has all of this already.</p>
+  <table class="stp-t" id="phNew" aria-labelledby="phNewTitle">
+    <thead><tr><th scope="col">What</th><th scope="col">On the site now</th><th scope="col">On the portal</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="ttr-acts" id="phKeep"><button type="button" class="btn btn-primary" id="phSave">Save on this computer</button><span id="phKept" role="status"></span></div>
+</section>
+</div>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/page-portal-helper.js' %}?v=1"></script>{% endblock %}
