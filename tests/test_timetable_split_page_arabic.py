@@ -31,6 +31,7 @@ PAGES = (
     "static/js/page-timetable-workspace.js",
     "static/js/page-timetable-workspace-split.js",
     "static/js/timetable-own-time.js",
+    "static/js/timetable-teacher-change.js",
     "static/js/timetable-course-editor.js",
     "static/js/timetable-departments.js",
     "core/templates/core/timetable_workspace.html",
@@ -89,6 +90,7 @@ SPEAKERS = {
     "core/services/timetable_section_policy.py": PAGE,
     "core/services/timetable_edit_values.py": _page({"name": ("start", "end")}, silent="not_an_id"),
     "core/services/timetable_own_times.py": PAGE,
+    "core/services/timetable_teacher_change.py": _page(silent="_name"),  # "CS112 M2"
     "core/services/timetable_scenario_copy.py": _page(names="suffix"),  # of a name
     "core/services/timetable_meeting_shape.py": _page(names="name"),
     "core/services/timetable_run_seed.py": PAGE,
@@ -152,6 +154,7 @@ SPEAKERS = {
 UNSENT = """
 course_code is required
 term_section_id and max_students are required.
+term_section_id, teacher_id and seen are required.
 board_id and term_section_id are required.
 board_id and one to 200 assignments, each a distinct term_section_id, are required.
 course_code, course_key, and section_label are required.

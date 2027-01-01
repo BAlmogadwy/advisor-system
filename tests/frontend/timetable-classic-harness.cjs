@@ -8,11 +8,12 @@ const { ACTIONS, BLOCKED_RUN, FULL, LANES, LENS, NO_ANSWER, OLD_RUN, placed, plu
 
 const SCRIPTS = ['shared-utils', 'ux-controls', 'dialog', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config',
   'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-room-choice', 'timetable-hotspots', 'timetable-course-editor', 'timetable-departments', 'timetable-lane-groups',
-  'timetable-group-week', 'timetable-own-time', 'timetable-generate-times'];
+  'timetable-group-week', 'timetable-own-time', 'timetable-teacher-change', 'timetable-generate-times'];
 const PAGE = 'static/js/page-timetable-workspace.js';
 const CARD = 'core/static/core/js/pr8_async_job_adapter.js';
 const TEMPLATE = 'core/templates/core/timetable_workspace.html';
-const PARTS = { own_time: 'core/templates/core/partials/timetable_own_time.html', card: 'core/templates/core/partials/pr8_async_job_card.html' };
+/* The parts the template takes in, each from its own file. */
+const PARTS = /{% include "(core\/partials\/(?:timetable_own_time|timetable_teacher_change|pr8_async_job_card)\.html)" %}/g;
 const LTR = leftToRight('static/css/timetable-workspace.css');
 /* Said in Latin letters on purpose: the keys of the keyboard, a kind of file, the women's side,
    the name a column was saved under. */
@@ -122,7 +123,7 @@ const ANSWERS = [
   [/\/section-capacity\/$/, () => ({ ok: true, max_students: 20, available_capacity: 20 })],
 ];
 async function open(language = 'en', { page = read(PAGE), card = read(CARD) } = {}) {
-  const template = read(TEMPLATE).replace(/{% include "core\/partials\/(timetable_own_time|pr8_async_job_card)\.html" %}/g, (_all, name) => read(name === 'timetable_own_time' ? PARTS.own_time : PARTS.card));
+  const template = read(TEMPLATE).replace(PARTS, (_all, part) => read(`core/templates/${part}`));
   const { h, load } = begin(language, { template, url: '/timetable-workspace/?scenario=1&board=2', scripts: SCRIPTS, globals: { defaultYear: '1448', defaultTerm: '2', debounce: work => work, _injectCsrf: headers => headers } });
   const { w, d } = h;
   h.ltr = LTR;

@@ -64,6 +64,10 @@
         <span class="ca-pill-count">0</span>
         <span class="ca-pill-label">{% if LANGUAGE_CODE == 'ar' %}غير مُسند{% else %}Unassigned{% endif %}</span>
       </div>
+      {% if timetables_keep_teachers %}
+      <button type="button" class="ux-info" aria-label="{% if LANGUAGE_CODE == 'ar' %}معنى «مُسند» هنا{% else %}What “Assigned” means here{% endif %}" aria-describedby="caAssignedMeans"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/></svg></button>
+      <span id="caAssignedMeans" hidden>{% if LANGUAGE_CODE == 'ar' %}تأخذ الجداول الجديدة هؤلاء المدرسين. أما الجداول المنشورة وجداول الفصول السابقة لفصل التخطيط فتحتفظ بمدرسيها، ويتغيّر مدرس الشعبة فيها من الجدول نفسه.{% else %}New timetables take these instructors. Published timetables, and those of a term before the planning term, keep their own: there, change a section’s instructor in the timetable itself.{% endif %}</span>
+      {% endif %}
     </div>
   </div>
 

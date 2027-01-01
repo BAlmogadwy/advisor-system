@@ -267,6 +267,8 @@ for (const [name, source] of [['split', split], ['workspace', workspace]]) {
       assert.match(html, arabic
         ? /شعب لها مدرس: 40 \/ 43 · لم يُحدَّد بعد: 3 \(D10: 2\)/
         : /Sections with a teacher: 40 \/ 43 · to be decided: 3 \(D10: 2\)/);
+      // The limit of sections (D10) is named when it explains any of them.
+      for (const floor of [0, undefined]) assert.doesNotMatch(c.teacherCoverageText({ ...COVERAGE, tbd_d10_floor: floor }), /D10/);
       const full = c.renderInstructorOutcome({ quality_score: { instructor_schedule: { working_days: 2, idle_minutes: 15 } }, section_teachers: { enabled: true, coverage: COVERAGE } });
       assert.match(full, arabic ? /شعب لها مدرس: 40 \/ 43/ : /Sections with a teacher: 40 \/ 43/);
     });

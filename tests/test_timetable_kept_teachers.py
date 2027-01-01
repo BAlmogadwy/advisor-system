@@ -624,6 +624,25 @@ def test_without_one_teacher_per_section_nothing_is_kept(settings, people):
     assert not kept(sc)
 
 
+@pytest.mark.parametrize(
+    ("language", "said"),
+    [
+        ("en", "New timetables take these instructors. Published timetables"),
+        ("ar", "تأخذ الجداول الجديدة هؤلاء المدرسين. أما الجداول المنشورة"),
+    ],
+)
+def test_the_instructors_page_says_which_timetables_an_assignment_reaches(settings, language, said):
+    client = _admin_client()
+
+    def page() -> str:
+        answer = client.get("/instructor-management/", HTTP_ACCEPT_LANGUAGE=language)
+        return answer.content.decode()
+
+    assert said in page()
+    settings.TIMETABLE_ONE_TEACHER_PER_SECTION = False
+    assert said not in page()
+
+
 # ── Publishing, and moving a term ────────────────────────────────
 
 

@@ -53,6 +53,7 @@ from core.services.instructor_availability import (
 )
 from core.services.policy import allowed_programs_for_request
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, get_user_role
+from core.services.timetable_flags import is_one_teacher_active
 from core.services.timetable_kept_teachers import keep_due
 from core.services.timetable_online import normalise_course_code
 from core.services.timetable_pr4_instructor import normalise_instructor
@@ -320,6 +321,8 @@ def instructor_management_page(request: HttpRequest) -> HttpResponse:
         "default_year": defaults["academic_year"],
         "default_term": defaults["term"],
         "time_rules_enforced": _time_rules_enforced(),
+        # With one teacher per section a finished timetable keeps its own (timetable_kept_teachers).
+        "timetables_keep_teachers": is_one_teacher_active(),
     }
     return render(request, "core/instructor_management.html", ctx)
 
@@ -854,8 +857,6 @@ def course_assignment_reconcile_view(request: HttpRequest) -> JsonResponse:
     scenario = TimetableScenario.objects.filter(pk=payload.get("scenario_id")).first()
     if scenario is None:
         return _err("Scenario not found", code="NOT_FOUND", status=404)
-    from core.services.timetable_flags import is_one_teacher_active
-
     if is_one_teacher_active():
         # One teacher per section: the names come from the map the engine
         # charges (no row is written here), so never under a running job, and
