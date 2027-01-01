@@ -3162,19 +3162,6 @@ html[dir="rtl"] .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :fi
   :is(.tbl-card, .table-wrap) thead th[data-sort]:not([data-dir], :hover, :focus-visible, :focus-within)::after { color: transparent; }
 }
 
-/* Rows that open something. */
-.tbl-card tbody tr.cr-row { background: none; cursor: pointer; position: relative; transition: background-color .1s var(--ease); }
-.tbl-card tbody tr.cr-row td {
-  box-sizing: border-box; height: 36px; padding: 5px 10px;
-  border: 0; border-bottom: 1px solid var(--line-soft);
-  vertical-align: middle; font-size: var(--text-sm);
-}
-.tbl-card tbody tr.cr-row:hover { background: var(--surface); }
-.tbl-card tbody tr.cr-row.selected { background: var(--sel); }
-.tbl-card tbody tr.cr-row.selected td:first-child { box-shadow: inset 2px 0 0 var(--teal); }
-html[dir="rtl"] .tbl-card tbody tr.cr-row.selected td:first-child { box-shadow: inset -2px 0 0 var(--teal); }
-.tbl-card tbody tr.cr-row:focus-within { outline: 2px solid var(--teal); outline-offset: -2px; box-shadow: none; }
-
 /* What a cell holds */
 .cr-id { color: var(--t2); font-size: var(--text-sm); font-weight: 500; font-variant-numeric: tabular-nums; }
 
