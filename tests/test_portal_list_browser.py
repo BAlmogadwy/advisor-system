@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import tempfile
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 from django.conf import settings
 
 from core.models import PortalReading, Student
-from tests.imitation_portal import pages_of
+from tests.imitation_portal import SIGN_IN_HOST, pages_of
 from tests.live_server_idle import live_server_paused
 from tests.portal_helper_support import (
     IN_A_HURRY,
@@ -18,6 +19,7 @@ from tests.portal_helper_support import (
     PortalHelperBrowser,
     changed,
     expect,
+    playwright_api,
 )
 
 OTHERS = (4990102, 4990103, 4990104)
@@ -161,7 +163,9 @@ class PortalListBrowserTests(PortalHelperBrowser):
     def test_a_double_click_begins_it_and_does_not_stop_it(self) -> None:
         page = self._open()
         self._sign_in(page)
-        page.get_by_role("button", name="Read all students").dblclick(delay=60)
+        # At its left end: "Stop", which comes in its place, is not as long.
+        begin = page.get_by_role("button", name="Read all students")
+        begin.dblclick(position={"x": 12, "y": 12}, delay=60)
         self._ends(page, "Finished.")
         self.assertEqual(self.portal.plans_of, EVERYBODY)
 
@@ -302,6 +306,41 @@ class PortalListBrowserTests(PortalHelperBrowser):
             self._ends(page, "Finished.")
             self.assertEqual(self.portal.plans_of[:3], [4990106, 4990107, STUDENT])
             self.assertEqual(len(self.portal.plans_of), 7)
+
+    def test_the_portals_page_is_loaded_again_when_it_has_crashed(self) -> None:
+        """As it does in the background when the computer runs out of memory."""
+        self.portal.late = 0.5
+        page = self._open()
+        tab = self._sign_in(page)
+        self._press(page, "Read all students")
+        expect(page.locator("#phCount")).to_contain_text("1 of 4 students: 1 read")
+        with suppress(playwright_api.Error):  # its way to say that the page is gone
+            tab.goto("chrome://crash")
+        self._ends(page, "Finished.")
+        expect(page.locator("#phCount")).to_have_text(
+            "4 of 4 students: 4 read (4 with something new)."
+        )
+
+    def test_a_tab_that_shows_another_site_is_left_to_the_person(self) -> None:
+        self.portal.late = 0.5
+        page = self._open()
+        tab = self._sign_in(page)
+        self._press(page, "Read all students")
+        expect(page.locator("#phCount")).to_contain_text("1 of 4 students: 1 read")
+        elsewhere = f"https://{SIGN_IN_HOST}/"
+        tab.goto(elsewhere)
+        expect(page.locator("#phListSaid")).to_contain_text("shows another site", timeout=20_000)
+        self.assertEqual(tab.url, elsewhere)
+
+    def test_chrome_is_asked_to_keep_both_tabs(self) -> None:
+        page = self._open()
+        tab = self._sign_in(page)
+        page.context.new_page()
+        helper = page.context.service_workers[0]
+        tabs = helper.evaluate("() => chrome.tabs.query({})")
+        # This page, the portal's, and the new one. The helper sees the address of the portal's only.
+        self.assertEqual([one["autoDiscardable"] for one in tabs], [False, False, True])
+        self.assertEqual([one.get("url") for one in tabs], [None, tab.url, None])
 
     def test_failures_here_and_there_do_not_end_it(self) -> None:
         """Nor when they are asked again, though then they stand one after the other."""

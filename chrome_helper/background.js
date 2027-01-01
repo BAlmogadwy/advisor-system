@@ -51,6 +51,11 @@ async function ask(tab, message) {
   }
 }
 
+/* When the computer is short of memory, Chrome takes the pages of tabs in the background away. Not
+   of these two, please: the portal's tab would get another number, and the site's page would forget
+   what it was doing. */
+const keep = tab => chrome.tabs.update(tab.id, { autoDiscardable: false }).catch(() => {});
+
 /* The tab, and what its page says: "ready", "signed_out", "slow", "portal_error" or "other". The
    answer can take a while, and the person may have gone on in the tab meanwhile. So the tab is
    looked up again after it. */
@@ -88,9 +93,10 @@ async function open() {
 }
 
 /* "closed", "elsewhere" (loading, or signing in), or what the page in the tab says. */
-async function state() {
+async function state(message, sitesTab) {
   const { tab, said } = await portalNow();
   if (!tab) return { ok: true, state: 'closed' };
+  await Promise.all([tab, sitesTab].map(keep));
   const { sessions = 0, left, since } = await chrome.storage.session.get(['sessions', 'left', 'since']);
   const there = said?.ok && said.me !== left;
   const again = there ? said.stuck : neverCame(tab) && Date.now() - since > SIGN_IN_WITHIN;
@@ -116,11 +122,23 @@ async function until(limit, look, why = 'slow') {
   throw new Trouble(why);
 }
 
+/* The tab leaves for the form. The person may just have gone to another page in it: that one is
+   given a moment. When it is the portal's and still says nothing, it has crashed, or Chrome shows
+   an error in its place. Then it is loaded again. */
+async function leave(tab, kind) {
+  const go = () => ask(tab, { ask: 'go', kind });
+  const left = await until(PAGE_WITHIN, go).catch(() => null);
+  if (left) return left;
+  const { url } = await chrome.tabs.get(tab.id);
+  if (!url?.startsWith(PORTAL)) throw new Trouble('closed');
+  await chrome.tabs.reload(tab.id);
+  return until(FORM_WITHIN, go, 'closed');
+}
+
 /* The tab opens the form, sends the number and shows the result, as a person would do it. */
 async function ordinary(tab, kind, student) {
   const began = Date.now();
-  /* The person may just have gone to another page in the tab: that one is given a moment. */
-  const before = await until(PAGE_WITHIN, () => ask(tab, { ask: 'go', kind }), 'closed');
+  const before = await leave(tab, kind);
   const form = await until(FORM_WITHIN, async () => {
     const here = await ask(tab, { ask: 'where', kind });
     return here?.ok && here.me !== before.me ? here : null;
@@ -175,7 +193,7 @@ function fromTheSite({ frameId, url }) {
 
 chrome.runtime.onMessage.addListener((message, sender, answer) => {
   if (!fromTheSite(sender) || !Object.hasOwn(DOES, message?.ask)) return false;
-  DOES[message.ask](message).then(answer, error =>
+  DOES[message.ask](message, sender.tab).then(answer, error =>
     answer({ ok: false, why: 'helper', report: { trouble: String(error).slice(0, 200) } }),
   );
   return true;
