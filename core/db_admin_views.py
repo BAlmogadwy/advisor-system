@@ -42,7 +42,7 @@ from core.services.elective_validation import (
     programme_variants,
     replace_mappings,
 )
-from core.services.rbac import ROLE_ADVISOR, ROLE_SUPER_ADMIN, get_user_role
+from core.services.rbac import ROLE_ADVISOR, ROLE_SUPER_ADMIN
 from core.services.section_limits import (
     SOURCE_DB_ADMIN,
     LimitSaveContext,
@@ -881,16 +881,19 @@ def elective_mapping_list_view(request: HttpRequest) -> JsonResponse:
 
 
 def _sides_to_save(request: HttpRequest) -> dict[str, list[str]]:
+    """The sides whose list the person may save, by programme. With the roles switched off the
+    page offers both to everybody, and the save itself refuses."""
     plans = {
         normalize_code(program)
         for program, kind in ProgrammeRequirement.objects.values_list("program", "type")
         if is_elective_slot(kind)
     }
-    if enabled():
-        mine = access_of(request.user)
-        return {
-            plan: [one for one in SIDES if mine.covers(ELECTIVES_EDIT, pairs_of([plan], one))]
-            for plan in sorted(plans)
-        }
-    sides = SIDES if get_user_role(request.user) == ROLE_SUPER_ADMIN else ()
-    return {plan: list(sides) for plan in sorted(plans)}
+    mine = access_of(request.user)
+    return {
+        plan: [
+            one
+            for one in SIDES
+            if not enabled() or mine.covers(ELECTIVES_EDIT, pairs_of([plan], one))
+        ]
+        for plan in sorted(plans)
+    }

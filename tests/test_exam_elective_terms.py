@@ -45,12 +45,25 @@ def _row(program: str, code: str, term: int, name: str = "", kind: str = "Mandat
     )
 
 
-def _map(slot: str, code: str, *, programme: str = "AI", year: str = "1448", term: int = 1):
+def _map(
+    slot: str,
+    code: str,
+    *,
+    programme: str = "AI",
+    year: str = "1448",
+    term: int = 1,
+    sides: str = "MF",
+):
     elective, _ = ElectiveCourse.objects.get_or_create(
         programme=programme, course_code=code, defaults={"course_name": IOT}
     )
     map_elective(
-        academic_year=year, term=term, programme=programme, placeholder_code=slot, elective=elective
+        sides=sides,
+        academic_year=year,
+        term=term,
+        programme=programme,
+        placeholder_code=slot,
+        elective=elective,
     )
 
 
@@ -333,6 +346,51 @@ def test_check_reports_an_elective_on_its_slot_terms_day_as_a_rule_break(running
         (v["program"], v["programme_term"], v["day"])
         for v in checked["qa"]["bucket_day_violations"]
     ] == [("AI", 9, "Sun")]
+
+
+@pytest.mark.parametrize(
+    ("sections", "terms"),
+    [(["M"], [9]), (["F"], [10]), (["F", "M"], [9, 10]), (None, [9, 10])],
+    ids=["the men's exams", "the women's exams", "both sides", "nothing chosen"],
+)
+def test_every_action_reads_the_lists_of_the_sides_the_exams_are_for(sections, terms):
+    """AI481 is the men's course for AI1, of term 9, and the women's for AI2, of term 10."""
+    _plans()
+    for sid, side in ((4, "M"), (5, "F")):
+        Student.objects.create(student_id=sid, program="AI", section=side)
+    _register("AI433", "Neural Networks", [4, 5])
+    _register("AI481", IOT, [4, 5])
+    _map("AI1", "AI481", sides="M")
+    _map("AI2", "AI481", sides="F")
+    meta = build_enrolled_sets_with_meta(of=EXAM_TERM)[1]
+    days, periods = ["Sun", "Mon"], ["08:00-10:00"]
+    entries = [
+        {"course_code": code, **meta[code], "day": day, "period": periods[0]}
+        for code, day in (("AI433", "Sun"), ("AI481", "Mon"))
+    ]
+    of_the_run = {"programs": ["AI"], "sections": sections, "of": EXAM_TERM}
+
+    def terms_of(buckets: list[dict]) -> list[int]:
+        return sorted(one["programme_term"] for one in buckets if "AI481" in one["courses"])
+
+    built = build_exam_timetable(
+        "one side", days, periods, assign_rooms=False, persist=False, **of_the_run
+    )
+    checked = evaluate_exam_schedule(
+        days=days,
+        periods=periods,
+        max_per_day=2,
+        schedule_raw=entries,
+        selected_courses=["AI433", "AI481"],
+        assign_rooms=False,
+        seed=None,
+        thin_conflict_threshold=0,
+        **of_the_run,
+    )
+    loaded = _loaded_solver_inputs(entries, days, periods, ["AI"], sections, 0, of=EXAM_TERM)
+    assert terms_of(built["buckets_summary"]) == terms
+    assert terms_of(checked["buckets_summary"]) == terms
+    assert sorted(term for _program, term in loaded.course_buckets["AI481"]) == terms
 
 
 def test_optimise_fix_and_move_suggestions_read_the_electives_term(running):

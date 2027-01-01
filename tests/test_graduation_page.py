@@ -100,10 +100,12 @@ def _register(*sections: TermSection) -> None:
         )  # fmt: skip
 
 
-def _map(slot: str, *codes: str, needs: str = "", year: str = "1448", term: int = 1) -> None:
+def _map(
+    slot: str, *codes: str, needs: str = "", year: str = "1448", term: int = 1, sides: str = "MF"
+) -> None:
     for code in codes:
         map_elective(
-            academic_year=year, term=term, programme=PROG, placeholder_code=slot,
+            sides=sides, academic_year=year, term=term, programme=PROG, placeholder_code=slot,
             elective=ElectiveCourse.objects.get_or_create(
                 programme=PROG, course_code=code,
                 defaults={
@@ -377,6 +379,19 @@ def test_an_elective_to_add_is_the_courses_the_student_can_register_in() -> None
     _offer("Q8")
     added = graduation_page.page(SID, "en")["terms"][0]["columns"][1]["courses"][-1]
     assert (added["codes"], _text(added["name"])) == (["Q7", "Q8"], "Programme elective")
+
+
+@pytest.mark.parametrize(("side", "course"), [("M", "Q7"), ("F", "Q8")])
+def test_an_elective_to_add_is_one_of_the_students_own_side(side: str, course: str) -> None:
+    Student.objects.update(section=side)
+    _plan({"A5": (5, 3, "")})
+    _plan({"PE1": (5, 3, "")}, PROGRAM)
+    _record("studying", "A5")
+    _map("PE1", "Q7", sides="M")
+    _map("PE1", "Q8", sides="F")
+    # Both are open to the student: the other one is a course of another plan too.
+    _offer("Q7", "Q8", label=f"{side}1")
+    assert _terms(1)["Term 1, 1448"] == ["A5", f"+{course}"]
 
 
 def test_two_electives_need_two_courses() -> None:

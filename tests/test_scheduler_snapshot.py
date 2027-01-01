@@ -636,7 +636,7 @@ from scheduler.domain import (  # noqa: E402
 from scheduler.intake import elective_placeholder_report  # noqa: E402
 
 
-def _map(code, placeholder, programme="AI", year="1448", term=1):
+def _map(code, placeholder, programme="AI", year="1448", term=1, sides="MF"):
     course = ElectiveCourse.objects.create(
         course_code=code,
         course_name=f"Real {code}",
@@ -645,6 +645,7 @@ def _map(code, placeholder, programme="AI", year="1448", term=1):
         credit_hours=3,
     )
     map_elective(
+        sides=sides,
         academic_year=year,
         term=term,
         programme=programme,
@@ -725,8 +726,9 @@ def test_real_course_codes_are_never_reported_as_placeholders():
     assert reported == {"AI1"}
 
 
-def test_a_mapping_from_another_term_is_not_borrowed():
-    _map("AI463", "AI1", term=2)
+@pytest.mark.parametrize("elsewhere", [{"term": 2}, {"sides": "F"}], ids=["term", "side"])
+def test_a_mapping_from_another_term_or_side_is_not_borrowed(elsewhere):
+    _map("AI463", "AI1", **elsewhere)
     rows = {
         r["placeholder"]: r for r in elective_placeholder_report(_snapshot_of("AI1"), "1448", 1)
     }
@@ -736,23 +738,27 @@ def test_a_mapping_from_another_term_is_not_borrowed():
 # ── staffing rows that used to vanish ─────────────────────────
 
 
-def test_staffing_for_a_real_elective_counts_towards_its_placeholder():
+@pytest.mark.parametrize("programme", ["AI", "AI2"])
+def test_staffing_for_a_real_elective_counts_towards_its_placeholder(programme):
     """A row naming AI463 was dropped: only AI1 is an offering, so the code
-    never matched and the approval vanished with no report of the loss."""
-    _plan("AI", "AI1")
+    never matched and the approval vanished with no report of the loss. AI2 planned by
+    itself takes what is mapped for AI, as everywhere else."""
+    _plan(programme, "AI1")
     for sid in range(3001, 3011):
-        _student(sid, "AI", "M")
+        _student(sid, programme, "M")
     _room("M-1", "M")
-    _map("AI463", "AI1")
+    _map("AI463", "AI1", sides="M")
     # Gender lives on the CourseInstructor link, not on the person (D1).
     slot = InstructorRow.objects.create(full_name="Dr Slot", normalised_name="dr slot")
     target = InstructorRow.objects.create(full_name="Dr Target", normalised_name="dr target")
-    CourseInstructor.objects.create(program="AI", course_code="AI1", section="M", instructor=slot)
     CourseInstructor.objects.create(
-        program="AI", course_code="AI463", section="M", instructor=target
+        program=programme, course_code="AI1", section="M", instructor=slot
+    )
+    CourseInstructor.objects.create(
+        program=programme, course_code="AI463", section="M", instructor=target
     )
     snap = build_snapshot(
-        academic_year="1448", term=1, gender="M", programs=["AI"], default_capacity=25
+        academic_year="1448", term=1, gender="M", programs=[programme], default_capacity=25
     )
     offering = next((o for o in snap.offerings if o.course_code == "AI1"), None)
     assert offering is not None, "AI1 must be an offering for this test to mean anything"

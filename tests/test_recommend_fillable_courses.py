@@ -101,7 +101,13 @@ def _needs(course: str, *prerequisites: str, program: str = "QX") -> None:
 
 
 def _publish(
-    slot: str, *codes: str, program: str = "QX", year: int = YEAR, term: int = 1, needs: str = ""
+    slot: str,
+    *codes: str,
+    program: str = "QX",
+    year: int = YEAR,
+    term: int = 1,
+    needs: str = "",
+    sides: str = "MF",
 ) -> None:
     """The department publishes these courses for the slot this term."""
     for code in codes:
@@ -111,6 +117,7 @@ def _publish(
             defaults={"course_name": f"{code} NAME", "prerequisites_csv": needs},
         )
         map_elective(
+            sides=sides,
             academic_year=str(year),
             term=term,
             programme=program,
@@ -727,6 +734,21 @@ def test_the_shortfall_report_reads_the_publications_of_its_own_term() -> None:
     _publish("QX1", "QX483", "QX484", term=1)
 
     assert _slot_in_report(1) == (["QX1 (QX483/QX484)"], [])
+
+
+def test_the_shortfall_report_reads_the_publications_of_each_students_side() -> None:
+    """The men can still take QX481. The women's list is not typed yet, and a student without a
+    side has none."""
+    _plan(slots=["QX1"], term=6)
+    for number, side in enumerate(("M", "F", "")):
+        _student(SID + number, section=side)
+    _publish("QX1", "QX481", sides="M")
+    found = {
+        one["student_id"] - SID: (one["recoverable_courses"], one["blocked_courses"])
+        for one in run_shortfall_analysis(YEAR, 1, ["QX"])["shortfall_students"]
+    }
+    not_published = ([], [("QX1", "not published for this term")])
+    assert found == {0: (["QX1 (QX481)"], []), 1: not_published, 2: not_published}
 
 
 def test_the_shortfall_report_knows_the_base_programmes_publications() -> None:

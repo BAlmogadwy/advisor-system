@@ -267,9 +267,8 @@ def _sides_of_the_asker(scope: dict[str, Any] | None) -> tuple[str, ...]:
     from core.services.student_sections import student_gender
     from core.services.term_electives import SIDES as BOTH
 
-    if _scope_role(scope) == ROLE_STUDENT:
-        return (student_gender((scope or {}).get("student_id") or 0),)
-    return BOTH
+    own = (scope or {}).get("student_id")
+    return BOTH if own is None else (student_gender(own),)
 
 
 def _slots_by_side(sides_of: dict[str, set[str]], asked: tuple[str, ...]) -> list[str]:

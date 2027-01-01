@@ -465,6 +465,29 @@ def test_programmes_come_from_the_plans_that_mean_this_course():
     assert result["impact"]["predicted_fully_unassigned_sections"] == 1
 
 
+@pytest.mark.parametrize(("side", "course"), [("M", "461"), ("F", "463")])
+def test_an_elective_gets_its_programme_by_the_list_of_the_pages_side(side, course):
+    """AI461 is the men's course for AI1, and AI463 the women's. Both sides teach both."""
+    for its, number in (("M", "461"), ("F", "463")):
+        map_elective(
+            sides=its,
+            academic_year="1448",
+            term=1,
+            programme="AI",
+            placeholder_code="AI1",
+            elective=ElectiveCourse.objects.create(
+                course_code=f"AI{number}", course_name="X", programme="AI"
+            ),
+        )
+    rows = [
+        section(f"{side}1", teacher, dept="AI", number=number, serial=serial)
+        for number, teacher, serial in (("461", SALEM, "1"), ("463", AHMAD, "2"))
+    ]
+    read(page(*rows, header=head(side=side)))
+    links = TermSectionProgram.objects.values_list("term_section__course_key", "program")
+    assert list(links) == [(f"AI{course}", "AI")]
+
+
 def test_an_elective_of_this_term_gets_its_programme_and_old_links_stay():
     course = ElectiveCourse.objects.create(course_code="AI461", course_name="X", programme="AI")
     map_elective(

@@ -85,9 +85,9 @@ def stored(side="M"):
 def post(client, mappings, **scope):
     """What the window sends for the men, unless the test says otherwise."""
     body = {"academic_year": YEAR, "term": TERM, "programme": PROG, "section": "M", **scope}
-    with contextlib.suppress(ElectiveMappingError):
-        seen = version_now(body["programme"], year=body["academic_year"], term=body["term"])
-        body = {"seen": seen, **body}
+    with contextlib.suppress(ElectiveMappingError, KeyError):
+        scope = {"year": body["academic_year"], "term": body["term"], "side": body["section"]}
+        body = {"seen": version_now(body["programme"], **scope), **body}
     return client.post(
         URL,
         json.dumps({"seen": "", "mappings": mappings, **body}),
@@ -219,6 +219,19 @@ def test_unverified_slot_credits_cannot_be_published(world, credits):
     with pytest.raises(ElectiveMappingError):
         publish("VX401")
     assert not TermElective.objects.exists()
+
+
+@pytest.mark.parametrize(("side", "other"), [("M", "F"), ("F", "M")])
+def test_each_side_is_saved_alone(world, side, other):
+    _options, client = world
+    for named, code in ((other, "VX401"), (side, "VX402")):
+        answer = post(client, rows(code), section=named)
+        assert (answer.status_code, answer.json()["section"]) == (200, named)
+    assert (stored(side), stored(other)) == ({(SLOT, "VX402")}, {(SLOT, "VX401")})
+    # The same again changes nothing, and what is taken off one list stays on the other.
+    assert post(client, rows("VX402"), section=side).json()["retained"] == 1
+    assert post(client, [], section=side).json()["cleared"] == 1
+    assert (stored(side), stored(other)) == (set(), {(SLOT, "VX401")})
 
 
 def test_atomic_failure_after_delete_restores_existing_rows(world, monkeypatch):
