@@ -1,6 +1,15 @@
 """Database-backed academic terms used by the planner, adviser and settings page."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from django.db import transaction
+
 from core.models import AcademicSettings
+
+if TYPE_CHECKING:
+    from core.services.timetable_kept_teachers import Settled
 
 
 def load_defaults() -> dict[str, int]:
@@ -14,13 +23,19 @@ def load_defaults() -> dict[str, int]:
     }
 
 
-def save_defaults(academic_year: int, term: int, current_year: int, current_term: int) -> None:
-    AcademicSettings.objects.update_or_create(
-        pk=1,
-        defaults={
-            "academic_year": academic_year,
-            "term": term,
-            "current_year": current_year,
-            "current_term": current_term,
-        },
-    )
+def save_defaults(academic_year: int, term: int, current_year: int, current_term: int) -> Settled:
+    """Move the two terms. The timetables of a term that is finished with this keep their
+    teachers from now on: the answer says which (``timetable_kept_teachers``)."""
+    from core.services.timetable_kept_teachers import settle
+
+    with transaction.atomic():
+        AcademicSettings.objects.update_or_create(
+            pk=1,
+            defaults={
+                "academic_year": academic_year,
+                "term": term,
+                "current_year": current_year,
+                "current_term": current_term,
+            },
+        )
+        return settle()

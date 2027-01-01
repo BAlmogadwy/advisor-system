@@ -53,6 +53,7 @@ from core.services.instructor_availability import (
 )
 from core.services.policy import allowed_programs_for_request
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, get_user_role
+from core.services.timetable_kept_teachers import keep_due
 from core.services.timetable_online import normalise_course_code
 from core.services.timetable_pr4_instructor import normalise_instructor
 from core.sidebar_context import get_sidebar_context
@@ -151,6 +152,17 @@ def _refuse_change(request: HttpRequest, instructor: Instructor) -> HttpResponse
         return Place(pairs_of(_programmes(text)), thing="teacher")
 
     return check_place(request, TEACHERS_EDIT, now)
+
+
+def _keep_finished_timetables(request: HttpRequest, pk: Any) -> HttpResponse | None:
+    """Before a teacher's record changes: the timetables that are finished keep the teachers
+    they have (``timetable_kept_teachers``). It saves, so the person's right is asked first,
+    and it locks timetables, so it comes before the audit lock."""
+    instructor = Instructor.objects.filter(pk=pk).first()
+    refused = _refuse_change(request, instructor) if instructor is not None else None
+    if refused is None:
+        keep_due()
+    return refused
 
 
 def _refuse_department(request: HttpRequest, before: object, after: object) -> HttpResponse | None:
@@ -442,6 +454,7 @@ def instructors_update_view(request: HttpRequest) -> HttpResponse:
         return err
     # Before the transaction: a refusal inside it would keep what was already written.
     max_weekly_hours, refused = _weekly_hours(payload.get("max_weekly_hours"))
+    refused = refused or _keep_finished_timetables(request, payload.get("id"))
     if refused:
         return refused
     try:
@@ -514,6 +527,9 @@ def instructors_set_active_view(request: HttpRequest) -> HttpResponse:
     payload, err = _safe_json(request)
     if err:
         return err
+    refused = _keep_finished_timetables(request, payload.get("id"))
+    if refused:
+        return refused
     with audited_transaction():
         instructor = Instructor.objects.select_for_update().filter(pk=payload.get("id")).first()
         if instructor is None:
@@ -1091,6 +1107,9 @@ def instructor_time_rules_set_view(request: HttpRequest) -> HttpResponse:
             details={"errors": errors},
         )
 
+    refused = _keep_finished_timetables(request, instructor_id)
+    if refused:
+        return refused
     with audited_transaction():
         # The row lock serialises two saves of the same instructor, so the
         # revision compared below is the one this save replaces.

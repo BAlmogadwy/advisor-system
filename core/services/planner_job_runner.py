@@ -26,7 +26,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -36,7 +36,7 @@ from django.db import close_old_connections, connection, transaction
 from django.db.models import Case, Q, TextField, Value, When
 from django.utils import timezone
 
-from core.models import PlannerJob
+from core.models import PlannerJob, TimetableScenario
 from core.services.access.catalogue import TIMETABLE_EDIT
 from core.services.access.resolver import enabled
 from core.services.access.targets import timetable
@@ -48,6 +48,7 @@ from core.services.timetable_flags import (
     is_one_teacher_active,
     is_same_time_teachers_active,
 )
+from core.services.timetable_kept_teachers import CHANGED_MEANWHILE
 from core.services.timetable_run_seed import parse_run_seed, resolve_run_seed, seeded_timetable_run
 
 logger = logging.getLogger(__name__)
@@ -632,6 +633,16 @@ def _still_allowed(job: PlannerJob) -> bool:
     return True
 
 
+def _teachers_kept_at(scenario_id: int, *, hold: bool = False) -> datetime | None:
+    """Since when the timetable keeps its teachers; with ``hold`` until commit."""
+    if not is_one_teacher_active():
+        return None
+    rows = TimetableScenario.objects.filter(pk=scenario_id)
+    if hold:
+        rows = rows.select_for_update()
+    return rows.values_list("teachers_kept_at", flat=True).first()
+
+
 def _run_planner_job(job_id: uuid.UUID | str) -> None:
     from core.services.planner_rebuild_workspace import rebuild_workspace
 
@@ -654,6 +665,8 @@ def _run_planner_job(job_id: uuid.UUID | str) -> None:
             claim_fields.append("params")
         job.save(update_fields=claim_fields)
 
+    # A run writes back the teachers it read, so they must still be settled alike at its end.
+    kept_at = _teachers_kept_at(job.scenario_id)
     proposal = None
     engine_error = None
     result = None
@@ -703,6 +716,8 @@ def _run_planner_job(job_id: uuid.UUID | str) -> None:
                 failure = _error_message(error)
             if not failure and not terminal.cancel_requested and not _still_allowed(terminal):
                 failure, result = REVOKED, None
+            if not failure and _teachers_kept_at(job.scenario_id, hold=True) != kept_at:
+                failure, result = CHANGED_MEANWHILE, None
             if terminal.cancel_requested:
                 terminal.status = PlannerJob.STATUS_CANCELLED
                 terminal.result_json = None

@@ -31,8 +31,9 @@ from core.models import (
     TermSectionProgram,
     TimetableScenario,
 )
-from core.services import real_sections
+from core.services import real_sections, timetable_kept_teachers
 from core.services.timetable_flags import is_one_teacher_active
+from core.services.timetable_kept_teachers import released_source
 from core.services.timetable_mutation_guard import (
     ScenarioPlannerBusy,
     conflicting_planner_job,
@@ -84,7 +85,9 @@ def _visible_section_ids(scenario_id: int) -> tuple[int, ...]:
     )
 
 
-def _new_draft(source: TimetableScenario, name: str | None, created_by: str) -> TimetableScenario:
+def _new_draft(
+    source: TimetableScenario, name: str | None, created_by: str, *, keeps_teachers: bool
+) -> TimetableScenario:
     automatic = not name
     index = 1
     for _attempt in range(10):
@@ -107,7 +110,10 @@ def _new_draft(source: TimetableScenario, name: str | None, created_by: str) -> 
             # surrounding source locks or swallowing a later graph-copy error.
             with transaction.atomic():
                 return TimetableScenario.objects.create(
-                    **_values(source, name=candidate, status="draft", created_by=created_by)
+                    **{
+                        **_values(source, name=candidate, status="draft", created_by=created_by),
+                        **({} if keeps_teachers else timetable_kept_teachers.NOT_KEPT),
+                    }
                 )
         except IntegrityError:
             if not TimetableScenario.objects.filter(
@@ -141,13 +147,17 @@ def _frozen_teacher_pins(
 
     The copy takes ownership of those sections, so without a pin the copy's
     engine would re-choose a teacher the source could not. The teacher is the
-    one the source treats as frozen: the owner's primary row (an engine pick
-    becomes ``copied_frozen``; a registrar or department row keeps its source),
-    else the active instructor named on its meetings (``copied_frozen``). A
+    one the source treats as frozen: the owner's primary row (an engine pick,
+    kept or not, becomes ``copied_frozen``; a registrar or department row keeps its
+    source), else the active instructor named on its meetings (``copied_frozen``). A
     section whose teacher is unknown gets no pin and is counted as released.
     """
     from core.models import Instructor
-    from core.services.section_teacher_assignment import SOURCE_COPIED_FROZEN, SOURCE_ENGINE
+    from core.services.section_teacher_assignment import (
+        SOURCE_COPIED_FROZEN,
+        SOURCE_ENGINE,
+        SOURCE_KEPT,
+    )
     from core.services.timetable_pr4_instructor import normalise_instructor
 
     def norm(value: object) -> str:
@@ -173,7 +183,7 @@ def _frozen_teacher_pins(
         if row is not None:
             teacher, kind = (
                 row.instructor_id,
-                SOURCE_COPIED_FROZEN if row.source == SOURCE_ENGINE else row.source,
+                SOURCE_COPIED_FROZEN if row.source in (SOURCE_ENGINE, SOURCE_KEPT) else row.source,
             )
         else:
             teacher = by_name.get(normalise_instructor(names.get(section.pk)) or "")
@@ -321,7 +331,12 @@ def _copy_locked(
         BoardStudentLink.objects.select_for_update().filter(board_id__in=board_ids).order_by("pk")
     )
 
-    target = _new_draft(source, name, created_by)
+    # The copy is a draft. It keeps the teachers its source keeps only when a draft of this
+    # term does; else the picks are the engine's again and follow the Instructors screen.
+    keeps_teachers = (
+        source.teachers_kept_at is not None and timetable_kept_teachers.is_due_as_draft(source)
+    )
+    target = _new_draft(source, name, created_by, keeps_teachers=keeps_teachers)
     new_boards = DeliveryBoard.objects.bulk_create(
         [DeliveryBoard(**_values(board, scenario_id=target.pk)) for board in boards]
     )
@@ -356,7 +371,14 @@ def _copy_locked(
         )
     SectionInstructor.objects.bulk_create(
         [
-            SectionInstructor(**_values(row, scenario_id=target.pk, **_NO_TERM))
+            SectionInstructor(
+                **_values(
+                    row,
+                    scenario_id=target.pk,
+                    source=row.source if keeps_teachers else released_source(row.source),
+                    **_NO_TERM,
+                )
+            )
             for row in instructors
         ],
         batch_size=500,

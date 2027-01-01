@@ -4,7 +4,8 @@
 work in one transaction. A preview does it too and lets none of it stand, so what it says is
 what would happen; the yes names the preview it answers (``Outcome.seen``) and is refused when
 something has changed since. (Before two teachers are joined, planner jobs that died long ago
-are marked as failed, as every change of a timetable does. That stands.)
+are marked as failed, as every change of a timetable does, and the timetables that are finished
+keep their teachers. That stands.)
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ from core.services.course_identity import course_display_code
 from core.services.instructor_availability import to_minutes
 from core.services.people_names import ACCOUNT, ADVISOR, TEACHER, clean_name, name_key
 from core.services.planner_job_runner import reconcile_stale_planner_jobs
+from core.services.timetable_kept_teachers import keep_due
 from core.services.timetable_pr4_instructor import normalise_instructor
 
 Words = tuple[str, str]  # English, Arabic
@@ -192,7 +194,9 @@ def same(
     if stays_id == goes_id:
         raise RoleChangeRefused("SAME_ENTRY", "Choose another entry.", "اختر سجلًا آخر.", status=400)
     if Instructor.objects.filter(person_id__in=(stays_id, goes_id)).count() == 2:
-        reconcile_stale_planner_jobs()  # it takes locks of its own, so before ours
+        # These two take locks of their own, so before ours.
+        reconcile_stale_planner_jobs()
+        keep_due()
 
     def work() -> Outcome:
         stays, goes = _Entry.held(stays_id), _Entry.held(goes_id)

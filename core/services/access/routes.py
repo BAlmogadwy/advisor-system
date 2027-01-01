@@ -163,7 +163,9 @@ _PLACEMENT_CHANGES = (
     "tw_placement_own_time tw_placement_own_time_preview"
 )
 #: Of the sections the body names.
-_SECTION_CHANGES = "tw_placement_create tw_section_lane tw_section_capacity tw_section_group"
+_SECTION_CHANGES = (
+    "tw_placement_create tw_section_lane tw_section_capacity tw_section_group tw_section_teacher"
+)
 _BODY_CHANGES = (
     "tw_board_create tw_repair_analyse tw_repair_simulate tw_repair_job_submit "
     "tw_repair_global_plan_create planner_job_submit"
@@ -287,6 +289,8 @@ ROUTES: dict[str, Route] = {
     "tw_placement_slot_candidates": _read(can.TIMETABLE_VIEW, targets.placement, part=True),
     "tw_placement_room_candidates": _read(can.TIMETABLE_VIEW, targets.placement, part=True),
     "tw_placement_student_evidence": _read(can.TIMETABLE_STUDENTS, targets.placement),
+    # The names to choose from, for whoever may change this section.
+    "tw_section_teachers": _read(can.TIMETABLE_EDIT, targets.placed_section),
     **_named(_PLACEMENT_CHANGES, _post(can.TIMETABLE_EDIT, targets.placed_section)),
     **_named(_SECTION_CHANGES, _post(can.TIMETABLE_EDIT, targets.sections_in_body)),
     "tw_placement_create_planned": _post(can.TIMETABLE_EDIT, targets.planned_section),

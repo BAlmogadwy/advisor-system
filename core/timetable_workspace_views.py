@@ -91,6 +91,7 @@ from core.models import (
     TimetableRepairRun,
     TimetableScenario,
 )
+from core.services import timetable_kept_teachers
 from core.services.academic_settings import load_defaults
 from core.services.access import guards
 from core.services.access.catalogue import ELECTIVES_EDIT, TIMETABLE_EDIT, TIMETABLE_VIEW
@@ -244,6 +245,11 @@ from core.services.timetable_slot_config import (
     hidden_by_slot_change,
 )
 from core.services.timetable_student_blockers import build_scenario_student_blockers
+from core.services.timetable_teacher_change import (
+    TeacherChangeRefused,
+    change_teacher,
+    teacher_choices,
+)
 from core.services.timetable_workspace import (
     MeetingShapeMismatch,
     SectionLabelInUse,
@@ -468,6 +474,9 @@ def _scenario_to_dict(s: TimetableScenario) -> dict[str, object]:
         # elective mapping) can start from the open scenario's scope.
         "gender": s.gender or "",
         "programs": list(s.programs or []),
+        # Its teachers do not follow the Instructors page any more: one section's
+        # teacher is changed in the timetable itself.
+        "teachers_kept": s.teachers_kept_at is not None and is_one_teacher_active(),
         "created_by": s.created_by,
         "created_at": s.created_at.isoformat() if s.created_at else "",
         "updated_at": s.updated_at.isoformat() if s.updated_at else "",
@@ -2309,8 +2318,11 @@ def tw_scenario_publish_view(request: HttpRequest, scenario_id: int) -> JsonResp
             },
         )
 
-    scenario.status = "published"
-    scenario.save(update_fields=["status", "updated_at"])
+    with transaction.atomic():
+        scenario.status = "published"
+        scenario.save(update_fields=["status", "updated_at"])
+        if is_one_teacher_active() and scenario.teachers_kept_at is None:
+            timetable_kept_teachers.keep(scenario)
 
     log_audit_event(
         request,
@@ -4757,6 +4769,97 @@ def tw_section_capacity_view(request: HttpRequest) -> JsonResponse:
             "max_students_source": "course" if after is None else "section",
             "course_max_students": course,
             "changed": before != after,
+        }
+    )
+
+
+@login_required(login_url="login")
+@require_GET
+@_one_teacher_request
+def tw_section_teachers_view(request: HttpRequest, placement_id: int) -> JsonResponse:
+    """Who may teach the section of this class: ``{term_section_id, teacher_id,
+    teachers: [{id, name, name_ar, named, busy, away}]}``, those named for its course
+    first. Only in a timetable that keeps its teachers (``timetable_teacher_change``).
+    """
+    deny = _require_general_advisor(request)
+    if deny:
+        return deny
+    placed = (
+        SectionPlacement.objects.select_related("term_section__scenario")
+        .filter(pk=placement_id)
+        .first()
+    )
+    if placed is None:
+        return _err("Placement not found", code="NOT_FOUND", status=404)
+    try:
+        return _ok(teacher_choices(placed.term_section))
+    except TeacherChangeRefused as refused:
+        return _err(str(refused), code=refused.code, status=refused.status)
+
+
+@login_required(login_url="login")
+@require_POST
+@guard_manual_scenario_write
+def tw_section_teacher_view(request: HttpRequest) -> JsonResponse:
+    """Another teacher for ONE section of a timetable that keeps its teachers, a
+    published one too (``timetable_teacher_change``).
+
+    POST body ``{"term_section_id": 12, "teacher_id": 7 | null, "seen": 5 | null}``:
+    null = still to be decided, ``seen`` the teacher the person saw when they chose.
+    ``"kept": true`` takes a change back to the teacher the timetable had kept. Saving
+    the teacher it already has is a no-op with no audit row. Returns
+    ``{term_section_id, teacher_id, before, was_kept, changed}``.
+    """
+    deny = _require_general_advisor(request)
+    if deny:
+        return deny
+    payload, err = _safe_json(request)
+    if err:
+        return err
+    section_id = _id_field(payload, "term_section_id")
+    people = {name: _id_field(payload, name) for name in ("teacher_id", "seen")}
+    if section_id is None or any(
+        name not in payload or (one is None and payload[name] is not None)
+        for name, one in people.items()
+    ):
+        return _err(
+            "term_section_id, teacher_id and seen are required.",
+            code="INVALID_INPUT",
+            status=400,
+        )
+    section = TermSection.objects.select_related("scenario").filter(pk=section_id).first()
+    if section is None:
+        return _err("Section not found", code="NOT_FOUND", status=404)
+    try:
+        change = change_teacher(
+            section,
+            people["teacher_id"],
+            seen=people["seen"],
+            kept=payload.get("kept") is True,
+        )
+    except TeacherChangeRefused as refused:
+        return _err(str(refused), code=refused.code, status=refused.status)
+    if change.changed:
+        log_audit_event(
+            request,
+            action="tw.section.teacher",
+            status="success",
+            details={
+                "scenario_id": section.scenario_id,
+                "term_section_id": section.id,
+                "course_key": section.course_key,
+                "section": section.section,
+                "from": change.before,
+                "to": change.after,
+            },
+        )
+    return _ok(
+        {
+            "term_section_id": section.id,
+            "teacher_id": change.after,
+            "before": change.before,
+            "was_kept": change.was_kept,
+            "changed": change.changed,
         }
     )
 
