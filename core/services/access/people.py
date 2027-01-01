@@ -52,6 +52,7 @@ STATES = (
     ("students", "Student accounts", "حسابات الطلاب"),
     (WITHOUT_ACCOUNT, "People without an account", "أشخاص بلا حساب"),
 )
+#: The roles in the order of the pages. One that this version does not know comes last.
 _ORDER = {str(role): number for number, role in enumerate(catalogue.BUNDLES)}
 _HISTORY_ROWS = 100
 
@@ -273,7 +274,8 @@ def lines(users: Sequence[User], *, arabic: bool) -> list[dict[str, Any]]:
     details = records([one.pk for one in person_of.values()], arabic=arabic)
     held: dict[int, list[dict[str, Any]]] = {}
     rows = RoleAssignment.objects.filter(user_id__in=ids, ended_at__isnull=True)
-    for row in sorted(rows.prefetch_related(_areas()), key=lambda one: _ORDER[one.role]):
+    last = len(_ORDER)
+    for row in sorted(rows.prefetch_related(_areas()), key=lambda one: _ORDER.get(one.role, last)):
         held.setdefault(row.user_id, []).append(_role_line(row, arabic=arabic))
     superuser = str(catalogue.Role.SUPERUSER)
     found = []

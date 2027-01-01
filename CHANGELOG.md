@@ -30,6 +30,13 @@ and how each change was checked. How a change gets online is in
   name. It points out who has another class at that time or does not teach then; the choice is the
   person's. It shows when somebody else has changed the teacher meanwhile.
 
+### After a way back to an older release
+
+- **The pages of the accounts go on working** (#509). A release may bring a new role. Until now,
+  after a way back to an older one, the list of accounts and the page of whoever held that role
+  failed. From this release on, a role that the release does not know gives nothing there, is shown
+  by the name it is stored by, and stays on the account.
+
 ## 1 January 2027
 
 Online since release **A0101** (1 January 2027, commit `9b0c6f6e`, migrations `0106` to `0108`). The
