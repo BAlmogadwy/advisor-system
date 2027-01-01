@@ -20,6 +20,7 @@ from core.services.recommender_batch import (
 )
 from core.services.student_helpers import is_elective_slot, normalize_code
 from core.services.student_sections import cohort_of_student_section
+from core.services.term_electives import stamp
 
 _aggregate_cache: dict[tuple, tuple[float, tuple[int, "Counter[str]"]]] = {}
 _AGGREGATE_CACHE_TTL = 300  # 5 minutes
@@ -122,7 +123,7 @@ def build_planning_demand(
     if section not in PLANNING_SECTIONS:
         raise ValueError(f"section must be one of {PLANNING_SECTIONS}, not {section!r}")
     program = str(program).strip() if program else None
-    cache_key = (int(year), int(semester), program or "", section)
+    cache_key = (int(year), int(semester), program or "", section, stamp(year, semester))
     cached = _planning_cache.get(cache_key)
     if cached and (time.time() - cached[0]) < _AGGREGATE_CACHE_TTL:
         return cached[1]
@@ -250,6 +251,7 @@ def build_aggregate_counts(
         bool(resolve_electives),
         bool(strict_passed_only),
         bool(unpublished_by_name),
+        stamp(year, semester),
     )
     cached = _aggregate_cache.get(cache_key)
     if cached and (time.time() - cached[0]) < _AGGREGATE_CACHE_TTL:
@@ -435,7 +437,8 @@ def resolve_elective_recommendations(
 
     The batch recommender intentionally emits plan placeholders such as DS2.
     Section planning needs the deliverable course demand instead, so it uses
-    the term mapping table to expand DS2 into courses such as DS485.
+    the term's mapping to expand DS2 into courses such as DS485. Each side has a
+    mapping of its own, and a student gets the courses of theirs.
 
     Every slot gets a course of its own, never one the student has passed, is
     taking now or is already recommended. A slot no course can fill is dropped.
@@ -484,13 +487,15 @@ def resolve_elective_recommendations(
     if not programmes:
         return all_recs
 
-    selections = {}
+    sides = sorted({student_cohorts.get(int(sid)) or "" for sid in student_ids})
+    selections: dict[tuple[str, str], ElectiveSelection] = {}
     unscoped_ordinary = {}
     for programme in programmes:
         try:
-            selections[normalize_code(programme)] = ElectiveSelection(
-                programme, str(year), semester
-            )
+            first = ElectiveSelection(programme, str(year), semester, side=sides[0])
+            selections[first.program, first.side] = first
+            for side in sides[1:]:
+                selections[first.program, side] = first.for_side(side)
         except ElectiveMappingError:
             # Ordinary plan recommendations also run before a planning term has
             # been chosen (the recommender uses semester=0 for that case). Their
@@ -532,7 +537,7 @@ def resolve_elective_recommendations(
     def read_slots(sid: int, recs: list[str]) -> tuple[dict[str, list[str]], dict[str, str]]:
         """The courses each slot of one list could become, and why a slot can become none."""
         programme = normalize_code(programme_of(sid))
-        selection = selections.get(programme)
+        selection = selections.get((programme, student_cohorts.get(int(sid)) or ""))
         codes = {normalize_code(code) for code in recs}
         if selection is None:
             unscoped = codes - unscoped_ordinary.get(programme, set())

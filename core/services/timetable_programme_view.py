@@ -39,6 +39,7 @@ from core.models import (
 )
 from core.services.course_identity import planner_course_key
 from core.services.section_programme_preference import normalise_programme
+from core.services.term_electives import sides_of
 
 # ── names and course keys ──────────────────────────────────────────────────
 
@@ -293,8 +294,8 @@ def get_plan_elective_terms(
     """Place this term's real electives on the plan term of the slot they fill.
 
     A plan lists elective *slots* (AI1, AI2, ...), never the courses; the
-    department's ElectiveTermMapping says which real courses fill each slot this
-    term (e.g. 1448 T2: AI2 -> AI441, AI3 -> AI462). Without this the export
+    department's list says which real courses fill each slot this term for the
+    timetable's side (e.g. 1448 T2: AI2 -> AI441, AI3 -> AI462). Without this the export
     filed those sections as "not in this plan" and no term sheet showed them.
     Build applies the same principle (a real elective inherits its slot's term),
     and so does the exam timetable: the slots, their terms and the courses
@@ -309,7 +310,12 @@ def get_plan_elective_terms(
     """
     from core.services.elective_resolver import plan_elective_slots
 
-    slots = plan_elective_slots([program], academic_year=scenario.academic_year, term=scenario.term)
+    slots = plan_elective_slots(
+        [program],
+        academic_year=scenario.academic_year,
+        term=scenario.term,
+        sides=sides_of(scenario.gender),
+    )
     if not slots:
         return {}, {}
 

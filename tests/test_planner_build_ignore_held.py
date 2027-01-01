@@ -18,7 +18,6 @@ from django.test import Client
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -30,6 +29,7 @@ from core.models import (
 from core.services import planner_builder
 from core.services.planner_builder import build_plans
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -338,7 +338,7 @@ def test_load_only_is_refused_for_anything_but_the_students_own_untimed_course()
     elective = ElectiveCourse.objects.create(
         programme=PROG, course_code="HE463", course_name="Data Mining", credit_hours=3
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=YEAR,
         term=int(TERM),
         programme=PROG,

@@ -13,13 +13,7 @@
 
 /* ── the list ── */
 .ai-work { --side-w: 448px; }
-.ai-list { inline-size: 100%; }
-.ai-list tbody tr > * { height: 46px; padding-block: 5px; }
-.ai-list tbody tr:hover > th { background: var(--surface); }
-.ai-list tbody small { display: block; color: var(--t3); font-size: var(--text-xs); font-weight: 400; line-height: 1.4; }
-.ai-ref { inline-size: 1%; font-weight: 400; text-align: start; white-space: nowrap; }
-.ai-ref > a { color: var(--t1); text-decoration: none; }
-.ai-ref > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.ai-ref { inline-size: 1%; }
 .ai-asked { min-inline-size: 200px; }
 .ai-asked > p { margin: 0; color: var(--t0); font-weight: 500; line-height: 1.4; overflow-wrap: break-word; }
 .ai-list tbody .ai-asked > small { display: flex; flex-wrap: wrap; gap: 0 10px; font-variant-numeric: tabular-nums; }
@@ -32,20 +26,14 @@
 
 /* Where the table has no room, a case is a block: what was asked and by whom, and how it stands. */
 @container list-pane (max-width: 640px) {
-  .ai-list, .ai-list tbody { display: block; }
-  .ai-list thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  .ai-list tbody tr { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; padding: 12px var(--page-pad); border-block-end: 1px solid var(--line); }
-  .ai-list tbody tr > * { inline-size: auto; block-size: auto; min-inline-size: 0; padding: 0; border: 0; background: none; }
+  .ai-list > tbody > tr { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; }
   .ai-asked { grid-area: 1 / 1 / auto / 3; }
   .ai-state { grid-area: 2 / 1; }
   .ai-state > .pill-status { white-space: normal; }
-  .ai-ref { grid-area: 2 / 2; text-align: end; }
+  .ai-list tbody .ai-ref { grid-area: 2 / 2; text-align: end; }
   .ai-with { grid-area: 3 / 1 / auto / 3; font-size: var(--text-xs); }
   .ai-with > span { display: inline; color: var(--t3); }
   .ai-with[data-none] { display: none; }
-  /* The whole case is the way to it, and its ground says that it is the chosen one. */
-  .ai-ref > a::after { content: ''; position: absolute; inset: 0; }
-  html body .ai-list tbody tr.selected > .ai-ref:first-child { box-shadow: none; }
 }
 
 /* ── one case ── */

@@ -1,9 +1,8 @@
-{% comment %}
-  The conditions one by one. Takes: rows, each with state, text and about; short, without the signs.
-  The icon is said in words by the text. What `about` says is behind the sign that all pages share
-  (ux-controls.js, "Info"), or in the line where there is no JavaScript. One list with signs on a page.
+{% load icons %}{% comment %}
+  The conditions one by one. Takes: rows, each with state, text and about. The sign is said in words
+  by the text. What `about` says is behind an information sign. One list on a page.
 {% endcomment %}<ul class="ext-conditions" role="list">
   {% for row in rows %}
-  <li data-state="{{ row.state }}">{% if row.state == "met" %}{% include "core/partials/stp_icon.html" with name="check" weight=2.6 %}{% elif row.state == "soon" %}{% include "core/partials/stp_icon.html" with name="clock" %}{% else %}{% include "core/partials/stp_icon.html" with name="warn" %}{% endif %}<span>{{ row.text }}</span>{% if row.about and not short %}<button type="button" class="ux-info" aria-label="{{ t.about }}" aria-describedby="extAbout{{ forloop.counter }}">{% include "core/partials/stp_icon.html" with name="info" %}</button><span id="extAbout{{ forloop.counter }}" hidden>{{ row.about }}</span><noscript>{{ row.about }}</noscript>{% endif %}</li>
+  <li data-state="{{ row.state }}">{% if row.state == "met" %}{% icon "check" 16 %}{% elif row.state == "soon" %}{% icon "clock" 16 %}{% else %}{% icon "warning" 16 %}{% endif %}<span>{{ row.text }}</span>{% if row.about %}{% with n=forloop.counter|stringformat:"d" %}{% with about_id="extAbout"|add:n %}{% info about_id %}{{ row.about }}{% endinfo %}{% endwith %}{% endwith %}{% endif %}</li>
   {% endfor %}
 </ul>

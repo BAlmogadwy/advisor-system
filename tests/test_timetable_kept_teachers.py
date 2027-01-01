@@ -349,7 +349,6 @@ OTHERS = {
     ("core/services/programme_meeting_pattern_editor.py", "apply_pattern_writes"): (
         "the weekly meetings"
     ),
-    ("core/services/section_limits.py", "apply_limit_writes"): "the seats",
 }
 
 

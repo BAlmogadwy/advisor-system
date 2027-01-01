@@ -76,6 +76,7 @@ from core.services.section_planning import (
     slot_declared_limits,
 )
 from core.services.student_helpers import normalize_code
+from core.services.term_electives import sides_of
 from core.services.timetable_course_exclusion import (
     is_generate_excluded_course as _is_excluded_course,
 )
@@ -576,12 +577,13 @@ def generate_workspace_scenario(
     # limits.  Capacity limits differ by department locality and credit
     # hours (see section_planning.py for the rules).
 
-    # Load programme-specific capacity overrides.  When a course appears
+    # Load the limits the programmes saved for this side.  When a course appears
     # in multiple programs with different capacities, take the minimum
     # to respect the most restrictive constraint.  The rule lives in
     # section_planning so Section Planning sizes pooled programmes the same way.
+    sides = sides_of(section)
     programme_capacities: dict[str, int] = (
-        lowest_declared_capacities(programs, course_metadata) if aggregate else {}
+        lowest_declared_capacities(programs, course_metadata, sides=sides) if aggregate else {}
     )
 
     # Normalize any user-supplied course overrides so they match the
@@ -591,12 +593,14 @@ def generate_workspace_scenario(
         norm_overrides = {normalize_code(k): v for k, v in course_overrides.items()}
 
     # A resolved elective is taught for its slot: AI463 filling AI's AI1 slot
-    # (30 seats) is sized at 30, not by its own rule. Section Planning applies
-    # the same two functions, so its numbers are the sections built here.
+    # (30 seats) is sized at 30, not by its own rule, unless it has a limit of
+    # its own. Section Planning applies the same two functions, so its numbers
+    # are the sections built here.
     if aggregate and trace.picks:
         slot_limits = slot_declared_limits(
             ((prog, slot, course, n) for (prog, slot, course), n in trace.picks.items()),
             norm_overrides or {},
+            sides=sides,
         )
         fold_slot_limits(programme_capacities, course_metadata, slot_limits, norm_overrides or {})
 

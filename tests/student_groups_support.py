@@ -20,7 +20,6 @@ from core.models import (
     Course,
     DeliveryBoard,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     ScenarioSectionBudget,
     ScenarioStudentCourseRequest,
@@ -31,6 +30,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.timetable_per_plan_export import export_scenario_per_plan
+from tests.electives_support import map_elective
 
 DAY_NAMES = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday")
 _TIME = re.compile(r"\d\d:\d\d-\d\d:\d\d")
@@ -120,7 +120,7 @@ class GroupScenario:
         elective = ElectiveCourse.objects.create(
             programme=program, course_code=code, course_name=code
         )
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year="1448",
             term=2,
             programme=program,

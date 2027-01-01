@@ -34,6 +34,7 @@ from core.services.credit_policy import (
     RECOMMENDED_MAX_CREDITS,
     REGULATORY_MAX_CREDITS,
 )
+from core.services.elective_rows_taken import elective_rows_taken_now
 from core.services.eligibility import evaluate_prerequisites
 from core.services.mapped_electives import elective_codes
 from core.services.planner_builder import build_plans, meetings_complete
@@ -199,23 +200,36 @@ def _registered_load(rows: list[dict[str, object]]) -> tuple[int, int]:
 
 
 def _elective_rows_filled_by(
-    student_id: int, year: str, term: str, baseline: list[dict[str, object]]
-) -> dict[str, dict[str, str]]:
+    student_id: int,
+    year: str,
+    term: str,
+    baseline: list[dict[str, object]],
+    *,
+    program: str,
+    record: tuple[set[str], set[str]],
+) -> dict[str, dict[str, object]]:
     """Elective row code -> the registered course the forecast counts for it, and on what basis.
 
     The term's courses are the ones the page shows as registered (``baseline``). The policy is
     ``elective_row_filling``'s, with the arguments the graduation report builds; a failure only
     costs the hint, never the student.
+
+    While another term is planned, a course of the running one may be taken for the row. It is no
+    row of the timetable on the page, so it is marked ``taken_now``. ``record`` has the passed and
+    the studied courses, as the recommender reads them.
     """
+    taken: dict[str, str] = {}
     try:
         filling = registered_elective_rows_filled(
             student_id, int(year), int(term), baseline_rows=baseline
         )
+        if not real_sections.is_running(year, term):
+            taken = elective_rows_taken_now(program, {student_id: record}).get(student_id, {})
     except Exception:
         logger.warning("elective row filling failed for student=%s", student_id, exc_info=True)
         return {}
     # A course is CODE::NAME where its section says so; the page names it by the code.
-    return {
+    return {row: {"course_code": course, "taken_now": True} for row, course in taken.items()} | {
         row.row_code: {"course_code": row.course_code.partition("::")[0], "basis": row.basis}
         for row in filling.filled
     }
@@ -537,11 +551,14 @@ def _planner_context_inner(
         )
 
     # A registered course outside the plan is posted under an open elective row once its grade
-    # lands (FE1 "Free Elective", GSE1 "University Elective"). The recommender knows nothing of it
-    # and proposes the row again; the forecast's own policy says which row the course is counted
-    # for, and the page says so beside the row ("GS311 (registered) likely counts for it"). An
-    # assumption, never a record: the row stays addable.
-    filled_by = _elective_rows_filled_by(student_id_int, year, term, baseline)
+    # lands (FE1 "Free Elective", GSE1 "University Elective"). The recommender leaves such a row
+    # out; it stays in the list of the plan, and the page says beside it which course is counted
+    # for it, by the forecast's own policy ("GS311 (registered) likely counts for it"). An
+    # assumption, never a record: the row stays addable. A recommended one is marked too: the page
+    # may show a planned timetable, of which the recommender knows nothing.
+    filled_by = _elective_rows_filled_by(
+        student_id_int, year, term, baseline, program=program, record=(passed, studying)
+    )
     for rec in recommendations:
         filled = filled_by.get(normalize_code(str(rec["course_code"])))
         if filled:
@@ -558,7 +575,7 @@ def _planner_context_inner(
                 "credits": credits_total,
             },
             "recommendations": recommendations,
-            # Row code -> {course_code, basis}: the same answer for the plan's own rows.
+            # Row code -> {course_code, basis or taken_now}: the same for the plan's own rows.
             "elective_rows_filled": filled_by,
             "eligibility_mode": eligibility_mode,
             "strict_passed_only": eligibility_mode == "strict",

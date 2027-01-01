@@ -2,18 +2,18 @@
 /* The classic timetable workspace in jsdom, answered by the split view's pretend server
    (split-page-server.cjs) and, for what only this page asks, by the answers here. SCREENS
    opens its boards, tabs and windows and the result of each kind of run. */
-const { begin, leftToRight, until, rest, english, miscounted } = require('./split-page-harness.cjs');
+const { begin, electives, leftToRight, until, rest, english, miscounted } = require('./split-page-harness.cjs');
 const { read } = require('./student-groups-harness.cjs');
 const { ACTIONS, BLOCKED_RUN, FULL, LANES, LENS, NO_ANSWER, OLD_RUN, placed, plus, refusal, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN } = require('./split-page-server.cjs');
 
 const SCRIPTS = ['shared-utils', 'ux-controls', 'dialog', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config',
   'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-room-choice', 'timetable-hotspots', 'timetable-course-editor', 'timetable-departments', 'timetable-lane-groups',
-  'timetable-group-week', 'timetable-own-time', 'timetable-teacher-change', 'timetable-generate-times'];
+  'timetable-group-week', 'timetable-own-time', 'timetable-teacher-change', 'timetable-electives', 'timetable-generate-times'];
 const PAGE = 'static/js/page-timetable-workspace.js';
 const CARD = 'core/static/core/js/pr8_async_job_adapter.js';
 const TEMPLATE = 'core/templates/core/timetable_workspace.html';
 /* The parts the template takes in, each from its own file. */
-const PARTS = /{% include "(core\/partials\/(?:timetable_own_time|timetable_teacher_change|pr8_async_job_card)\.html)" %}/g;
+const PARTS = /{% include "(core\/partials\/(?:timetable_own_time|timetable_teacher_change|timetable_electives|pr8_async_job_card)\.html)" %}/g;
 const LTR = leftToRight('static/css/timetable-workspace.css');
 /* Said in Latin letters on purpose: the keys of the keyboard, a kind of file, the women's side,
    the name a column was saved under. */
@@ -222,16 +222,7 @@ const SCREENS = {
     await h.click('#twSlotSave');
     look('columns, saved');
     await h.leave();
-    await h.click('#twMapElectives');
-    look('electives, which programme');
-    const which = h.$('.dlg-backdrop select, .dlg-backdrop .dlg-input');
-    which.value = 'AI2';
-    await h.agree();
-    look('electives');
-    h.d.querySelectorAll('.dlg-backdrop input[type="checkbox"]').forEach(one => { one.checked = true; });
-    await h.agree();
-    look('electives, saved');
-    await h.leave();
+    await electives(h, look, '#twMapElectives');
     await h.click('#twBlockMode');
     look('blocked times');
     await h.click('#twGrid td:not(:has(.tw-card)), #twGrid [role="gridcell"]:not(:has(.tw-card))');

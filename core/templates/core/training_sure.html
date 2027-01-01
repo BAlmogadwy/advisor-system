@@ -1,42 +1,48 @@
 {% extends "core/base.html" %}
-{% load static %}
+{% load static icons %}
 
 {% block title %}{% if rows %}{{ sure_title }}{% else %}{{ t.title }}{% endif %}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=1">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=2">{% endblock %}
+{% block page_back %}<a class="ph-back" href="{{ back }}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{{ t.back_to_list }}</span></a>{% endblock %}
 {% block page_heading %}{% if rows %}{{ sure_title }}{% else %}{{ t.title }}{% endif %}{% endblock %}
-{% block page_intro %}{% if rows %}<p class="mb-0">{{ t.sure_about }}</p>{% endif %}{% endblock %}
+{% block content_fill %} data-fill="viewport"{% endblock %}
 
 {% block content %}
 {# Before: every letter that will be issued, with its addressee as it is printed. After: the ones that were not, and why. #}
-<div class="ext" id="trainingSure">
 {% include "core/partials/ext_notice.html" %}
+<div class="work app-fill" id="trainingSure">
 {% if rows %}
-<form method="post" action="{% url 'training_letters_approve' %}" class="ext-card">
+<form class="list-pane" method="post" action="{% url 'training_letters_approve' %}">
   {% csrf_token %}
   <input type="hidden" name="sure" value="1">
-  <table class="ext-table" role="table">
-    <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">{{ t.col_to }}</th><th scope="col" role="columnheader">{{ t.col_student }}</th></tr></thead>
-    <tbody role="rowgroup">
-      {% for row in rows %}
-      <tr role="row"><td class="ext-wide" role="cell" data-label="{{ t.col_to }}"><strong>{{ row.subject }}</strong><input type="hidden" name="pick" value="{{ row.pick }}"></td><td class="ext-wide" role="cell" data-label="{{ t.col_student }}"><bdi>{{ row.name_ar }}</bdi><small><bdi dir="ltr">{{ row.name_en }}</bdi> · <bdi dir="ltr">{{ row.student_id }}</bdi></small></td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  <div class="ext-acts">
-    <button type="submit" class="btn btn-primary">{{ t.sure_yes }}</button>
+  <div class="table-wrap bleed">
+    <table class="table case-list ext-rows" role="table" aria-label="{{ sure_title }}" data-tab="sure">
+      <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">{{ t.col_reference }}</th><th role="columnheader" scope="col">{{ t.col_student }}</th><th role="columnheader" scope="col">{{ t.col_to }}</th></tr></thead>
+      <tbody role="rowgroup">
+        {% for row in rows %}
+        <tr role="row"><th role="rowheader" scope="row" class="case-ref ext-ref"><bdi dir="ltr">{{ row.reference }}</bdi><input type="hidden" name="pick" value="{{ row.pick }}"></th><td role="cell" class="case-who ext-who"><b><bdi>{{ row.name }}</bdi></b><small>{% if row.other_name %}<bdi>{{ row.other_name }}</bdi> · {% endif %}<bdi dir="ltr">{{ row.student_id }}</bdi></small></td><td role="cell" class="ext-to">{{ row.subject }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="pane-foot ext-do">
+    <p class="ext-sure">{{ t.sure_about }}</p>
     <a class="btn btn-outline-secondary" href="{{ back }}">{{ t.back }}</a>
+    <button type="submit" class="btn btn-primary">{{ t.sure_yes }}</button>
   </div>
 </form>
 {% else %}
-<section class="ext-card" id="trainingLeft">
-  <h2>{{ t.report_left }}</h2>
-  <ul class="ext-missing">
-    {% for one in left %}<li>{% if one.url %}<a class="ext-link" href="{{ one.url }}"><bdi dir="ltr">{{ one.reference }}</bdi></a>{% else %}<bdi dir="ltr">{{ one.reference }}</bdi>{% endif %}{% if one.subject %} {{ one.subject }}{% endif %}: {{ one.why }}</li>{% endfor %}
-  </ul>
-  <div class="ext-acts"><a class="btn btn-primary" href="{{ back }}">{{ t.back_to_list }}</a></div>
-</section>
+<div class="work-main">
+  <section class="side-sec" id="trainingLeft" aria-labelledby="trainingLeftTitle">
+    <h2 class="side-h" id="trainingLeftTitle">{{ t.report_left }}</h2>
+    <ul class="ext-left" role="list">
+      {% for one in left %}<li>{% if one.url %}<a href="{{ one.url }}"><bdi dir="ltr">{{ one.reference }}</bdi></a>{% else %}<bdi dir="ltr">{{ one.reference }}</bdi>{% endif %}{% if one.subject %}<span>{{ one.subject }}</span>{% endif %}<p>{{ one.why }}</p></li>{% endfor %}
+    </ul>
+  </section>
+  <div class="pane-foot"><a class="btn btn-primary" href="{{ back }}">{{ t.back_to_list }}</a></div>
+</div>
 {% endif %}
 </div>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'js/extensions.js' %}?v=1"></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/extensions.js' %}?v=2" defer></script>{% endblock %}

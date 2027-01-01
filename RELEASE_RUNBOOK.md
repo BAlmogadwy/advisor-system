@@ -247,8 +247,8 @@ IMG=ovh-advisor:master-<sha40>-<TAG>
      | grep -c 'TABLE DATA'
    ```
 
-   The count must reach the number of tables, or the release stops. It is 94
-   today: raise it when a migration adds a table.
+   The count must reach the number of tables, or the release stops. It is 96
+   with migrations 0110 and 0112 (94 before them): raise it when a migration adds a table.
 3. **Context.** Only what `Dockerfile.production` copies is unpacked from
    `source.tar` into `$REL/context`: `manage.py site_defaults.json
    requirements.txt config core scheduler telegram_gateway whatsapp_gateway
@@ -466,6 +466,23 @@ sudo docker compose exec -T advisor-web python manage.py keep_timetable_teachers
   the terms: then it happens by itself, and without a list.
 - **After `import_release_seed`** there is nothing to do: that import leaves no
   timetables behind.
+
+### The elective lists and the section limits of men and women
+
+Migrations 0110 to 0113 give men and women elective lists (ADR-035) and section limits (ADR-036)
+of their own. Each side starts with what there was, so nobody sees a change on the day of the
+release.
+
+- **After a way back** the older program shows the lists and limits of the day of the release. What
+  was saved since stays on file and is there again with the newer program. What is saved in the
+  **older** one is not taken over: save it again after going forward. The audit log names every
+  limit that was changed (`section_planning.limit_change`).
+- **A release seed taken in by the older program** empties the new tables: the import clears every
+  table, and an older seed has nothing for these two. After going forward both sides have no
+  electives and no limits until they are filled again: the lists in the window or from a file
+  (`manage.py term_electives`), the limits on Section Planning.
+- **The lists from here to the local copy**: `manage.py term_electives`
+  ([the change of term](docs/CHANGE-OF-TERM.md#step-1-the-next-term-is-planned), step 1.3).
 
 ### The list of people
 

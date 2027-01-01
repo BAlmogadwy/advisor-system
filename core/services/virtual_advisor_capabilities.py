@@ -261,6 +261,46 @@ def _resolve_cohort(
     return programs, section if len(covered) == len(sides) else covered[0], None
 
 
+def _sides_of_the_asker(scope: dict[str, Any] | None) -> tuple[str, ...]:
+    """Whose electives an answer is about: those of a student's own side, and of both for the
+    staff."""
+    from core.services.student_sections import student_gender
+    from core.services.term_electives import SIDES as BOTH
+
+    own = (scope or {}).get("student_id")
+    return BOTH if own is None else (student_gender(own),)
+
+
+def _slots_by_side(sides_of: dict[str, set[str]], asked: tuple[str, ...]) -> list[str]:
+    """Elective slots for an answer: "AI1", and "AI1 (M)" where only one of the sides asked about
+    has it."""
+    return [
+        slot if found == set(asked) else f"{slot} ({', '.join(sorted(found))})"
+        for slot, found in sorted(sides_of.items())
+    ]
+
+
+def _slots_it_is_mapped_to(
+    elective_id: int, program: str, ctx: dict[str, Any], sides: tuple[str, ...]
+) -> list[str]:
+    """The elective slots a catalogue course is mapped to in the term of the chat, or in any
+    term where the chat has none."""
+    from core.services.academic_state import programme_variants
+    from core.services.term_electives import offered, offered_in_any_term
+
+    year, term = ctx.get("academic_year"), ctx.get("term")
+    in_a_term = year not in (None, "") and term not in (None, "")
+    found: dict[str, set[str]] = {}
+    for side in sides:
+        rows = offered(year, term, side) if in_a_term else offered_in_any_term(side)
+        if program:
+            rows = rows.filter(programme__in=programme_variants(program))
+        for slot in rows.filter(elective_id=elective_id).values_list("placeholder_code", flat=True):
+            if normalize_code(slot):
+                found.setdefault(normalize_code(slot), set()).add(side)
+    return _slots_by_side(found, sides)
+
+
 def _clean_section(value: Any) -> str | None:
     section = str(value or "").strip().upper()
     return section if section in {"M", "F"} else None
@@ -571,7 +611,7 @@ def _exec_lookup_course(
 ) -> dict[str, Any]:
     from django.db.models import Q
 
-    from core.models import Course, ElectiveCourse, ElectiveTermMapping, ProgrammeRequirement
+    from core.models import Course, ElectiveCourse, ProgrammeRequirement
     from core.services.academic_state import programme_variants
 
     query = str(args.get("query") or "").strip()
@@ -595,6 +635,7 @@ def _exec_lookup_course(
             program = str(get_student_program(student_id) or "").strip().upper()
 
     matches: dict[str, dict[str, Any]] = {}
+    sides = _sides_of_the_asker(scope)
 
     # Fold Arabic-Indic digits and strip separators BEFORE matching: the
     # catalogue rows are ASCII, and «MATH-243» / «MATH٢٤٣» are the same
@@ -713,24 +754,7 @@ def _exec_lookup_course(
             prog = str(row.get("programme") or "").strip().upper()
             if prog and prog not in entry["programs"]:
                 entry["programs"].append(prog)
-            mapping_qs = ElectiveTermMapping.objects.filter(elective_id=row["id"])
-            raw_year, raw_term = ctx.get("academic_year"), ctx.get("term")
-            if raw_year not in (None, "") and raw_term not in (None, ""):
-                try:
-                    requested_term = int(raw_term)
-                except (TypeError, ValueError):
-                    requested_term = None
-                if requested_term is not None:
-                    mapping_qs = mapping_qs.filter(academic_year=str(raw_year), term=requested_term)
-            if program:
-                mapping_qs = mapping_qs.filter(programme__in=programme_variants(program))
-            placeholders = sorted(
-                {
-                    normalize_code(slot)
-                    for slot in mapping_qs.values_list("placeholder_code", flat=True)
-                    if normalize_code(slot)
-                }
-            )
+            placeholders = _slots_it_is_mapped_to(row["id"], program, ctx, sides)
             if placeholders:
                 existing = set(entry.get("fulfills_elective_slots") or [])
                 entry["fulfills_elective_slots"] = sorted(existing | set(placeholders))
@@ -789,24 +813,7 @@ def _exec_lookup_course(
             # separator-stored elective found WITHOUT it would re-open, for
             # these rows, the recommend_courses divergence the elective
             # branch above was written to close.
-            mapping_qs = ElectiveTermMapping.objects.filter(elective_id=row["id"])
-            raw_year, raw_term = ctx.get("academic_year"), ctx.get("term")
-            if raw_year not in (None, "") and raw_term not in (None, ""):
-                try:
-                    requested_term = int(raw_term)
-                except (TypeError, ValueError):
-                    requested_term = None
-                if requested_term is not None:
-                    mapping_qs = mapping_qs.filter(academic_year=str(raw_year), term=requested_term)
-            if program:
-                mapping_qs = mapping_qs.filter(programme__in=programme_variants(program))
-            placeholders = sorted(
-                {
-                    normalize_code(slot)
-                    for slot in mapping_qs.values_list("placeholder_code", flat=True)
-                    if normalize_code(slot)
-                }
-            )
+            placeholders = _slots_it_is_mapped_to(row["id"], program, ctx, sides)
             if placeholders:
                 existing = set(entry.get("fulfills_elective_slots") or [])
                 entry["fulfills_elective_slots"] = sorted(existing | set(placeholders))
@@ -857,11 +864,13 @@ def _resolve_elective_slot(
     course_code: str,
     program: str,
     *,
+    side: str,
     academic_year: str | None = None,
     term: int | str | None = None,
     limit: int | None = _MAX_COURSE_MATCHES,
 ) -> list[dict[str, Any]] | None:
-    """Validated options for a declared slot in one planning term; None for a course."""
+    """Validated options of one side for a declared slot in one planning term; None for a
+    course."""
     from core.models import ProgrammeRequirement
     from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
     from core.services.planner_drafts import planning_term
@@ -882,7 +891,7 @@ def _resolve_elective_slot(
         academic_year = academic_year or default_year
         term = term or default_term
     try:
-        selection = ElectiveSelection(program, str(academic_year), term)
+        selection = ElectiveSelection(program, str(academic_year), term, side=side)
     except ElectiveMappingError:
         return []
     requirement, _ = selection.requirement(course_code)
@@ -910,7 +919,6 @@ def _exec_course_prerequisites(
 ) -> dict[str, Any]:
     from core.models import (
         ElectiveCourse,
-        ElectiveTermMapping,
         Prerequisite,
         ProgrammeRequirement,
         Student,
@@ -919,6 +927,7 @@ def _exec_course_prerequisites(
     from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
     from core.services.planner_drafts import planning_term
     from core.services.student_helpers import get_prerequisites
+    from core.services.term_electives import offered
 
     course_code = normalize_code(args.get("course_code"))
     if not course_code:
@@ -959,23 +968,43 @@ def _exec_course_prerequisites(
         default_year, default_term = planning_term()
         mapping_year = mapping_year or default_year
         mapping_term = mapping_term or int(default_term)
-    elective_options = _resolve_elective_slot(
-        course_code,
-        program,
-        academic_year=mapping_year,
-        term=mapping_term,
-    )
-    if elective_options is not None:
+    sides = _sides_of_the_asker(scope)
+    options_of = {
+        side: _resolve_elective_slot(
+            course_code, program, side=side, academic_year=mapping_year, term=mapping_term
+        )
+        for side in sides
+    }
+    if None not in options_of.values():
+        codes_of = {
+            side: [option["course_code"] for option in options or ()]
+            for side, options in options_of.items()
+        }
+        differ = len({tuple(codes) for codes in codes_of.values()}) > 1
         return {
             "ok": True,
             "course_code": course_code,
             "is_elective_placeholder": True,
-            "options": elective_options,
+            "options": list(
+                {
+                    option["course_code"]: option
+                    for options in options_of.values()
+                    for option in options or ()
+                }.values()
+            ),
             "note": (
                 f"{course_code} is an elective SLOT in the plan, not a course. It has no "
                 "prerequisites of its own; each course that can fill it has its own. "
                 "Answer with the options and their prerequisites, never with "
                 "'this course has no prerequisites'."
+            )
+            + (
+                " The sections have different options, so say which are whose. "
+                + " ".join(
+                    f"{side}: {', '.join(codes) or 'none'}." for side, codes in codes_of.items()
+                )
+                if differ
+                else ""
             ),
             "tool": "course_prerequisites",
         }
@@ -1001,25 +1030,22 @@ def _exec_course_prerequisites(
         options_by_program: list[dict[str, Any]] = []
         for row in concrete_rows:
             prog = str(row.get("programme") or "").strip().upper()
-            mappings = ElectiveTermMapping.objects.filter(elective_id=row["id"])
-            if mapping_year is not None and mapping_term is not None:
-                mappings = mappings.filter(
-                    academic_year=mapping_year,
-                    term=mapping_term,
-                )
-            if program:
-                mappings = mappings.filter(programme__in=programme_variants(program))
-            placeholders = set()
-            for mapping in mappings.values("programme", "placeholder_code"):
-                try:
-                    selection = ElectiveSelection(
-                        program or mapping["programme"], mapping_year, mapping_term
-                    )
-                except ElectiveMappingError:
-                    continue
-                status, approved, _ = selection.resolve(mapping["placeholder_code"])
-                if status == "READY" and any(option["id"] == row["id"] for option in approved):
-                    placeholders.add(normalize_code(mapping["placeholder_code"]))
+            placeholders: dict[str, set[str]] = {}
+            for side in sides:
+                mappings = offered(mapping_year, mapping_term, side).filter(elective_id=row["id"])
+                if program:
+                    mappings = mappings.filter(programme__in=programme_variants(program))
+                for mapping in mappings.values("programme", "placeholder_code"):
+                    try:
+                        selection = ElectiveSelection(
+                            program or mapping["programme"], mapping_year, mapping_term, side=side
+                        )
+                    except ElectiveMappingError:
+                        continue
+                    status, approved, _ = selection.resolve(mapping["placeholder_code"])
+                    if status == "READY" and any(option["id"] == row["id"] for option in approved):
+                        slot = normalize_code(mapping["placeholder_code"])
+                        placeholders.setdefault(slot, set()).add(side)
             prerequisites = [
                 normalize_code(value)
                 for value in str(row.get("prerequisites_csv") or "").split(",")
@@ -1031,7 +1057,7 @@ def _exec_course_prerequisites(
                     "course_name": str(row.get("course_name") or "").strip(),
                     "credit_hours": int(row.get("credit_hours") or 0),
                     "prerequisites": prerequisites,
-                    "fulfills_elective_slots": sorted(placeholders),
+                    "fulfills_elective_slots": _slots_by_side(placeholders, sides),
                 }
             )
         return {
@@ -3669,7 +3695,7 @@ def _exec_build_timetable_proposal(
         resolve_section_label_pins,
         validate_draft_selection,
     )
-    from core.services.student_sections import get_student_term_baseline
+    from core.services.student_sections import get_student_term_baseline, student_gender
     from core.services.timetable_provenance import baseline_sections
     from core.services.timetable_snapshots import Snapshot
     from core.services.virtual_advisor import _course_names
@@ -3868,7 +3894,9 @@ def _exec_build_timetable_proposal(
         Student.objects.filter(student_id=student_id).values_list("program", flat=True).first()
         or ""
     ).strip()
-    permitted = permitted_course_codes(program, academic_year=str(year), term=term)
+    permitted = permitted_course_codes(
+        program, side=student_gender(student_id or 0), academic_year=str(year), term=term
+    )
     raw_recommended = [
         normalize_code(code)
         for code in (
@@ -6656,7 +6684,8 @@ def build_default_registry() -> AdvisorCapabilityRegistry:
                 "Resolve a vague course mention ('the project', 'data mining', "
                 "'AI thing') or a course code into exact course codes with names "
                 "and credit hours. Concrete elective catalogue courses are included; "
-                "fulfills_elective_slots lists their term-scoped plan placeholders. "
+                "fulfills_elective_slots lists their term-scoped plan placeholders, with (M) "
+                "or (F) where only that section has it. "
                 "Always use this before filtering by a course the user named loosely. An exact "
                 "known code in a requirements/prerequisite question is already resolved: use "
                 "course_prerequisites directly and do not call this tool."

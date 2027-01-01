@@ -283,6 +283,9 @@ made by **editing the grid**, which is versioned and fingerprinted (N8).
 ### D3 — Section capacity comes from `programme_requirements.max_capacity`
 …**where it is declared**, and from an explicit, reported policy where it is not.
 
+> Since ADR-036 a programme declares it for its men and for its women, in the table
+> `section_limits`, and a build takes the number of its own side. The rule below stands.
+
 Measured on live data: **362 of 596 requirement rows (61%) have `max_capacity`
 NULL**; the 234 declared values range 5–60 with a mode of 25.
 

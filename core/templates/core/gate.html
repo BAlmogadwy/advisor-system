@@ -3,7 +3,8 @@
 {% comment %}
   The frame of the pages that stand before the app and have no menu: signing in, an account
   without a role, a page that is closed to the reader, and the pages that connect Telegram.
-  Blocks: gate_class, gate_tabs (above the card's words), gate (the card) and gate_after.
+  Blocks: gate_class, gate_language (a page whose address says its language has a link of its own),
+  gate_tabs (above the card's words), gate (the card) and gate_after.
 {% endcomment %}
 
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-gate.css' %}?v=1">{% endblock %}
@@ -12,11 +13,11 @@
 <main id="main-content" class="gate{% block gate_class %}{% endblock %}" tabindex="-1">
   <div class="gate-bar">
     <button type="button" class="ux-iconbtn btn btn-ghost" id="gateTheme" hidden aria-label="{% if LANGUAGE_CODE == 'ar' %}الوضع الداكن{% else %}Dark mode{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}الوضع الداكن{% else %}Dark mode{% endif %}">{% icon "moon" 18 %}</button>
-    <form action="/i18n/setlang/" method="post">
+    {% block gate_language %}<form action="/i18n/setlang/" method="post">
       {% csrf_token %}
       <input type="hidden" name="next" value="{% block gate_next %}{{ request.get_full_path }}{% endblock %}">
       <button type="submit" class="btn btn-ghost" name="language" value="{% if LANGUAGE_CODE == 'ar' %}en{% else %}ar{% endif %}" lang="{% if LANGUAGE_CODE == 'ar' %}en{% else %}ar{% endif %}">{% icon "globe" 18 %}{% if LANGUAGE_CODE == 'ar' %}English{% else %}العربية{% endif %}</button>
-    </form>
+    </form>{% endblock %}
   </div>
 
   <div class="gate-box">

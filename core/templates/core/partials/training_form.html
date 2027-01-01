@@ -1,4 +1,4 @@
-{% load static %}{% comment %}
+{% comment %}
   The form of one training letter, with the letter beside it as it will look.
   Takes: form, action, send; version for a request that came back; and for the page that only
   shows how it looks: example, with the address of its picture.
@@ -9,23 +9,23 @@
   {% if version %}<input type="hidden" name="version" value="{{ version }}"><input type="hidden" name="about" value="{{ form.id }}">{% endif %}
   <div class="ext-fields">
     {% if form.asks_open %}
-    <fieldset class="ext-field" role="radiogroup" aria-labelledby="{{ form.id }}-asks-legend"{% if form.wrong.asks %} aria-invalid="true" aria-describedby="{{ form.id }}-asks-wrong"{% endif %}>
-      <legend id="{{ form.id }}-asks-legend">{{ t.asks_legend }}</legend>
-      {% if form.wrong.asks %}<p class="ext-wrong" id="{{ form.id }}-asks-wrong">{{ form.wrong.asks }}</p>{% endif %}
-      <div class="ext-choices">
-        {% if form.asks_correction %}<label class="ext-choice"><input type="radio" name="asks" value="CORRECTION"{% if form.asks == "CORRECTION" %} checked{% endif %}><span><strong>{{ t.asks_CORRECTION }}</strong><small>{{ t.asks_CORRECTION_more }}</small></span></label>{% endif %}
-        <label class="ext-choice"><input type="radio" name="asks" value="EXCEPTION"{% if form.asks == "EXCEPTION" %} checked{% endif %}><span><strong>{{ t.asks_EXCEPTION }}</strong><small>{{ t.asks_EXCEPTION_more }}</small></span></label>
+    <fieldset role="radiogroup" aria-labelledby="{{ form.id }}-asks-legend"{% if form.wrong.asks %} aria-invalid="true" aria-describedby="{{ form.id }}-asks-wrong"{% endif %}>
+      <legend class="ux-field-label" id="{{ form.id }}-asks-legend">{{ t.asks_legend }}</legend>
+      {% if form.wrong.asks %}<p class="ux-field-error" id="{{ form.id }}-asks-wrong">{{ form.wrong.asks }}</p>{% endif %}
+      <div class="ux-choice-grid">
+        {% if form.asks_correction %}<label class="ux-choice"><input type="radio" name="asks" value="CORRECTION"{% if form.asks == "CORRECTION" %} checked{% endif %}><span class="ux-choice-title">{{ t.asks_CORRECTION }}</span><span class="ux-choice-desc">{{ t.asks_CORRECTION_more }}</span></label>{% endif %}
+        <label class="ux-choice"><input type="radio" name="asks" value="EXCEPTION"{% if form.asks == "EXCEPTION" %} checked{% endif %}><span class="ux-choice-title">{{ t.asks_EXCEPTION }}</span><span class="ux-choice-desc">{{ t.asks_EXCEPTION_more }}</span></label>
       </div>
     </fieldset>
     {% include "core/partials/ext_field.html" with id=form.id name="reason" label=t.reason value=form.reason wrong=form.wrong.reason hint=t.reason_hint kind="area" max=600 %}
     {% endif %}
     {% include "core/partials/ext_field.html" with id=form.id name="name_ar" label=t.name_ar value=form.name_ar wrong=form.wrong.name_ar hint=form.name_hint max=80 dir="rtl" %}
-    <fieldset class="ext-field" role="radiogroup" aria-labelledby="{{ form.id }}-to-legend"{% if form.wrong.to %} aria-invalid="true" aria-describedby="{{ form.id }}-to-wrong"{% endif %}>
-      <legend id="{{ form.id }}-to-legend">{{ t.to_legend }}</legend>
-      {% if form.wrong.to %}<p class="ext-wrong" id="{{ form.id }}-to-wrong">{{ form.wrong.to }}</p>{% endif %}
-      <div class="ext-choices">
-        <label class="ext-choice"><input type="radio" name="to" value="anybody"{% if form.to == "anybody" %} checked{% endif %}><span><strong>{{ t.to_anybody }}</strong><small>{{ t.to_anybody_more }}</small></span></label>
-        <label class="ext-choice"><input type="radio" name="to" value="named"{% if form.to == "named" %} checked{% endif %}><span><strong>{{ t.to_named }}</strong><small>{{ t.to_named_more }}</small></span></label>
+    <fieldset role="radiogroup" aria-labelledby="{{ form.id }}-to-legend"{% if form.wrong.to %} aria-invalid="true" aria-describedby="{{ form.id }}-to-wrong"{% endif %}>
+      <legend class="ux-field-label" id="{{ form.id }}-to-legend">{{ t.to_legend }}</legend>
+      {% if form.wrong.to %}<p class="ux-field-error" id="{{ form.id }}-to-wrong">{{ form.wrong.to }}</p>{% endif %}
+      <div class="ux-choice-grid">
+        <label class="ux-choice"><input type="radio" name="to" value="anybody"{% if form.to == "anybody" %} checked{% endif %}><span class="ux-choice-title">{{ t.to_anybody }}</span><span class="ux-choice-desc">{{ t.to_anybody_more }}</span></label>
+        <label class="ux-choice"><input type="radio" name="to" value="named"{% if form.to == "named" %} checked{% endif %}><span class="ux-choice-title">{{ t.to_named }}</span><span class="ux-choice-desc">{{ t.to_named_more }}</span></label>
       </div>
     </fieldset>
     <div class="ext-named">
@@ -33,13 +33,13 @@
       {% include "core/partials/ext_field.html" with id=form.id name="due_on" label=t.due_on value=form.due_on wrong=form.wrong.due_on hint=t.due_on_hint kind="date" min=form.today optional=True short=True %}
     </div>
   </div>
-  <figure class="ext-letter">
-    <figcaption>{{ t.letter_as }}{% if not example %}<button type="submit" class="ext-plain" formaction="{% url 'student_training_preview' %}" formtarget="_blank">{{ t.letter_larger }}</button>{% endif %}</figcaption>
+  <figure class="ext-letter ext-ground">
+    <figcaption><span>{{ t.letter_as }}</span>{% if not example %}<button type="submit" class="btn btn-sm btn-ghost" formaction="{% url 'student_training_preview' %}" formtarget="_blank">{{ t.letter_larger }}</button>{% endif %}</figcaption>
     <img{% if example %} src="{{ example }}"{% endif %} alt="{{ t.letter_alt }}" width="910" height="1287">
-    <p class="ext-note" role="status" data-ext-failed hidden>{{ t.letter_failed }}</p>
+    <p class="ux-field-hint" role="status" data-ext-failed hidden>{{ t.letter_failed }}</p>
   </figure>
-  <div class="ext-acts">
+  <div class="ext-sends">
     <button type="submit" class="btn btn-primary"{% if example %} disabled{% endif %}>{{ send }}</button>
-    <span class="ext-note">{{ t.answers_when }}{% if mails %} {{ t.mail_tells }}{% endif %}</span>
+    <p class="ux-field-hint">{{ t.answers_when }}{% if mails %} {{ t.mail_tells }}{% endif %}</p>
   </div>
 </form>

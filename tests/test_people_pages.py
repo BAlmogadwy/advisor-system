@@ -217,6 +217,21 @@ def test_what_is_about_the_student_services_stands_where_the_site_has_them(
     assert offered() == {True}
 
 
+@pytest.mark.parametrize(
+    ("side", "limits", "patterns"),
+    [
+        ("M", ("CS and CS2 (men)", ""), ("", "CS and CS2 (men)")),
+        ("", ("CS and CS2", ""), ("CS and CS2", "")),
+    ],
+)
+def test_a_limit_is_of_one_side_and_a_weekly_pattern_of_both(boss, side, limits, patterns):
+    """A head of the men sets the men's limits, and only looks at what holds for the women too."""
+    head = person("head", role("head", department("CS", side) if side else department("CS")))
+    lines = boss.get(reverse("person_page", args=[head.pk])).context["can"]
+    can = {line["key"]: (line["edit"], line["view"]) for line in lines}
+    assert (can["limits"], can["patterns"]) == (limits, patterns)
+
+
 # ── After a way back: a role that this version does not know ─────
 
 NEWER = {"en": "Role of a newer version: some new role", "ar": "دور من إصدار أحدث: some new role"}

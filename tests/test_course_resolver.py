@@ -16,6 +16,7 @@ import pytest
 from core.models import Course, ProgrammeRequirement, Student
 from core.services.rbac import ROLE_STUDENT
 from core.services.virtual_advisor_capabilities import get_default_registry
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -300,7 +301,7 @@ def test_a_separator_stored_elective_keeps_its_placeholder_link():
     elective found WITHOUT fulfills_elective_slots would re-open, for these
     rows, the recommend_courses divergence the elective branch closed - and
     this arm was the one surviving mutation of the fallback's first review."""
-    from core.models import ElectiveCourse, ElectiveTermMapping
+    from core.models import ElectiveCourse
 
     _seed()
     elective = ElectiveCourse.objects.create(
@@ -310,7 +311,7 @@ def test_a_separator_stored_elective_keeps_its_placeholder_link():
         category="Program Elective",
         credit_hours=3,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="AI",
