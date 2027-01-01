@@ -1,69 +1,55 @@
-/* ═══════════════════════════════════════════════════════════════
-   STATE
-   ═══════════════════════════════════════════════════════════════ */
+/* page-user-management.js: the accounts with one role each (user_management.html), while the access
+   roles are switched off. The list is loaded whole, and narrowed and sorted here. */
+'use strict';
+
 let allUsers = [];
 let selectedUsername = null;
-let bulkSelected = new Set();
+const bulkSelected = new Set();
 
 const IS_AR = document.documentElement.lang === 'ar';
 
 const T = {
-  // ── Loading & errors ──
-  loading:          IS_AR ? 'جارٍ التحميل…'                  : 'Loading…',
+  // ── The list ──
+  loading:          IS_AR ? 'جارٍ تحميل المستخدمين…'          : 'Loading users…',
   failedLoadUsers:  IS_AR ? 'تعذّر تحميل المستخدمين'          : 'Failed to load users',
-  loadedUsers:   (n) => IS_AR ? `تم تحميل ${n} مستخدم`       : `Loaded ${n} users`,
-  networkError:     IS_AR ? 'خطأ في الاتصال أثناء تحميل المستخدمين' : 'Network error loading users',
-  nUsers:        (n) => IS_AR ? `${n} مستخدم`                 : `${n} users`,
-
-  // ── Empty state ──
+  nUsers:        (n) => IS_AR ? `المستخدمون: ${n}`            : `Users: ${n}`,
+  networkError:     IS_AR ? 'خطأ في الاتصال'                  : 'Network error',
   noUsersFound:     IS_AR ? 'لم يُعثر على مستخدمين'           : 'No users found',
-  adjustFilters:    IS_AR ? 'جرّب تعديل معايير البحث'          : 'Try adjusting your filters',
+  nSelected:     (n) => IS_AR ? `المحدد: ${n}`                : `${n} selected`,
 
-  // ── Role badges ──
-  superAdmin:       IS_AR ? 'مشرف عام'                        : 'Super Admin',
-  genAdvisor:       IS_AR ? 'مرشد عام'                        : 'Gen. Advisor',
-  advisor:          IS_AR ? 'مرشد'                             : 'Advisor',
-  examCommittee:    IS_AR ? 'لجنة الاختبارات'                  : 'Exam Committee',
-
-  // ── Status badges ──
-  active:           IS_AR ? '● نشط'                            : '● Active',
-  disabled:         IS_AR ? '○ معطّل'                          : '○ Disabled',
+  // ── A row ──
+  roles: {
+    SUPER_ADMIN:              IS_AR ? 'مدير النظام'           : 'Super Admin',
+    GENERAL_ACADEMIC_ADVISOR: IS_AR ? 'مرشد أكاديمي عام'      : 'General Advisor',
+    ADVISOR:                  IS_AR ? 'مرشد أكاديمي'          : 'Advisor',
+    EXAM_COMMITTEE:           IS_AR ? 'لجنة الاختبارات'       : 'Exam Committee',
+    STUDENT:                  IS_AR ? 'طالب'                   : 'Student',
+  },
+  active:           IS_AR ? 'نشط'                              : 'Active',
+  disabled:         IS_AR ? 'معطّل'                            : 'Disabled',
   clickToDisable:   IS_AR ? 'انقر للتعطيل'                    : 'Click to disable',
   clickToEnable:    IS_AR ? 'انقر للتفعيل'                    : 'Click to enable',
-
-  // ── Time ──
   never:            IS_AR ? 'أبدًا'                            : 'Never',
   justNow:          IS_AR ? 'الآن'                             : 'Just now',
-  hoursAgo:      (h) => IS_AR ? `قبل ${h} ساعة`              : `${h}h ago`,
-  daysAgo:       (d) => IS_AR ? `قبل ${d} يوم`               : `${d}d ago`,
-
-  // ── Row checkbox ──
   selectUser:       IS_AR ? 'تحديد المستخدم'                 : 'Select user',
-
-  // ── Row action buttons ──
-  editRoleScope:    IS_AR ? 'تعديل الدور والصلاحيات'          : 'Edit role/scope',
   edit:             IS_AR ? 'تعديل'                            : 'Edit',
   resetPassword:    IS_AR ? 'إعادة تعيين كلمة المرور'         : 'Reset password',
   deleteUser:       IS_AR ? 'حذف المستخدم'                    : 'Delete user',
-  deleteLabel:      IS_AR ? 'حذف'                              : 'Delete',
 
-  // ── Validation ──
+  // ── A new user ──
   usernamePasswordReq: IS_AR ? 'اسم المستخدم وكلمة المرور مطلوبان' : 'Username and password are required',
-  noUserSelected:   IS_AR ? 'لم يتم اختيار مستخدم'            : 'No user selected',
-
-  // ── Create user ──
   userCreated:      IS_AR ? 'تم إنشاء المستخدم'               : 'User created',
   failedCreateUser: IS_AR ? 'تعذّر إنشاء المستخدم'            : 'Failed to create user',
+  pwGenCopied:      IS_AR ? 'تم إنشاء كلمة المرور ونسخها'     : 'Password generated and copied',
+  pwGenManual:      IS_AR ? 'تم إنشاء كلمة المرور. انسخها يدويًا.' : 'Password generated. Copy it by hand.',
 
-  // ── Update role ──
+  // ── The role of one ──
   roleUpdated:      IS_AR ? 'تم تحديث الدور'                  : 'Role updated',
   failedUpdateRole: IS_AR ? 'تعذّر تحديث الدور'               : 'Failed to update role',
 
-  // ── Password reset dialog ──
-  resetPwTitle:     IS_AR ? 'إعادة تعيين كلمة المرور'         : 'Reset password',
+  // ── A password ──
   resetPwBody:   (u) => IS_AR ? `<p>أدخل كلمة مرور جديدة للمستخدم <strong>${u}</strong>.</p>` : `<p>Enter a new password for <strong>${u}</strong>.</p>`,
   newPassword:      IS_AR ? 'كلمة المرور الجديدة'              : 'New password',
-  enterNewPw:       IS_AR ? 'أدخل كلمة المرور الجديدة…'       : 'Enter new password…',
   setPassword:      IS_AR ? 'تعيين كلمة المرور'               : 'Set password',
   confirmResetTitle:IS_AR ? 'تأكيد إعادة تعيين كلمة المرور'   : 'Confirm password reset',
   confirmResetBody:(u) => IS_AR ? `<p>تعيين كلمة مرور جديدة للمستخدم <strong>${u}</strong>؟</p>` : `<p>Set a new password for <strong>${u}</strong>?</p>`,
@@ -71,49 +57,39 @@ const T = {
   passwordReset:    IS_AR ? 'تم إعادة تعيين كلمة المرور'      : 'Password reset',
   failedResetPw:    IS_AR ? 'تعذّر إعادة تعيين كلمة المرور'   : 'Failed to reset password',
 
-  // ── Toggle active ──
-  enable:           IS_AR ? 'تفعيل'                            : 'Enable',
-  disable:          IS_AR ? 'تعطيل'                            : 'Disable',
-  enableAccountTitle:(u) => IS_AR ? `تفعيل حساب المستخدم؟`    : `Enable user account?`,
-  disableAccountTitle:(u)=> IS_AR ? `تعطيل حساب المستخدم؟`    : `Disable user account?`,
+  // ── On and off ──
+  enableTitle:      IS_AR ? 'تفعيل حساب المستخدم؟'            : 'Enable user account?',
+  disableTitle:     IS_AR ? 'تعطيل حساب المستخدم؟'            : 'Disable user account?',
   restoreAccess: (u) => IS_AR ? `<p>استعادة صلاحية الدخول للمستخدم <strong>${u}</strong>.</p>` : `<p>Restore login access for <strong>${u}</strong>.</p>`,
   preventLogin:  (u) => IS_AR ? `<p>سيتم منع <strong>${u}</strong> من تسجيل الدخول.</p><p>يمكنك إعادة التفعيل في أي وقت.</p>` : `<p>This will prevent <strong>${u}</strong> from logging in.</p><p>You can re-enable at any time.</p>`,
   enableAccount:    IS_AR ? 'تفعيل الحساب'                     : 'Enable account',
   disableAccount:   IS_AR ? 'تعطيل الحساب'                     : 'Disable account',
-  userEnabled:   (u) => IS_AR ? `تم تفعيل المستخدم`           : `User enabled`,
-  userDisabled:  (u) => IS_AR ? `تم تعطيل المستخدم`           : `User disabled`,
+  userEnabled:      IS_AR ? 'تم تفعيل المستخدم'                : 'User enabled',
+  userDisabled:     IS_AR ? 'تم تعطيل المستخدم'                : 'User disabled',
   failedEnable:     IS_AR ? 'تعذّر تفعيل المستخدم'             : 'Failed to enable user',
   failedDisable:    IS_AR ? 'تعذّر تعطيل المستخدم'             : 'Failed to disable user',
 
-  // ── Delete dialog ──
+  // ── Several at once ──
+  bulkDisableTitle: IS_AR ? 'تعطيل المستخدمين المحددين؟'      : 'Disable the selected users?',
+  bulkDisableBody:(list)=> IS_AR ? `<p>سيتم تعطيل: <strong>${list}</strong></p>` : `<p>This will disable: <strong>${list}</strong></p>`,
+  disableAll:       IS_AR ? 'تعطيل الكل'                       : 'Disable all',
+  bulkEnableTitle:  IS_AR ? 'تفعيل المستخدمين المحددين؟'      : 'Enable the selected users?',
+  bulkEnableBody:(list)=> IS_AR ? `<p>سيتم تفعيل: <strong>${list}</strong></p>` : `<p>This will enable: <strong>${list}</strong></p>`,
+  enableAll:        IS_AR ? 'تفعيل الكل'                       : 'Enable all',
+  bulkDone:    (ok, not) => IS_AR ? `تم: ${ok}${not ? `، لم يتم: ${not}` : ''}` : `Done: ${ok}${not ? `, failed: ${not}` : ''}`,
+
+  // ── Deleting ──
   deleteAccountTitle: IS_AR ? 'حذف حساب المستخدم؟'            : 'Delete user account?',
   deleteAccountBody:(u) => IS_AR ? `<p>سيتم حذف <strong>${u}</strong> نهائيًا.</p><p>لا يمكن التراجع عن هذا الإجراء.</p>` : `<p>This will permanently delete <strong>${u}</strong>.</p><p>This cannot be undone.</p>`,
-  deleteConfirm:    IS_AR ? 'حذف المستخدم'                     : 'Delete user',
   userDeleted:      IS_AR ? 'تم حذف المستخدم'                  : 'User deleted',
   failedDeleteUser: IS_AR ? 'تعذّر حذف المستخدم'               : 'Failed to delete user',
 
-  // ── Password generator ──
-  pwGenCopied:      IS_AR ? 'تم إنشاء كلمة المرور ونسخها'     : 'Password generated & copied to clipboard',
-  pwGenManual:      IS_AR ? 'تم إنشاء كلمة المرور — انسخها يدويًا' : 'Password generated — copy it manually',
-
-  // ── Bulk actions ──
-  bulkDisableTitle:(n) => IS_AR ? `تعطيل ${n} مستخدم؟`        : `Disable ${n} users?`,
-  bulkDisableBody:(list)=> IS_AR ? `<p>سيتم تعطيل: <strong>${list}</strong></p>` : `<p>This will disable: <strong>${list}</strong></p>`,
-  disableAll:       IS_AR ? 'تعطيل الكل'                       : 'Disable all',
-  bulkDisabled: (s,f) => IS_AR ? `تم تعطيل ${s} مستخدم${f ? `، فشل ${f}` : ''}` : `Disabled ${s} users${f ? `, ${f} failed` : ''}`,
-  bulkEnableTitle:(n) => IS_AR ? `تفعيل ${n} مستخدم؟`         : `Enable ${n} users?`,
-  bulkEnableBody:(list)=> IS_AR ? `<p>سيتم تفعيل: <strong>${list}</strong></p>` : `<p>This will enable: <strong>${list}</strong></p>`,
-  enableAll:        IS_AR ? 'تفعيل الكل'                       : 'Enable all',
-  bulkEnabled:  (s,f) => IS_AR ? `تم تفعيل ${s} مستخدم${f ? `، فشل ${f}` : ''}` : `Enabled ${s} users${f ? `, ${f} failed` : ''}`,
-
-  // ── CSV export ──
+  // ── The file ──
   noUsersExport:    IS_AR ? 'لا يوجد مستخدمون للتصدير'         : 'No users to export',
   csvExported:      IS_AR ? 'تم تصدير ملف CSV'                 : 'CSV exported',
 };
 
-/* ═══════════════════════════════════════════════════════════════
-   API HELPERS
-   ═══════════════════════════════════════════════════════════════ */
+/* ── What the server is asked ─────────────────────────────── */
 function apiError(res, data, fallback) {
   const msg = data?.error || data?.message || data?.detail || '';
   const status = res?.status || 0;
@@ -131,292 +107,221 @@ async function apiPost(url, payload) {
     return { res, data };
   } catch (err) {
     notify.error(T.networkError, err.message || String(err));
-    /* Return a synthetic failed response so callers' res.ok checks still work */
-    return { res: { ok: false, status: 0, statusText: 'Network Error' }, data: { error: err.message || String(err) } };
+    /* A failed answer of our own, so that whoever asked can still read res.ok. */
+    return { res: { ok: false, status: 0 }, data: { error: err.message || String(err) } };
   }
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   LOAD & RENDER USERS
-   ═══════════════════════════════════════════════════════════════ */
-async function loadUsers() {
-  const tbody = q('umTable')?.querySelector('tbody');
-  if (!tbody) return;
-  tbody.innerHTML = `<tr><td colspan="9"><div class="um-empty"><span class="um-empty-icon"><span class="i i-xl" aria-hidden="true"><svg viewBox="0 0 24 24"><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"/><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"/></svg></span></span><div class="um-empty-title">${T.loading}</div></div></td></tr>`;
+/* ── The list ─────────────────────────────────────────────── */
+const table = q('umTable');
+const rowsNow = () => [...table.querySelectorAll('tbody tr[data-username]')];
 
+/* In place of the rows: why there are none. Without words the rows are back. */
+function sayInstead(words) {
+  q('umEmpty').hidden = !words;
+  q('umEmpty').querySelector('.empty-title').textContent = words;
+  table.closest('.table-wrap').hidden = Boolean(words);
+}
+
+async function loadUsers() {
+  if (!allUsers.length) sayInstead(T.loading);
   try {
     const res = await fetch('/ops/users/list/');
     const data = await res.json();
-    if (!res.ok) { notify.error(apiError(res, data, T.failedLoadUsers)); return; }
+    if (!res.ok) throw new Error(apiError(res, data, T.failedLoadUsers));
     allUsers = Array.isArray(data.items) ? data.items : [];
     updateStats();
     filterTable();
-    notify.success(T.loadedUsers(allUsers.length));
+    return true;
   } catch (err) {
-    notify.error(T.networkError);
+    notify.error(T.failedLoadUsers, err.message);
+    if (!allUsers.length) sayInstead(T.failedLoadUsers);
+    return false;
   }
 }
 
 function updateStats() {
-  const total = allUsers.length;
-  const supe = allUsers.filter(u => u.role === 'SUPER_ADMIN').length;
-  const gen = allUsers.filter(u => u.role === 'GENERAL_ACADEMIC_ADVISOR').length;
-  const adv = allUsers.filter(u => u.role === 'ADVISOR').length;
-  const examCommittee = allUsers.filter(u => u.role === 'EXAM_COMMITTEE').length;
-  const disabled = allUsers.filter(u => !u.is_active).length;
-
-  q('statTotal').textContent = total;
-  q('statSuper').textContent = supe;
-  q('statGen').textContent = gen;
-  q('statAdv').textContent = adv;
-  q('statExamCommittee').textContent = examCommittee;
-  q('statDisabled').textContent = disabled;
-  q('umUserCount').textContent = T.nUsers(total);
+  const having = role => allUsers.filter(u => u.role === role).length;
+  q('statTotal').textContent = allUsers.length;
+  q('statSuper').textContent = having('SUPER_ADMIN');
+  q('statGen').textContent = having('GENERAL_ACADEMIC_ADVISOR');
+  q('statAdv').textContent = having('ADVISOR');
+  q('statExamCommittee').textContent = having('EXAM_COMMITTEE');
+  q('statDisabled').textContent = allUsers.filter(u => !u.is_active).length;
 }
 
 function filterTable() {
-  const search = (q('umSearch')?.value || '').trim().toLowerCase();
-  const roleFilter = q('umRoleFilter')?.value || '';
-  const statusFilter = q('umStatusFilter')?.value || '';
-
-  const filtered = allUsers.filter(u => {
+  const search = q('umSearch').value.trim().toLowerCase();
+  const role = q('umRoleFilter').value;
+  const status = q('umStatusFilter').value;
+  renderTable(allUsers.filter(u => {
     if (search && !u.username.toLowerCase().includes(search) &&
         !(u.advisor_id || '').toLowerCase().includes(search) &&
         !(u.departments || []).join(',').toLowerCase().includes(search)) return false;
-    if (roleFilter && u.role !== roleFilter) return false;
-    if (statusFilter === 'active' && !u.is_active) return false;
-    if (statusFilter === 'disabled' && u.is_active) return false;
+    if (role && u.role !== role) return false;
+    if (status === 'active' && !u.is_active) return false;
+    if (status === 'disabled' && u.is_active) return false;
     return true;
-  });
-
-  renderTable(filtered);
+  }));
 }
-const debouncedFilter = debounce(filterTable, 250);
+
+function rowOf(u) {
+  const committee = u.role === 'EXAM_COMMITTEE';
+  const departments = committee ? [] : (u.departments || []);
+  const act = (action, sign, name) => safeHtml`<button type="button" class="btn-circle" data-user-action="${action}" title="${name}" aria-label="${name}">${uiIcon(sign, 16)}</button>`;
+  return safeHtml`<tr role="row" data-username="${u.username}">
+    <td role="cell" class="pick" data-user-action="bulk"><label><input type="checkbox" class="um-check" autocomplete="off" aria-label="${T.selectUser} ${u.username}"></label></td>
+    <th role="rowheader" scope="row" class="um-name"><bdi>${u.username}</bdi></th>
+    <td role="cell" class="um-role">${T.roles[u.role] || '—'}</td>
+    <td role="cell"><bdi>${(!committee && u.advisor_id) || '—'}</bdi></td>
+    <td role="cell"><bdi dir="ltr">${departments.join(', ') || '—'}</bdi></td>
+    <td role="cell" class="um-state"><button type="button" class="btn btn-sm btn-ghost" data-user-action="toggle-active" data-enable="${!u.is_active}" title="${u.is_active ? T.clickToDisable : T.clickToEnable}"><span class="pill-status${u.is_active ? ' pill-g' : ''}">${u.is_active ? T.active : T.disabled}</span></button></td>
+    <td role="cell" class="um-when">${u.last_login ? saidWhen(u.last_login) : T.never}</td>
+    <td role="cell" class="um-when">${u.date_joined ? saidWhen(u.date_joined) : '—'}</td>
+    <td role="cell" class="um-acts">${act('edit', 'edit', T.edit)}${act('reset-password', 'key', T.resetPassword)}${act('delete', 'trash', T.deleteUser)}</td>
+  </tr>`;
+}
 
 function renderTable(users) {
-  const tbody = q('umTable')?.querySelector('tbody');
-  if (!tbody) return;
-
-  if (!users.length) {
-    tbody.innerHTML = `<tr><td colspan="9"><div class="um-empty">
-      <span class="um-empty-icon"><span class="i i-xl" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span></span>
-      <div class="um-empty-title">${T.noUsersFound}</div>
-      <div class="um-empty-hint">${T.adjustFilters}</div>
-    </div></td></tr>`;
-    return;
-  }
-
-  tbody.innerHTML = users.map(u => {
-    const isSelected = u.username === selectedUsername;
-    const isChecked = bulkSelected.has(u.username);
-    const roleBadge = u.role === 'SUPER_ADMIN'
-      ? `<span class="um-role-badge um-role-super">${T.superAdmin}</span>`
-      : u.role === 'GENERAL_ACADEMIC_ADVISOR'
-        ? `<span class="um-role-badge um-role-gen">${T.genAdvisor}</span>`
-        : u.role === 'EXAM_COMMITTEE'
-          ? `<span class="um-role-badge">${T.examCommittee}</span>`
-          : `<span class="um-role-badge um-role-adv">${T.advisor}</span>`;
-    const advisorId = u.role === 'EXAM_COMMITTEE' ? '' : u.advisor_id;
-    const departments = u.role === 'EXAM_COMMITTEE' ? [] : (u.departments || []);
-
-    const activeBadge = u.is_active
-      ? `<span class="um-active-badge um-active-on" role="button" tabindex="0" data-user-action="toggle-active" data-enable="false" title="${T.clickToDisable}">${T.active}</span>`
-      : `<span class="um-active-badge um-active-off" role="button" tabindex="0" data-user-action="toggle-active" data-enable="true" title="${T.clickToEnable}">${T.disabled}</span>`;
-
-    const lastLogin = u.last_login
-      ? `<span class="um-time">${formatDate(u.last_login)}</span>`
-      : `<span class="um-time-never">${T.never}</span>`;
-
-    const created = u.date_joined
-      ? `<span class="um-time">${formatDate(u.date_joined)}</span>`
-      : '<span class="um-time-never">—</span>';
-
-    return `<tr class="${isSelected ? 'um-selected' : ''}" data-username="${esc(u.username)}">
-      <td data-user-action="bulk"><input type="checkbox" class="um-check" aria-label="${esc(T.selectUser)} ${esc(u.username)}" ${isChecked ? 'checked' : ''}></td>
-      <td dir="auto"><span class="fw-semibold">${esc(u.username)}</span></td>
-      <td>${roleBadge}</td>
-      <td dir="auto">${advisorId ? esc(advisorId) : '<span class="um-empty-cell">—</span>'}</td>
-      <td dir="auto">${departments.length ? esc(departments.join(', ')) : '<span class="um-empty-cell">—</span>'}</td>
-      <td>${activeBadge}</td>
-      <td>${lastLogin}</td>
-      <td>${created}</td>
-      <td>
-        <div class="um-row-actions">
-          <button type="button" class="um-row-btn um-btn-edit" data-user-action="edit" title="${T.editRoleScope}" aria-label="${T.edit}"><span class="i i-13" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></span></button>
-          <button type="button" class="um-row-btn um-btn-key" data-user-action="reset-password" title="${T.resetPassword}" aria-label="${T.resetPassword}"><span class="i i-13" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></span></button>
-          <button type="button" class="um-row-btn um-btn-del" data-user-action="delete" title="${T.deleteUser}" aria-label="${T.deleteLabel}"><span class="i i-13" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span></button>
-        </div>
-      </td>
-    </tr>`;
-  }).join('');
-
+  table.tBodies[0].innerHTML = String(safeHtml`${users.map(rowOf)}`);
+  clearTableSort(table); // they stand in the order of the server again
+  rowsNow().forEach(row => { row.querySelector('.um-check').checked = bulkSelected.has(row.dataset.username); });
+  markSelected();
+  sayInstead(users.length ? '' : T.noUsersFound);
   updateBulkBar();
 }
 
-// Usernames are data, never JavaScript source. Delegation also keeps actions
-// working after filtering, sorting and reloading the table.
-q('umTable')?.addEventListener('click', event => {
+/* Within a day how long ago, within a week how many days, then the day itself. */
+function saidWhen(iso) {
+  const then = new Date(iso);
+  const now = new Date();
+  const hours = Math.floor((now - then) / 3600000);
+  const ago = new Intl.RelativeTimeFormat(IS_AR ? 'ar-u-nu-latn' : 'en', { style: IS_AR ? 'long' : 'short' });
+  if (hours < 1) return T.justNow;
+  if (hours < 24) return ago.format(-hours, 'hour');
+  if (hours < 168) return ago.format(-Math.floor(hours / 24), 'day');
+  const year = then.getFullYear() === now.getFullYear() ? undefined : 'numeric';
+  return then.toLocaleDateString(IS_AR ? 'ar-u-ca-gregory-nu-latn' : 'en-GB', { day: 'numeric', month: 'short', year });
+}
+
+/* Usernames are data, never JavaScript source: one listener for all rows, which also holds after the
+   table is narrowed, sorted or loaded again. */
+table.addEventListener('click', event => {
   const row = event.target.closest('tbody tr[data-username]');
   if (!row) return;
+  const { username } = row.dataset;
   const action = event.target.closest('[data-user-action]');
-  const username = row.dataset.username;
-  if (!action) { selectUserFromRow(row); return; }
-  if (action.dataset.userAction === 'edit') selectUser(username);
+  if (!action) {
+    if (selectedUsername === username) deselectUser(); else selectUser(username);
+  } else if (action.dataset.userAction === 'edit') selectUser(username);
   else if (action.dataset.userAction === 'reset-password') resetPasswordFor(username);
   else if (action.dataset.userAction === 'delete') deleteUserFor(username);
   else if (action.dataset.userAction === 'toggle-active') toggleActive(username, action.dataset.enable === 'true');
 });
-q('umTable')?.addEventListener('change', event => {
+table.addEventListener('change', event => {
+  if (event.target === q('umCheckAll')) { toggleAllChecks(event.target.checked); return; }
   if (!event.target.matches('tbody .um-check')) return;
-  const row = event.target.closest('tr[data-username]');
-  if (row) toggleBulkCheck(row.dataset.username, event.target.checked);
-});
-q('umTable')?.addEventListener('keydown', event => {
-  if (event.key !== 'Enter' && event.key !== ' ') return;
-  const action = event.target.closest('[data-user-action="toggle-active"]');
-  const row = action?.closest('tr[data-username]');
-  if (!row) return;
-  event.preventDefault();
-  toggleActive(row.dataset.username, action.dataset.enable === 'true');
+  const { username } = event.target.closest('tr').dataset;
+  if (event.target.checked) bulkSelected.add(username); else bulkSelected.delete(username);
+  updateBulkBar();
 });
 
-function formatDate(iso) {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  const now = new Date();
-  const diff = now - d;
-  if (diff < 86400000) {
-    const hrs = Math.floor(diff / 3600000);
-    return hrs < 1 ? T.justNow : T.hoursAgo(hrs);
-  }
-  if (diff < 604800000) {
-    const days = Math.floor(diff / 86400000);
-    return T.daysAgo(days);
-  }
-  return d.toLocaleDateString(IS_AR ? 'ar-SA' : 'en-US', { month: 'short', day: 'numeric', year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined });
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   SELECT / DESELECT USER
-   ═══════════════════════════════════════════════════════════════ */
-function selectUserFromRow(tr) {
-  const username = tr.dataset.username;
-  if (selectedUsername === username) { deselectUser(); return; }
-  selectUser(username);
+/* ── One user, beside the list ────────────────────────────── */
+function markSelected() {
+  rowsNow().forEach(row => row.classList.toggle('selected', row.dataset.username === selectedUsername));
 }
 
 function selectUser(username) {
   const user = allUsers.find(u => u.username === username);
   if (!user) return;
-
   selectedUsername = username;
-  q('editPanel').classList.remove('d-none');
-  q('editingLabel').innerHTML = `<span class="i i-xs" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span> ${esc(username)}`;
-
-  // Populate edit fields
+  q('editingLabel').textContent = username;
   q('eRole').value = user.role;
   q('eAdvisorId').value = user.advisor_id || '';
   q('eAdvisorId').disabled = Boolean(user.advisor_id); // the portal's to say: the server keeps it
   q('eDepartments').value = (user.departments || []).join(', ');
-  updateEditScopeFields();
-
-  // Highlight row
-  document.querySelectorAll('#umTable tbody tr').forEach(r => {
-    r.classList.toggle('um-selected', r.dataset.username === username);
-  });
-
-  // Scroll edit panel into view smoothly
+  updateScopeFields('e');
+  q('editPanel').hidden = false;
+  markSelected();
   q('editPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 function deselectUser() {
+  const row = rowsNow().find(one => one.dataset.username === selectedUsername);
+  const inside = q('editPanel').contains(document.activeElement);
   selectedUsername = null;
-  q('editPanel').classList.add('d-none');
-  document.querySelectorAll('#umTable tbody tr.um-selected').forEach(r => r.classList.remove('um-selected'));
+  q('editPanel').hidden = true;
+  markSelected();
+  if (inside) row?.querySelector('[data-user-action="edit"]').focus();
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   ROLE-BASED SCOPE FIELDS
-   ═══════════════════════════════════════════════════════════════ */
-function updateScopeFields(roleId, advisorWrapId, deptWrapId) {
-  const role = q(roleId)?.value || '';
-  const advisorWrap = q(advisorWrapId);
-  const deptWrap = q(deptWrapId);
-  if (!advisorWrap || !deptWrap) return;
-
-  if (role === 'SUPER_ADMIN' || role === 'EXAM_COMMITTEE') {
-    advisorWrap.classList.add('hidden');
-    deptWrap.classList.add('hidden');
-  } else if (role === 'GENERAL_ACADEMIC_ADVISOR') {
-    advisorWrap.classList.add('hidden');
-    deptWrap.classList.remove('hidden');
-  } else {
-    advisorWrap.classList.remove('hidden');
-    deptWrap.classList.add('hidden');
-  }
-}
-function updateCreateScopeFields() { updateScopeFields('cRole', 'cAdvisorWrap', 'cDeptWrap'); }
-function updateEditScopeFields() { updateScopeFields('eRole', 'eAdvisorWrap', 'eDeptWrap'); }
-
-/* ═══════════════════════════════════════════════════════════════
-   CREATE USER
-   ═══════════════════════════════════════════════════════════════ */
-async function createUser() {
-  const username = (q('cUsername')?.value || '').trim();
-  const password = (q('cPassword')?.value || '').trim();
-  const role = (q('cRole')?.value || '').trim();
-  const advisor_id = role === 'EXAM_COMMITTEE' ? '' : (q('cAdvisorId')?.value || '').trim();
-  const departments = role === 'EXAM_COMMITTEE' ? '' : (q('cDepartments')?.value || '').trim();
-
-  if (!username || !password) { notify.warning(T.usernamePasswordReq); return; }
-
-  const { res, data } = await apiPost('/ops/users/create/', { username, password, role, advisor_id, departments });
-  if (res.ok) {
-    notify.success(T.userCreated, username);
-    q('cUsername').value = '';
-    q('cPassword').value = '';
-    q('cAdvisorId').value = '';
-    q('cDepartments').value = '';
-    loadUsers();
-  } else {
-    notify.error(apiError(res, data, T.failedCreateUser));
-  }
+/* An advisor has a number, a general advisor has departments, the others neither. */
+function updateScopeFields(side) {
+  const role = q(`${side}Role`).value;
+  q(`${side}AdvisorWrap`).hidden = role !== 'ADVISOR';
+  q(`${side}DeptWrap`).hidden = role !== 'GENERAL_ACADEMIC_ADVISOR';
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   UPDATE ROLE / SCOPE
-   ═══════════════════════════════════════════════════════════════ */
+/* The role as the form has it: the exam committee has neither number nor departments. */
+function roleOf(side) {
+  const role = q(`${side}Role`).value;
+  const field = id => (role === 'EXAM_COMMITTEE' ? '' : q(`${side}${id}`).value.trim());
+  return { role, advisor_id: field('AdvisorId'), departments: field('Departments') };
+}
+
 async function updateRole() {
-  if (!selectedUsername) { notify.warning(T.noUserSelected); return; }
-  const role = q('eRole')?.value || '';
-  const { res, data } = await apiPost('/ops/users/update-role/', {
-    username: selectedUsername,
-    role,
-    advisor_id: role === 'EXAM_COMMITTEE' ? '' : (q('eAdvisorId')?.value || '').trim(),
-    departments: role === 'EXAM_COMMITTEE' ? '' : (q('eDepartments')?.value || '').trim(),
-  });
+  const username = selectedUsername;
+  const { res, data } = await apiPost('/ops/users/update-role/', { username, ...roleOf('e') });
   if (res.ok) {
-    notify.success(T.roleUpdated, selectedUsername);
+    notify.success(T.roleUpdated, username);
     loadUsers();
   } else {
     notify.error(apiError(res, data, T.failedUpdateRole));
   }
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   RESET PASSWORD
-   ═══════════════════════════════════════════════════════════════ */
-async function resetPassword() {
-  if (!selectedUsername) return;
-  await resetPasswordFor(selectedUsername);
+/* ── A new user ───────────────────────────────────────────── */
+function toggleCreatePanel() {
+  const open = q('createPanel').hidden;
+  q('createPanel').hidden = !open;
+  q('umNew').setAttribute('aria-expanded', String(open));
+  if (open) q('cUsername').focus();
 }
 
+async function createUser() {
+  const username = q('cUsername').value.trim();
+  const password = q('cPassword').value.trim();
+  if (!username || !password) { notify.warning(T.usernamePasswordReq); return; }
+
+  const { res, data } = await apiPost('/ops/users/create/', { username, password, ...roleOf('c') });
+  if (res.ok) {
+    notify.success(T.userCreated, username);
+    ['cUsername', 'cPassword', 'cAdvisorId', 'cDepartments'].forEach(id => { q(id).value = ''; });
+    loadUsers();
+  } else {
+    notify.error(apiError(res, data, T.failedCreateUser));
+  }
+}
+
+function generatePassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%&*';
+  const arr = new Uint8Array(16);
+  crypto.getRandomValues(arr);
+  const pw = Array.from(arr).map(b => chars[b % chars.length]).join('');
+  q('cPassword').value = pw;
+  navigator.clipboard.writeText(pw).then(() => {
+    notify.info(T.pwGenCopied);
+  }).catch(() => {
+    notify.info(T.pwGenManual);
+  });
+}
+
+/* ── A password, on and off, deleting: each is asked first ── */
 async function resetPasswordFor(username) {
   const newPassword = await dlg.prompt({
-    title: T.resetPwTitle,
+    title: T.resetPassword,
     body: T.resetPwBody(esc(username)),
     label: T.newPassword,
-    placeholder: T.enterNewPw,
     kind: 'warning',
     confirmText: T.setPassword,
   });
@@ -436,12 +341,9 @@ async function resetPasswordFor(username) {
   else notify.error(apiError(res, data, T.failedResetPw));
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   TOGGLE ACTIVE (inline badge click)
-   ═══════════════════════════════════════════════════════════════ */
 async function toggleActive(username, enable) {
   const ok = await dlg.confirm({
-    title: enable ? T.enableAccountTitle(username) : T.disableAccountTitle(username),
+    title: enable ? T.enableTitle : T.disableTitle,
     body: enable ? T.restoreAccess(esc(username)) : T.preventLogin(esc(username)),
     typed: enable ? undefined : 'DISABLE',
     confirmText: enable ? T.enableAccount : T.disableAccount,
@@ -451,19 +353,11 @@ async function toggleActive(username, enable) {
 
   const { res, data } = await apiPost('/ops/users/set-active/', { username, is_active: enable });
   if (res.ok) {
-    notify.success(enable ? T.userEnabled(username) : T.userDisabled(username), username);
+    notify.success(enable ? T.userEnabled : T.userDisabled, username);
     loadUsers();
   } else {
     notify.error(apiError(res, data, enable ? T.failedEnable : T.failedDisable));
   }
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   DELETE USER
-   ═══════════════════════════════════════════════════════════════ */
-async function deleteUser() {
-  if (!selectedUsername) return;
-  await deleteUserFor(selectedUsername);
 }
 
 async function deleteUserFor(username) {
@@ -471,7 +365,7 @@ async function deleteUserFor(username) {
     title: T.deleteAccountTitle,
     body: T.deleteAccountBody(esc(username)),
     typed: username,
-    confirmText: T.deleteConfirm,
+    confirmText: T.deleteUser,
     kind: 'danger',
   });
   if (!ok) return;
@@ -486,153 +380,93 @@ async function deleteUserFor(username) {
   }
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   GENERATE PASSWORD
-   ═══════════════════════════════════════════════════════════════ */
-function generatePassword() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%&*';
-  const arr = new Uint8Array(16);
-  crypto.getRandomValues(arr);
-  const pw = Array.from(arr).map(b => chars[b % chars.length]).join('');
-  q('cPassword').value = pw;
-  q('cPassword').type = 'text';
-
-  // Copy to clipboard
-  navigator.clipboard.writeText(pw).then(() => {
-    notify.info(T.pwGenCopied);
-  }).catch(() => {
-    notify.info(T.pwGenManual);
-  });
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   BULK ACTIONS
-   ═══════════════════════════════════════════════════════════════ */
-function toggleBulkCheck(username, checked) {
-  if (checked) bulkSelected.add(username);
-  else bulkSelected.delete(username);
-  updateBulkBar();
-}
-
-function toggleAllChecks(master) {
-  const checkboxes = document.querySelectorAll('#umTable tbody .um-check');
-  checkboxes.forEach(cb => {
-    const tr = cb.closest('tr');
-    const uname = tr?.dataset?.username;
-    if (uname) {
-      cb.checked = master.checked;
-      if (master.checked) bulkSelected.add(uname);
-      else bulkSelected.delete(uname);
-    }
+/* ── Several at once: who is ticked stays ticked while the list is narrowed ── */
+function toggleAllChecks(checked) {
+  rowsNow().forEach(row => {
+    row.querySelector('.um-check').checked = checked;
+    if (checked) bulkSelected.add(row.dataset.username); else bulkSelected.delete(row.dataset.username);
   });
   updateBulkBar();
 }
 
 function clearBulk() {
   bulkSelected.clear();
-  document.querySelectorAll('#umTable tbody .um-check').forEach(cb => cb.checked = false);
-  q('umCheckAll').checked = false;
-  q('umCheckAll').indeterminate = false;
+  rowsNow().forEach(row => { row.querySelector('.um-check').checked = false; });
   updateBulkBar();
 }
 
 function updateBulkBar() {
-  const bar = q('bulkBar');
   const n = bulkSelected.size;
-  q('bulkCount').textContent = IS_AR ? `${n} محدد` : `${n} selected`;
-  bar.classList.toggle('visible', n > 0);
-  /* Keep header "select all" checkbox in sync */
-  const visibleCbs = document.querySelectorAll('#umTable tbody .um-check');
-  const allChecked = visibleCbs.length > 0 && Array.from(visibleCbs).every(cb => cb.checked);
-  q('umCheckAll').checked = allChecked;
-  q('umCheckAll').indeterminate = !allChecked && n > 0;
+  const ticks = rowsNow().map(row => row.querySelector('.um-check').checked);
+  const all = ticks.length > 0 && ticks.every(Boolean);
+  q('bulkCount').textContent = T.nSelected(n);
+  q('bulkBar').hidden = n === 0;
+  q('umCheckAll').checked = all;
+  q('umCheckAll').indeterminate = !all && n > 0;
 }
 
-async function bulkDisable() {
+async function setBulkActive(enable) {
   if (!bulkSelected.size) return;
   const names = Array.from(bulkSelected);
+  const list = esc(names.join(', '));
   const ok = await dlg.confirm({
-    title: T.bulkDisableTitle(names.length),
-    body: T.bulkDisableBody(esc(names.join(', '))),
-    typed: 'DISABLE',
-    confirmText: T.disableAll,
-    kind: 'warning',
+    title: enable ? T.bulkEnableTitle : T.bulkDisableTitle,
+    body: enable ? T.bulkEnableBody(list) : T.bulkDisableBody(list),
+    typed: enable ? undefined : 'DISABLE',
+    confirmText: enable ? T.enableAll : T.disableAll,
+    kind: enable ? 'info' : 'warning',
   });
   if (!ok) return;
 
-  let success = 0, fail = 0;
+  let done = 0;
   for (const username of names) {
-    const { res } = await apiPost('/ops/users/set-active/', { username, is_active: false });
-    if (res.ok) success++; else fail++;
+    const { res } = await apiPost('/ops/users/set-active/', { username, is_active: enable });
+    if (res.ok) done++;
   }
-  notify.success(T.bulkDisabled(success, fail));
+  const failed = names.length - done;
+  (failed ? notify.warning : notify.success)(T.bulkDone(done, failed));
   clearBulk();
   loadUsers();
 }
 
-async function bulkEnable() {
-  if (!bulkSelected.size) return;
-  const names = Array.from(bulkSelected);
-  const ok = await dlg.confirm({
-    title: T.bulkEnableTitle(names.length),
-    body: T.bulkEnableBody(esc(names.join(', '))),
-    confirmText: T.enableAll,
-    kind: 'info',
-  });
-  if (!ok) return;
-
-  let success = 0, fail = 0;
-  for (const username of names) {
-    const { res } = await apiPost('/ops/users/set-active/', { username, is_active: true });
-    if (res.ok) success++; else fail++;
-  }
-  notify.success(T.bulkEnabled(success, fail));
-  clearBulk();
-  loadUsers();
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   EXPORT CSV
-   ═══════════════════════════════════════════════════════════════ */
+/* ── The file ─────────────────────────────────────────────── */
 function exportCSV() {
   if (!allUsers.length) { notify.warning(T.noUsersExport); return; }
   const header = 'username,role,advisor_id,departments,is_active,last_login,date_joined';
   const rows = allUsers.map(u =>
-    [u.username, u.role, u.advisor_id || '', (u.departments||[]).join(';'), u.is_active, u.last_login||'', u.date_joined||''].join(',')
+    [u.username, u.role, u.advisor_id || '', (u.departments || []).join(';'), u.is_active, u.last_login || '', u.date_joined || ''].join(',')
   );
   const csv = '\ufeff' + header + '\n' + rows.join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `users_${new Date().toISOString().slice(0,10)}.csv`;
+  a.download = `users_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   URL.revokeObjectURL(a.href);
   notify.success(T.csvExported, T.nUsers(allUsers.length));
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   CREATE PANEL TOGGLE
-   ═══════════════════════════════════════════════════════════════ */
-function toggleCreatePanel() {
-  const fields = q('createFields');
-  const icon = q('createToggleIcon');
-  if (fields.style.display === 'none') {
-    fields.style.display = 'block';
-    icon.style.transform = '';
-  } else {
-    fields.style.display = 'none';
-    icon.style.transform = 'rotate(-90deg)';
-  }
-}
+/* ── What is pressed ──────────────────────────────────────── */
+const onPress = (id, act) => q(id).addEventListener('click', () => act());
+const onSend = (id, act) => q(id).addEventListener('submit', event => { event.preventDefault(); act(); });
+onPress('umNew', toggleCreatePanel);
+onPress('umExport', exportCSV);
+onPress('umRefresh', async () => { if (await loadUsers()) notify.success(T.nUsers(allUsers.length)); });
+onPress('cGenerate', generatePassword);
+onPress('eClose', deselectUser);
+onPress('eReset', () => resetPasswordFor(selectedUsername));
+onPress('eDelete', () => deleteUserFor(selectedUsername));
+onPress('bulkDisable', () => setBulkActive(false));
+onPress('bulkEnable', () => setBulkActive(true));
+onPress('bulkCancel', clearBulk);
+onSend('createPanel', createUser);
+onSend('editForm', updateRole);
+q('cRole').addEventListener('change', () => updateScopeFields('c'));
+q('eRole').addEventListener('change', () => updateScopeFields('e'));
+q('umSearch').addEventListener('input', debounce(filterTable, 250));
+q('umRoleFilter').addEventListener('change', filterTable);
+q('umStatusFilter').addEventListener('change', filterTable);
 
-/* ═══════════════════════════════════════════════════════════════
-   INIT
-   ═══════════════════════════════════════════════════════════════ */
-updateCreateScopeFields();
+updateScopeFields('c');
 wireSortableTable('umTable');
 loadUsers();
-
-/* Mark current sidebar link as active */
-document.querySelectorAll('.sidebar .nav-link').forEach(link => {
-  if (link.getAttribute('href') === '/user-management/') link.classList.add('active');
-});
