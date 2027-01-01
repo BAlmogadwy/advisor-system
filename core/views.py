@@ -212,7 +212,6 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         # A report about all of them at once is only for who may see all of them.
         "every_program": theirs is None,
         "role_scope_hint": role_scope_hint,
-        "scope_departments": department_scope,
         "scope_advisor_id": advisor_scope,
         "debug_mode": bool(settings.DEBUG),
         "command_center": command_center,

@@ -956,7 +956,6 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
   /* An action that a phone has in its own bar, at the thumb. */
   .page-header-right > .ph-desk,
   .page-header-right:not(:has(> :not(.ph-desk))) { display: none; }
-  .ph-chip-dept { display: none; }
 }
 
 /* ── A note under the bar: one thing that waits for the reader ──

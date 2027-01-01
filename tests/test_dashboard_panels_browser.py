@@ -2966,6 +2966,10 @@ class OneStudentTests(_OfThePlan):
             expect(page.locator(link)).to_have_attribute("href", re.compile("mode=relaxed"))
         self.assertGreater(int(count.inner_text()), strict)
         self.assertIn("&mode=relaxed#student", page.url)
+        # Whoever opens that address has the same choice, and the same files.
+        page.reload()
+        for link in ("#spCsvExport", "#studentCsvLink"):
+            expect(page.locator(link)).to_have_attribute("href", re.compile("mode=relaxed"))
 
     def test_the_map_and_the_list_speak_of_the_same_course(self):
         for viewport in (DESK, TABLET):
