@@ -9,6 +9,7 @@ people are made up, and their names are as long as real ones get. How it is meas
 
 from __future__ import annotations
 
+import itertools
 import re
 from datetime import datetime
 from urllib.parse import parse_qs, urlsplit
@@ -900,6 +901,116 @@ class ConflictMatrixTests(_OfThePlan):
             held.blur()
             expect(tip).to_be_hidden()
             self._close()
+
+    def test_a_large_matrix_keeps_the_names_of_its_courses_in_sight(self):
+        """However far it is scrolled, a row begins with its course, and the line under the cells
+        names the other one: both at the edge, so that no cell passes beside them."""
+        for language, viewport in itertools.product(LANGUAGES, (DESK, TABLET)):
+            where = (language, viewport["width"])
+            page = self._page(self.people["admin"], language, viewport=viewport)
+            self._ready(page, self.PATH)
+            self._forty(page)
+            seen = page.locator("#cmGrid").evaluate(
+                """(grid) => {
+                  const wrap = grid.closest('.cx-wrap'), rows = [...grid.rows], foot = rows.pop();
+                  const turned = getComputedStyle(wrap).direction === 'rtl', far = turned ? -9999 : 9999;
+                  wrap.scrollIntoView({ block: 'nearest' });
+                  const from = wrap.getBoundingClientRect(), bottom = from.top + wrap.clientHeight;
+                  const place = (cell) => {
+                    const at = cell.getBoundingClientRect(), high = (at.top + at.bottom) / 2;
+                    const over = [at.left + 3, (at.left + at.right) / 2, at.right - 3];
+                    return {
+                      start: Math.round(turned ? from.right - at.right : at.left - from.left),
+                      end: Math.round(bottom - at.bottom),
+                      shown: over.every((x) => cell.contains(document.elementFromPoint(x, high))),
+                    };
+                  };
+                  wrap.scrollTo(far, 0);
+                  const top = { name: place(rows[3].cells[0]), code: place(foot.cells[37]), corner: place(foot.cells[0]) };
+                  wrap.scrollTo(far, 9999);
+                  const end = { name: place(rows[36].cells[0]), code: place(foot.cells[37]), corner: place(foot.cells[0]) };
+                  return { moved: [Math.abs(wrap.scrollLeft), wrap.scrollTop], top, end };
+                }"""
+            )
+            self.assertGreater(min(seen["moved"]), 40, (where, seen))
+            for at, one in itertools.product(("top", "end"), ("name", "code", "corner")):
+                place = seen[at][one]
+                self.assertTrue(place["shown"], (where, at, one, seen))
+                if one != "code":
+                    self.assertEqual(place["start"], 0, (where, at, one))
+                if one != "name":
+                    self.assertEqual(place["end"], 0, (where, at, one))
+            if viewport is DESK:
+                self._close()
+                continue
+            # Nor does the cell with the keyboard lie under them, or under the words beside it.
+            on = "ArrowRight" if language == "ar" else "ArrowLeft"
+            page.locator("#cmGrid tr").nth(39).locator("button").last.focus()
+            page.keyboard.press(on)
+            faults = page.evaluate(
+                """async (keys) => {
+                  const frame = () => new Promise(requestAnimationFrame), found = [], walked = new Set();
+                  for (const key of keys) {
+                    await frame();  // what has scrolled has told so by now
+                    const cell = document.activeElement, at = cell.getBoundingClientRect();
+                    const words = document.querySelector('#conflictmatrix > .ux-info-words').getBoundingClientRect();
+                    const front = document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+                    const away = Math.max(words.left - at.right, at.left - words.right);
+                    const name = cell.getAttribute('aria-label');
+                    walked.add(name);
+                    if (front !== cell) found.push(`${name}: covered`);
+                    if (Math.abs(away - 8) > 1 || words.top > at.bottom || words.bottom < at.top) found.push(`${name}: not beside it`);
+                    if (words.left < 8 || words.right > innerWidth - 8 || words.bottom > innerHeight) found.push(`${name}: cut`);
+                    cell.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+                  }
+                  return [found, walked.size];
+                }""",
+                [on] * 37 + ["ArrowUp"] * 38 + ["ArrowDown"] * 38,
+            )
+            self.assertEqual(faults, [[], 37 + 39], where)
+            self._close()
+
+    def test_the_words_are_of_the_cell_pointed_at_or_with_the_keyboard(self):
+        page = self._open(self.PATH)
+        self._forty(page)
+        cell, words = (
+            page.locator("#cmGrid button").nth(100),
+            page.locator(".ux-info-words:visible"),
+        )
+
+        def of(one) -> None:
+            both = re.findall(r"CS\d+", one.get_attribute("aria-label"))
+            expect(words.locator("bdi")).to_have_text(both)
+            at, by = one.bounding_box(), words.bounding_box()
+            self.assertAlmostEqual(by["x"] - at["x"] - at["width"], 8, delta=1)
+            self.assertAlmostEqual(by["y"], at["y"], delta=1)
+
+        cell.hover()
+        of(cell)
+        page.locator("#cmCount").hover()
+        expect(words).to_have_count(0)
+        cell.hover()
+        expect(words).to_have_count(1)
+        page.mouse.wheel(0, 60)
+        expect(words).to_have_count(0)
+        # The mouse rests over the matrix, and a cell has the keyboard: the words stay its own.
+        cell.click()
+        page.keyboard.press("ArrowDown")
+        held = page.locator('#cmGrid button[tabindex="0"]')
+        of(held)
+        before = held.bounding_box()["y"]
+        page.mouse.wheel(0, 50)
+        page.wait_for_timeout(400)  # the browser tells what came under the mouse a moment later
+        self.assertNotEqual(held.bounding_box()["y"], before)
+        of(held)
+        # A new answer has other cells.
+        page.focus("#cmLimit")
+        cell.hover()
+        expect(words).to_have_count(1)
+        with page.expect_response("**/report/conflict-matrix/**"):
+            page.keyboard.press("Enter")
+        expect(words).to_have_count(0)
+        self.assertEqual(self.trouble, [])
 
     def test_a_phone_lists_the_pairs_and_shows_the_students_of_the_pressed_one(self):
         page = self._open(self.PATH, viewport=PHONE)

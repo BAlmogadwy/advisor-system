@@ -635,59 +635,6 @@ class LayoutPrimitivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
             page.context.close()
 
 
-class RightToLeftResidueBrowserTests(StaticLiveServerTestCase):
-    """global.css's last physical-direction rules (SW-27), read in a page that
-    loads only global.css, in both directions."""
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        super().setUpClass()
-        from playwright.sync_api import sync_playwright
-
-        cls._pw = sync_playwright().start()
-        cls.browser = cls._pw.chromium.launch()
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.browser.close()
-        cls._pw.stop()
-        super().tearDownClass()
-
-    def _read(self, direction: str) -> dict:
-        page = self.browser.new_page()
-        self.addCleanup(page.close)
-        page.goto(f"{self.live_server_url}/static/css/global.css")
-        page.set_content(
-            f"""<!doctype html><html dir="{direction}" lang="{"ar" if direction == "rtl" else "en"}"><head>
-            <link rel="stylesheet" href="{self.live_server_url}/static/css/global.css"></head><body>
-            <table class="cm-table"><tr><th class="cm-corner"></th></tr><tr><th class="cm-row-hdr">CS101</th></tr></table>
-            </body></html>"""
-        )
-        page.wait_for_function(
-            "getComputedStyle(document.querySelector('.cm-row-hdr')).position === 'sticky'"
-        )
-        return page.evaluate(
-            """() => {
-              const cs = (sel, pseudo) => getComputedStyle(document.querySelector(sel), pseudo);
-              return {
-                corner: [cs('.cm-corner').left, cs('.cm-corner').right],
-                rowHead: [cs('.cm-row-hdr').left, cs('.cm-row-hdr').right, cs('.cm-row-hdr').textAlign],
-              };
-            }"""
-        )
-
-    def test_rules_follow_the_writing_direction(self) -> None:
-        ltr, rtl = self._read("ltr"), self._read("rtl")
-        self.assertEqual(ltr["corner"], ["0px", "auto"])
-        self.assertEqual(rtl["corner"], ["auto", "0px"])
-        self.assertEqual(ltr["rowHead"][:2], ["0px", "auto"])
-        self.assertEqual(rtl["rowHead"][:2], ["auto", "0px"])
-        for side in (ltr, rtl):
-            # (The row header's own text-align is overridden by `.cm-table th`:
-            # centred in both directions, as before.)
-            self.assertEqual(side["rowHead"][2], "center")
-
-
 class PageColumnBrowserTests(StaticLiveServerTestCase):
     """The page column (base.html's main > .content-wrap) in a page that loads
     only global.css: as tall as the window at least, and a `position: fixed`

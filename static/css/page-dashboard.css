@@ -31,7 +31,6 @@ main[data-fill="viewport"] .panel > .work.app-fill { flex: 1 1 auto; }
 .panel > .filter-bar { flex: none; margin-inline: calc(-1 * var(--page-pad)); padding-inline: var(--page-pad); }
 .fb-search:has(> [aria-invalid="true"]) { border-color: var(--dot-critical); }
 .filter-bar .ux-seg + .ux-info { margin-inline-start: -6px; }
-.fb-fit .fb-search > .fb-w-4ch { width: 4ch; }
 .db-before { flex: 1; min-block-size: 300px; }
 .db-after[aria-busy="true"] { opacity: .55; }
 /* What is at work turns a ring where its words were: the button, and the place of the first answer. */
@@ -400,12 +399,12 @@ thead .sd-mark::before { display: none !important; }
 .cx-key li { display: flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
 .cx-key i { inline-size: 13px; block-size: 13px; border-radius: var(--radius-xs); }
 /* Every two courses once: the rows name one of them, the line under the cells the other. */
-.cx-wrap { flex: 1; display: flex; min-block-size: 0; overflow: auto; padding: 14px var(--page-pad) 0; }
+.cx-wrap { flex: 1; display: flex; min-block-size: 0; overflow: auto; padding-block: 14px 0; padding-inline-end: var(--page-pad); scroll-padding: 8px; scroll-padding-block-end: 84px; scroll-padding-inline-start: 96px; }
 .cx-grid { flex: 1; display: grid; grid-template: repeat(var(--n), minmax(22px, var(--cell, 44px))) auto / max-content repeat(var(--n), minmax(22px, 48px)); place-content: start; gap: 2px; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .cx-grid :is(tbody, tr) { display: contents; }
 .cx-grid :is(th, td) { display: grid; place-items: center; box-sizing: border-box; min-inline-size: 0; padding: 0; border: 0; color: var(--t0); font-weight: 600; }
 .cx-grid th { background: var(--card); }
-.cx-grid th[scope="row"] { position: sticky; z-index: 2; inset-inline-start: 0; grid-column: 1; justify-items: start; padding-inline-end: 8px; }
+.cx-grid th[scope="row"] { position: sticky; z-index: 2; inset-inline-start: 0; grid-column: 1; justify-items: start; padding-inline: var(--page-pad) 8px; }
 .cx-grid td { border-radius: var(--radius-xs); background: var(--surface); font-weight: 400; }
 .cx-grid .cx-own { background: var(--surface-2); color: var(--t4); }
 .cx-grid button { box-sizing: border-box; inline-size: 100%; block-size: 100%; padding: 0; border: 0; border-radius: var(--radius-xs); color: var(--t0); font: inherit; cursor: pointer; }
@@ -429,6 +428,8 @@ thead .sd-mark::before { display: none !important; }
 .side-sec > .cx-more { margin-block-start: 4px; margin-inline-start: -10px; }
 @media (max-width: 1300px) { #conflictmatrix { --side-w: 300px; } }
 @media (max-width: 1024px) { .cx-grid { --cell: 28px; } }
+/* Where the page scrolls as a whole, the matrix is no higher than the window: its codes stay in sight. */
+@media (max-width: 1024px), (max-height: 639px) { .cx-wrap { max-block-size: max(300px, 100dvh - 200px); } }
 
 /* ── what a cohort should take next ── */
 .ba-table { table-layout: fixed; inline-size: 100%; }
@@ -838,6 +839,7 @@ thead .sd-mark::before { display: none !important; }
   .page-header-right:has([data-for="plan"]:not([hidden])) { display: flex !important; }
   /* A map is as wide as the sheet, and keeps its colours. */
   .sd-map, .cx-key, .cx-grid { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .cx-wrap { max-block-size: none; }
   .cx-grid { zoom: min(1, 640 / (var(--n) * 24 + 70)); }
   .cx-grid th[scope="row"], .cx-grid .cx-foot > *, .pq-map > .pg-map:not(.has-lines) .pg-band-lbl { position: static; }
 }

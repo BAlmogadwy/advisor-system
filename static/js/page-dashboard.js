@@ -1332,6 +1332,7 @@ const IS_AR = document.documentElement.lang === 'ar';
       })}</tr>`);
       q('cmGrid').style.setProperty('--n', order.length);
       q('cmGrid').innerHTML = safeHtml`<tbody role="rowgroup">${rows}<tr role="row" class="cx-foot" aria-hidden="true"><td></td>${order.map((i) => safeHtml`<th><bdi dir="ltr">${courses[i]}</bdi></th>`)}</tr></tbody>`;
+      cmTell(null);
       q('cmCount').textContent = T.cmCount(looked, all);
       q('cmOf').textContent = courses.length ? T.cmOf(courses.length, cmPairs.length) : '';
       q('conflictmatrix').querySelectorAll('.cx-some').forEach((one) => { one.hidden = !courses.length; });
@@ -1360,26 +1361,38 @@ const IS_AR = document.documentElement.lang === 'ar';
     e.preventDefault();
     let row = e.target.closest('tr').rowIndex, col = e.target.closest('td').cellIndex, next;
     do { row += way[0]; col += way[1]; next = cmGrid.rows[row]?.cells[col]; } while (next && !next.querySelector('button'));
-    if (!next) return;
-    e.target.tabIndex = -1;
-    next.firstElementChild.tabIndex = 0;
-    next.firstElementChild.focus();
+    if (next) next.firstElementChild.focus();
   });
-  /* Which two a cell is about, beside it while it is pointed at. */
+  /* Which two a cell is about, beside the cell that is pointed at or has the keyboard: where the
+     next ones stand, or before it at the edge of the window. What only comes under a resting mouse
+     while the matrix scrolls is not pointed at. */
+  let cmTold = null;
+  const cmHeld = () => cmGrid.querySelector('button:focus-visible');
+  const cmTell = (cell) => {
+    cmTold = cell;
+    cmTip.hidden = !cell;
+    if (!cell) return;
+    const [one, other, n] = cmPairs[cell.dataset.pair], at = cell.getBoundingClientRect();
+    [one, other, T.cmTip(n)].forEach((words, part) => { cmParts[part].firstChild.data = words; });
+    const { width, height } = cmTip.getBoundingClientRect(), left = at.left - width - 8, right = at.right + 8;
+    cmTip.style.left = `${(IS_AR ? left >= 8 : right + width > innerWidth - 8) ? left : right}px`;
+    cmTip.style.top = `${Math.min(at.top, innerHeight - height - 8)}px`;
+  };
+  cmTip.innerHTML = safeHtml`<b><bdi dir="ltr">-</bdi></b> ${T.and} <b><bdi dir="ltr">-</bdi></b><br><span>-</span>`;
+  const cmParts = cmTip.querySelectorAll('bdi, span');
   cmTip.className = 'ux-info-words';
   cmTip.hidden = true;
   cmTip.setAttribute('aria-hidden', 'true');
   q('conflictmatrix').append(cmTip);
-  ['pointerover', 'focusin', 'pointerout', 'focusout'].forEach((type) => cmGrid.addEventListener(type, (e) => {
-    const cell = e.target.closest('button'), leaves = type.endsWith('out');
-    cmTip.hidden = leaves || !cell;
-    if (cmTip.hidden) return;
-    const [one, other, n] = cmPairs[cell.dataset.pair], at = cell.getBoundingClientRect();
-    cmTip.innerHTML = safeHtml`<b><bdi dir="ltr">${one}</bdi></b> ${T.and} <b><bdi dir="ltr">${other}</bdi></b><br>${T.cmTip(n)}`;
-    const { width, height } = cmTip.getBoundingClientRect();
-    cmTip.style.left = `${IS_AR ? Math.max(8, at.left - width - 8) : Math.min(at.right + 8, innerWidth - width - 8)}px`;
-    cmTip.style.top = `${Math.min(at.top, innerHeight - height - 8)}px`;
-  }));
+  cmGrid.addEventListener('pointermove', (e) => { const cell = e.target.closest('button') || cmHeld(); if (cell !== cmTold) cmTell(cell); });
+  cmGrid.addEventListener('pointerleave', () => cmTell(cmHeld()));
+  cmGrid.addEventListener('focusin', (e) => {
+    cmGrid.querySelector('[tabindex="0"]').tabIndex = -1;
+    e.target.tabIndex = 0;
+    cmTell(e.target);
+  });
+  cmGrid.addEventListener('focusout', (e) => { if (!cmGrid.contains(e.relatedTarget)) cmTell(null); });
+  document.addEventListener('scroll', () => { if (cmTold) cmTell(cmHeld()); }, { capture: true, passive: true });
 
   // ── Who may take a course ─────────────────────────────────────
   const elPages = pagesOf('elTable');
