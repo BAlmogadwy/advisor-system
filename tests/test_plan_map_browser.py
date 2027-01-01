@@ -31,9 +31,14 @@ SIDES = r"""() => {
   const begins = (el) => {
     const words = document.createRange();
     words.selectNodeContents(el);
-    // A line of words in two directions is drawn in several pieces.
-    const lines = Object.groupBy([...words.getClientRects()].filter((piece) => piece.width), (piece) => Math.round(piece.top));
-    return Object.values(lines).map((pieces) => (rtl ? Math.max(...pieces.map((one) => one.right)) : Math.min(...pieces.map((one) => one.left))));
+    // A line of words in two directions is drawn in several pieces, each as high as its own letters.
+    const lines = [];
+    for (const piece of [...words.getClientRects()].filter((one) => one.width)) {
+      const middle = (piece.top + piece.bottom) / 2;
+      const line = lines.find((one) => middle > one[0].top && middle < one[0].bottom);
+      if (line) line.push(piece); else lines.push([piece]);
+    }
+    return lines.map((pieces) => (rtl ? Math.max(...pieces.map((one) => one.right)) : Math.min(...pieces.map((one) => one.left))));
   };
   return [...document.querySelectorAll('.pg-node')].flatMap((node) => {
     const [code] = begins(node.querySelector('.pg-code bdi'));
@@ -42,10 +47,17 @@ SIDES = r"""() => {
 }"""
 ENDS = """() => [...document.querySelectorAll('.pg-edge')].map((line) => {
   const box = (code) => document.querySelector(`.pg-node[data-c="${code}"]`).getBoundingClientRect();
-  const from = box(line.dataset.f), to = box(line.dataset.t), matrix = line.getScreenCTM();
-  const at = (length) => line.getPointAtLength(length).matrixTransform(matrix);
+  const from = box(line.dataset.f), to = box(line.dataset.t), rtl = document.documentElement.dir === 'rtl';
+  // By the frame of the drawing: Safari's getScreenCTM leaves out that an Arabic one is turned round.
+  const svg = line.ownerSVGElement, frame = svg.getBoundingClientRect(), view = svg.viewBox.baseVal;
+  const at = (length) => {
+    const point = line.getPointAtLength(length), across = point.x / view.width * frame.width;
+    return {
+      x: rtl ? frame.right - across : frame.left + across,
+      y: frame.top + point.y / view.height * frame.height,
+    };
+  };
   const start = at(0), end = at(line.getTotalLength());
-  const rtl = document.documentElement.dir === 'rtl';
   return {
     off: Math.max(
       Math.abs(start.x - (rtl ? from.left : from.right)), Math.abs(end.x - (rtl ? to.right : to.left)),

@@ -32,6 +32,16 @@ def _advisor(username: str, *, flagged: bool) -> User:
     return user
 
 
+def test_a_refused_call_says_why_in_the_readers_language(client: Client) -> None:
+    client.force_login(_advisor("first_day", flagged=True))
+    for language, said in (
+        ("en", "Set your own password on your profile page first."),
+        ("ar", "عيّن أولًا كلمة مرور خاصة بك من صفحة حسابك."),
+    ):
+        answer = client.get(reverse("dashboard"), headers={"accept-language": language})
+        assert (answer.status_code, answer.json()["error"]) == (403, said)
+
+
 def _rename(client: Client, new_username: str):
     return client.post(
         reverse("profile_change_username"),

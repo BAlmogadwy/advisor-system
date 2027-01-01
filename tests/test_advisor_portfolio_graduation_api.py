@@ -4,6 +4,7 @@ from io import BytesIO
 from unittest.mock import Mock
 
 import pytest
+from bs4 import BeautifulSoup
 from django.contrib.auth.models import Group, User
 from django.test import Client
 from django.urls import reverse
@@ -198,7 +199,8 @@ def test_dedicated_page_exports_only_the_active_scenario(portfolio_student, monk
     assert response.status_code == 200
     body = response.content.decode()
     assert f"{_export_url()}?baseline={RECOMMENDED_CURRENT_TERM}" in body
-    assert "Export this scenario (XLSX)" in body
+    link = BeautifulSoup(body, "html.parser").select_one(".advisor-grad-export")
+    assert link.get_text(" ", strip=True) == "Export scenario (XLSX)"
 
 
 def test_export_endpoint_requires_advisor_scope_before_building(portfolio_student, monkeypatch):

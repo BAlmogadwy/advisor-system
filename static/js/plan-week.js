@@ -274,7 +274,7 @@
       item.online ? words.online : null,
       item.room && !item.online ? [`${words.room} `, el('bdi', '', item.room)] : null,
       item.kind ? words.said[item.kind] : null,
-      item.lanes > 1 ? words.overlap : null,
+      item.lanes > 1 || item.met ? words.overlap : null,
     ];
     return [
       `${words.long[item.day]} `, ltr(range(item)), ': ', ltr(item.code), item.name ? ` ${item.name}` : null,
@@ -309,8 +309,8 @@
       box.style.setProperty('--wk-lane', String(item.lane));
       box.style.setProperty('--wk-lanes', String(item.lanes));
       box.dataset.half = 'true';
-      if (!alt) box.dataset.clash = 'true';
     }
+    if (!alt && (item.lanes > 1 || item.met)) box.dataset.clash = 'true';
     if (!press) {
       box.title = plain(sentence(item, words));
     } else if (alt) {
@@ -388,6 +388,12 @@
       paper({ days, from, until, rows, row, campus, online }, words, size === 'mini'));
     week.style.setProperty('--wk-days', String(days.length));
     week.style.setProperty('--wk-rows', String(rows));
+    // Online classes are drawn apart from the others, and one at the hour of another clashes too.
+    for (const one of online.filter((item) => item.kind !== 'alt')) {
+      for (const other of all) {
+        if (other.code !== one.code && other.kind !== 'alt' && other.day === one.day && other.from < one.to && one.from < other.to) one.met = other.met = true;
+      }
+    }
     // The letters of the longest code: what the type size of them all is made for.
     week.style.setProperty('--wk-n', String(Math.max(5, ...all.map((item) => String(item.code).length)) * wideness()));
     week.style.setProperty('--wk-p', String(Math.max(3, ...all.flatMap((item) => parts(item.code).map((part) => part.length))) * wideness()));

@@ -518,8 +518,14 @@ class Page:
         return [row for body in tables for part in body.all("tbody") for row in part.all("tr")]
 
     def cells(self, name: str) -> list[list[str]]:
+        """What each row of it says. A bar beside its number is left out, as it is for somebody
+        who hears the page."""
         return [
-            [cell.words for cell in row.children if isinstance(cell, Part)]
+            [
+                cell.words
+                for cell in row.children
+                if isinstance(cell, Part) and cell.attributes.get("aria-hidden") != "true"
+            ]
             for row in self.table(name)
         ]
 

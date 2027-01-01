@@ -501,18 +501,18 @@ def test_the_day_of_the_seats_is_told_over_a_list_that_speaks_of_them(advisors, 
     # That is the other side's page.
     assert told().startswith(undated)
     uploaded("M", "2026-12-21T09:00:00+00:00")
-    assert told() == "Seats: the college page uploaded on 2026-12-21."
+    assert told() == "Seats: the college page uploaded on 21 December."
     page = listed(omar, view=view).html
     assert page.index('id="ttrSeats"') < page.index("<table")
     student(NO + 3, side="F", advisor="9001")
     send(NO + 3, add("CS211", "F1"))
     assert told() == (
-        "Seats: the college pages uploaded on 2026-12-21 (men) and 2026-12-20 (women)."
+        "Seats: the college pages uploaded on 21 December (men) and 20 December (women)."
     )
     # Where no record says on which side somebody is, both are told.
     TimetableRequest.objects.exclude(student_id=NO + 2).delete()
     Student.objects.filter(student_id=NO + 2).update(section="")
-    assert "2026-12-21 (men) and 2026-12-20 (women)" in told()
+    assert "21 December (men) and 20 December (women)" in told()
     # Only a course to drop: nobody needs a seat.
     TimetableRequest.objects.all().delete()
     send(NO + 1, drop("CS211", "M1"))
@@ -524,9 +524,9 @@ def test_the_day_of_the_seats_is_that_of_the_term_of_the_section(advisors, omar)
     student(NO + 1, advisor="9001")
     send(NO + 1, add("CS323", "M1"), term=RUNNING)
     uploaded("M", "2026-12-21T09:00:00+00:00")
-    assert "2026-12-21" not in listed(omar).says("ttrSeats")
+    assert "21 December" not in listed(omar).says("ttrSeats")
     uploaded("M", "2026-08-30T09:00:00+00:00", term=RUNNING)
-    assert listed(omar).says("ttrSeats") == "Seats: the college page uploaded on 2026-08-30."
+    assert listed(omar).says("ttrSeats") == "Seats: the college page uploaded on 30 August."
 
 
 def test_the_course_that_most_ask_for_comes_first(advisors, omar):

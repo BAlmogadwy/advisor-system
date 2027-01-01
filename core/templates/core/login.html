@@ -21,7 +21,7 @@
   </div>
   <div class="gate-field">
     <label for="id_password">{% if LANGUAGE_CODE == 'ar' %}كلمة المرور{% else %}Password{% endif %}</label>
-    <div class="gate-secret">
+    <div class="ux-secret">
       <input id="id_password" name="password" type="password" class="form-control" dir="ltr" required autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false"{% if error %} aria-invalid="true" aria-describedby="gateError"{% endif %}>
       <button type="button" class="ux-iconbtn btn btn-ghost" id="gateShow" hidden aria-pressed="false" aria-label="{% if LANGUAGE_CODE == 'ar' %}إظهار كلمة المرور{% else %}Show password{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إظهار كلمة المرور{% else %}Show password{% endif %}">{% icon "eye" 18 %}</button>
     </div>

@@ -111,6 +111,7 @@ PANEL = "partials/beside.html"
 #: A list with a panel beside it, which list-page.js fills, and that panel: these hold no week.
 PANELS_WITHOUT_A_WEEK = {
     "advisor_inbox.html": "partials/adv_case_beside.html",
+    "people.html": "partials/person_beside.html",
     "training_letters.html": "partials/training_beside.html",
 }
 

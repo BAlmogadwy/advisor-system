@@ -1,0 +1,8 @@
+{% load i18n %}{% get_current_language as LANGUAGE_CODE %}{% comment %}
+  The two ways out of a change of roles. `foot`: the class of the line it is.
+{% endcomment %}
+<div class="{{ foot }}" id="ppBar" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}حفظ الأدوار{% else %}Saving the roles{% endif %}">
+  <p class="quiet pp-said" id="ppBarText" role="status"></p>
+  <button type="button" class="btn btn-outline-secondary" id="ppUndo" disabled>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+  <button type="button" class="btn btn-primary" id="ppReview" disabled>{% if LANGUAGE_CODE == 'ar' %}مراجعة وحفظ{% else %}Review and save{% endif %}</button>
+</div>

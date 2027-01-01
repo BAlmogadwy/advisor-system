@@ -31,8 +31,8 @@
   function draw(answer) {
     asked.seen = answer.seen;
     asked.account = answer.account;
-    q('pnLines').innerHTML = String(safeHtml`${answer.lines.map(text => safeHtml`<li class="pp-change">${text}</li>`)}`);
-    q('pnWarnings').innerHTML = String(safeHtml`${answer.warnings.map(text => safeHtml`<li>${text}</li>`)}`);
+    q('pnLines').innerHTML = String(safeHtml`${answer.lines.map(text => safeHtml`<li>${text}</li>`)}`);
+    q('pnWarnings').innerHTML = String(safeHtml`${answer.warnings.map(text => safeHtml`<li>${uiIcon('warning', 16)}<span>${text}</span></li>`)}`);
     q('pnWarnings').hidden = !answer.warnings.length;
     account.replaceChildren(...answer.accounts.map(one => new Option([one.username, ...one.is].join(' · '), one.id)));
     account.value = String(answer.account);
@@ -100,8 +100,8 @@
   function show(people, note) {
     q('pnFoundNote').textContent = note;
     q('pnFound').innerHTML = String(safeHtml`${people.map(one => safeHtml`<li>
-      <p><strong><bdi>${one.name}</bdi></strong><span class="pp-remark">${one.is.join(' · ')}</span></p>
-      <button type="button" class="btn btn-sm btn-neutral" data-person="${one.id}" aria-label="${T.joinFor(one.name)}">${T.join}</button>
+      <p><b><bdi>${one.name}</bdi></b> <small>${one.is.join(' · ')}</small></p>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-person="${one.id}" aria-label="${T.joinFor(one.name)}">${T.join}</button>
     </li>`)}`);
   }
 

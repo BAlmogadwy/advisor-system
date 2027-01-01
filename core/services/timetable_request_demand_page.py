@@ -28,11 +28,11 @@ from typing import Any
 from urllib.parse import urlencode
 
 from django.urls import reverse
-from django.utils.html import format_html
+from django.utils.html import conditional_escape, format_html
 from django.utils.safestring import SafeString
 
 from core.models import Department, Student, TimetableRequest, TimetableRequestChange
-from core.services import real_sections
+from core.services import days_said, real_sections
 from core.services import timetable_request_demand as counts
 from core.services import timetable_request_demand_copy as copy
 from core.services import timetable_request_staff as service
@@ -51,7 +51,6 @@ from core.services.timetable_request_demand import (
     Course,
     Demand,
     Needing,
-    Seats,
     Sent,
     Tally,
 )
@@ -64,15 +63,8 @@ S = TimetableRequest.Status
 Kind = TimetableRequestChange.Kind
 Row = dict[str, Any]
 
-#: The rows a table shows before it says how many more there are.
+#: The courses on the first page, before it says how many more there are.
 MOST_COURSES = 9
-MOST_COURSES_OF_ALL = 6
-MOST_OUTSIDE = 6
-MOST_SECTIONS = 7
-MOST_GROUPS = 7
-MOST_ADVISORS = 10
-#: Swaps told under the sections of a course.
-MOST_SWAPS = 3
 #: Students on one page of the list by course. A section is never cut in two.
 STUDENTS_ON_A_PAGE = 60
 #: Courses of one student each that have a heading of their own there. More of them share one.
@@ -135,26 +127,55 @@ def reach_of(staff: service.Staff, demand: Demand, language: str) -> Reach:
     )
 
 
+def _with_side(name: str, sides: Collection[str], language: str) -> SafeString:
+    """``name``, and the side of somebody who has one side of the college there."""
+    if len(sides) != 1:
+        return conditional_escape(name)
+    side = copy.side_label(next(iter(sides)), language)
+    return copy.text("with_side", language, place=name, side=side)
+
+
+def _alike(reach: Reach) -> bool:
+    """Whether somebody has the same side, or both, in each of their departments."""
+    return len(set(reach.sides.values())) == 1
+
+
 def place(reach: Reach, department: str, language: str) -> SafeString:
-    """What the page is about: a department, some of them, or the college."""
-
-    def with_side(name: SafeString, sides: Collection[str]) -> SafeString:
-        if len(sides) != 1:
-            return name
-        side = copy.side_label(next(iter(sides)), language)
-        return copy.text("with_side", language, place=name, side=side)
-
-    if reach.whole and not department and len(set(reach.sides.values())) == 1:
-        college = copy.text("whole_college", language)
-        return with_side(college, reach.sides_of(reach.departments))
+    """What the numbers are about: a department, some of them by name, or the college."""
+    if reach.whole and not department and _alike(reach):
+        return all_of(reach, language)
     return copy.listed(
         [
-            with_side(copy.person(name), reach.sides[code])
+            _with_side(copy.person(name), reach.sides[code], language)
             for code, name in reach.departments.items()
             if not department or code == department
         ],
         language,
     )
+
+
+def all_of(reach: Reach, language: str) -> SafeString:
+    """All that somebody has, in two words. Where their sides differ each department names its
+    own (`_called`)."""
+    if not _alike(reach):
+        return copy.text("all_departments", language)
+    name = copy.text("whole_college" if reach.whole else "all_departments", language)
+    return _with_side(name, reach.sides_of(reach.departments), language)
+
+
+def _called(reach: Reach, code: str, language: str) -> SafeString:
+    """A department beside the others."""
+    return _with_side(reach.departments[code], () if _alike(reach) else reach.sides[code], language)
+
+
+def choices(reach: Reach, language: str) -> list[tuple[str, SafeString]]:
+    """What the page can be about, for whoever has more than one department: all of them first."""
+    if len(reach.departments) < 2:
+        return []
+    return [
+        ("", all_of(reach, language)),
+        *((code, _called(reach, code, language)) for code in reach.departments),
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -209,14 +230,14 @@ def _waiting_figures(sums: Tally, label: str, note: object, language: str) -> li
     ]
 
 
-def _of_sent(sums: Tally, withdrawn: int, language: str) -> SafeString:
+def _of_sent(sums: Tally, withdrawn: int, language: str, *, short: bool = False) -> SafeString:
     """All that were sent for the term, as the list of requests counts them. Those taken back are
     in no other number here, so they are told."""
     requests = copy.of_requests(sums.sent + withdrawn, language)
+    key = "sent_note" if short else "waiting_note"
     if not withdrawn:
-        return copy.text("waiting_note", language, requests=requests)
-    n = copy.bdi(withdrawn)
-    return copy.text("waiting_note_withdrawn", language, requests=requests, n=n)
+        return copy.text(key, language, requests=requests)
+    return copy.text(f"{key}_withdrawn", language, requests=requests, n=copy.bdi(withdrawn))
 
 
 def _taken_back(n: int, language: str) -> SafeString | str:
@@ -224,23 +245,40 @@ def _taken_back(n: int, language: str) -> SafeString | str:
     return copy.text("withdrawn", language, n=copy.bdi(n)) if n else ""
 
 
-def _seats_figure(courses: Sequence[Course], label: str, language: str) -> Row:
-    """The seats short in all the sections of ``courses`` that somebody wants."""
-    t = copy.strings(language)
+@dataclass(frozen=True)
+class _Short:
+    """The seats short in all the sections of some courses that somebody wants."""
+
+    #: None where no number of them is known.
+    seats: int | None
+    sections: int
+    #: Whether the numbers of some of them are missing.
+    partly: bool
+
+
+def _short(courses: Sequence[Course]) -> _Short:
     wanted = [one for course in courses for one in course.sections if one.entering]
     known = [one.short for one in wanted if one.short is not None]
     # Of a section that is no longer offered there is nothing to know.
     unknown = any(one.short is None and one.seats.offered for one in wanted)
-    if unknown and not known:
+    return _Short(
+        seats=None if unknown and not known else sum(known),
+        sections=sum(n > 0 for n in known),
+        partly=unknown,
+    )
+
+
+def _seats_figure(courses: Sequence[Course], label: str, language: str) -> Row:
+    t = copy.strings(language)
+    short = _short(courses)
+    if short.seats is None:
         return _figure("short", t[label], None, t["short_unknown"])
-    sections = sum(n > 0 for n in known)
-    counted = copy.in_sections(sections, language)
-    if not sections:
-        note = t["short_known"] if unknown else t["short_none"]
+    if not short.sections:
+        note = t["short_known"] if short.partly else t["short_none"]
     else:
-        key = "short_note_known" if unknown else "short_note"
-        note = copy.text(key, language, sections=counted)
-    return _figure("short", t[label], sum(known), note)
+        key = "short_note_known" if short.partly else "short_note"
+        note = copy.text(key, language, sections=copy.in_sections(short.sections, language))
+    return _figure("short", t[label], short.seats, note)
 
 
 def _seatless_figure(
@@ -307,26 +345,81 @@ def _part(demand: Demand, reach: Reach, department: str = "") -> _Part:
     )
 
 
-def _figures(part: _Part, reach: Reach, department: str, language: str) -> list[Row]:
-    """The five numbers over a page of sums. Whoever has one department reads "our"."""
-    ours = bool(department) and department == reach.own
-    theirs = bool(department) and not ours
-    return [
-        *_waiting_figures(
-            part.sums,
-            "waiting_ours" if ours else "waiting",
-            _of_sent(part.sums, len(part.withdrawn), language),
+def _opens(reach: Reach, department: str) -> dict[str, str]:
+    """The list of exactly the requests that a number counted."""
+    of = {"department": department} if department else {"counted": "1"}
+    return {
+        "waiting": list_address(**of),
+        "final": list_address(**of, final="1"),
+        "long": list_address(**of, long="1"),
+        "ready": list_address(department=department, way=counts.CLEAR),
+    }
+
+
+def _figures(part: _Part, reach: Reach, department: str, way: Row, language: str) -> list[Row]:
+    """The numbers over the page, in the words of its tables. One that counts requests opens
+    them; what a number of seats means stands behind its sign."""
+    t = copy.strings(language)
+    sums, short, needing = part.sums, _short(part.taught), _students(part.needed)
+    own = bool(department) and department == reach.own
+    oldest = (
+        copy.text("long_note", language, ago=copy.ago_text(sums.oldest, language))
+        if sums.oldest is not None
+        else ""
+    )
+    where: str
+    if short.seats is None:
+        where = t["short_unknown"]
+    elif short.sections:
+        where = copy.text(
+            "in_sections_known" if short.partly else "in_sections",
             language,
+            sections=copy.in_sections(short.sections, language),
+        )
+    else:
+        where = t["where_known"] if short.partly else ""
+    many = sum(course.needing > 0 for course in part.taught)
+    looked = t["ready_unknown"] if way["ready"] and way["unknown"] else ""
+    if way["looked"]:
+        looked = copy.text("ready_of", language, n=copy.bdi(way["looked"]))
+    rows = [
+        _figure(
+            "waiting",
+            t["waiting_ours" if own else "waiting"],
+            sums.waiting,
+            _of_sent(sums, len(part.withdrawn), language, short=True),
         ),
-        _seats_figure(part.taught, "short_theirs" if theirs else "short_ours", language),
-        _seatless_figure(
-            part.needed, part.taught, "needing_theirs" if theirs else "needing_ours", language
+        _figure("final", t["final"], sums.final),
+        _figure("long", copy.text("long", language, days=LONG_WAIT_DAYS), sums.long, oldest),
+        _figure("short", t["col_short"], short.seats, where),
+        _figure(
+            "needing",
+            t["col_needing"],
+            needing,
+            copy.text("in_courses", language, courses=copy.in_courses(many, language))
+            if many
+            else "",
         ),
+        _figure("ready", t["ready"], way["ready"], looked),
     ]
+    tones = {"long": "warning", "short": "warning", "needing": "critical"}
+    means = {"short": t["short_means"], "needing": t["needing_means"]}
+    opens = _opens(reach, department)
+    for one in rows:
+        # Of nobody, and of what is not known, there is nothing to say or to open.
+        some = one["value"] not in (0, "–")
+        one["tone"] = tones.get(one["key"], "") if some else ""
+        one["means"] = means.get(one["key"], "")
+        one["sign"] = f"rqdMeans-{one['key']}"
+        one["url"] = opens.get(one["key"], "") if some else ""
+    return rows
 
 
 def _course_rows(
-    courses: Sequence[Course], most: int, language: str, address: Callable[[Course], str]
+    courses: Sequence[Course],
+    language: str,
+    address: Callable[[Course], str],
+    most: int | None = None,
 ) -> list[Row]:
     longest = max((course.students for course in courses), default=0)
     return [
@@ -346,16 +439,11 @@ def _course_rows(
             if course.could_swap
             else "",
             "width": _width(course.students, longest),
+            "adding_width": _width(course.adding, longest),
+            "changing_width": _width(course.changing, longest),
         }
         for course in courses[:most]
     ]
-
-
-def _more(what: str, rows: int, most: int, language: str, address: str) -> Row | None:
-    """The link to the rows a table has no room for."""
-    if rows <= most:
-        return None
-    return {"text": copy.more_text(what, rows - most, language), "url": address}
 
 
 def _group(own: Iterable[Sent], name: object, url: str = "", **extra: Any) -> Row:
@@ -379,7 +467,6 @@ def _ranked(groups: list[Row], language: str) -> list[Row]:
     longest = groups[0]["waiting"] if groups else 0
     for one in groups:
         one["width"] = _width(one["waiting"], longest)
-        one["done"] = _width(one["answered"], one["sent"])
         one["done_of"] = copy.of_text(one["answered"], one["sent"], language) if one["sent"] else ""
     return groups
 
@@ -402,11 +489,14 @@ def _way(demand: Demand, requests: Sequence[Sent], language: str, *, department:
     )
     refused = sorted(counts.refusals(requests).items(), key=lambda one: (-one[1], one[0]))
     longest, most = max(lines.values(), default=0), max((n for _code, n in refused), default=0)
-    waiting = sum(one.waiting for one in requests)
+    limited = looked < sum(one.waiting for one in requests)
     return {
         "title": copy.text("way_oldest", language, n=copy.bdi(looked))
-        if looked < waiting
+        if limited
         else t["way_open"],
+        "ready": lines[counts.CLEAR],
+        # How many were looked at, where that is not all of them.
+        "looked": looked if limited else 0,
         "open": [
             {
                 "code": code,
@@ -433,22 +523,10 @@ def _seats_line(demand: Demand, sides: Collection[str], language: str) -> SafeSt
     return seats_of_day(demand.term, sides, language)
 
 
-def _seats_lines(
-    demand: Demand, courses: Iterable[Course], sides: Collection[str], language: str
-) -> list[SafeString]:
-    """That, how the seats short are counted from them, and who finds no seat."""
-    lines = [_seats_line(demand, sides, language)]
-    if demand.seats_known(sides):
-        lines.append(copy.text("short_means", language))
-    if any(course.needing for course in courses):
-        lines.append(copy.text("needing_means", language))
-    return lines
-
-
 def seats_of_day(term: Term, sides: Collection[str], language: str) -> SafeString:
     """From which day the seat numbers on file are, for a page that shows some."""
     days = {
-        side: copy.date_html(day.isoformat())
+        side: days_said.day(day, language)
         for side, day in seats_uploaded(term).items()
         if side in sides
     }
@@ -504,79 +582,96 @@ def _open_elsewhere(demand: Demand, reach: Reach, department: str, language: str
 # ---------------------------------------------------------------------------
 
 
-def overview(demand: Demand, reach: Reach, language: str, *, everything: bool = False) -> Row:
+def overview(demand: Demand, reach: Reach, language: str, *, course: str = "") -> Row:
     """Every department of the reader's beside the others."""
     page = partial(_address, "timetable_request_demand")
     t = copy.strings(language)
     part = _part(demand, reach)
-    seen, taught = part.sent, part.taught
     taken_back = Counter(one.department for one in part.withdrawn)
-    outside = [
-        course for course in counts.courses(demand, seen, part.needs) if not course.department
-    ]
-    sides = reach.sides_of(reach.departments)
-    seats = _seats_lines(demand, taught or outside, sides, language)
-
+    outside = [one for one in counts.courses(demand, part.sent, part.needs) if not one.department]
     groups = [
         _department_row(
-            [one for one in seen if one.department == code],
-            [one for one in taught if one.department == code],
-            name,
+            [one for one in part.sent if one.department == code],
+            [one for one in part.taught if one.department == code],
+            _called(reach, code, language),
             page(department=code),
             withdrawn=_taken_back(taken_back.pop(code, 0), language),
-            needing=copy.text("needing_there", language, n=copy.bdi(n))
-            if (n := _students(one for one in part.needed if demand.taught_by(one.code) == code))
-            else "",
+            needing=_students(one for one in part.needed if demand.taught_by(one.code) == code),
         )
-        for code, name in reach.departments.items()
+        for code in reach.departments
     ]
-    unnamed = [one for one in seen if one.department not in reach.departments]
+    unnamed = [one for one in part.sent if one.department not in reach.departments]
     if unnamed:
         # What is left of those taken back is of no department either.
         left = _taken_back(sum(taken_back.values()), language)
-        groups.append(_group(unnamed, t["no_department"], short=None, unnamed=True, withdrawn=left))
-    _ranked(groups, language)
-
-    limit = len(taught) if everything else MOST_COURSES_OF_ALL
+        groups.append(_group(unnamed, t["no_department"], short=None, needing=None, withdrawn=left))
     return {
-        "figures": _figures(part, reach, "", language),
-        "nothing": part.nothing,
-        "col_long": copy.text("col_long", language, days=LONG_WAIT_DAYS),
-        "groups": groups,
-        "groups_say": copy.text(
-            "departments_most",
+        **_shared(demand, part, reach, "", outside, course, language),
+        "tabs": _tabs(
+            [
+                ("courses", t["tab_courses"], len(part.taught)),
+                ("departments", t["tab_departments"], len(groups)),
+                ("outside", t["outside"], len(outside)),
+            ],
             language,
-            name=copy.person(groups[0]["name"]),
-            students=copy.students_text(groups[0]["waiting"], language),
-        )
-        if len(groups) > 1
-        and _stands_out([one["waiting"] for one in groups])
-        and not groups[0].get("unnamed")
-        else "",
+        ),
         "courses_title": t["courses_college" if reach.whole else "courses_departments"],
         "courses_note": "" if reach.whole else t["courses_note"],
-        "courses": _course_rows(
-            taught,
-            limit,
-            language,
-            lambda course: page(department=course.department, course=course.key)
-            + f"#{COURSE_ANCHOR}",
+        "groups": _ranked(groups, language),
+        "col_long": copy.text("col_long", language, days=LONG_WAIT_DAYS),
+        "outside_title": t["outside"],
+        "outside_note": t["outside_note"],
+    }
+
+
+def _tabs(lists: Iterable[tuple[str, str, int]], language: str) -> list[Row]:
+    """What the page opens with, the other lists that hold something, and what stands in the way."""
+    return [
+        *(
+            {"key": key, "label": label, "count": n}
+            for key, label, n in lists
+            if n or key == "courses"
         ),
-        "courses_say": _most_wanted(taught, language, final=True),
-        "courses_needed": _most_needed(taught, language),
-        "courses_more": _more(
-            "course", len(taught), limit, language, page(all="1") + f"#{COURSES_ANCHOR}"
-        ),
-        "outside": {
-            "title": t["outside"],
-            "note": t["outside_note"],
-            "rows": _outside_rows(demand, outside, sides, language, everything=everything),
-            "more": _outside_more(outside, page(all="1"), language, everything=everything),
-            "seats": [] if taught else seats,
-        },
-        "way": _way(demand, seen, language),
-        "seats": seats if taught else [],
-        "elsewhere": _open_elsewhere(demand, reach, "", language),
+        {"key": "way", "label": copy.strings(language)["way"], "count": ""},
+    ]
+
+
+def _shared(
+    demand: Demand,
+    part: _Part,
+    reach: Reach,
+    department: str,
+    outside: Sequence[Course],
+    course: str,
+    language: str,
+) -> Row:
+    """What the page says of one department as of all of them."""
+    address = partial(
+        _address,
+        "timetable_request_demand",
+        # Whoever has one department reads it at the address without a name.
+        department="" if department == reach.own else department,
+    )
+    sides = reach.sides[department] if department else reach.sides_of(reach.departments)
+    chosen = _named(part.taught, course)
+    way = _way(demand, part.sent, language, department=department)
+    return {
+        "figures": _figures(part, reach, department, way, language),
+        "nothing": part.nothing,
+        "courses": [
+            {**row, "current": chosen is not None and row["key"] == chosen.key}
+            for row in _course_rows(
+                part.taught, language, lambda one: address(course=one.key) + f"#{COURSE_ANCHOR}"
+            )
+        ],
+        "chosen": _course_pane(demand, chosen, part.sent, reach, department, language)
+        if chosen
+        else None,
+        "outside": _outside_rows(demand, outside, sides, language, department=department),
+        "way": way,
+        # Beside every table with a number of seats in it.
+        "seats": _seats_line(demand, sides, language) if part.taught or outside else "",
+        "elsewhere": _open_elsewhere(demand, reach, department, language),
     }
 
 
@@ -586,7 +681,6 @@ def _outside_rows(
     sides: Collection[str],
     language: str,
     *,
-    everything: bool,
     department: str = "",
 ) -> list[Row]:
     """Courses that others teach. Of the students only the reader's are counted, whose requests
@@ -594,39 +688,18 @@ def _outside_rows(
     short_of = {
         course.key: course.short for course in counts.courses(demand, _of_sides(demand, sides))
     }
-    longest = max((course.students for course in courses), default=0)
-    return [
-        {
-            "code": course.code,
-            "name": copy.course_name(course.name, course.name_ar, language),
-            "url": list_address(department=department, course=course.key)
-            if course.students
-            else "",
-            "students": course.students,
-            "short": copy.text("short_of_course", language, n=copy.bdi(short))
-            if (short := short_of.get(course.key))
-            else "",
-            "needing": copy.text("needing_of_course", language, n=copy.bdi(course.needing))
-            if course.needing
-            else "",
-            "width": _width(course.students, longest),
-        }
-        for course in (courses if everything else courses[:MOST_OUTSIDE])
-    ]
+    rows = _course_rows(
+        courses,
+        language,
+        lambda one: list_address(department=department, course=one.key) if one.students else "",
+    )
+    return [{**row, "short": short_of.get(row["key"])} for row in rows]
 
 
-def _outside_more(
-    courses: Sequence[Course], address: str, language: str, *, everything: bool
-) -> Row | None:
-    limit = len(courses) if everything else MOST_OUTSIDE
-    return _more("course", len(courses), limit, language, f"{address}#{OUTSIDE_ANCHOR}")
-
-
-#: Where a link to another row or a longer table lands.
+#: Where a link to a part of the page lands.
 COURSE_ANCHOR = "rqdCourse"
 COURSES_ANCHOR = "rqdCourses"
-OUTSIDE_ANCHOR = "rqdOutside"
-ADVISORS_ANCHOR = "rqdAdvisors"
+DEPARTMENTS_ANCHOR = "rqdDepartments"
 
 
 def _department_row(
@@ -671,130 +744,85 @@ def _most_wanted(courses: Sequence[Course], language: str, *, final: bool = Fals
 # ---------------------------------------------------------------------------
 
 
-def department(
-    demand: Demand,
-    reach: Reach,
-    code: str,
-    language: str,
-    *,
-    course: str = "",
-    everything: bool = False,
-) -> Row:
+def department(demand: Demand, reach: Reach, code: str, language: str, *, course: str = "") -> Row:
     """A department's own students, and its courses whoever asks for them."""
     t = copy.strings(language)
     ours = reach.own == code
-    # Whoever has one department reads it at the address without a name.
-    page = partial(_address, "timetable_request_demand", department="" if ours else code)
     part = _part(demand, reach, code)
-    mine, taught = part.sent, part.taught
     # What its own students want elsewhere: without it more would wait than there are courses.
-    outside = [one for one in counts.courses(demand, mine, part.needs) if one.department != code]
-    seats = _seats_lines(demand, taught or outside, reach.sides[code], language)
-    chosen = _chosen(taught, course)
-    kept = {"course": chosen.key if chosen and course else "", "all": "1"}
-    limit = len(taught) if everything else MOST_COURSES
-    rows = _course_rows(
-        taught,
-        limit,
-        language,
-        lambda one: page(course=one.key, all="1" if everything else "") + f"#{COURSE_ANCHOR}",
-    )
-    for row in rows:
-        row["current"] = chosen is not None and row["key"] == chosen.key
+    outside = [
+        one for one in counts.courses(demand, part.sent, part.needs) if one.department != code
+    ]
     accounts = advisors_with_accounts()
-    advisors = _advisor_rows(mine, part.withdrawn, code, accounts, language)
-    limit_advisors = len(advisors) if everything else MOST_ADVISORS
+    advisors = _advisor_rows(part.sent, part.withdrawn, code, accounts, language)
     return {
-        "figures": _figures(part, reach, code, language),
-        "nothing": part.nothing,
+        **_shared(demand, part, reach, code, outside, course, language),
+        "tabs": _tabs(
+            [
+                ("courses", t["tab_courses"], len(part.taught)),
+                ("advisors", t["tab_advisors"], len(advisors)),
+                ("outside", t["tab_outside"], len(outside)),
+            ],
+            language,
+        ),
         "courses_title": t["courses_ours" if ours else "courses_department"],
         "courses_note": t["courses_note"],
-        "courses": rows,
-        "courses_say": _most_wanted(taught, language),
-        "courses_needed": _most_needed(taught, language),
-        "courses_more": _more(
-            "course", len(taught), limit, language, page(**kept) + f"#{COURSES_ANCHOR}"
-        ),
-        "chosen": _course_pane(
-            demand,
-            chosen,
-            [one for one in mine if chosen and _asks_for(one, chosen.key)],
-            reach,
-            code,
-            language,
-            everything=everything,
-            more=page(**kept) + f"#{COURSE_ANCHOR}",
-        )
-        if chosen
-        else None,
-        "outside": {
-            "title": t["others_ours" if ours else "others_department"],
-            "note": t["others_note"],
-            "rows": _outside_rows(
-                demand,
-                outside,
-                reach.sides[code],
-                language,
-                everything=everything,
-                department=code,
-            ),
-            "more": _outside_more(outside, page(**kept), language, everything=everything),
-            "seats": [] if taught else seats,
-        },
         "advisors_title": t["advisors_ours" if ours else "advisors_department"],
-        "advisors": advisors[:limit_advisors],
-        "advisors_say": _most_waiting(advisors, language),
-        "advisors_never": _never_signed_in(mine, accounts, language),
-        "advisors_more": _more(
-            "advisor", len(advisors), limit_advisors, language, page(**kept) + f"#{ADVISORS_ANCHOR}"
-        ),
-        "way": _way(demand, mine, language, department=code),
-        "seats": seats if taught else [],
-        "elsewhere": _open_elsewhere(demand, reach, code, language),
+        "advisors": advisors,
+        "advisors_never": _never_signed_in(part.sent, accounts, language),
+        "outside_title": t["others_ours" if ours else "others_department"],
+        "outside_note": t["others_note"],
     }
+
+
+def one_course(
+    demand: Demand, reach: Reach, department: str, course: str, language: str
+) -> Row | None:
+    """What the page has beside its courses while one of them is open. None where nobody asks for
+    it, or needs it, any more."""
+    part = _part(demand, reach, department)
+    chosen = _named(part.taught, course)
+    if chosen is None:
+        return None
+    return _course_pane(demand, chosen, part.sent, reach, department, language)
 
 
 def _asks_for(request: Sent, course: str) -> bool:
     return any(ask.course == course and ask.kind != Kind.DROP for ask in request.asks)
 
 
-def _chosen(courses: Sequence[Course], key: str) -> Course | None:
-    """The course an address names. The bare code of two courses is the more wanted of them, and a
-    course that is not asked for, or no longer, is the first."""
-    if not courses:
-        return None
+def _named(courses: Sequence[Course], key: str) -> Course | None:
+    """The course an address names. The bare code of two courses is the more wanted of them."""
     same = [one for one in courses if one.key == key] or [one for one in courses if one.code == key]
-    return (same or list(courses))[0]
+    return same[0] if same else None
 
 
 def _course_pane(
     demand: Demand,
     course: Course,
-    ours: Sequence[Sent],
+    sent: Iterable[Sent],
     reach: Reach,
-    code: str,
+    department: str,
     language: str,
-    *,
-    everything: bool,
-    more: str,
 ) -> Row:
-    """The sections of one course: who wants in, who wants out, and whether there is a seat."""
-    wanted = [one for one in course.sections if one.entering]
+    """The sections of one course: who wants in, who wants out, and whether there is a seat.
+    ``sent``: what the reader's own students sent."""
+    t = copy.strings(language)
     only_left = sorted(
         (one for one in course.sections if not one.entering),
         key=lambda one: (-one.leaving, natural_key(one.label)),
     )
-    limit = len(wanted) if everything else MOST_SECTIONS
-    limit_groups = len(course.seatless) if everything else MOST_GROUPS
-    limit_swaps = len(course.swaps) if everything else MOST_SWAPS
-    t = copy.strings(language)
     times = _times_of(demand, course.code, language)
     names = _names_of_all(language)
     who = sorted(course.asked_by.items(), key=lambda one: (-one[1], one[0]))
+    ours = [one for one in sent if _asks_for(one, course.key)]
     return {
+        "key": course.key,
         "code": course.code,
         "name": copy.course_name(course.name, course.name_ar, language),
         "say": _enough_seats(course, language),
+        "adding": course.adding,
+        "changing": course.changing,
         "sections": [
             {
                 "label": one.label,
@@ -802,12 +830,14 @@ def _course_pane(
                 "entering": one.entering,
                 "leaving": one.leaving,
                 "offered": one.seats.offered,
-                **_taken(one.seats, language),
+                # Both numbers, or none.
+                "taken": one.seats.taken if one.seats.left is not None else None,
+                "limit": one.seats.limit,
                 "short": one.short,
             }
-            for one in wanted[:limit]
+            for one in course.sections
+            if one.entering
         ],
-        "more": _more("section", len(wanted), limit, language, more),
         # Without them, more want another section than the table has wanting out.
         "only_left": copy.text(
             "only_left",
@@ -826,9 +856,9 @@ def _course_pane(
                 b=copy.bdi(b),
                 students=copy.students_text(n, language),
             )
-            for n, a, b in course.swaps[:limit_swaps]
+            for n, a, b in course.swaps
         ],
-        "swaps_more": _more("swap", len(course.swaps), limit_swaps, language, more),
+        "needing": course.needing,
         "seatless": [
             {
                 "name": copy.text(
@@ -841,27 +871,27 @@ def _course_pane(
                 "final": one.final,
                 "meets": copy.wall_label(one.wall, language),
             }
-            for one in course.seatless[:limit_groups]
+            for one in course.seatless
         ],
-        "seatless_more": _more("group", len(course.seatless), limit_groups, language, more),
         "served": copy.text("served", language, n=copy.bdi(course.served)) if course.served else "",
         "who": [
             {
                 "name": names.get(home) or t["no_department"],
                 "n": n,
-                "ours": home == code,
+                "ours": bool(department) and home == department,
                 "width": _width(n, who[0][1]),
             }
             for home, n in who
         ],
+        "seats": _seats_line(demand, reach.sides[course.department], language),
         "open": {
             "text": copy.text(
-                "open_ours" if reach.own == code else "open_department",
+                ("open_ours" if reach.own else "open_department") if department else "open_all",
                 language,
                 requests=copy.of_requests(len(ours), language),
-                course=copy.bdi(course.code),
             ),
-            "url": list_address(department=code, course=course.key),
+            "course": copy.text("open_for", language, course=copy.bdi(course.code)),
+            "url": list_address(department=department, course=course.key),
         }
         if ours
         else None,
@@ -882,17 +912,6 @@ def _times_of(demand: Demand, code: str, language: str) -> dict[str, SafeString]
     }
 
 
-def _taken(seats: Seats, language: str) -> Row:
-    """How many of its seats are taken, where the page gave both numbers."""
-    if seats.left is None or seats.limit is None or seats.taken is None:
-        return {"taken_of": "", "width": "0"}
-    return {
-        "taken_of": copy.of_text(seats.taken, seats.limit, language),
-        # A section without a single seat is full.
-        "width": _width(seats.taken, seats.limit) if seats.limit > 0 else "100.0",
-    }
-
-
 def _enough_seats(course: Course, language: str) -> SafeString:
     """Who asks for it, and whether there are seats for them, as far as the numbers go."""
     if not course.students:
@@ -906,8 +925,7 @@ def _enough_seats(course: Course, language: str) -> SafeString:
         return copy.text("asked", language, students=students)
     if len(known) == len(wanted):
         if short:
-            seats = copy.seats_more(short, language)
-            return copy.text("asked_short", language, students=students, seats=seats)
+            return copy.text("asked_short", language, students=students, n=copy.bdi(short))
         return copy.text("asked_enough", language, students=students)
     if short:
         return copy.text("asked_short_known", language, students=students, n=copy.bdi(short))
@@ -971,21 +989,6 @@ def _advisor_rows(
     return rows
 
 
-def _most_waiting(advisors: Sequence[Row], language: str) -> object:
-    if len(advisors) < 2 or not _stands_out([one["waiting"] for one in advisors]):
-        return ""
-    first = advisors[0]
-    if first["unrouted"]:
-        return ""
-    said = {
-        "name": copy.person(first["name"]),
-        "students": copy.students_text(first["waiting"], language),
-    }
-    if not first["ago"]:
-        return copy.text("advisors_most_only", language, **said)
-    return copy.text("advisors_most", language, ago=first["ago"], **said)
-
-
 # ---------------------------------------------------------------------------
 # The first page of whoever is in charge
 # ---------------------------------------------------------------------------
@@ -1004,15 +1007,21 @@ def first_page(staff: service.Staff, language: str, now: datetime) -> Row | None
         return None
     part = _part(demand, reach, reach.own)
     sides = reach.sides_of(reach.departments)
-    counted = {"department": reach.own} if reach.own else {"counted": "1"}
     opens = {
-        "waiting": list_address(**counted),
-        "final": list_address(**counted, final="1"),
-        "long": list_address(**counted, long="1"),
+        **_opens(reach, reach.own),
         "short": sums_address() + f"#{COURSES_ANCHOR}",
         "needing": sums_address() + f"#{COURSES_ANCHOR}",
     }
-    figures = _figures(part, reach, reach.own, language)
+    figures = [
+        *_waiting_figures(
+            part.sums,
+            "waiting_ours" if reach.own else "waiting",
+            _of_sent(part.sums, len(part.withdrawn), language),
+            language,
+        ),
+        _seats_figure(part.taught, "short_ours", language),
+        _seatless_figure(part.needed, part.taught, "needing_ours", language),
+    ]
     for one in figures:
         # Of nobody, and of what is not known, there is nothing to open.
         one["url"] = opens[one["key"]] if one["value"] not in (0, "–") else ""
@@ -1025,14 +1034,13 @@ def first_page(staff: service.Staff, language: str, now: datetime) -> Row | None
         "nothing": part.nothing,
         "sums": part.sums,
         "figures": figures,
-        "courses": _course_rows(part.taught, MOST_COURSES, language, _pane_of),
-        "courses_more": _more(
-            "course",
-            len(part.taught),
-            MOST_COURSES,
-            language,
-            sums_address() + f"#{COURSES_ANCHOR}",
-        ),
+        "courses": _course_rows(part.taught, language, _pane_of, MOST_COURSES),
+        "courses_more": {
+            "text": copy.more_text(len(part.taught) - MOST_COURSES, language),
+            "url": sums_address() + f"#{COURSES_ANCHOR}",
+        }
+        if len(part.taught) > MOST_COURSES
+        else None,
         "say": _most_short(part.taught, language)
         or _most_wanted(part.taught, language, final=not reach.own),
         "needed": _most_needed(part.taught, language),
@@ -1386,15 +1394,20 @@ class _Details:
 
 
 __all__ = [
+    "COURSES_ANCHOR",
+    "DEPARTMENTS_ANCHOR",
     "NO_ADVISOR",
     "STUDENTS_ON_A_PAGE",
     "Reach",
     "advisor_counts",
     "advisor_name",
+    "all_of",
     "by_course",
+    "choices",
     "department",
     "first_page",
     "list_address",
+    "one_course",
     "overview",
     "own_list_by_course",
     "place",

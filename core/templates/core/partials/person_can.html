@@ -1,0 +1,9 @@
+{% load i18n %}{% get_current_language as LANGUAGE_CODE %}{% comment %}
+  What the roles of an account allow, a line for each thing of the system that is open to it; what
+  is closed stands together at the end. page-person.js draws it again while the roles are changed.
+{% endcomment %}
+<p class="pp-can-lead" id="ppCanLead" role="status"></p>
+<dl class="pp-can" id="ppCan">
+  {% for thing in can %}{% if thing.edit or thing.view %}<div><dt>{{ thing.name }}</dt><dd>{% if thing.edit %}<span>{% if LANGUAGE_CODE == 'ar' %}يعدّل{% else %}Changes{% endif %}: {{ thing.edit }}</span>{% endif %}{% if thing.view %}<span>{% if LANGUAGE_CODE == 'ar' %}يطّلع{% else %}Views{% endif %}: {{ thing.view }}</span>{% endif %}</dd></div>{% endif %}{% endfor %}
+</dl>
+<p class="pp-closed" id="ppClosed"{% if not closed %} hidden{% endif %}><span>{% if LANGUAGE_CODE == 'ar' %}لا يفتح{% else %}No access{% endif %}:</span> <span id="ppClosedNames">{{ closed }}</span></p>

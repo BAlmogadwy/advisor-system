@@ -219,6 +219,7 @@ def test_no_other_code_of_the_app_reads_what_the_pages_work_out():
         "core/services/section_moves.py",
         "core/services/section_moves_copy.py",
         "core/services/section_moves_page.py",
+        "core/timetable_request_demand_views.py",  # which term the registered sections are of
         "core/urls.py",
     }
 
