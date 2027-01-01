@@ -180,8 +180,12 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         for language, width, height in (
             ("en", 1440, 900),
             ("ar", 1440, 900),
+            ("en", 1100, 900),
+            ("ar", 1100, 900),
             ("en", 900, 900),
             ("ar", 900, 900),
+            ("en", 820, 1000),
+            ("ar", 820, 1000),
             ("en", 390, 844),
             ("ar", 390, 844),
         ):
@@ -198,6 +202,9 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
                 self.assertGreaterEqual(pop["x"], 0)
                 self.assertLessEqual(pop["x"] + pop["width"], width)
                 self.assertEqual(page.evaluate(COVERED, "#plbPop"), [])
+                # Each of these windows has room for all of it.
+                hidden = "n => n.scrollHeight - n.clientHeight"
+                self.assertLessEqual(page.locator("#plbPop").evaluate(hidden), 1)
                 self.assertEqual(page.get_attribute("#plbPop", "role"), "dialog")
                 page.context.close()
 

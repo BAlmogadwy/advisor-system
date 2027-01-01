@@ -160,7 +160,7 @@ html body .btn.btn-sm.plb-secbtn { justify-content: space-between; gap: 4px; min
   .plb-source { inline-size: auto; }
   .plb-source > select { inline-size: auto; field-sizing: content; }
 }
-.plb-find { flex: 1 1 60px; min-inline-size: 60px; }
+.plb-ph > .plb-find { flex: 1 1 60px; gap: 4px; min-inline-size: 60px; }
 /* Safari keeps the room of the button that clears it also while there is nothing to clear. */
 .plb-find > input:placeholder-shown::-webkit-search-cancel-button { display: none; }
 #plbAvail > .plb-ph { gap: 6px; padding-inline-end: 8px; }
@@ -329,7 +329,7 @@ html[dir="rtl"] .plb-secs { padding: 0 40px 8px 8px; }
   @container plb (min-width: 984px) {
     .plb-cols { container: none; overflow: visible; grid-template-rows: minmax(0, 1fr); align-content: stretch; }
     .plb-left { position: relative; block-size: auto; min-block-size: 0; }
-    :is(.plb-mid, .plb-side) { min-block-size: 0; overflow-y: auto; scrollbar-width: thin; }
+    :is(.plb-mid, .plb-side) { min-block-size: 0; overflow: hidden auto; scrollbar-width: thin; }
     .plb-strip { position: sticky; inset-block-start: 0; flex: none; }
     .plb-room { flex: 1 1 auto; }
   }
@@ -415,10 +415,12 @@ html[dir="rtl"] .plb-secs { padding: 0 40px 8px 8px; }
 
   /* The timetables, then what they change and come to. */
   .plb-mid, .plb-side { border-block-start: 8px solid var(--surface-2); }
-  .plb-strip { --tab-gap: 12px; position: static; column-gap: 0; }
+  .plb-strip { --tab-gap: 12px; column-gap: 0; }
   .plb-strip > .tab-line-end { inline-size: auto; gap: 0; }
   .plb-strip .ux-info { margin-inline: -8px -12px; }
-  .plb-more { margin-inline-start: 0; }
+  /* The other options hang under the whole line: under their button they would run past the page. */
+  .plb-more { position: static; margin-inline-start: 0; }
+  .plb-more > .plb-more-list { inset-inline: var(--page-pad); min-width: 0; max-width: none; }
   .plb-side .plb-open, .plb-terms > summary, .plb-whybtn, .plb-sw-more > .plb-open { min-block-size: 44px; }
   .plb-acts { position: static; }
 }

@@ -62,10 +62,11 @@ FRAME = """() => {
   const box = (id) => { const n = document.getElementById(id); const r = (n.closest('.fb-search') || n).getBoundingClientRect();
     return {top: r.top, bottom: r.bottom, left: r.left, right: r.right, mid: (r.top + r.bottom) / 2}; };
   const name = document.createRange(); name.selectNodeContents(document.querySelector('.page-header h1'));
+  const pieces = [...name.getClientRects()].sort((a, b) => a.top - b.top);
   return {
     empty: [...document.querySelectorAll('.page-header :is(button, summary, a), main :is(button, summary, a)')].filter(seen)
       .filter((n) => !n.textContent.trim() && !n.getAttribute('aria-label') && !n.title).map((n) => n.id || n.className),
-    titleLines: new Set([...name.getClientRects()].map((r) => Math.round(r.bottom / 8))).size,
+    titleLines: pieces.filter((r, i) => !i || r.top > pieces[i - 1].top + pieces[i - 1].height / 2).length,
     lines: [...document.querySelectorAll('#plbRoot p')].filter(seen).map((n) => n.textContent.trim()),
     field: box('plbStudentId'), term: box('plbTermBtn'), build: box('plbBuild'),
     height: innerHeight, width: innerWidth,
