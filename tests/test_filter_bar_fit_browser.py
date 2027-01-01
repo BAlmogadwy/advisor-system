@@ -58,7 +58,7 @@ SCREENS = {
     # title, not in the toolbar
     "advisor portfolio: scope": ("/advisor-portfolio/?advisor_id=1", "#apScope"),
     "advisor portfolio: roster": ("/advisor-portfolio/?advisor_id=1", "#apPortfolio .filter-bar"),
-    "instructor management": ("/instructor-management/", "main .filter-bar"),
+    "instructor management": ("/instructor-management/", "main .tab-line"),
     "planner": ("/planner/", "#plbLoad"),
     "timetable workspace": ("/timetable-workspace/", "#twGenBar"),
     "dashboard: student": ("/#student", "#student .sd-ask"),
