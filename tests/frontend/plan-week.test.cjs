@@ -147,6 +147,25 @@ test('an online class has a row of its own and never stretches the campus day', 
   assert.equal([...host.querySelectorAll('.wk-tm')].at(-1).textContent, '20:00');
 });
 
+test('an online class at the hour of another one clashes with it, though they are drawn apart', (t) => {
+  const { PlanWeek, host } = load(t);
+  const marked = (...classes) => {
+    PlanWeek.render(host, classes, { language: 'en' });
+    return [...host.querySelectorAll('.wk-b')].filter((box) => box.dataset.clash).map((box) => {
+      assert.ok(box.title.endsWith('overlaps another class'), box.title);
+      return box.dataset.code;
+    }).sort();
+  };
+  const online = (code, day, start, end, more) => klass(code, day, start, end, { online: true, ...more });
+  const campus = klass('A', 'SUN', '18:00', '19:15');
+  assert.deepEqual(marked(campus, online('B', 'SUN', '19:00', '20:40')), ['A', 'B']);
+  assert.deepEqual(marked(online('B', 'SUN', '19:00', '20:40'), online('C', 'SUN', '20:00', '21:00')), ['B', 'C']);
+  assert.deepEqual(marked(campus, online('B', 'SUN', '19:15', '20:40')), [], 'one ends as the other starts');
+  assert.deepEqual(marked(campus, online('B', 'MON', '18:00', '19:00')), [], 'another day');
+  assert.deepEqual(marked(campus, online('A', 'SUN', '18:00', '19:00')), [], 'one course');
+  assert.deepEqual(marked(campus, online('B', 'SUN', '18:00', '19:00', { kind: 'alt' })), [], 'a section it could have is no class');
+});
+
 test('under each day: when its last class ends, or that there is none', (t) => {
   const { PlanWeek, host } = load(t);
   const classes = [klass('A', 'SUN', '09:00', '12:00'), klass('B', 'SUN', '10:00', '11:00'), klass('C', 'MON', '19:00', '20:40', { online: true })];

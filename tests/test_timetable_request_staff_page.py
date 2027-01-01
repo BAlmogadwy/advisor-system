@@ -26,6 +26,7 @@ from core.models import (
     TermSectionMeeting,
     TimetableRequest,
     TimetableRequestChange,
+    TimetableRequestEvent,
 )
 from core.services import course_sections, student_otp
 from core.services import timetable_request as requests
@@ -46,6 +47,7 @@ from tests.test_timetable_request_staff import SIDS, STATUSES, everything, row
 pytestmark = pytest.mark.django_db
 
 LANGUAGES = pytest.mark.parametrize("language", ["en", "ar"])
+Event = TimetableRequestEvent.Kind
 EVERY_ACTION = {*service.STAFF_ACTIONS}
 #: Words nobody's page may run, end early or swallow.
 HOSTILE = "</script><script>alert(\"x\")</script> & 'q' <b>"
@@ -536,6 +538,76 @@ def test_a_full_section_is_told_with_the_day_of_the_numbers(people, case, world,
     assert words(page.select_one("#ttrChecksSeats")) == same_words(
         demand_copy.text("seats_on", language, date=copy.date_html("2026-12-21"))
     )
+
+
+def _at_one_time(world, case: TimetableRequest) -> None:
+    """The section of SP212 that is asked for meets when the one of SP211 does, as it was sent and
+    by now."""
+    stored = case.asked["meetings"]
+    others = [one for one in stored if one["code"] != "SP212"]
+    there = [{**one, "code": "SP212"} for one in stored if one["code"] == "SP211"]
+    case.asked = {**case.asked, "meetings": [*others, *there]}
+    case.save(update_fields=["asked"])
+    wanted = {
+        code: world.sections[code, case.changes.get(course_code=code).to_section]
+        for code in ("SP211", "SP212")
+    }
+    times = wanted["SP211"].meetings.order_by("pk").values("day", "start_time", "end_time")
+    for meeting, time in zip(wanted["SP212"].meetings.order_by("pk"), list(times), strict=True):
+        TermSectionMeeting.objects.filter(pk=meeting.pk).update(**time)
+
+
+@LANGUAGES
+def test_two_classes_at_one_time_are_said_first_with_what_would_undo_it(
+    people, world, case, language
+):
+    """Said and never refused: the person who answers may still find a place for both."""
+    assert read(people.advisor, case, language).select_one(".rq-clash") is None
+    _at_one_time(world, case)
+    page = read(people.advisor, case, language)
+    (box,) = page.select("#ttrChecks .rq-clash")
+    assert box["role"] == "alert"
+    first = page.select_one("#ttrFound").find(["div", "ul", "p"])
+    assert first is box, "before anything else that the checks found"
+    assert words(box.b) == scopy.strings(language)["clash_one"]
+    ways = {button["data-refuse"]: words(button) for button in box.select("button")}
+    assert ways == {
+        str(case.changes.get(course_code=code).pk): same_words(
+            scopy.text("refuse", language, course=code)
+        )
+        for code in ("SP211", "SP212")
+    }
+    # Both at one time: the week draws them so, and the words the student will read say it too.
+    done = {code: "DONE" for code in ALL}
+    taken(people.advisor, case, "save", **marked(case, **done))
+    page = read(people.advisor, case, language)
+    (told,) = page.select("#ttrRead .rq-same")
+    assert all(code in words(told) for code in ("SP211", "SP212"))
+    # One of them is not possible: nothing meets at one time any more.
+    taken(people.advisor, case, "save", **marked(case, **{**done, "SP212": "NOT_POSSIBLE:FULL"}))
+    page = read(people.advisor, case, language)
+    assert page.select(".rq-clash, .rq-same") == []
+
+
+@LANGUAGES
+def test_the_words_before_finishing_are_those_the_student_reads_after_it(people, case, language):
+    answers = {**dict.fromkeys(ALL, "DONE"), "SP203": "NOT_POSSIBLE:PORTAL_REFUSED"}
+    taken(people.advisor, case, "save", **marked(case, **answers))
+    before = read(people.advisor, case, language).select_one("#ttrRead")
+    student = sp.student_client(headers={"accept-language": language})
+    address = reverse("student_timetable_request", args=[case.reference])
+    assert words(before.b) not in words(soup_of(student.get(address)).main)
+    taken(people.advisor, case, "finish", **marked(case, **answers))
+    read_by_them = words(soup_of(student.get(address)).main)
+    assert words(before.b) in read_by_them
+    told = before.select("li .pill-status")
+    assert len(told) == len(ALL)
+    for line in told:
+        section, answer = words(line).split(": ", 1)
+        assert section.split()[0] in read_by_them
+        # The answer, and after a full stop why.
+        for said in answer.split(". ", 1):
+            assert said in read_by_them, (section, said)
 
 
 # ── a refused press ──────────────────────────────────────────────
@@ -1044,6 +1116,54 @@ def test_every_opening_and_every_action_is_audited_without_what_was_typed(people
         assert "SENTINEL" not in f"{entry.details_json}{entry.error_text}{entry.endpoint}"
     codes = [json.loads(entry.details_json).get("reason_code") for entry in written]
     assert codes[2:5] == ["NOT_ALL_MARKED", "NOT_ALLOWED", "CASE_CHANGED"]
+
+
+def test_the_one_the_list_shows_by_itself_is_not_opened_by_anybody(people, case):
+    """Its student reads whether somebody has opened it: that takes a press."""
+    client = tr.client_of(people.advisor)
+
+    def beside(how: str):
+        response = client.get(f"{url_of(case.reference)}?beside={how}")
+        assert response.status_code == 200
+        return soup_of(response), case.events.filter(kind=Event.VIEWED).count()
+
+    by_itself, opened = beside("first")
+    assert opened == 0
+    pressed, opened = beside("1")
+    assert opened == 1
+    for page in (by_itself, pressed):
+        # The part alone, for the frame that stands beside the list.
+        assert page.find(["html", "main", "nav"]) is None
+        (part,) = page.find_all(recursive=False)
+        assert part.has_attr("data-beside-part")
+        assert part.select("form, textarea, input") == [], "it is answered on its own page"
+        assert part.select(f'a[href="{url_of(case.reference)}"]')
+    log = AuditLog.objects.filter(action="timetable_request.case_view")
+    assert log.count() == 2, "whoever reads of a student is on file either way"
+
+
+@LANGUAGES
+def test_the_ones_that_wait_lead_to_each_other(people, rows, language):
+    """In the order of the list. Somebody who has one alone is not told that it is 1 of 1."""
+    one = rows()
+    assert read(people.advisor, one, language).select_one("#ttrQueue") is None
+    waiting = [one, rows(), rows()]
+    done = rows(status="FINISHED")
+    order = list(
+        service.in_tab(tr.staff(people.advisor), "action").values_list("reference", flat=True)
+    )
+    assert sorted(order) == sorted(each.reference for each in waiting)
+    for n, reference in enumerate(order):
+        queue = read(people.advisor, TimetableRequest(reference=reference), language).select_one(
+            "#ttrQueue"
+        )
+        assert words(queue.span) == same_words(scopy.text("queue", language, n=n + 1, all=3))
+        # There is none before the first and none after the last.
+        beside = [order[n - 1] if n else None, order[n + 1] if n < 2 else None]
+        assert [link.get("href") for link in queue.select("a")] == [
+            url_of(other) if other else None for other in beside
+        ]
+    assert read(people.advisor, done, language).select_one("#ttrQueue") is None
 
 
 # ── what the page says of the request ────────────────────────────

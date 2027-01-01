@@ -255,6 +255,36 @@ def test_the_ten_colours_are_told_apart(open_page, theme, edges):
         assert page.evaluate(OKLAB_MIN, [token, "--clash"]) >= edges, token
 
 
+def test_two_classes_at_one_time_have_the_colour_of_a_clash_whatever_their_courses_have(open_page):
+    """On campus side by side, and an online class with the one on campus at its hour."""
+    page = open_page()
+    evening = [
+        _class("AI331", "MON", "18:00", "19:15", "own", section="M6"),
+        _class("GS104", "MON", "19:00", "20:40", "new", online=True),
+    ]
+    free = [_class("STAT201", "WED", "09:00", "10:15", "own")]
+    edges = """() => [...document.querySelectorAll('.wk-b')].map((box) => {
+      const probe = document.createElement('i');
+      const css = (token) => {
+        probe.style.color = `var(${token})`;
+        return getComputedStyle(probe).color;
+      };
+      box.append(probe);
+      const found = [box.dataset.code, css('--wk-h') === css('--clash')];
+      probe.remove();
+      return found;
+    })"""
+    for pair in (CLASH, evening):
+        # As the first two of the ten colours, and as the last two.
+        for before in (0, 8):
+            others = [
+                _class(f"CS{n}", "THU", f"{9 + n:02}:00", f"{9 + n:02}:50") for n in range(before)
+            ]
+            page.evaluate(DRAW, [[1100, [*others, *pair, *free], {}]])
+            found = dict(page.evaluate(edges))
+            assert {code for code, clash in found.items() if clash} == {one["code"] for one in pair}
+
+
 def test_a_class_stands_at_its_hour_and_the_days_run_the_readers_way(open_page):
     for language in ("en", "ar"):
         page = open_page(language)
