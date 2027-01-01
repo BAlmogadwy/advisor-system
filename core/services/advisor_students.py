@@ -103,10 +103,11 @@ def waiting(user: Any, students: Collection[int], now: datetime) -> dict[int, li
     scope = get_user_scope(user)
     today = timezone.localdate(now)
     found: dict[int, list[Row]] = defaultdict(list)
+    nothing: list[Case] = []
     for kind, switch, page, read in _KINDS:
         if not getattr(settings, switch, False):
             continue
-        for student, reference, came in _or([], read, user, scope, students):
+        for student, reference, came in _or(nothing, read, user, scope, students):
             day = timezone.localdate(came)
             found[student].append(
                 {
