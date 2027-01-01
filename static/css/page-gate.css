@@ -39,13 +39,6 @@ html[dir="rtl"] .gate-field .form-control { text-align: end; }
   .gate-form { --control-h: 38px; }
 }
 
-/* The password, and the button that shows it. */
-.gate-secret { position: relative; }
-.gate-secret .form-control { padding-inline-end: calc(var(--control-h) + 4px); }
-html[dir="rtl"] .gate-secret .form-control { padding-inline: var(--control-px) calc(var(--control-h) + 4px); direction: ltr; }
-.gate-secret .ux-iconbtn { position: absolute; inset-block: 3px; inset-inline-end: 3px; width: calc(var(--control-h) - 6px); min-height: 0; height: auto; padding: 0; }
-.gate-secret .form-control::-ms-reveal, .gate-secret .form-control::-ms-clear { display: none; }
-
 /* The code: one field, drawn as its six digits when the script is there. */
 .gate-code { position: relative; }
 .gate-code .form-control { height: 48px; font-size: var(--text-xl); font-weight: 600; text-align: center !important; }
@@ -93,7 +86,6 @@ html body .gate-foot .btn:disabled { color: var(--t4); opacity: 1; }
   .gate-help > summary, .gate-foot a, .gate-acts a:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
   .gate-tabs a { min-height: 48px; }
   .gate-bar .ux-iconbtn { min-width: 44px; }
-  .gate-secret .ux-iconbtn { inset-block: 0; inset-inline-end: 0; width: var(--control-h); }
 }
 
 /* In the dark the card is the lighter of the two, as a raised surface is there. */

@@ -2863,6 +2863,19 @@ html body .ux-dialog-head .btn.btn-icon.btn-neutral:not(:hover) { border-color: 
 .ux-field-label { padding: 0; color: var(--t2); font-size: var(--text-xs); font-weight: 500; }
 .ux-field-hint { margin: 0; color: var(--t3); font-size: var(--text-xs); }
 .ux-field-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+/* The name of a field and the information sign of it: no higher than the name alone. */
+.ux-field-named { display: flex; align-items: center; gap: 2px; }
+.ux-field-named > .ux-info { margin-block: -6px; }
+@media (max-width: 768px), (pointer: coarse) { .ux-field-named > .ux-info { margin-inline-start: -9px; } }
+/* A password, and the button that shows it. It is typed from the left, and in Arabic it begins at
+   the start of its field all the same. The fields insist on their padding, so this does too:
+   without it a long password runs under the button. */
+.ux-secret { position: relative; }
+.ux-secret > .form-control { padding-inline-end: calc(var(--control-h) + 4px) !important; }
+html[dir="rtl"] .ux-secret > .form-control { padding-inline: calc(var(--control-h) + 4px) var(--control-px-sm) !important; text-align: end; }
+.ux-secret > .btn { position: absolute; inset-block: 3px; inset-inline-end: 3px; inline-size: calc(var(--control-h) - 6px); min-height: 0; block-size: auto; padding: 0; }
+.ux-secret > .form-control::-ms-reveal, .ux-secret > .form-control::-ms-clear { display: none; }
+@media (max-width: 768px) { .ux-secret > .btn { inset-block: 0; inset-inline-end: 0; inline-size: var(--control-h); } }
 /* A dialog that edits rows needs more room than one that chooses. */
 .ux-dialog-wide { width: min(800px, calc(100vw - 32px)); }
 /* A field's error, under it, named by the field's aria-describedby. */
@@ -2986,8 +2999,11 @@ html body .ux-dialog-head .btn.btn-icon.btn-neutral:not(:hover) { border-color: 
 .ux-info-words[hidden] { display: none; }
 .ux-info-words:lang(ar) { font-size: var(--text-sm); line-height: 1.7; }
 @media (max-width: 768px), (pointer: coarse) {
-  /* As large as a finger, and the sign in its middle stands as near to its word as on a computer. */
-  .ux-info { inline-size: 44px; block-size: 44px; }
+  /* As large as a finger, and the sign in its middle stands as near to its word as on a computer.
+     What is painted of it stays as small as there: it would cover the word's last letter. */
+  .ux-info { inline-size: 44px; block-size: 44px; padding: 9px; }
+  .ux-info:is(:hover, :focus-visible) { background-clip: content-box; }
+  .ux-info:focus-visible { outline-offset: -9px !important; box-shadow: none !important; }
   .side-h > .ux-info { margin-inline-start: -14px; }
   :is(.fig-line, .facts) dt > .ux-info { margin-inline-start: -8px; }
   .fig-line dt > .ux-info { margin-block: -14px; }
@@ -3094,7 +3110,8 @@ html[dir="rtl"] .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :fi
 /* Rows of two lines: `.table.case-list` in a `.list-pane`, where each row is a request, a case or a
    letter. Under what a cell says stands a `small` of less weight. `.case-ref` is the number of the
    one, and the way to its page; `.case-who` the person. Where the pane has no room for the columns a
-   row is a block, whose cells the page's own sheet places in a grid, and all of it is the way. */
+   row is a block, whose cells the page's own sheet places in a grid; where nothing opens beside
+   the list either, all of it is the way. */
 .case-list { inline-size: 100%; }
 .case-list tbody tr > * { height: 46px; padding-block: 5px; }
 .case-list tbody th { font-weight: 400; text-align: start; }
@@ -3119,7 +3136,8 @@ html[dir="rtl"] .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :fi
   html[dir="rtl"] .case-list > tbody > tr.selected { box-shadow: inset -2px 0 0 var(--teal); }
   .case-list tbody .pick { align-self: start; }
   .case-list tbody .pick > label { position: relative; z-index: 1; inline-size: 44px; block-size: 44px; margin-block: -11px; margin-inline: -13px -11px; }
-  .case-ref > a::after { content: ''; position: absolute; inset: 0; }
+  /* On a wider screen the row opens beside the list instead (list-page.js). */
+  @media (max-width: 1024px) { .case-ref > a::after { content: ''; position: absolute; inset: 0; } }
 }
 
 /* A figure stands at the end of its column, in figures of one width. */
@@ -3519,12 +3537,13 @@ html[dir="rtl"] .fb-search select { background-position: left center; }
   .fb-fit .fb-actions > .btn { flex: 1 1 auto; }
 }
 
-/* A bar of a few selects, each with its name: on a phone two in a row, the name over the choice. */
+/* A bar of a few selects, each with its name: on a phone two in a row, the name over the choice.
+   The choice reaches under its name to the edges of the frame, so that a finger opens it anywhere. */
 @media (max-width: 768px) {
   .fb-fit.fb-pairs { display: grid; grid-template-columns: 1fr 1fr; }
   .fb-fit.fb-pairs > .fb-search { flex-direction: column; align-items: stretch; justify-content: center; gap: 0; min-block-size: 52px; }
   .fb-fit.fb-pairs > .fb-search > .fb-lbl { font-size: var(--text-xs); line-height: 1.35; }
-  .fb-fit.fb-pairs > .fb-search > select { flex: none; inline-size: 100%; }
+  .fb-fit.fb-pairs > .fb-search > select { flex: none; inline-size: 100%; margin-block: -23px -7px; padding-block: 23px 7px; }
   .fb-fit.fb-pairs > .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
@@ -3549,9 +3568,7 @@ html[dir="rtl"] .fb-search select { background-position: left center; }
 
 .advisor-block h3,
 .card-heading,
-.um-panel-title,
 .dba-section-title,
-.pf-card-title,
 .ap-drawer-section-title,
 .et-panel > h6,
 .si-panel > h6 {
@@ -3918,10 +3935,8 @@ kbd {
 .audit-table tbody tr td.status-critical { color: var(--sev-critical); font-weight: 600; }
 .audit-table tbody tr td.status-deny    { color: var(--sev-warning); font-weight: 500; }
 
-/* ── Phones: profile grid and audit table ──────────────────── */
+/* ── Phones: the audit table ───────────────────────────────── */
 @media (max-width: 768px) {
-  .pf-grid { grid-template-columns: 1fr !important; }
-  .pf-info-card { flex-direction: column; text-align: center; }
   .audit-table :is(th, td) { padding: 5px; white-space: nowrap; }
 }
 
@@ -5445,8 +5460,7 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
 /* ═══════════════════════════════════════════════════════
    DARK MODE OVERRIDES  (Deep Navy theme)
    ═══════════════════════════════════════════════════════ */
-html[data-theme="dark"] .sp-adv-table td,
-html[data-theme="dark"] #umTable tbody td {
+html[data-theme="dark"] .sp-adv-table td {
   border-bottom-color: rgba(255,255,255,0.04);
 }
 
@@ -8390,740 +8404,6 @@ html[data-theme="dark"] .ap-batch-bar {
 }
 
 /* ============================================================
-   PROFILE — feature-specific styles
-   ------------------------------------------------------------
-   Moved out of core/templates/core/profile.html.
-   ============================================================ */
-
-/* ═══════════════════════════════════════════════════════════
-   PROFILE PAGE — Self-service credential management
-   ═══════════════════════════════════════════════════════════ */
-
-.pf-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1.25rem;
-  max-width: 860px;
-}
-@media (max-width: 768px) {
-  .pf-grid { grid-template-columns: 1fr; }
-}
-
-/* Profile info card */
-.pf-info-card {
-  grid-column: 1 / -1;
-  display: flex; align-items: center; gap: 1.25rem;
-  padding: 1.25rem 1.5rem;
-  border-radius: var(--radius-lg);
-  background: rgba(255,255,255,0.45);
-  border: none;
-  box-shadow: 5px 5px 14px rgba(163,177,198,0.28),
-              -5px -5px 14px rgba(255,255,255,0.8);
-  transition: box-shadow 0.25s var(--ease), transform 0.25s var(--ease);
-}
-.pf-info-card:hover {
-  box-shadow: 7px 7px 18px rgba(163,177,198,0.35),
-              -7px -7px 18px rgba(255,255,255,0.9);
-}
-.pf-avatar {
-  width: 64px; height: 64px; border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, var(--btn-primary-bg), var(--btn-primary-hover));
-  display: flex; align-items: center; justify-content: center;
-  font-size: var(--text-xl); font-weight: 700; color: var(--btn-primary-ink);
-  letter-spacing: 0.02em; flex-shrink: 0;
-}
-.pf-details { flex: 1; min-width: 0; }
-.pf-username {
-  font-size: var(--text-lg); font-weight: 700; color: var(--ink);
-  margin-bottom: 0.2rem; word-break: break-word;
-}
-.pf-meta { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
-.pf-badge {
-  display: inline-flex; align-items: center; gap: 0.25rem;
-  padding: 0.18rem 0.6rem; border-radius: var(--radius-pill);
-  font-size: var(--text-micro); font-weight: 700;
-}
-.pf-badge-role { background: #ecf9f4; color: var(--text-brand); border: 1px solid #a8e6d4; }
-.pf-badge-dept { background: #eef2ff; color: #3b3fa0; border: 1px solid #c7d2fe; }
-/* "My roles": every role the person holds, with where it works. */
-.pf-card-roles { grid-column: 1 / -1; }
-.pf-roles { margin: 0 0 0.75rem; }
-.pf-roles > div { display: flex; flex-wrap: wrap; gap: 0.15rem 1rem; padding: 0.5rem 0; border-block-start: 1px solid var(--rule); }
-.pf-roles dt { flex: 0 1 15rem; color: var(--ink); font-size: var(--text-sm); font-weight: 600; }
-.pf-roles dd { flex: 1 1 12rem; margin: 0; color: var(--t2); font-size: var(--text-sm); }
-
-/* Form cards */
-.pf-card {
-  padding: 1.25rem 1.5rem;
-  border-radius: var(--radius-lg);
-  background: rgba(255,255,255,0.45);
-  border: none;
-  box-shadow: 5px 5px 14px rgba(163,177,198,0.28),
-              -5px -5px 14px rgba(255,255,255,0.8);
-  transition: box-shadow 0.25s var(--ease), border-color 0.25s var(--ease);
-}
-.pf-card:hover {
-  box-shadow: 7px 7px 18px rgba(163,177,198,0.35),
-              -7px -7px 18px rgba(255,255,255,0.9);
-}
-/* .pf-card-title base styling handled by canonical card-heading rule.
-   Only the inline icon size lives here. */
-.pf-card-title .i { width: 18px; height: 18px; color: var(--muted); }
-
-.pf-field { margin-bottom: 0.85rem; }
-.pf-field:last-of-type { margin-bottom: 1rem; }
-.pf-label {
-  display: block; font-size: var(--text-xs); font-weight: 600;
-  color: var(--muted); margin-bottom: 0.3rem;
-}
-.pf-input {
-  width: 100%; box-sizing: border-box; padding: 0.6rem 0.85rem;
-  border-radius: var(--radius-md); border: none;
-  background: transparent;
-  font-size: var(--text-base); color: var(--ink);
-  font-family: inherit;
-  box-shadow: inset 0 0 0 1px var(--control-edge),
-              inset 3px 3px 6px rgba(163,177,198,0.35),
-              inset -3px -3px 6px rgba(255,255,255,0.9);
-  transition: box-shadow 0.2s var(--ease);
-  outline: none;
-}
-.pf-input:focus {
-  outline: none;
-  box-shadow: inset 0 0 0 1px var(--teal),
-              inset 3px 3px 6px rgba(163,177,198,0.35),
-              inset -3px -3px 6px rgba(255,255,255,0.9),
-              0 0 0 2px var(--teal);
-}
-.pf-input::placeholder { color: var(--muted-light); }
-
-/* Password field wrapper — border lives on the wrapper so the eye
-   toggle sits visually *inside* the rounded container. */
-.pf-pwd-wrap {
-  position: relative;
-  border-radius: var(--radius-md);
-  border: none;
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--control-edge),
-              inset 3px 3px 6px rgba(163,177,198,0.35),
-              inset -3px -3px 6px rgba(255,255,255,0.9);
-  transition: box-shadow 0.2s var(--ease);
-}
-.pf-pwd-wrap:focus-within {
-  box-shadow: inset 0 0 0 1px var(--teal),
-              inset 3px 3px 6px rgba(163,177,198,0.35),
-              inset -3px -3px 6px rgba(255,255,255,0.9),
-              0 0 0 2px var(--teal);
-}
-.pf-pwd-wrap .pf-input {
-  padding-inline-end: 2.5rem;
-  border: none; background: transparent;
-  box-shadow: none;
-}
-.pf-pwd-wrap .pf-input:focus { outline: none; box-shadow: none; }
-.pf-pwd-toggle {
-  position: absolute; inset-inline-end: 0.5rem; top: 50%; transform: translateY(-50%);
-  background: none; border: none; cursor: pointer; padding: 0.25rem;
-  color: var(--muted); border-radius: var(--radius-sm);
-  display: flex; align-items: center; justify-content: center;
-  transition: color 0.15s;
-}
-.pf-pwd-toggle:hover { color: var(--ink); }
-.pf-pwd-toggle .i { width: 18px; height: 18px; }
-.pf-pwd-toggle .pf-eye-off { display: none; }
-.pf-pwd-toggle.showing .pf-eye-on  { display: none; }
-.pf-pwd-toggle.showing .pf-eye-off { display: block; }
-
-.pf-hint {
-  font-size: var(--text-micro); color: var(--muted-light);
-  margin-top: 0.25rem;
-}
-
-.pf-submit {
-  display: inline-flex; align-items: center; gap: 0.4rem;
-  padding: 0.55rem 1.5rem; border-radius: var(--radius-md); border: none;
-  font-size: var(--text-sm); font-weight: 700; cursor: pointer;
-  transition: all 0.2s var(--ease);
-  box-shadow: none;
-}
-.pf-submit:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
-}
-.pf-submit-primary {
-  background: var(--btn-primary-bg); color: var(--btn-primary-ink);
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--teal) 25%, transparent);
-}
-.pf-submit-primary:hover {
-  background: var(--btn-primary-hover); color: var(--btn-primary-ink);
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--teal) 35%, transparent);
-}
-.pf-submit-primary:active {
-  background: var(--btn-primary-hover); color: var(--btn-primary-ink);
-  box-shadow: inset 0 2px 4px rgba(0,0,0,0.15);
-}
-.pf-submit-primary:disabled {
-  opacity: 0.5; cursor: not-allowed; color: #fff;
-  box-shadow: 2px 2px 5px rgba(163,177,198,0.15),
-              -2px -2px 5px rgba(255,255,255,0.5);
-}
-
-.pf-submit .pf-spinner {
-  display: none; width: 14px; height: 14px;
-  border: 2px solid rgba(255,255,255,0.3);
-  border-top-color: #fff; border-radius: 50%;
-  animation: pf-spin 0.6s linear infinite;
-}
-.pf-submit.loading .pf-spinner { display: inline-block; }
-.pf-submit.loading .pf-btn-text { opacity: 0.7; }
-
-@keyframes pf-spin { to { transform: rotate(360deg); } }
-
-/* Success animation */
-.pf-card.pf-saved {
-  animation: pf-flash 0.6s var(--ease);
-}
-@keyframes pf-flash {
-  0% { box-shadow: 5px 5px 14px rgba(163,177,198,0.28), -5px -5px 14px rgba(255,255,255,0.8); }
-  40% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--teal) 20%, transparent), 5px 5px 14px rgba(163,177,198,0.28), -5px -5px 14px rgba(255,255,255,0.8); }
-  100% { box-shadow: 5px 5px 14px rgba(163,177,198,0.28), -5px -5px 14px rgba(255,255,255,0.8); }
-}
-
-/* ── Password strength indicator ── */
-.pf-pw-strength {
-  margin-top: 0.35rem;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.pf-pw-bar-track {
-  flex: 1;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--pl-overlay-4);
-  overflow: hidden;
-}
-.pf-pw-bar {
-  height: 100%;
-  width: 0%;
-  border-radius: 2px;
-  transition: width 0.3s var(--ease), background 0.3s var(--ease);
-  background: var(--danger);
-}
-.pf-pw-bar[data-level="1"] { width: 25%; background: var(--danger); }
-.pf-pw-bar[data-level="2"] { width: 50%; background: #dd6b20; }
-.pf-pw-bar[data-level="3"] { width: 75%; background: var(--warning); }
-.pf-pw-bar[data-level="4"] { width: 100%; background: var(--success); }
-.pf-pw-label {
-  font-size: var(--text-micro);
-  font-weight: 600;
-  min-width: 3rem;
-  color: var(--muted-light);
-  text-align: end;
-}
-
-/* ═══════════════════════════════════════════════════════════
-   DARK MODE — Deep Navy overrides
-   html[data-theme="dark"]
-   ═══════════════════════════════════════════════════════════ */
-
-/* Info card + form cards: glass bg → dark glass, neumorphic → dark shadows */
-html[data-theme="dark"] .pf-info-card {
-  background: rgba(255,255,255,0.04);
-  box-shadow: 5px 5px 14px rgba(0,0,0,0.4),
-              -5px -5px 14px rgba(255,255,255,0.02);
-}
-html[data-theme="dark"] .pf-info-card:hover {
-  box-shadow: 7px 7px 18px rgba(0,0,0,0.5),
-              -7px -7px 18px rgba(255,255,255,0.03);
-}
-
-html[data-theme="dark"] .pf-card {
-  background: rgba(255,255,255,0.04);
-  box-shadow: 5px 5px 14px rgba(0,0,0,0.4),
-              -5px -5px 14px rgba(255,255,255,0.02);
-}
-html[data-theme="dark"] .pf-card:hover {
-  box-shadow: 7px 7px 18px rgba(0,0,0,0.5),
-              -7px -7px 18px rgba(255,255,255,0.03);
-}
-
-/* Badge backgrounds */
-html[data-theme="dark"] .pf-badge-role {
-  background: rgba(10,142,110,0.12);
-  color: #2ec9a0;
-  border-color: rgba(10,142,110,0.25);
-}
-html[data-theme="dark"] .pf-badge-dept {
-  background: rgba(64,86,227,0.12);
-  color: #8b9cf7;
-  border-color: rgba(64,86,227,0.25);
-}
-
-/* Inputs: inset neumorphic → dark inset shadows */
-html[data-theme="dark"] .pf-input {
-  color: #e2e4ec;
-  box-shadow: inset 0 0 0 1px var(--control-edge),
-              inset 3px 3px 6px rgba(0,0,0,0.45),
-              inset -3px -3px 6px rgba(255,255,255,0.03);
-}
-html[data-theme="dark"] .pf-input:focus {
-  box-shadow: inset 0 0 0 1px var(--teal),
-              inset 3px 3px 6px rgba(0,0,0,0.45),
-              inset -3px -3px 6px rgba(255,255,255,0.03),
-              0 0 0 2px var(--teal);
-}
-html[data-theme="dark"] .pf-input::placeholder {
-  color: var(--t4);
-}
-
-/* Password field wrapper: inset neumorphic → dark inset shadows */
-html[data-theme="dark"] .pf-pwd-wrap {
-  box-shadow: inset 0 0 0 1px var(--control-edge),
-              inset 3px 3px 6px rgba(0,0,0,0.45),
-              inset -3px -3px 6px rgba(255,255,255,0.03);
-}
-html[data-theme="dark"] .pf-pwd-wrap:focus-within {
-  box-shadow: inset 0 0 0 1px var(--teal),
-              inset 3px 3px 6px rgba(0,0,0,0.45),
-              inset -3px -3px 6px rgba(255,255,255,0.03),
-              0 0 0 2px var(--teal);
-}
-
-/* Disabled submit button shadow */
-html[data-theme="dark"] .pf-submit-primary:disabled {
-  box-shadow: 2px 2px 5px rgba(0,0,0,0.3),
-              -2px -2px 5px rgba(255,255,255,0.02);
-}
-
-/* Password strength bar track */
-/* Saved flash animation — dark neumorphic variant */
-html[data-theme="dark"] .pf-card.pf-saved {
-  animation: pf-flash-dark 0.6s ease;
-}
-@keyframes pf-flash-dark {
-  0%  { box-shadow: 5px 5px 14px rgba(0,0,0,0.4), -5px -5px 14px rgba(255,255,255,0.02); }
-  40% { box-shadow: 0 0 0 3px rgba(12,168,126,0.25), 5px 5px 14px rgba(0,0,0,0.4), -5px -5px 14px rgba(255,255,255,0.02); }
-  100%{ box-shadow: 5px 5px 14px rgba(0,0,0,0.4), -5px -5px 14px rgba(255,255,255,0.02); }
-}
-
-/* ============================================================
-   USER MANAGEMENT — feature-specific styles
-   ------------------------------------------------------------
-   Moved out of core/templates/core/user_management.html.
-   ============================================================ */
-
-/* ── Page-specific styles ─────────────────────────────────── */
-
-/* Stats bar */
-.um-stats { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
-.um-stat {
-  display: inline-flex; align-items: center; gap: 0.4rem;
-  padding: 0.35rem 0.75rem; border-radius: var(--radius-pill);
-  font-size: var(--text-sm); font-weight: 700;
-  border: var(--border-subtle);
-  background: var(--card);
-}
-.um-stat .um-stat-n {
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-base);
-  color: var(--ink);
-}
-.um-stat-total { border-color: #a8e6d4; background: #ecf9f4; color: #045a3e; }
-.um-stat-super { border-color: var(--pl-conflict-cell); background: #fff5f5; color: #991b1b; }
-.um-stat-gen { border-color: #fed7aa; background: #fff7ed; color: #9a3412; }
-.um-stat-adv { border-color: #a8e6d4; background: #ecf9f4; color: #056748; }
-.um-stat-off { border-color: #e5e7eb; background: #f9fafb; color: #6b7280; }
-
-/* Toolbar */
-.um-toolbar {
-  display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;
-  margin-bottom: 0.75rem;
-}
-.um-toolbar .um-search {
-  flex: 1; min-width: 200px; max-width: 360px;
-}
-.um-toolbar .um-search input {
-  padding-inline-start: 2.4rem !important;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='%2394a3b8' viewBox='0 0 16 16'%3E%3Cpath d='M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85zm-5.242.156a5 5 0 1 1 0-10 5 5 0 0 1 0 10z'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: 0.75rem center;
-  background-size: 14px;
-}
-[dir="rtl"] .um-toolbar .um-search input {
-  background-position: calc(100% - 0.75rem) center;
-  padding-inline-start: 2.4rem !important;
-}
-
-/* Table enhancements */
-#umTable { border-collapse: separate; border-spacing: 0; }
-#umTable thead th {
-  padding: 6px 10px; font-size: var(--text-micro); font-weight: 700;
-  color: var(--muted); white-space: nowrap;
-  border-bottom: 2px solid var(--line);
-  background: var(--card);
-}
-@media (max-width: 768px) {
-  /* A phone keeps the columns an admin acts on (select, user, role, status,
-     actions); the status toggle and the row actions were past the screen's
-     edge. Hidden: advisor id, departments, last login, created. The indices
-     follow the <thead> in user_management.html. */
-  #umTable :is(th, td):is(:nth-child(4), :nth-child(5), :nth-child(7), :nth-child(8)) { display: none; }
-}
-#umTable tbody td {
-  padding: 5px 10px; font-size: var(--text-sm);
-  vertical-align: middle; border-bottom: 1px solid rgba(0,0,0,0.04);
-}
-#umTable tbody tr { cursor: pointer; transition: background 0.1s, box-shadow 0.1s; }
-#umTable tbody tr:hover td { background: rgba(0,0,0,0.015); }
-#umTable tbody tr.um-selected td { background: color-mix(in srgb, var(--teal) 4%, transparent) !important; }
-#umTable tbody tr.um-selected { box-shadow: inset 3px 0 0 var(--teal); }
-[dir="rtl"] #umTable tbody tr.um-selected { box-shadow: inset -3px 0 0 var(--brand); }
-
-/* Role badges — compact inline pills */
-.um-role-badge {
-  display: inline-block; padding: 2px 8px;
-  border-radius: var(--radius-xs); font-size: var(--text-micro); font-weight: 700;
-  line-height: 1.4; white-space: nowrap;
-}
-.um-role-super { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; }
-.um-role-gen { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
-.um-role-adv { background: #ecf9f4; color: var(--text-brand); border: 1px solid #a8e6d4; }
-
-/* Status — compact dot + label */
-.um-active-badge {
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 2px 8px; border-radius: var(--radius-xs);
-  font-size: var(--text-micro); font-weight: 600; cursor: pointer;
-  transition: all 0.12s; line-height: 1.4; white-space: nowrap;
-}
-.um-active-badge:hover { filter: brightness(0.95); }
-.um-active-badge[role="button"] { -webkit-user-select: none; user-select: none; }
-.um-active-badge:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
-.um-active-on { background: #dcfce7; color: #15803d; }
-.um-active-off { background: #fee2e2; color: var(--pl-danger-text); }
-
-/* Row actions — always visible, compact icons */
-.um-row-actions { display: inline-flex; gap: 2px; }
-.um-row-btn {
-  /* 32px: the 26px square was the whole hit area, three to a row */
-  width: 32px; height: 32px; border-radius: var(--radius-sm); border: 1px solid transparent;
-  background: transparent; cursor: pointer; display: inline-flex;
-  align-items: center; justify-content: center;
-  color: var(--t4); transition: all 0.1s; padding: 0;
-}
-.um-row-btn:hover { background: #f1f5f9; color: var(--ink); border-color: var(--line); }
-.um-row-btn.um-btn-edit:hover { color: var(--text-brand); background: var(--brand-soft); border-color: #a8e6d4; }
-.um-row-btn.um-btn-key:hover { color: var(--sev-warning); background: #fffbeb; border-color: #fde68a; }
-.um-row-btn.um-btn-del:hover { color: #dc2626; background: #fff5f5; border-color: var(--pl-conflict-cell); }
-
-/* Empty cell — subtle muted dash */
-.um-empty-cell { color: var(--t4); font-size: var(--text-xs); }
-
-/* Panels: Create & Edit */
-.um-panel {
-  border: var(--border-subtle); border-radius: var(--radius);
-  background: var(--card);
-  padding: 1rem 1.25rem; margin-bottom: 1rem;
-  transition: box-shadow 0.15s;
-}
-.um-panel:hover { box-shadow: var(--shadow-card); }
-.um-panel-header {
-  display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 0.75rem;
-}
-/* .um-panel-title visual now handled by the canonical card-heading rule.
-   Keep the ::before shape definition here so state variants (.edit / .danger)
-   render the colored prefix. The default base is hidden via the canonical rule. */
-.um-panel-title::before {
-  content: ""; width: 3px; height: 0.8rem;
-  border-radius: 2px; background: var(--brand); opacity: 0.6;
-}
-.um-panel-title.edit::before { background: #f59e0b; }
-.um-panel-title.danger::before { background: var(--danger); }
-
-/* Create panel — compact single-row form */
-.um-create-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: nowrap; }
-.um-create-row .um-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.um-create-row .um-field label {
-  font-size: var(--text-micro); font-weight: 700;
- color: var(--muted); white-space: nowrap;
-}
-/* Inherit project form-control / form-select styles; only override size for compact row */
-.um-create-row .um-field .form-control,
-.um-create-row .um-field .form-select {
-  height: 36px; min-height: 36px !important;
-  padding: 0.3rem 0.85rem !important;
-  font-size: var(--text-sm) !important;
-  width: 100%;
-}
-.um-create-row .um-field-user { flex: 1.2; }
-.um-create-row .um-field-pw { flex: 1.4; }
-.um-create-row .um-field-role { flex: 1; }
-.um-create-row .um-field-scope { flex: 0.9; }
-.um-pw-wrap { display: flex; gap: 0; }
-/* The field and its Generate button are one capsule: logical corners and
-   edges, so in Arabic the button closes it on the left (stage 3, SW-27). */
-.um-pw-wrap .form-control {
-  border-start-start-radius: var(--control-radius) !important; border-end-start-radius: var(--control-radius) !important;
-  border-start-end-radius: 0 !important; border-end-end-radius: 0 !important;
-  border-inline-end: none !important;
-}
-.um-pw-wrap .um-gen-pw {
-  height: 36px;
-  border-radius: 0; border-start-end-radius: var(--control-radius); border-end-end-radius: var(--control-radius);
-  border: 1px solid rgba(17,17,68,0.07); border-inline-start: none;
-  padding: 0 12px; white-space: nowrap;
-  font-size: var(--text-micro); font-weight: 700;
- background: var(--card); color: var(--muted);
-  cursor: pointer; transition: all 0.12s; display: flex; align-items: center; gap: 4px;
-  box-shadow: inset -4px 0 8px rgba(163,177,198,0.15);
-}
-[dir="rtl"] .um-pw-wrap .um-gen-pw { box-shadow: inset 4px 0 8px rgba(163,177,198,0.15); }
-.um-pw-wrap .um-gen-pw:hover { background: var(--card); color: var(--text-brand); border-color: var(--brand); }
-.um-create-btn {
-  height: 36px; padding: 0 20px; border: none; border-radius: var(--radius-sm);
-  background: var(--btn-primary-bg); color: var(--btn-primary-ink); font-size: var(--text-sm);
-  font-weight: 700; cursor: pointer; white-space: nowrap;
-  transition: background 0.12s, transform 0.1s; flex-shrink: 0;
-  box-shadow: 2px 2px 6px color-mix(in srgb, var(--teal) 20%, transparent), -1px -1px 4px rgba(255,255,255,0.7);
-}
-.um-create-btn:hover { background: var(--btn-primary-hover); }
-.um-create-btn:active { transform: scale(0.97); }
-@media (max-width: 768px) {
-  .um-create-row { flex-wrap: wrap; }
-  .um-create-row .um-field { flex: 1 1 calc(50% - 6px); min-width: 120px; }
-  .um-create-btn { width: 100%; margin-top: 4px; }
-}
-
-/* Edit panel highlight */
-.um-panel-edit { border-color: var(--teal-border); background: var(--brand-soft); }
-.um-panel-edit .um-edit-header {
-  display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 10px;
-}
-.um-panel-edit .um-editing-user {
-  display: inline-flex; align-items: center; gap: 0.35rem;
-  padding: 0.25rem 0.6rem; border-radius: var(--radius);
-  background: var(--brand-soft); border: 1px solid var(--teal-border);
-  font-size: var(--text-sm); font-weight: 600; color: var(--brand-dark);
-}
-.um-panel-edit .um-close-btn {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 4px 10px; border-radius: var(--radius); font-size: var(--text-xs);
-  font-weight: 600; border: 1px solid var(--line);
-  background: var(--card); color: var(--muted); cursor: pointer;
-  transition: all 0.12s;
-}
-.um-panel-edit .um-close-btn:hover { border-color: var(--danger); color: var(--danger); background: var(--card); }
-
-/* Edit row — compact single-line like create panel */
-.um-edit-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: nowrap; }
-.um-edit-row .um-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.um-edit-row .um-field label {
-  font-size: var(--text-micro); font-weight: 700;
- color: var(--muted); white-space: nowrap;
-}
-.um-edit-row .um-field .form-control,
-.um-edit-row .um-field .form-select {
-  height: 36px; min-height: 36px !important;
-  padding: 0.3rem 0.85rem !important;
-  font-size: var(--text-sm) !important;
-  width: 100%;
-}
-.um-edit-row .um-field-role { flex: 1; }
-.um-edit-row .um-field-scope { flex: 0.9; }
-.um-edit-row .um-edit-actions {
-  display: flex; align-items: center; gap: 6px; flex-shrink: 0;
-  padding-bottom: 1px;
-}
-.um-edit-row .um-edit-actions .um-act-btn {
-  height: 36px; padding: 0 14px; border: none; border-radius: var(--radius-sm);
-  font-size: var(--text-xs); font-weight: 700; cursor: pointer;
-  white-space: nowrap; transition: all 0.12s; display: inline-flex;
-  align-items: center; gap: 5px;
-}
-.um-act-btn.um-act-save {
-  background: var(--btn-primary-bg); color: var(--btn-primary-ink);
-  box-shadow: 2px 2px 6px color-mix(in srgb, var(--teal) 20%, transparent), -1px -1px 4px rgba(255,255,255,0.7);
-}
-.um-act-btn.um-act-save:hover { background: var(--btn-primary-hover); }
-.um-act-btn.um-act-reset {
-  background: rgba(255,255,255,0.7); color: #92610a;
-  border: 1px solid rgba(217,170,67,0.3) !important;
-  box-shadow: inset 2px 2px 4px rgba(163,177,198,0.15), inset -2px -2px 4px rgba(255,255,255,0.6);
-}
-.um-act-btn.um-act-reset:hover { background: #fffbeb; border-color: #d9aa43 !important; }
-.um-act-btn.um-act-delete {
-  background: rgba(255,255,255,0.7); color: var(--pl-danger-text);
-  border: 1px solid rgba(239,68,68,0.2) !important;
-  box-shadow: inset 2px 2px 4px rgba(163,177,198,0.15), inset -2px -2px 4px rgba(255,255,255,0.6);
-}
-.um-act-btn.um-act-delete:hover { background: #fef2f2; border-color: #ef4444 !important; }
-@media (max-width: 768px) {
-  .um-edit-row { flex-wrap: wrap; }
-  .um-edit-row .um-field { flex: 1 1 calc(50% - 6px); min-width: 120px; }
-  .um-edit-row .um-edit-actions { width: 100%; justify-content: stretch; }
-  .um-edit-row .um-edit-actions .um-act-btn { flex: 1; justify-content: center; }
-}
-
-/* (Bulk bar styles moved to fixed-bottom .bulk-bar below) */
-
-/* ── Fixed-bottom floating bulk action bar ─────────────────── */
-.bulk-bar {
-  /* A floating panel inside the content column. It was full width from edge to
-     edge, so when it rose it covered the sidebar, with square corners and a
-     translucent white that read as a second footer. */
-  position: fixed; bottom: 12px; z-index: 900;
-  inset-inline: calc(var(--sb-w) + 16px) 16px;
-  display: flex; align-items: center; gap: 14px;
-  padding: 10px 16px;
-  background: var(--card);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lift);
-  /* parked below the viewport, margin included */
-  transform: translateY(calc(100% + 24px));
-  transition: transform 0.25s var(--ease);
-}
-.bulk-bar.visible { transform: translateY(0); }
-.bulk-bar .bulk-count { font-weight: 600; color: var(--text-brand); }
-.bulk-bar button {
-  border-radius: var(--radius); padding: 6px 16px; font-size: var(--text-sm);
-  font-weight: 600;
-  border: 1px solid var(--line); cursor: pointer;
-  transition: opacity 0.15s, background 0.15s;
-}
-.bulk-bar button:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
-/* the severity vocabulary, so both themes take the pair that passes (the old
-   fixed greens and reds were hand-picked for light and re-picked for dark) */
-.bulk-bar .bulk-deactivate {
-  /* 7% of the ink over the card: --sev-critical-bg (12% in dark) left the label at 4.4:1 */
-  background: color-mix(in srgb, var(--sev-critical) 7%, var(--card)); color: var(--sev-critical);
-  border-color: color-mix(in srgb, var(--sev-critical) 45%, transparent);
-}
-.bulk-bar .bulk-deactivate:hover { background: color-mix(in srgb, var(--sev-critical) 18%, transparent); }
-.bulk-bar .bulk-activate {
-  background: var(--sev-ok-bg); color: var(--sev-ok);
-  border-color: color-mix(in srgb, var(--sev-ok) 45%, transparent);
-}
-.bulk-bar .bulk-activate:hover { background: color-mix(in srgb, var(--sev-ok) 18%, transparent); }
-.bulk-bar .bulk-cancel { background: transparent; color: var(--t2); border-color: var(--control-edge); }
-.bulk-bar .bulk-cancel:hover { background: var(--btn-neutral-bg); }
-
-/* Subtle time display */
-.um-time { font-size: var(--text-xs); color: var(--muted); white-space: nowrap; }
-.um-time-never { font-size: var(--text-xs); color: var(--t4); font-style: italic; }
-
-/* Checkbox in table */
-#umTable .um-check { width: 17px; height: 17px; cursor: pointer; accent-color: var(--brand); }
-
-/* Empty state */
-.um-empty { text-align: center; padding: 2.5rem 1.5rem; color: var(--t4); }
-.um-empty-icon { display: block; font-size: 2.2rem; margin-bottom: 0.5rem; opacity: 0.6; }
-.um-empty-title { font-weight: 600; font-size: var(--text-base); color: var(--t4); margin-bottom: 0.3rem; }
-.um-empty-hint { font-size: var(--text-sm); color: var(--t4); }
-
-/* Scope fields fade animation */
-.um-scope-field { transition: opacity 0.2s, max-height 0.25s; overflow: hidden; }
-.um-scope-field.hidden { opacity: 0; max-height: 0; padding: 0; margin: 0; }
-
-/* Subtle alternating rows */
-#umTable tbody tr:nth-child(even) td { background: rgba(0,0,0,0.012); }
-#umTable tbody tr:hover td { background: rgba(0,0,0,0.025) !important; }
-
-/* ── Dark mode overrides (Deep Navy) ───────────────────── */
-html[data-theme="dark"] .um-stat-total  { border-color: rgba(10,142,110,0.3); background: rgba(10,142,110,0.12); color: #5ee8ba; }
-html[data-theme="dark"] .um-stat-super  { border-color: rgba(239,68,68,0.25); background: rgba(239,68,68,0.10); color: #f87171; }
-html[data-theme="dark"] .um-stat-gen    { border-color: rgba(249,115,22,0.25); background: rgba(249,115,22,0.10); color: #fb923c; }
-html[data-theme="dark"] .um-stat-adv    { border-color: rgba(10,142,110,0.3); background: rgba(10,142,110,0.12); color: #34d399; }
-html[data-theme="dark"] .um-stat-off    { border-color: rgba(255,255,255,0.08); background: rgba(255,255,255,0.04); color: #a0a4b8; }
-html[data-theme="dark"] .um-stat .um-stat-n { color: #e2e4ec; }
-
-html[data-theme="dark"] #umTable thead th {
-  background: rgba(255,255,255,0.04);
-  color: #a0a4b8;
-  border-bottom-color: rgba(255,255,255,0.06);
-}html[data-theme="dark"] #umTable tbody tr:nth-child(even) td { background: rgba(255,255,255,0.015); }
-html[data-theme="dark"] #umTable tbody tr:hover td { background: rgba(255,255,255,0.04) !important; }
-html[data-theme="dark"] #umTable tbody tr.um-selected td { background: rgba(10,142,110,0.08) !important; }
-
-html[data-theme="dark"] .um-role-super { background: rgba(190,18,60,0.12); color: #f87171; border-color: rgba(190,18,60,0.25); }
-html[data-theme="dark"] .um-role-gen   { background: rgba(194,65,12,0.12); color: #fb923c; border-color: rgba(194,65,12,0.25); }
-html[data-theme="dark"] .um-role-adv   { background: rgba(10,142,110,0.12); color: #34d399; border-color: rgba(10,142,110,0.25); }
-
-html[data-theme="dark"] .um-active-on  { background: rgba(22,163,74,0.15); color: #4ade80; }
-html[data-theme="dark"] .um-active-off { background: rgba(185,28,28,0.15); color: #f87171; }
-
-html[data-theme="dark"] .um-row-btn { color: #a0a4b8; }
-html[data-theme="dark"] .um-row-btn:hover { background: rgba(255,255,255,0.06); color: #e2e4ec; border-color: rgba(255,255,255,0.08); }
-html[data-theme="dark"] .um-row-btn.um-btn-edit:hover { color: var(--text-brand); background: rgba(10,142,110,0.10); border-color: rgba(10,142,110,0.25); }
-html[data-theme="dark"] .um-row-btn.um-btn-key:hover  { color: #fbbf24; background: rgba(217,119,6,0.10); border-color: rgba(217,119,6,0.25); }
-html[data-theme="dark"] .um-row-btn.um-btn-del:hover  { color: #f87171; background: rgba(220,38,38,0.10); border-color: rgba(220,38,38,0.25); }
-
-html[data-theme="dark"] .um-empty { color: #a0a4b8; }
-html[data-theme="dark"] .um-empty-icon { opacity: 0.5; }
-html[data-theme="dark"] .um-empty-title { color: #c0c4d4; }
-html[data-theme="dark"] .um-empty-hint { color: #a0a4b8; }
-html[data-theme="dark"] .um-empty-cell { color: var(--t4); }
-
-html[data-theme="dark"] .um-panel-edit {
-  border-color: rgba(10,142,110,0.25);
-  background: rgba(10,142,110,0.04);
-}
-html[data-theme="dark"] .um-panel-edit .um-editing-user {
-  background: rgba(10,142,110,0.10);
-  border-color: rgba(10,142,110,0.25);
-  color: #34d399;
-}
-html[data-theme="dark"] .um-panel-edit .um-close-btn {
-  background: rgba(255,255,255,0.04);
-  color: #a0a4b8;
-  border-color: rgba(255,255,255,0.08);
-}
-html[data-theme="dark"] .um-panel-edit .um-close-btn:hover {
-  background: rgba(220,38,38,0.08);
-  color: #f87171;
-  border-color: rgba(220,38,38,0.2);
-}
-
-html[data-theme="dark"] .um-act-btn.um-act-reset {
-  background: rgba(255,255,255,0.04);
-  color: #fbbf24;
-  border-color: rgba(217,170,67,0.2) !important;
-  box-shadow: none;
-}
-html[data-theme="dark"] .um-act-btn.um-act-reset:hover { background: rgba(217,119,6,0.10); }
-html[data-theme="dark"] .um-act-btn.um-act-delete {
-  background: rgba(255,255,255,0.04);
-  color: #f87171;
-  border-color: rgba(239,68,68,0.2) !important;
-  box-shadow: none;
-}
-html[data-theme="dark"] .um-act-btn.um-act-delete:hover { background: rgba(220,38,38,0.10); }
-
-html[data-theme="dark"] .um-pw-wrap .um-gen-pw {
-  background: rgba(255,255,255,0.04);
-  border-color: rgba(255,255,255,0.06);
-  color: #a0a4b8;
-  box-shadow: none;
-}
-html[data-theme="dark"] .um-pw-wrap .um-gen-pw:hover { background: rgba(255,255,255,0.08); color: var(--text-brand); border-color: rgba(10,142,110,0.3); }
-
-/* (the dark bulk bar needs no overrides: --card, --line-strong and the severity
-   tokens are the dark values) */
-
-html[data-theme="dark"] .um-time { color: #a0a4b8; }
-html[data-theme="dark"] .um-time-never { color: var(--t4); }
-
-html[data-theme="dark"] .um-create-btn {
-  box-shadow: 2px 2px 6px rgba(0,0,0,0.3), -1px -1px 4px rgba(255,255,255,0.03);
-}
-html[data-theme="dark"] .um-act-btn.um-act-save {
-  box-shadow: 2px 2px 6px rgba(0,0,0,0.3), -1px -1px 4px rgba(255,255,255,0.03);
-}
-
-/* ============================================================
    COURSE ASSIGNMENT
    ============================================================ */
 
@@ -9765,7 +9045,7 @@ html[data-theme="dark"] .im-assignment-notice {
 /* A header that wraps, a small label and a badge need the leading of Naskh,
    whose letters reach higher (alef, hamza) and lower (descenders, kasra) than
    Inter's: the Latin 1.0-1.3 crowds or crops them. */
-html[dir="rtl"] :is(.table-wrap thead th, .tbl-card thead th, .audit-table th, #umTable thead th,
+html[dir="rtl"] :is(.table-wrap thead th, .tbl-card thead th, .audit-table th,
     .dba-snapshot-table thead th, .ap-grad-term-table th) {
   font-weight: 600;
   line-height: 1.5;
@@ -9779,7 +9059,7 @@ html[dir="rtl"] .admin-grad-search .admin-grad-landing-copy h2 { line-height: 1.
 /* Its letters join: no tracking pulls them apart, and no part of it slants.
    Latin islands (`dir="ltr"`, <code>) keep theirs. */
 html[dir="rtl"] *:not(code, kbd, samp, pre, [dir="ltr"], [dir="ltr"] *) { letter-spacing: normal; }
-html[dir="rtl"] :is(.empty-note, .um-time-never, .ap-grad-wait-text) { font-style: normal; }
+html[dir="rtl"] :is(.empty-note, .ap-grad-wait-text) { font-style: normal; }
 
 /* The exam builder's course card: the Arabic name is a two-line clamp whose cap
    was 2.6em, two lines at 1.3; at 1.5 it is 3em. In the dense grid it takes one
@@ -9795,8 +9075,7 @@ html[dir="rtl"] main.exam-builder-page .et-quick-metric { line-height: 1.5; }
      phone's six-column grid has no width to give */
   html[dir="rtl"] main.exam-builder-page .et-edit-controls { --text-xs: max(13px, 0.8125rem); }
 }
-html[dir="rtl"] body:not(.tws-root) :is(.advisor-block h3, .um-panel-title,
-    .dba-section-title, .pf-card-title, .ap-drawer-section-title,
+html[dir="rtl"] body:not(.tws-root) :is(.advisor-block h3, .dba-section-title, .ap-drawer-section-title,
     .student-section-title) {
   line-height: 1.5;
   text-wrap: balance;

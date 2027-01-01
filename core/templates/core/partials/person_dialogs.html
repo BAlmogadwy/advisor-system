@@ -1,0 +1,57 @@
+{% load i18n %}{% get_current_language as LANGUAGE_CODE %}{% comment %}
+  What is asked before one account changes: the review of its roles, and what is done with the
+  account itself. page-person.js writes into them whom it is about.
+{% endcomment %}
+<dialog id="ppReviewDialog" class="ux-dialog ux-dialog-scroll" aria-labelledby="ppReviewTitle">
+  <form method="dialog" id="ppReviewForm" novalidate>
+    <div class="ux-dialog-head">
+      <div>
+        <h2 class="ux-dialog-title" id="ppReviewTitle">{% if LANGUAGE_CODE == 'ar' %}حفظ هذه التغييرات؟{% else %}Save these changes?{% endif %}</h2>
+        <p class="ux-dialog-sub"><bdi id="ppReviewWho"></bdi></p>
+      </div>
+    </div>
+    <div class="ux-dialog-body">
+      <ul class="pp-changes" id="ppChanges" role="list"></ul>
+      <ul class="pp-warnings" id="ppWarnings" role="list" hidden></ul>
+      <div class="ux-field" id="ppReviewPasswordField" hidden>
+        <label class="ux-field-label" for="ppReviewPassword">{% if LANGUAGE_CODE == 'ar' %}كلمة مرورك أنت{% else %}Your own password{% endif %}</label>
+        <input id="ppReviewPassword" class="form-control" type="password" dir="ltr" maxlength="4096" autocomplete="current-password" aria-describedby="ppReviewPasswordHint">
+        <p class="ux-field-hint" id="ppReviewPasswordHint">{% if LANGUAGE_CODE == 'ar' %}تُطلب لأن التغيير يمس دور مدير النظام.{% else %}Asked because this changes the superuser role.{% endif %}</p>
+      </div>
+      <p class="ux-field-error" id="ppReviewError" role="alert" hidden></p>
+    </div>
+    <div class="ux-dialog-foot">
+      <button type="button" class="btn btn-outline-secondary" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}رجوع{% else %}Back{% endif %}</button>
+      <button type="submit" class="btn btn-primary" id="ppSave">{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="ppAccountDialog" class="ux-dialog" aria-labelledby="ppAccountDialogTitle" aria-describedby="ppAccountDialogText">
+  <form method="dialog" id="ppAccountForm" novalidate>
+    <div class="ux-dialog-head">
+      <div>
+        <h2 class="ux-dialog-title" id="ppAccountDialogTitle"></h2>
+        <p class="ux-dialog-sub"><bdi id="ppAccountWho"></bdi></p>
+      </div>
+    </div>
+    <div class="ux-dialog-body">
+      <p class="pp-words" id="ppAccountDialogText"></p>
+      <div data-pp-part="password" hidden>{% include "core/partials/people_first_password.html" with field="ppNext" %}</div>
+      <div class="ux-field" data-pp-part="delete" hidden>
+        <label class="ux-field-label" for="ppTyped">{% if LANGUAGE_CODE == 'ar' %}اكتب اسم المستخدم للتأكيد:{% else %}Type the username to confirm:{% endif %} <bdi dir="ltr" id="ppTypedName"></bdi></label>
+        <input id="ppTyped" class="form-control" type="text" dir="ltr" maxlength="150" autocomplete="off" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="ux-field" data-pp-part="own" hidden>
+        <label class="ux-field-label" for="ppOwnPassword">{% if LANGUAGE_CODE == 'ar' %}كلمة مرورك أنت{% else %}Your own password{% endif %}</label>
+        <input id="ppOwnPassword" class="form-control" type="password" dir="ltr" maxlength="4096" autocomplete="current-password" aria-describedby="ppOwnPasswordHint">
+        <p class="ux-field-hint" id="ppOwnPasswordHint">{% if LANGUAGE_CODE == 'ar' %}تُطلب لأن هذا حساب مدير نظام.{% else %}Asked because this is a superuser's account.{% endif %}</p>
+      </div>
+      <p class="ux-field-error" id="ppAccountError" role="alert" hidden></p>
+    </div>
+    <div class="ux-dialog-foot">
+      <button type="button" class="btn btn-outline-secondary" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-primary" id="ppAccountGo"></button>
+    </div>
+  </form>
+</dialog>

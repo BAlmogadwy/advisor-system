@@ -39,12 +39,12 @@ def role_name(role: str, *, arabic: bool = False) -> str:
 _SIDES = {"M": (" (men)", " (الطلاب)"), "F": (" (women)", " (الطالبات)")}
 
 
-def place_in_words(kind: str, code: str, side: str, *, arabic: bool = False) -> str:
-    """``CS department (men)``, ``Whole college``."""
+def place_in_words(kind: str, code: str, side: str, *, name: str = "", arabic: bool = False) -> str:
+    """``CS department (men)``, with its ``name`` ``Computer Science (men)``; ``Whole college``."""
     if kind == RoleArea.Kind.COLLEGE:
         where = "الكلية كاملة" if arabic else "Whole college"
     elif kind == RoleArea.Kind.DEPARTMENT:
-        where = f"قسم {code}" if arabic else f"{code} department"
+        where = name or (f"قسم {code}" if arabic else f"{code} department")
     else:
         where = f"برنامج {code}" if arabic else f"{code} programme"
     return where + _SIDES.get(side, ("", ""))[int(arabic)]

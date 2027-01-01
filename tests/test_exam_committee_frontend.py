@@ -65,10 +65,9 @@ def test_committee_profile_labels_are_localized(language):
             },
         )
     label = "لجنة الاختبارات" if language == "ar" else "Exam Committee"
-    header_role = html.split('class="ph-chip ph-chip-role">', 1)[1].split("</span>", 1)[0].strip()
-    profile_role = html.split('id="pfRoleBadge">', 1)[1].split("</span>", 1)[0].strip()
-    assert header_role == label
+    profile_role = html.split('id="pfRoleBadge">', 1)[1].split("</dd>", 1)[0].strip()
     assert profile_role == label
+    assert "EXAM_COMMITTEE" not in html
     assert Elements(html).attr("a", "href").count("/exam-timetable/") == 1
 
 
@@ -88,7 +87,8 @@ def test_sidebar_permission_context_keeps_exam_deletion_admin_only(
     monkeypatch.setattr(sidebar_context, "ensure_role_groups", lambda: None)
     monkeypatch.setattr(sidebar_context, "ensure_scope_schema", lambda: None)
     monkeypatch.setattr(sidebar_context, "get_user_scope", lambda user: {"role": role})
-    context = sidebar_context.get_sidebar_context(SimpleNamespace(user=object()))
+    request = SimpleNamespace(user=object(), path="/", resolver_match=None)
+    context = sidebar_context.get_sidebar_context(request)
     assert context["can_exam_timetable"] is can_exam
     assert context["can_delete_exam_timetable"] is can_delete
     if role == "EXAM_COMMITTEE":

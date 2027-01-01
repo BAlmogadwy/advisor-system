@@ -133,7 +133,7 @@ def test_the_scan_still_sees_the_controls_it_was_written_for():
         # The button over the two files of a report of the dashboard.
         ("core/templates/core/partials/dashboard/_files.html", "{{ files_id }}"),
         ("core/templates/core/advisor_portfolio.html", "apCsvLink"),
-        ("core/templates/core/user_management.html", "exportCSV"),
+        ("core/templates/core/user_management.html", "umExport"),
         ("core/templates/core/section_planning.html", "spExportRosters"),
         ("core/templates/core/partials/dashboard/_take.html", "{{ link_id }}"),
         # The copy-out controls the owner's second screenshot showed.
