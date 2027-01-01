@@ -1,9 +1,10 @@
 /* page-student-advisor.css: the virtual assistant.
 
-   The conversation itself (.va-*) is one and the same on the student's page (student_advisor.html)
-   and on the staff's (virtual_advisor.html). What only the student has is .sa-*: the sessions, the
-   sources, and the answers that are more than words. Those answers are drawn with the same rules for
-   the picture the Telegram channel sends (telegram_gateway/card.html).
+   The conversation itself (.va-*), the words of an answer (.sa-body, advisor-words.js) and what folds
+   (.sa-fold) are one and the same on the student's page (student_advisor.html) and on the staff's
+   (virtual_advisor.html, which adds page-virtual-advisor.css). What only the student has is the rest
+   of .sa-*: the sessions, the sources, and the answers that are more than words. Those answers are
+   drawn with the same rules for the picture the Telegram channel sends (telegram_gateway/card.html).
 
    The bar, the buttons, the states and the empty page are the shared ones (global.css), a week is
    plan-week.css, and the map of a path is the one of prereq-graph.js. */
@@ -13,7 +14,7 @@ main[data-page="student-advisor"] > .content-wrap { padding-block-end: 0; }
 .sa-layout { position: relative; display: grid; grid-template: minmax(0, 1fr) / 248px minmax(0, 1fr); margin-inline: calc(-1 * var(--page-pad)); }
 .sa-main { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; }
 .sa-sidebar { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-inline-end: 1px solid var(--line); background: var(--card); }
-.sa-sidebar-head, .sa-drawer-backdrop, html body .sa-history-toggle { display: none; }
+.va-drawer-head, .va-drawer-back, html body .sa-history-toggle { display: none; }
 .sa-sidebar > .btn { flex: none; margin: 12px 12px 10px; }
 .sa-empty { margin: 2px 18px; color: var(--t3); }
 .sa-conv-list { flex: 1 1 auto; min-height: 0; margin: 0; padding: 0 8px 12px; overflow-y: auto; list-style: none; }
@@ -206,20 +207,20 @@ html.sa-overlay-open { overflow: hidden; }
 
 /* ── a window too small for the page to fill: the conversation takes what is left of it ── */
 @media (max-width: 1024px), (max-height: 639px) {
-  .sa-layout { block-size: var(--sa-workspace-height, calc(100dvh - var(--page-head-h))); }
+  .va-stage { block-size: var(--sa-workspace-height, calc(100dvh - var(--page-head-h))); }
 }
 
-/* No room for both: the sessions are a drawer over the conversation. */
+/* No room for both: what stands beside the conversation is a drawer over it. */
 @media (max-width: 1024px) {
   .sa-layout { grid-template-columns: minmax(0, 1fr); }
   html body .sa-history-toggle { display: inline-flex; }
   html body .sa-history-toggle > svg { inline-size: 20px; block-size: 20px; color: var(--t1); }
-  .sa-sidebar { position: absolute; z-index: 3; inset-block: 0; inset-inline-end: 0; inline-size: min(320px, calc(100% - 48px)); border-inline: 0; opacity: 0; visibility: hidden; transition: opacity .15s var(--ease), visibility 0s .15s; }
-  .sa-sidebar-head { display: flex; align-items: center; justify-content: space-between; padding-block-start: 8px; padding-inline: 18px 8px; }
-  .sa-sidebar-head > h2 { margin: 0; color: var(--t0); font-size: var(--text-base); font-weight: 600; }
+  .va-drawer { position: absolute; z-index: 3; inset-block: 0; inset-inline-end: 0; inline-size: min(320px, calc(100% - 48px)); border: 0; background: var(--card); opacity: 0; visibility: hidden; transition: opacity .15s var(--ease), visibility 0s .15s; }
+  .va-drawer-head { display: flex; align-items: center; justify-content: space-between; padding-block-start: 8px; padding-inline: 18px 8px; }
+  .va-drawer-head > h2 { margin: 0; color: var(--t0); font-size: var(--text-base); font-weight: 600; }
   /* Visible at once: what is hidden cannot take the focus the script gives it. */
-  .history-open > .sa-sidebar { box-shadow: var(--shadow-lift); opacity: 1; visibility: visible; transition-delay: 0s; }
-  .history-open > .sa-drawer-backdrop { display: block; position: absolute; z-index: 2; inset: 0; border: 0; background: var(--scrim); }
+  .va-drawer[aria-hidden="false"] { box-shadow: var(--shadow-lift); opacity: 1; visibility: visible; transition-delay: 0s; }
+  .va-drawer-back:has(+ .va-drawer[aria-hidden="false"]) { display: block; position: absolute; z-index: 2; inset: 0; border: 0; background: var(--scrim); }
 }
 
 @media (max-width: 768px) {
@@ -259,7 +260,7 @@ html.sa-overlay-open { overflow: hidden; }
 /* At the finger, on a phone or a tablet. */
 @media (max-width: 768px), (pointer: coarse) {
   html body :is(.va-chat, .sa-sidebar, .sa-graduation-map) .btn.btn-sm { min-block-size: var(--control-h); }
-  html body :is(.sa-sidebar-head .btn.btn-icon, .sa-history-toggle.btn.btn-icon) { inline-size: var(--control-h); min-inline-size: var(--control-h); block-size: var(--control-h); min-block-size: var(--control-h); }
+  html body :is(.va-drawer-head .btn.btn-icon, .sa-history-toggle.btn.btn-icon) { inline-size: var(--control-h); min-inline-size: var(--control-h); block-size: var(--control-h); min-block-size: var(--control-h); }
   html body .sa-history-toggle { margin-inline-end: -10px; }
   .sa-conv { min-block-size: var(--control-h); padding-block: 10px; }
   .sa-under .btn { min-inline-size: var(--control-h); }
@@ -271,7 +272,7 @@ html.sa-overlay-open { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   /* Nor in what the drawer holds: each part would come in sight a moment after the one round it,
      too late for the button that takes the focus. */
-  .sa-sidebar, .sa-sidebar *, .va-composer { transition: none; }
+  .va-drawer, .va-drawer *, .va-composer { transition: none; }
   .va-composer.is-busy .va-send::after, .sa-thinking-message > .va-bubble::before { animation-duration: 2.4s; }
 }
 @media (forced-colors: active) {

@@ -25,6 +25,7 @@ from tests.test_timetable_request_browser import (
     LAYOUT,
     PHONE,
     SMALL_TARGETS,
+    STILL,
     UNREADABLE,
     _Browsers,
     expect,
@@ -199,6 +200,7 @@ class TheStudentsAssistantTests(_Browsers):
             path = self._talk(language)
             for fonts in ("", WIDE_FONTS):
                 page = self._open(path, language, fonts)
+                page.add_style_tag(content=STILL)
                 for width in WIDTHS:
                     page.set_viewport_size({"width": width, "height": 900})
                     page.wait_for_function(SETTLED, arg=width)

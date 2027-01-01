@@ -12,7 +12,7 @@ const { test } = require('node:test');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 
-const [WEEK, CHAT] = ['plan-week.js', 'page-student-advisor.js']
+const [WEEK, WORDS, CHAT] = ['plan-week.js', 'advisor-words.js', 'page-student-advisor.js']
   .map((name) => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8'));
 const CARDS = fs.readFileSync(process.env.SA_CARDS, 'utf8');
 const card = (name) => JSON.parse(CARDS)[name];
@@ -20,7 +20,7 @@ const card = (name) => JSON.parse(CARDS)[name];
 /* What a page must hold for the script to run in it. */
 const PAGE = '<form id="saForm"><textarea id="saQuestion"></textarea><button id="saSend"></button></form><div id="saMessages"></div><div id="saConvList"></div>';
 
-function show(t, presentation, { isArabic = false, scripts = [WEEK, CHAT] } = {}) {
+function show(t, presentation, { isArabic = false, scripts = [WEEK, WORDS, CHAT] } = {}) {
   const dom = new JSDOM(PAGE, { runScripts: 'outside-only', pretendToBeVisual: true });
   t.after(() => dom.window.close());
   dom.window.__STUDENT_ADVISOR__ = { isArabic, cardOnly: true, urls: {} };
@@ -165,5 +165,5 @@ test('in Arabic the card says the same, in the words of the week', (t) => {
 });
 
 test('without the script of the week there is no card, and the answer above it stands', (t) => {
-  assert.equal(show(t, card('around'), { scripts: [CHAT] }), null);
+  assert.equal(show(t, card('around'), { scripts: [WORDS, CHAT] }), null);
 });

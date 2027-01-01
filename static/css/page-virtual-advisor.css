@@ -1,0 +1,83 @@
+/* page-virtual-advisor.css: the staff's own assistant.
+
+   The conversation is the student's, with the same rules (page-student-advisor.css). Here is what
+   only the staff has: the students an answer found, and the panel beside the conversation with the
+   student it is about, the evidence and the model. */
+
+main[data-page="virtual-advisor"] > .content-wrap { padding-block-end: 0; }
+.va-work { --side-w: 320px; position: relative; grid-template-rows: minmax(0, 1fr); }
+.va-work > .va-chat { --va-wide: 700px; }
+.va-chat > .page-note { flex: none; margin-inline: 0; }
+.va-for, html body .va-clear { display: none; }
+
+/* ── the students that an answer found ── */
+.va-found { container: va-found / inline-size; margin: 14px 0 0; color: var(--t2); font-size: var(--text-xs); line-height: 1.5; }
+.va-found > dl { display: flex; flex-wrap: wrap; gap: 2px 18px; margin: 0; }
+.va-found > dl > div { display: flex; flex-wrap: wrap; gap: 0 5px; }
+.va-found dt { color: var(--t3); font-weight: 400; }
+.va-found dt::after { content: ':'; }
+.va-found dd { margin: 0; color: var(--t1); }
+.va-found > .table-wrap { max-height: 420px; margin-block-start: 10px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.va-found td { font-variant-numeric: tabular-nums; }
+.va-found .va-found-name { color: var(--t0); font-weight: 500; }
+
+/* ── the panel ── */
+.va-panel { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+.va-panel > * { flex: none; }
+.va-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.va-fields > :first-child { grid-column: 1 / -1; }
+.va-fields .form-control { inline-size: 100%; }
+.va-who { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: start; }
+.va-who > .beside-name { padding-inline-end: 0; }
+.side-sec > .va-who-line { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 12px; }
+.va-who > .va-facts { grid-column: 1 / -1; margin-block-start: 12px; padding-block-start: 10px; border-block-start: 1px solid var(--line); }
+.va-facts { margin: 0; }
+.va-facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 2px 14px; padding-block: 3px; line-height: 1.5; }
+.va-facts dt { color: var(--t2); font-weight: 400; }
+.va-facts dd { min-width: 0; margin: 0; color: var(--t0); font-weight: 500; text-align: end; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+/* What was read for the last answer: its name, and behind it what it gave. */
+.va-tools { margin: 0; padding: 0; list-style: none; }
+.va-tools > li { border-block-end: 1px solid var(--line-soft); color: var(--t2); }
+.va-tools > li:last-child { border-block-end: 0; }
+.va-tool { display: flex; align-items: center; gap: 9px; box-sizing: border-box; min-height: 34px; padding-block: 5px; line-height: 1.4; }
+.va-tool > svg { flex: none; color: var(--t4); }
+.va-tool > span { flex: 1; min-width: 0; }
+.va-tool-raw { max-height: 320px; margin: 0 0 10px; padding: 10px 12px; overflow: auto; border-radius: var(--radius-sm); background: var(--surface); color: var(--t1); font-family: var(--font-body); font-size: var(--text-xs); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.va-model > summary { gap: 10px; }
+.va-model > summary > .side-h { flex: 1; margin: 0; }
+.va-model > summary > .pill-status { font-size: var(--text-xs); }
+.va-model > .form-label { margin-block-start: 10px; }
+.va-model > .va-facts { margin-block: 8px; }
+.va-panel > .beside-foot > .btn { inline-size: 100%; }
+
+@container va-found (min-width: 620px) {
+  .va-found :is(th, td):first-child { padding-inline-start: 14px; }
+  .va-found :is(th, td):last-child { padding-inline-end: 14px; }
+}
+/* No room for seven columns. Two lines for a student: who, and then the numbers, each with its name. */
+@container va-found (max-width: 619.98px) {
+  .va-found > .table-wrap { max-height: none; overflow: visible; border-width: 1px 0 0; border-radius: 0; }
+  .va-found :is(table, tbody) { display: block; }
+  .va-found thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .va-found tbody > tr { display: flex; flex-wrap: wrap; gap: 0 14px; padding-block: 9px; border-block-end: 1px solid var(--line-soft); }
+  .va-found tbody > tr > td { display: block; block-size: auto; padding: 0; border: 0; background: none; color: var(--t2); font-size: var(--text-xs); line-height: 1.6; }
+  .va-found tbody > tr > td[data-name]::before { content: attr(data-name) ': '; color: var(--t3); }
+  .va-found tbody > tr > .va-found-name { order: -1; flex: 1 0 100%; color: var(--t0); font-size: var(--text-body); line-height: 1.5; }
+}
+@media (max-width: 1024px) {
+  .va-for { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+  .va-for > .btn { max-inline-size: 100%; }
+  .va-for > .btn > svg { color: var(--t3); }
+}
+@media (max-width: 768px) {
+  html body .has-messages .va-clear { display: inline-flex; }
+  .va-for { padding-block: 8px; }
+  .has-messages .va-for { border-block-start: 1px solid var(--line); margin-inline: calc(-1 * var(--page-pad)); padding-inline: var(--page-pad); max-inline-size: none; }
+  .has-messages .va-for + .va-composer { border-block-start-width: 0; padding-block-start: 0; }
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .va-tool, .va-model > summary { min-block-size: var(--control-h); }
+  html body .va-panel .btn.btn-sm { min-block-size: var(--control-h); }
+}
