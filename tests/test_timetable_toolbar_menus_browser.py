@@ -1,9 +1,9 @@
 """The workspace's toolbar menus open whole, beside the buttons that opened them.
 
-Five menus hang off the timetable workspace's toolbars, all driven by the
-design system's menu controller (static/js/ux-controls.js): New and the
-scenario's actions, Optimise and Export in the page header, and "Open in" in
-the board bar. Earlier defects this guards against: a menu opened beneath the
+Four menus hang off the timetable workspace's toolbars, all driven by the
+design system's menu controller (static/js/ux-controls.js): New, Optimise,
+Export and the timetable's other actions, all in the page's bar.
+Earlier defects this guards against: a menu opened beneath the
 next bar because its own bar's glass blur is a stacking context (the header's
 menus must paint over the board bar); a fixed alignment cut a menu off at the
 edge of the content, depending on how its bar wrapped; on phones a fixed sheet
@@ -71,7 +71,6 @@ MENUS = (
     ("Scenario actions", "twMoreMenu", "twMoreDropdown", "twMoreGroup"),
     ("Optimise", "twOptimiseMenu", "twOptimiseDropdown", "twOptimiseGroup"),
     ("Export", "twExportMenu", "twExportDropdown", "twExportGroup"),
-    ("Open in", "twOpenMenu", "twOpenDropdown", "twOpenGroup"),
 )
 
 # What is wrong with the open menu, as a list of short findings.
@@ -103,6 +102,9 @@ SEEN = r"""([trigger, menuId, groupId]) => {
   const sideways = $('main-content').scrollLeft;
   if (sideways) bad.push(`page scrolled sideways ${sideways}px`);
   for (const item of menu.querySelectorAll('[role="menuitem"]')) {
+    // (A menu longer than a phone on its side is high scrolls in itself.)
+    const over = item.getBoundingClientRect().bottom - menu.getBoundingClientRect().bottom;
+    if (over > 0) menu.scrollTop += over + 8;
     const box = item.getBoundingClientRect();
     for (const [x, y] of [[0.04, 0.12], [0.96, 0.12], [0.5, 0.5], [0.04, 0.88], [0.96, 0.88]]) {
       const hit = document.elementFromPoint(box.left + box.width * x, box.top + box.height * y);
@@ -130,19 +132,19 @@ SETTLED = r"""async () => {
   }
 }"""
 
-# Scrolls the page until the open New menu is above the fold; false when the
-# page is too short for that.
-SCROLL_PAST_NEW = r"""() => {
+# Scrolls the page, a long one, under its bar; the bar and the open menu stay.
+SCROLL_DOWN = r"""() => {
   const main = document.getElementById('main-content');
-  const menu = document.getElementById('twNewDropdown');
-  main.scrollTop += menu.getBoundingClientRect().bottom - main.getBoundingClientRect().top + 20;
-  return menu.getBoundingClientRect().bottom < main.getBoundingClientRect().top;
+  document.getElementById('twWorkspace').style.minHeight = '1800px';
+  main.scrollTop = 600;
+  window.__seen = document.getElementById('twGridWrap').getBoundingClientRect().top;
+  return main.scrollTop;
 }"""
-# Whether the page still shows what the user scrolled to, past the menu.
-STILL_PAST_NEW = r"""() => {
-  const menu = document.getElementById('twNewDropdown').getBoundingClientRect();
-  const view = document.getElementById('main-content').getBoundingClientRect();
-  return menu.bottom < view.top ? [] : [`page pulled back to the menu (${Math.round(menu.top)}-${Math.round(menu.bottom)})`];
+# Whether the user still sees what they scrolled to. (A line that grows above it makes the page
+# longer there, and the browser scrolls by as much.)
+STILL_THERE = r"""() => {
+  const moved = Math.round(document.getElementById('twGridWrap').getBoundingClientRect().top - window.__seen);
+  return Math.abs(moved) < 3 ? [] : [`the page moved by ${moved}px`];
 }"""
 
 AFTER_ESCAPE = r"""(trigger) => ({
@@ -291,23 +293,24 @@ class ToolbarMenusBrowserTests(StaticLiveServerTestCase):
                     if found:
                         problems[f"{name} {language} open, turned {turned}"] = found
                 page.keyboard.press("Escape")
-            # Scrolled past an open menu, the page stays where the user put it
+            # Scrolled under an open menu, the page stays where the user put it
             # while the layout changes: the address bar shows as the page
-            # scrolls (and shortens it), and the generate bar's status line
-            # grows, which re-places the menu. Only opening a menu scrolls.
+            # scrolls (and shortens it), and the status line grows, which
+            # re-places the menu. Only opening a menu scrolls.
+            new = ["twNewMenu", "twNewDropdown", "twNewGroup"]
             self._turn(page, *PORTRAIT)
             page.click("#twNewMenu")
-            if not page.evaluate(SCROLL_PAST_NEW):
-                problems[f"page {language}"] = ["too short to scroll past the New menu"]
+            if page.evaluate(SCROLL_DOWN) != 600:
+                problems[f"page {language}"] = ["too short to scroll"]
             self._turn(page, PORTRAIT[0], PORTRAIT[1] - 56)
-            found = page.evaluate(STILL_PAST_NEW)
+            found = page.evaluate(STILL_THERE) + page.evaluate(SEEN, new)
             if found:
                 problems[f"New {language} open, address bar shown"] = found
             page.evaluate(
                 "document.getElementById('twGenStatus').textContent = 'Saved. '.repeat(40)"
             )
             page.evaluate(SETTLED)
-            found = page.evaluate(STILL_PAST_NEW)
+            found = page.evaluate(STILL_THERE) + page.evaluate(SEEN, new)
             if found:
                 problems[f"New {language} open, status line grown"] = found
             # Something above the buttons inside the bar moves them without
@@ -315,10 +318,7 @@ class ToolbarMenusBrowserTests(StaticLiveServerTestCase):
             # follows them, and re-placing it still leaves the page alone.
             page.evaluate("document.querySelector('.tw-header').style.paddingTop = '48px'")
             page.evaluate(SETTLED)
-            found = page.evaluate(STILL_PAST_NEW)
-            page.evaluate("document.getElementById('main-content').scrollTop = 0")
-            page.evaluate(SETTLED)
-            found += page.evaluate(SEEN, ["twNewMenu", "twNewDropdown", "twNewGroup"])
+            found = page.evaluate(STILL_THERE) + page.evaluate(SEEN, new)
             if found:
                 problems[f"New {language} open, buttons moved down"] = found
             page.keyboard.press("Escape")

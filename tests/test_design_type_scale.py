@@ -205,7 +205,7 @@ def test_literal_radii_only_ever_get_fewer() -> None:
     assert len(literal) == 0, "a new literal radius: use a --radius-* token\n" + "\n".join(literal)
 
 
-def test_the_global_resets_never_reach_split_or_the_workspace_board() -> None:
+def test_the_global_resets_never_reach_split() -> None:
     reset = re.search(
         r"([^{}]*)\{\s*box-sizing: border-box;\s*\}", GLOBAL[GLOBAL.index("/* Box model:") :]
     )
@@ -213,8 +213,7 @@ def test_the_global_resets_never_reach_split_or_the_workspace_board() -> None:
     selectors = _top_level(re.sub(r"/\*.*?\*/", "", reset.group(1), flags=re.S))
     assert len(selectors) == 3, f"the element, ::before and ::after: {selectors}"
     for selector in selectors:  # every one of them, not just the first
-        for excluded in (":not(.tws-root)", ":not(#twWorkspace, #twWorkspace *)"):
-            assert excluded in selector, f"{selector!r} must exclude {excluded}"
+        assert ":not(.tws-root)" in selector, f"{selector!r} must exclude split view"
         assert selector.count(":where(") >= 2, (
             "zero specificity: any component's own box-sizing wins"
         )
@@ -243,7 +242,7 @@ def _tokens(declarations: str) -> dict[str, str]:
 
 
 ARABIC = 'html[dir="rtl"]:not(:has(> body.tws-root))'
-HELD = 'html[dir="rtl"] :where(.tw-header, .tw-cmd-bar, .tw-stats, .tw-panel-tabs, .tw-grid-table,'
+HELD = 'html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList),'
 TOUCH = "@media (max-width: 768px), (pointer: coarse) {\n  "
 
 
@@ -307,18 +306,19 @@ def test_arabic_has_its_own_steps_on_every_page_but_split() -> None:
 
 
 def test_the_held_zones_keep_todays_arabic_sizes() -> None:
-    """The workspace's chrome (a 170px budget, already 170px in Arabic) and board
-    grid, and the exam builder's grid, toolbar and fixed-height chips keep their
-    sizes until those pages are drawn again. A token computed on <html> arrives as
+    """The exam builder's grid, toolbar and fixed-height chips, and the graph's shell
+    keep their sizes until those pages are drawn again (the timetable workspace has
+    been: its zones read at the Arabic sizes). A token computed on <html> arrives as
     a finished value, so every one the Arabic scale moves is restated."""
     held_at = GLOBAL.index(HELD)
     selectors = GLOBAL[held_at : GLOBAL.index("{", held_at)]
     for zone in (
-        ".tw-header", ".tw-cmd-bar", ".tw-stats", ".tw-panel-tabs", ".tw-grid-table", "#twWorkspace",
         "#schedGrid", ".et-edit-controls", "#progList", "#secList",
         ".audit-table", ".tg-shell",
     ):  # fmt: skip
         assert zone in selectors, zone
+    for zone in (".tw-header", ".tw-cmd-bar", ".tw-stats", ".tw-panel-tabs", ".tw-grid-table"):
+        assert zone not in selectors, zone
     held = _tokens(GLOBAL[held_at : GLOBAL.index("}", held_at)])
     assert set(_tokens(_rule(ARABIC))) <= set(held), "every Arabic step is restated"
     assert held == {
@@ -344,7 +344,7 @@ def test_the_held_zones_keep_todays_arabic_sizes() -> None:
     # inherits its text gets the size it inherited before, at zero specificity
     # (any size a component gives the zone itself still wins).
     inherited = {
-        "var(--text-body)": (".tw-header", ".tw-stats", ".tw-grid-table", ".tg-shell"),
+        "var(--text-body)": (".tg-shell",),
         "var(--text-base)": ("#schedGrid", ".et-edit-controls", "#progList", "#secList"),
     }
     for size, zones in inherited.items():

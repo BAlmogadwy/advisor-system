@@ -116,7 +116,7 @@
   --btn-primary-hover:#05664b;
   /* it cannot be pressed now: still green, still to be read (4.5:1) */
   --btn-primary-off:    #d5e8e1;
-  --btn-primary-off-ink:#3f6f61;
+  --btn-primary-off-ink:#3e6e60;
   --btn-danger-bg:    #b42318;
   --btn-danger-ink:   #ffffff;
   --off-ink:          #7d8298;
@@ -396,11 +396,8 @@ html[dir="rtl"] body:not(.tws-root) * { font-size-adjust: ch-width 0.559; }
   }
 }
 /* What keeps the Arabic sizes it has today:
-   - the dense tool surfaces whose geometry is measured: the Timetable
-     Workspace's chrome above its panes (at most 170px, and already 170px in
-     Arabic at 1536px), its inspector's four tabs (a 296-320px pane) and its
-     board grid (a 96px slot, a 56px day column), and the exam builder's
-     schedule grid, its edit toolbar and its fixed-height scope chips. Their
+   - the dense tool surfaces whose geometry is measured: the exam builder's
+     schedule grid, its edit toolbar and its fixed-height scope chips. Its
      side panels and panel bodies, which scroll, take the scale;
    - Latin data: the audit log's table (roles, actions, endpoints, hashes; its
      Arabic headers and dates take the scale again below), and the Timetable
@@ -408,8 +405,7 @@ html[dir="rtl"] body:not(.tws-root) * { font-size-adjust: ch-width 0.559; }
    A token computed on <html> arrives here as a finished value, so every step and
    every alias is restated (tests/test_design_type_scale.py). :where() keeps the
    list at zero specificity, so a component can still adjust a step inside it. */
-html[dir="rtl"] :where(.tw-header, .tw-cmd-bar, .tw-stats, .tw-panel-tabs, .tw-grid-table, main:has(#twWorkspace) .page-header,
-    main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList),
+html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList),
     .audit-table, .tg-shell) {
   --fs-floor:       12px;
   --text-micro:     max(12px, 0.75rem);
@@ -428,8 +424,7 @@ html[dir="rtl"] :where(.tw-header, .tw-cmd-bar, .tw-stats, .tw-panel-tabs, .tw-g
   --field-fs:       var(--text-base);
 }
 @media (max-width: 768px), (pointer: coarse) {
-  html[dir="rtl"] :where(.tw-header, .tw-cmd-bar, .tw-stats, .tw-panel-tabs, .tw-grid-table, main:has(#twWorkspace) .page-header,
-      main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList),
+  html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList),
       .audit-table, .tg-shell) {
     --field-fs:     var(--text-md);
     --field-fs-sm:  var(--text-md);
@@ -439,8 +434,7 @@ html[dir="rtl"] :where(.tw-header, .tw-cmd-bar, .tw-stats, .tw-panel-tabs, .tw-g
    are restated inside, but a size inherited from outside the zone arrives
    finished (the graph's node labels grew from 15 to 17px with the body). Zero
    specificity, so any size a component gives the zone itself still wins. */
-:where(html[dir="rtl"]) :where(.tw-header, .tw-cmd-bar, .tw-stats, .tw-panel-tabs, .tw-grid-table,
-    main:has(#twWorkspace) .page-header, .tg-shell) {
+:where(html[dir="rtl"]) :where(.tg-shell) {
   font-size: var(--text-body);
 }
 :where(html[dir="rtl"]) :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList)) {
@@ -711,12 +705,10 @@ body.tws-root { font-size: clamp(0.8125rem, 0.742rem + 0.19vw, 0.9375rem); }
    beside a 38px <button> — and a `width:100%` box with padding ran off a phone
    (the Arabic login scrolled sideways by 15px). Zero specificity, so any
    component that wants content-box still says so. Not on split view, which has
-   its own reset (body.tws-root *), nor the board of the Timetable Workspace, whose
-   geometry (slot, cell and card heights) was measured in content-box and is
-   pinned by its frame tests. */
-:where(body:not(.tws-root)) :where(*:not(#twWorkspace, #twWorkspace *)),
-:where(body:not(.tws-root)) :where(*:not(#twWorkspace, #twWorkspace *))::before,
-:where(body:not(.tws-root)) :where(*:not(#twWorkspace, #twWorkspace *))::after {
+   its own reset (body.tws-root *). */
+:where(body:not(.tws-root)) :where(*),
+:where(body:not(.tws-root)) :where(*)::before,
+:where(body:not(.tws-root)) :where(*)::after {
   box-sizing: border-box;
 }
 

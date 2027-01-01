@@ -121,7 +121,7 @@ META = r"""() => {
 CHROME = r"""() => {
   const main = document.getElementById('main-content').getBoundingClientRect();
   return { chrome: document.querySelector('.tw-workspace').getBoundingClientRect().top - main.top,
-           term: document.getElementById('twTerm').getBoundingClientRect().width,
+           term: document.getElementById('twScope').getBoundingClientRect().width,
            // The emulated face really is in use: a line box about twice its size.
            tall: (() => { const s = document.createElement('span'); s.style.cssText = 'position:absolute;font-size:20px;line-height:normal'; s.textContent = 'Ag';
                           document.body.append(s); const h = s.getBoundingClientRect().height; s.remove(); return h / 20; })() };
@@ -144,7 +144,7 @@ SPACING_CHECK = r"""() => {
   const bands = ['.page-header', '#twCmdBar', '#twQualitySummary'].map(s => document.querySelector(s));
   const edges = bands.map(r).concat([r(document.querySelector('.tw-workspace'))]);
   for (let i = 0; i + 1 < edges.length; i++) if (edges[i].bottom > edges[i + 1].top + 0.5) bad.push(`band ${i} spills ${Math.round(edges[i].bottom - edges[i + 1].top)}px into the next`);
-  const leaves = bands.flatMap(b => [...b.querySelectorAll('button, input, select, label, .pill-status, .ux-toolbar-label, .ux-seg-item, .ux-stat > dt, .ux-stat > dd, .ux-stat-scope')])
+  const leaves = bands.flatMap(b => [...b.querySelectorAll('button, input, select, label, .pill, .ux-seg-item, .tw-fig > dt, .tw-fig > dd, .tw-figs-name')])
     .filter(e => shown(e) && !e.closest('.ux-menu'));
   for (const e of leaves) {
     const q = r(bands.find(b => b.contains(e))), a = r(e);
@@ -229,6 +229,8 @@ EDGES = r"""(selector) => {
 
 BOARDS = ".ux-overflow.tw-boards"
 TABS = ".tw-inspector-head > .ux-overflow"
+#: The inspector's tabs fit their pane at every width: here they get less than they need.
+NARROW_TABS = ".tw-inspector-head { max-width: 220px }"
 
 # Two frames: the controller's frame pass has run.
 FRAMES = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
@@ -241,7 +243,7 @@ PRESS_POINT = r"""async () => {
   const wrapper = document.querySelector('.ux-overflow.tw-boards');
   const strip = document.getElementById('twBoardTabs');
   const rtl = getComputedStyle(strip).direction === 'rtl';
-  const board = strip.children[4];
+  const board = strip.children[2];
   const v = strip.getBoundingClientRect(), a = board.getBoundingClientRect();
   strip.scrollLeft += rtl ? a.right - (v.right - 10) : a.left - (v.left + 10);
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -484,6 +486,7 @@ class LayoutPrimitivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
                 page.wait_for_function(
                     f"document.querySelector('#twBoardTabs [aria-current=\"true\"]')?.dataset.boardId === '{self.last_board.id}'"
                 )
+                page.add_style_tag(content=NARROW_TABS)
                 page.wait_for_timeout(300)
                 found: list = []
                 boards, tabs = page.evaluate(STRIP, BOARDS), page.evaluate(STRIP, TABS)
@@ -619,6 +622,7 @@ class LayoutPrimitivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
             page.wait_for_function(
                 f"document.querySelector('#twBoardTabs [aria-current=\"true\"]')?.dataset.boardId === '{self.last_board.id}'"
             )
+            page.add_style_tag(content=NARROW_TABS)
             page.wait_for_timeout(300)
             shown = page.evaluate(
                 """() => [...document.querySelectorAll('.ux-overflow-btn')].filter(b => getComputedStyle(b).display !== 'none')

@@ -91,7 +91,7 @@ from core.models import (
     TimetableRepairRun,
     TimetableScenario,
 )
-from core.services import timetable_kept_teachers
+from core.services import timetable_kept_teachers, timetable_list
 from core.services.academic_settings import load_defaults
 from core.services.access import guards
 from core.services.access.catalogue import ELECTIVES_EDIT, TIMETABLE_EDIT, TIMETABLE_VIEW
@@ -792,10 +792,16 @@ def _workspace_page_scope(request: HttpRequest) -> dict[str, str]:
     return scope
 
 
+def _timetables(request: HttpRequest) -> dict[str, Any]:
+    """The saved timetables this person may open, as the address narrows them."""
+    return timetable_list.page(_with_access(request, timetable_list.every_timetable()), request.GET)
+
+
 @login_required(login_url="login")
 @require_GET
 def timetable_workspace_page(request: HttpRequest) -> HttpResponse:
-    """Render the Timetable Workspace SPA shell page.
+    """Render the Timetable Workspace: the list of timetables, or the one the
+    address names.
 
     Uses an explicit scenario's academic year and term, otherwise saved system
     defaults, so the frontend initializes its filters in the requested scope.
@@ -828,9 +834,17 @@ def timetable_workspace_page(request: HttpRequest) -> HttpResponse:
         # rebuild here, so the card's legacy one is not offered.
         "offerRebuild": False,
     }
+    scope = _workspace_page_scope(request)
+    # Without an open timetable the page is the list of them.
+    timetables = None if scope["initial_scenario"] else _timetables(request)
+    if timetables and timetables["term"]:
+        # New and the electives begin with the term that is looked at.
+        scope["default_year"] = str(timetables["term"]["year"])
+        scope["default_term"] = str(timetables["term"]["term"])
     context = {
         **get_sidebar_context(request),
-        **_workspace_page_scope(request),
+        **scope,
+        "timetables": timetables,
         # The programmes with a degree plan (ProgrammeRequirement), one
         # DISTINCT query: the Generate dialog's chips, not student data.
         "programme_choices": _programmes_to_make(request),
@@ -1717,7 +1731,7 @@ def _new_timetable_area(payload: dict[str, object]) -> dict[str, object]:
     if not enabled():
         return {}
     codes = codes_of(payload.get("program") or payload.get("programs"))
-    return {"programs": sorted(codes), "gender": new_side(payload) or None}
+    return {"programs": sorted(codes), "gender": new_side(payload) or ""}
 
 
 @login_required(login_url="login")

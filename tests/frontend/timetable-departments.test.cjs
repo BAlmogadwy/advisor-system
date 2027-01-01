@@ -300,7 +300,8 @@ for (const [name, kind, prefix] of PAGES) {
   for (const [what, answer, then] of [
     ['a timetable without departments is read', { ok: true, budget: BUDGET }, read],
     ['another timetable opens and its sections cannot be read', NO_ANSWER, h => choose(h, '9')],
-    ['no timetable is open any more', NO_ANSWER, h => choose(h, '')],
+    // (On the classic page that is the way to the list of them, another page.)
+    ...(name === 'classic' ? [] : [['no timetable is open any more', NO_ANSWER, h => choose(h, '')]]),
   ]) {
     test(`${name}: the button goes when ${what}`, async t => {
       const h = await kind.open('en');

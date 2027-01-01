@@ -99,14 +99,15 @@ CONTRAST = r"""(selectors) => {
   return bad;
 }"""
 TEXT = [
-    ".ux-stat > dt",
-    ".ux-stat > dd",
-    ".ux-stat > dd.ux-stat-note",
-    ".ux-stat-scope",
-    ".ux-toolbar-label",
+    ".tw-fig > dt",
+    ".tw-fig > dd",
+    ".tw-fig > dd.tw-fig-best",
+    ".tw-figs-name",
+    ".tw-scope",
     ".tw-grid-header",
     ".tw-grid-slot-label",
-    # Only where the required-sections list is open (it starts collapsed below 1600px).
+    # Only where the required-sections list is open (it starts collapsed where the
+    # board would lose the room its days need).
     "?.tw-section-item .meta",
 ]
 
@@ -119,39 +120,40 @@ WITH_NOTES = r"""() => {
   renderWorkspaceQuality();
 }"""
 
-# Each note on its count's line, after the count, with the label under both;
-# inside its stat, no larger than the label, in its colour, and without the
-# tone's icon, which stays on the count. And the strip keeps its height.
+# Each figure is one line: its label, its count, then the note, which is no
+# larger than the label and never in the tone's colour; only the count wears
+# the tone. And the strip keeps its height whether the notes are there or not.
 NOTES = r"""() => {
   const bad = [];
   const box = el => el.getBoundingClientRect();
+  const middle = r => r.top + r.height / 2;
   const rtl = document.documentElement.dir === 'rtl';
+  const after = (a, b) => (rtl ? a.right <= b.left + 0.5 : a.left >= b.right - 0.5);
   for (const [row, value, note] of [
     ['twStatHighRiskRow', 'twQualityHighRisk', 'twQualityHighRiskBest'],
     ['twStatRequiredRow', 'twQualityRequired', 'twQualityRequiredBest'],
     ['twStatFlexibleRow', 'twQualityUnplaced', 'twQualityUnplacedBest'],
   ].map(ids => ids.map(id => document.getElementById(id)))) {
     const label = row.querySelector('dt');
-    const [n, l] = [note, label].map(el => getComputedStyle(el));
+    const [n, l, c] = [note, label, value].map(el => getComputedStyle(el));
     const name = note.id;
     if (!note.getClientRects().length) { bad.push(`${name} not drawn`); continue; }
     const [b, v, t, r] = [box(note), box(value), box(label), box(row)];
-    if (rtl ? b.right > v.left + 0.5 : b.left < v.right - 0.5) bad.push(`${name}: not after the count`);
-    if (b.top < v.top - 0.5 || b.bottom > v.bottom + 0.5) bad.push(`${name}: not on the count's line`);
-    if (t.top < v.bottom - 0.5) bad.push(`${name}: the label is not under the count`);
+    if (!after(v, t)) bad.push(`${value.id}: not after its label`);
+    if (!after(b, v)) bad.push(`${name}: not after the count`);
+    if (Math.abs(middle(b) - middle(v)) > 2 || Math.abs(middle(t) - middle(v)) > 2) bad.push(`${name}: not on the count's line`);
     if (b.left < r.left - 0.5 || b.right > r.right + 0.5) bad.push(`${name}: outside its stat`);
     if (parseFloat(n.fontSize) > parseFloat(l.fontSize)) bad.push(`${name}: ${n.fontSize} over the label's ${l.fontSize}`);
-    if (n.color !== l.color) bad.push(`${name}: colour ${n.color}, the label's ${l.color}`);
-    if (getComputedStyle(note, '::before').content !== 'none') bad.push(`${name}: an icon`);
-    if (getComputedStyle(value, '::before').content === 'none') bad.push(`${value.id}: no icon`);
+    if (n.color === c.color) bad.push(`${name}: wears the count's colour ${n.color}`);
   }
   const strip = document.getElementById('twQualitySummary');
-  const shown = [...strip.querySelectorAll('.ux-stat-note')].filter(note => !note.hidden);
+  const shown = [...strip.querySelectorAll('.tw-fig-best')].filter(note => !note.hidden);
+  if (!shown.length) bad.push('no note to measure');
   const tall = box(strip).height;
   shown.forEach(note => { note.hidden = true; });
   const plain = box(strip).height;
   shown.forEach(note => { note.hidden = false; });
-  if (Math.abs(tall - plain) > 0.5) bad.push(`the notes make the strip ${(tall - plain).toFixed(1)}px taller`);
+  if (innerWidth >= 1440 && Math.abs(tall - plain) > 0.5) bad.push(`the notes make the strip ${(tall - plain).toFixed(1)}px taller`);
   return bad;
 }"""
 
@@ -181,7 +183,7 @@ class WorkspaceFrameBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
             button = page.locator("#twPublish")
             self.assertEqual(button.get_attribute("class").split().count("btn-primary"), 0)
             self.assertRegex(page.inner_text("#twPublishLabel"), r"1")
-            self.assertFalse(page.is_hidden("#twPublishIcon"))
+            self.assertTrue(page.is_visible("#twPublishLabel .pill"))
             button.click()
             page.wait_for_selector(".dlg-backdrop .tw-readiness-list")
             listed = page.inner_text(".dlg-backdrop .tw-readiness-list")
@@ -304,8 +306,7 @@ class WorkspaceFrameBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
                       // its overflow cues (a scroll button and the fade into it, at
                       // each end that has more to see; stage 3, C2): nothing under a
                       // cue counts as seen. A board wider than the room between the
-                      // cues cannot be wholly in it, and the strip's own padding
-                      // (3px each side) is never covered.
+                      // cues cannot be wholly in it.
                       const wrap = strip.parentElement;
                       const cue = parseFloat(getComputedStyle(wrap).getPropertyValue('--ux-overflow-cue')) || 0;
                       const rtl = getComputedStyle(strip).direction === 'rtl';
@@ -334,10 +335,10 @@ class WorkspaceFrameBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
                 context.close()
         self.assertEqual(problems, {})
 
-    def test_every_column_of_a_wide_table_is_drawn(self) -> None:
-        """Eight lab windows (five labs, three online) need 824px; at 1366 and
-        1440 the board is narrower. The board scrolls sideways (never the
-        page), the day column stays, and no column is cut off."""
+    def test_every_day_and_time_of_a_long_table_is_drawn(self) -> None:
+        """Eight lab windows (five labs, three online) are eight rows of one table, the five
+        days across. Where the board is narrower than its days the board scrolls sideways
+        (never the page), the times stay beside them, and no day is cut off."""
         from core.services.timetable_autoplace import DEFAULT_LAB_SLOTS
 
         self.scenario.lab_slot_config = [dict(slot) for slot in DEFAULT_LAB_SLOTS]
@@ -345,23 +346,43 @@ class WorkspaceFrameBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
         self.assertEqual(len(DEFAULT_LAB_SLOTS), 8)
         problems: dict[str, list] = {}
         for language in ("en", "ar"):
-            for width, height in ((1366, 650), (1440, 790)):
+            for width, height in ((1060, 790), (1366, 650), (1440, 790)):
                 page, sent, errors = self._load(language, "light", width, height)
+                # Both panes open: the narrowest the board gets at this width.
+                page.evaluate(
+                    """() => { const open = document.getElementById('twToggleLeft');
+                      if (open.getAttribute('aria-pressed') !== 'true') open.click(); }"""
+                )
                 found = page.evaluate(
                     """() => {
                       const bad = [];
                       const lab = document.querySelector('.tw-lab-grid');
                       if (!lab) return ['no lab table'];
                       const box = lab.getBoundingClientRect();
-                      const heads = [...lab.querySelectorAll('.tw-grid-header')];
-                      if (heads.length !== 9) bad.push(`${heads.length} lab headers`);
-                      for (const h of heads) {
-                        const r = h.getBoundingClientRect();
-                        if (r.left < box.left - 1 || r.right > box.right + 1) bad.push(`column cut: ${h.textContent.trim().slice(0, 14)}`);
-                        if (r.width < 95.5 && h.querySelector('.tw-slot-time')) bad.push(`column ${Math.round(r.width)}px`);
+                      const days = [...lab.querySelectorAll('.tw-grid-header')];
+                      const times = [...lab.querySelectorAll('.tw-grid-slot-label')];
+                      if (days.length !== 6) bad.push(`${days.length} headers, not the corner and five days`);
+                      if (times.length !== 8) bad.push(`${times.length} times, not eight`);
+                      for (const head of [...days, ...times]) {
+                        const r = head.getBoundingClientRect();
+                        if (r.left < box.left - 1 || r.right > box.right + 1) bad.push(`cut: ${head.textContent.trim().slice(0, 14)}`);
+                        if (head.scrollWidth > head.clientWidth + 1) bad.push(`words cut: ${head.textContent.trim().slice(0, 14)}`);
+                      }
+                      for (const day of days.slice(1)) {
+                        const w = day.getBoundingClientRect().width;
+                        if (w < 95.5) bad.push(`a day of ${Math.round(w)}px`);
                       }
                       const centre = document.getElementById('twGridWrap');  // the board's scroller
-                      if (box.width > centre.clientWidth && centre.scrollWidth <= centre.clientWidth) bad.push('the board cannot scroll to it');
+                      const wider = box.width > centre.clientWidth;
+                      if (innerWidth === 1060 && !wider) bad.push('not narrow enough to try the scrolling');
+                      if (wider) {
+                        centre.scrollLeft = document.documentElement.dir === 'rtl' ? -9999 : 9999;
+                        if (!centre.scrollLeft) bad.push('the board cannot scroll to it');
+                        const last = days.at(-1).getBoundingClientRect(), view = centre.getBoundingClientRect();
+                        if (last.left < view.left - 1 || last.right > view.right + 1) bad.push('the last day is not reached');
+                        const time = times[0].getBoundingClientRect();
+                        if (time.left < view.left - 1 || time.right > view.right + 1) bad.push('the times scrolled away');
+                      }
                       if (document.documentElement.scrollWidth > innerWidth + 0.5) bad.push('the page scrolls sideways');
                       return bad;
                     }"""

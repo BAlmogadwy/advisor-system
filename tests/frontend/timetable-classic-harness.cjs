@@ -16,8 +16,8 @@ const TEMPLATE = 'core/templates/core/timetable_workspace.html';
 const PARTS = /{% include "(core\/partials\/(?:timetable_own_time|timetable_teacher_change|timetable_electives|pr8_async_job_card)\.html)" %}/g;
 const LTR = leftToRight('static/css/timetable-workspace.css');
 /* Said in Latin letters on purpose: the keys of the keyboard, a kind of file, the women's side,
-   the name a column was saved under. */
-const KNOWN = /Page Up\/Down:|Enter:|Esc:|\b[MTRLG]:|\bXLSX\b|\(R على البطاقة\)|طالبات \(F\)|M أو F\b|(?:Lab|Online) \d(?=\u2069| \(\d\d:\d\d–\d\d:\d\d\)\u2069)/g;
+   the name a time was saved under, and a course's name as this page shows it (courseDisplayName). */
+const KNOWN = /Programming I\b|Discrete Structures|Calculus II\b|Islamic Values|English Language Skills II\b|Principles of Statistics|AI Programming|Computer Organization|Database Systems|Page Up\/Down:|Enter:|Esc:|\b[MTRLG]:|\bXLSX\b|\(R على البطاقة\)|طالبات \(F\)|M أو F\b|(?:Lab|Online) \d(?=\u2069| \(\d\d:\d\d–\d\d:\d\d\)\u2069)/g;
 const JOB = '00000000-0000-0000-0000-000000000001';
 
 /* Why a time is not free, one of each kind. */
@@ -181,7 +181,7 @@ const SCREENS = {
   'boards and tabs': async (h, look) => {
     look('opened');
     for (const tab of ['Issues', 'Capacity', 'Demand', 'Selection']) { await h.tab(tab); look(tab); }
-    for (const by of ['groups', 'section', 'programme']) { await h.click(`#twLaneBar input[value="${by}"]`); look(`by ${by}`); }
+    for (const by of ['groups', 'section', 'programme']) { await h.click(`#twGroupBy input[value="${by}"]`); look(`by ${by}`); }
     for (const id of [10, 12, 13, 14, 15, 19, 20]) { await h.pick(id); look(`class ${id}`); }
     for (const board of [...h.d.querySelectorAll('#twBoardTabs [data-board-id]')].map(one => one.dataset.boardId)) { await h.click(`#twBoardTabs [data-board-id="${board}"]`); look(`board ${board}`); }
   },
@@ -195,7 +195,7 @@ const SCREENS = {
       if (choice) { await h.click(choice); look(`${key} on ${id}, the last choice`); }
       await h.leave();
     }
-    await h.click('#twLaneBar input[value="programme"]');
+    await h.click('#twGroupBy input[value="programme"]');
     for (const action of ['capacity', 'group', 'lane']) {
       await h.pick(10);
       await h.click(`[data-tw-action="${action}"]`);

@@ -94,7 +94,7 @@ test('Selection shows the number seating uses and where it comes from, with Chan
   assert.equal(row(h).querySelector('.tw-sel-cap-n').textContent, '40');
   assert.equal(row(h).querySelector('.tw-sel-hint').textContent, 'course default');
   assert.equal(button(h).textContent, 'Change…');
-  assert.match(button(h).className, /btn btn-sm btn-neutral/);
+  assert.match(button(h).className, /btn btn-sm btn-ghost/);
   h.caps[110] = 30;
   await h.w.selectBoard(2);
   await settle();

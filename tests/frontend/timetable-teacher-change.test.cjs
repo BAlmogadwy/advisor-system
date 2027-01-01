@@ -313,7 +313,7 @@ const teacherWrites = h => h.sent.filter(([url]) => url.includes('/section-teach
 test('the button stands beside the teacher only where the timetable keeps its teachers, never at a section of the registrar', async t => {
   const h = await workspace(t);
   assert.ok(teacherField(h));
-  assert.deepEqual([button(h), h.$('#twRightBody .ux-info')], [null, null], 'this one follows the Instructors page');
+  assert.deepEqual([button(h), teacherField(h).querySelector('.ux-info')], [null, null], 'this one follows the Instructors page');
 
   const kept = await workspace(t, { scenario: KEPT });
   assert.equal(plain(button(kept).textContent), 'Change…');

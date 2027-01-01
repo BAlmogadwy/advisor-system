@@ -323,7 +323,7 @@ test('the quality grid hides the coverage row without the rule', () => {
 
 test('the quality strip template carries the coverage stat, hidden until the rule reports it', () => {
   const html = read('core/templates/core/timetable_workspace.html');
-  assert.match(html, /<div class="ux-stat" id="twQualityTeacherCoverageRow" hidden>/);
+  assert.match(html, /<div class="tw-fig" id="twQualityTeacherCoverageRow" hidden>/);
   assert.match(html, /<dd id="twQualityTeacherCoverage">/);
 });
 

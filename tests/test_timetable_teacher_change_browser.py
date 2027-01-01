@@ -135,6 +135,7 @@ class TeacherChangeBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
             found += page.evaluate(WINDOW) + page.evaluate(CONTRAST, TEXT)
             # The last teacher of the list, chosen: the buttons are where they were.
             page.locator("#teacherChangeList .ux-choice").last.click()
+            page.evaluate("document.getAnimations().forEach((one) => one.finish())")
             found += page.evaluate(WINDOW) + page.evaluate(CONTRAST, ["#teacherChangeSave"])
             found += sent + errors
             if found:

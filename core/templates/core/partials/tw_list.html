@@ -1,0 +1,55 @@
+{% load icons terms %}
+{% comment %}
+  The saved timetables, by term (core/services/timetable_list.py), already narrowed by the view to
+  the ones this person may open. The name leads to the timetable, and the whole row answers for it.
+{% endcomment %}
+<div class="work app-fill tw-if-list" id="twList">
+  <div class="list-pane">
+    {% if timetables.groups %}
+    <div class="table-wrap bleed">
+      {# The roles are written out: as blocks the table is displayed otherwise, and a browser then drops them. #}
+      <table class="table mobile-cards tw-list" role="table" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجداول{% else %}Timetables{% endif %}">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}الجدول{% else %}Timetable{% endif %}</th>
+            <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programs{% endif %}</th>
+            <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</th>
+            <th scope="col" role="columnheader" class="num">{% if LANGUAGE_CODE == 'ar' %}الشعب الموضوعة{% else %}Sections placed{% endif %}</th>
+            <th scope="col" role="columnheader" class="num">{% if LANGUAGE_CODE == 'ar' %}لقاءات بلا قاعة{% else %}Without a room{% endif %}</th>
+            <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}أنشأه{% else %}Made by{% endif %}</th>
+            <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}State{% endif %}</th>
+            <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}آخر حفظ{% else %}Saved{% endif %}</th>
+          </tr>
+        </thead>
+        {% for group in timetables.groups %}
+        <tbody role="rowgroup">
+          <tr class="table-group-row" role="row"><th scope="rowgroup" role="columnheader" colspan="8">{% term_name group.year group.term %}</th></tr>
+          {% for row in group.rows %}
+          <tr role="row" data-scenario="{{ row.id }}">
+            <th scope="row" role="rowheader" class="tw-list-name"><a href="{% if row.part_url %}{{ row.part_url }}{% else %}?scenario={{ row.id }}{% endif %}"><span dir="auto">{{ row.name }}</span></a>{% if row.edit_departments %} <span class="pill">{% if LANGUAGE_CODE == 'ar' %}شعب قسمك فقط{% else %}Your sections only{% endif %}</span>{% elif row.can_edit is False %} <span class="pill">{% if LANGUAGE_CODE == 'ar' %}عرض فقط{% else %}View only{% endif %}</span>{% endif %}</th>
+            <td role="cell" data-label="{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programs{% endif %}" class="tw-list-programs">{% if row.every_programme %}{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programs{% endif %}{% elif row.programs %}<bdi dir="ltr">{{ row.programs|join:", " }}</bdi>{% else %}<span class="tw-none">–</span>{% endif %}</td>
+            <td role="cell" data-label="{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}"><span>{% if row.gender == "M" %}{% if LANGUAGE_CODE == 'ar' %}طلاب{% else %}Men{% endif %}{% elif row.gender == "F" %}{% if LANGUAGE_CODE == 'ar' %}طالبات{% else %}Women{% endif %}{% endif %}{% if row.students %} <span class="tnum">{{ row.students }}</span>{% elif not row.gender %}<span class="tw-none">–</span>{% endif %}</span></td>
+            <td role="cell" data-label="{% if LANGUAGE_CODE == 'ar' %}الشعب الموضوعة{% else %}Sections placed{% endif %}" class="num">{% if row.required %}<span>{{ row.placed|default:0 }} <span class="tw-of">{% if LANGUAGE_CODE == 'ar' %}من{% else %}of{% endif %} {{ row.required }}</span></span>{% else %}{{ row.placed|default:"–" }}{% endif %}</td>
+            <td role="cell" data-label="{% if LANGUAGE_CODE == 'ar' %}لقاءات بلا قاعة{% else %}Without a room{% endif %}" class="num">{% if row.no_room %}<b class="tw-short">{{ row.no_room }}</b>{% else %}<span class="tw-none">–</span>{% endif %}</td>
+            <td role="cell" data-label="{% if LANGUAGE_CODE == 'ar' %}أنشأه{% else %}Made by{% endif %}" class="tw-list-by">{% if row.made_by %}<bdi>{{ row.made_by|person_name }}</bdi>{% else %}<span class="tw-none">–</span>{% endif %}</td>
+            <td role="cell" data-label="{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}State{% endif %}"><span class="pill-status{% if row.status == "published" %} pill-g{% endif %}">{% if row.status == "published" %}{% if LANGUAGE_CODE == 'ar' %}منشور{% else %}Published{% endif %}{% elif row.status == "draft" %}{% if LANGUAGE_CODE == 'ar' %}مسودة{% else %}Draft{% endif %}{% else %}{{ row.status }}{% endif %}</span></td>
+            <td role="cell" data-label="{% if LANGUAGE_CODE == 'ar' %}آخر حفظ{% else %}Saved{% endif %}" class="tw-list-saved">{% if row.saved %}{{ row.saved|said_moment }}{% else %}<span class="tw-none">–</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        {% endfor %}
+      </table>
+    </div>
+    {% elif timetables.any %}
+    <div class="empty-state" id="twListNone">
+      <h2 class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا جدول يطابق{% else %}No timetable matches{% endif %}</h2>
+      <a class="btn btn-sm btn-neutral" href="{% url 'timetable_workspace_page' %}">{% if LANGUAGE_CODE == 'ar' %}عرض الكل{% else %}Show all{% endif %}</a>
+    </div>
+    {% else %}
+    <div class="empty-state" id="twListEmpty">
+      <h2 class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا توجد جداول بعد{% else %}No timetables yet{% endif %}</h2>
+      <button class="btn btn-sm btn-neutral" type="button" id="twEmptyGenerate">{% if LANGUAGE_CODE == 'ar' %}توليد جدول…{% else %}Generate timetable…{% endif %}</button>
+    </div>
+    {% endif %}
+  </div>
+</div>
