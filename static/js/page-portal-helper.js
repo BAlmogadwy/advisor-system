@@ -15,7 +15,7 @@
 
   const PORTAL = {
     closed: 'Not open yet.',
-    elsewhere: 'Sign in there, in its own tab. This page notices it.',
+    elsewhere: 'Sign in there, in its own tab. This page notices it. If that tab stays empty, close it and press the button again.',
     signed_out: 'Sign in there, in its own tab. This page notices it.',
     slow: 'The portal is slow to answer. Still looking…',
     portal_error: 'The portal shows its own error page. Wait a minute, then press the button again.',

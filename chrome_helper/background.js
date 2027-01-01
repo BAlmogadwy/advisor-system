@@ -69,17 +69,20 @@ const neverCame = tab =>
 
 async function open() {
   await chrome.storage.session.set({ sessions: 0, left: '', since: Date.now() });
-  const { tab, said } = await portalNow();
-  if (!tab) {
+  const opened = await portalTab();
+  if (!opened) {
     const made = await chrome.tabs.create({ url: SIGN_IN });
     await chrome.storage.session.set({ tab: made.id });
     return { ok: true };
   }
-  if (said ? said.state !== 'ready' : neverCame(tab)) {
-    await chrome.tabs.update(tab.id, { url: SIGN_IN });
-  }
-  await chrome.tabs.update(tab.id, { active: true });
-  await chrome.windows.update(tab.windowId, { focused: true });
+  /* To the front at once: the answer of its page can take a while. */
+  await chrome.tabs.update(opened.id, { active: true });
+  await chrome.windows.update(opened.windowId, { focused: true });
+  const { tab, said } = await portalNow();
+  if (!tab) return { ok: true };
+  /* From another page of the portal to the sign-in page, unless the person is just leaving it. */
+  const away = said?.state !== 'ready' && tab.status === 'complete' && tab.url !== SIGN_IN;
+  if (said ? away : neverCame(tab)) await chrome.tabs.update(tab.id, { url: SIGN_IN });
   return { ok: true };
 }
 

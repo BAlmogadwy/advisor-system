@@ -27,6 +27,7 @@ from core.services import section_snapshot_guard
 from core.services.academic_settings import save_defaults
 from tests import browser_isolation
 from tests.imitation_portal import (
+    HOME,
     PORTAL_HOST,
     SIGN_IN_HOST,
     STAFF,
@@ -298,11 +299,15 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
         with tempfile.TemporaryDirectory() as folder:
             fewer = ("NEW_SESSIONS = 6", "NEW_SESSIONS = 2")
             page = self._open(_changed(folder, "background.js", fewer))
-            self._portal_tab(page)
+            tab = self._portal_tab(page)
             said = page.locator("#phPortal")
             expect(said).to_contain_text("The portal shows its own error page.", timeout=20_000)
             page.wait_for_timeout(3000)
             self.assertEqual(len(self.portal.sessions), 3)
+            # "Wait a minute, then press the button again."
+            self.portal.stuck = 1
+            page.get_by_role("button", name="Open the portal").click()
+            tab.locator("#signIn").wait_for(timeout=20_000)
 
     def test_a_sign_in_page_that_never_comes_is_opened_again(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -345,6 +350,46 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
             self._until(lambda: not self.portal.silent)
             page.wait_for_timeout(4000)
             self.assertEqual(self.portal.asked.count("GET staffLogin.do preLogin"), 1)
+            expect(page.locator("#phPortal")).to_contain_text("If that tab stays empty, close it")
+
+    def test_nor_by_the_button_while_the_portal_is_slow(self) -> None:
+        page = self._open()
+        tab = self._portal_tab(page)
+        tab.locator("#signIn").wait_for()
+        self.portal.silent = ["GET studentStudyPlanEnquiryEng.do preEx", "GET Microsoft"]
+        tab.goto(f"{HOME}staffWelcomePage.do")
+        # Its page is asked how it stands there, and will know that after twelve seconds.
+        self._until(lambda: len(self.portal.silent) == 1)
+        page.bring_to_front()
+        page.get_by_role("button", name="Open the portal").click()
+        in_front = "async () => (await chrome.tabs.query({ active: true })).map(tab => tab.url)"
+        helper = page.context.service_workers[0]
+        self._until(lambda: helper.evaluate(in_front) == [f"{HOME}staffWelcomePage.do"], 6)
+        # The person goes on by themselves, and Microsoft takes its time.
+        tab.evaluate("location.assign('staffLogin.do?ex=authLogin')")
+        self._until(lambda: not self.portal.silent)
+        page.wait_for_timeout(13_000)
+        self.assertEqual(self.portal.asked.count("GET staffLogin.do preLogin"), 1)
+
+    def test_the_button_leads_to_the_sign_in_page(self) -> None:
+        page = self._open()
+        tab = self._portal_tab(page)
+        tab.locator("#signIn").wait_for()
+        press = page.get_by_role("button", name="Open the portal")
+        # It is there already, and is not opened again under the person's hand.
+        press.click()
+        page.wait_for_timeout(2000)
+        self.assertEqual(self.portal.asked.count("GET staffLogin.do preLogin"), 1)
+        # From any other page of the portal.
+        tab.goto(f"{HOME}staffWelcomePage.do")
+        press.click()
+        tab.locator("#signIn").click()
+        tab.locator("#yes").click()
+        expect(page.locator("#phPortal")).to_contain_text("You are signed in there.")
+        # Whoever is signed in stays where they are.
+        press.click()
+        page.wait_for_timeout(2000)
+        self.assertEqual(tab.url, f"{HOME}staffWelcomePage.do")
 
     def test_pressing_again_opens_a_sign_in_page_that_did_not_come(self) -> None:
         page = self._open()
