@@ -149,7 +149,8 @@ class ExamHealthStripBrowserTests(ExamPageBrowserCase):
 
     def test_an_exam_without_a_room_takes_the_place_of_figures_that_are_no_news(self) -> None:
         for language in ("en", "ar"):
-            for width in (1440, 1366, 1280, 1152):
+            # The Arabic names are longer: there the line is full in a wider window too.
+            for width in (1536,) * (language == "ar") + (1440, 1366, 1280, 1152):
                 page = self.open_page(language, width)
                 for without, twice in ((0, 0), (3, 0), (3, 2)):
                     where = f"{language} {width}px, {without} and {twice}"
@@ -160,7 +161,7 @@ class ExamHealthStripBrowserTests(ExamPageBrowserCase):
                     if without:
                         self.assertIn("rooms", facts["shown"], where)
                         self.assertNotIn("courses", facts["shown"], where)
-                    elif width == 1440:
+                    elif width >= 1440:
                         self.assertEqual(facts["shown"], ALL, where)
                 page.context.close()
 
