@@ -7,7 +7,8 @@ core/templates/core/partials/sidebar.html):
 - a command palette on Ctrl/Cmd+K and on the nav's search row, which
   fuzzy-matches every destination the server drew for this person, moves with
   the arrow keys, opens with Enter, closes with Escape and gives focus back;
-- an optional 64px icon rail with a tooltip and accessible name for each link;
+- an optional 52px icon rail: one icon for a group, whose pages open beside it by
+  name, and a tooltip for a page that stands on its own;
 - desktop staff sections folded at page load except for the current screen;
   the mobile drawer retains group preferences and reveals the current page.
 
@@ -124,10 +125,11 @@ NUMBERS = """() => {
     });
 }"""
 
-#: The person at the foot of the menu: the lines of the name, as drawn, and the boxes beside it.
+#: The person at the foot of the menu: the lines of the name, as drawn, and the boxes beside it
+#: (the sign of the account menu; on a phone, where there is none, the end of the row).
 #: `broken`: the parts (first_ father_ family) that stand on two lines and would fit on one.
 PERSON = """() => {
-  const row = document.querySelector('.s-usr-row'), name = row.querySelector('.u-nm');
+  const row = document.querySelector('.s-usr'), name = row.querySelector('.u-nm');
   const rtl = document.documentElement.dir === 'rtl';
   const extent = (box) => rtl ? [-box.right, -box.left] : [box.left, box.right];
   const lines = new Map(), broken = []; let start = Infinity, end = -Infinity;
@@ -146,9 +148,10 @@ PERSON = """() => {
     if (own.size > 1 && needs <= name.clientWidth) broken.push(part.data);
   }
   const initials = row.querySelector('.avatar').getBoundingClientRect();
-  const out = [...row.querySelectorAll('button')].pop().getBoundingClientRect();
+  const sign = row.querySelector(':scope > .ic').getBoundingClientRect();
+  const last = sign.width ? extent(sign)[0] : extent(row.getBoundingClientRect())[1];
   return {
-    lines: [...lines.values()], broken, places: [extent(initials)[1], start, end, extent(out)[0]],
+    lines: [...lines.values()], broken, places: [extent(initials)[1], start, end, last],
     initials: [initials.width, initials.height],
     tall: name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).fontSize),
   };
@@ -459,11 +462,10 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         expect(page.locator("#navFind .nav-find-kbd")).to_have_text("Ctrl K")
 
     def test_the_search_rows_label_is_never_cut_short(self) -> None:
-        """The row shares its width with the rail toggle. At the 210px and
-        195px sidebar steps the label and the shortcut badge do not both fit,
-        and the label was cut to an ellipsis ("Go t…"); in Arabic it was
-        cut even at full width. The badge yields: it shows where the label
-        fits beside it, and only there."""
+        """In a narrow sidebar, or in fonts as wide as CI's, the label and the
+        shortcut badge do not both fit, and the label was cut to an ellipsis
+        ("Go t…"). The badge yields: it shows where the label fits beside it,
+        and only there."""
         clipped = (
             "() => { const t = document.querySelector('#navFind .nav-find-t');"
             " return t.scrollWidth > t.clientWidth; }"
@@ -484,11 +486,16 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
                 )
                 if width == 1440:
                     badge_shown_at_full_width[language] = badge.is_visible()
-            # Below the first step the English label and the badge cannot share
-            # the 40px the label is left with, so the badge must have gone, and
-            # it comes back when there is room again.
+            # In a sidebar too narrow for both, the badge goes, and it comes back
+            # when there is room again.
             if language == "en":
+                root = "document.documentElement.style"
+                page.evaluate(f"{root}.setProperty('--sb-w', '150px')")
+                page.evaluate("window.dispatchEvent(new Event('resize'))")
+                page.evaluate(settle)
                 expect(badge).to_be_hidden()
+                self.assertFalse(page.evaluate(clipped))
+                page.evaluate(f"{root}.removeProperty('--sb-w')")
                 page.set_viewport_size({"width": 1440, "height": 820})
                 page.evaluate(settle)
                 expect(badge).to_be_visible()
@@ -496,12 +503,9 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         self.assertTrue(badge_shown_at_full_width["en"], "the badge never shows")
 
     def test_the_arabic_sidebar_reads_at_the_pages_scale(self) -> None:
-        """Arabic draws smaller than Inter at the same size, and the page took an
-        Arabic type scale; the full-width rail follows it one step (links 13 to
-        14px, the search row and the user's lines 12 to 13px). The product name
-        is the body face at 600 with room for its marks, not the serif's thin
-        400 at 1.1, and no Arabic label is set in the mono face. The narrower
-        rails keep their fitted sizes; English is as it was."""
+        """Arabic draws smaller than Inter at the same size, so a page has an Arabic
+        type scale, and the menu reads at it whatever its width. The product's
+        name is Latin in both languages: Inter, as all Latin is."""
         probe = """() => {
           const style = selector => getComputedStyle(document.querySelector(selector));
           const title = style('.logo-title');
@@ -509,26 +513,20 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
             link: style('.nav-a').fontSize,
             search: style('#navFind .nav-find-t').fontSize,
             role: [style('.u-rl').fontSize, style('.u-rl').fontFamily.split(',')[0].trim()],
-            title: [title.fontWeight, parseFloat(title.lineHeight) / parseFloat(title.fontSize),
-                    title.fontFamily.split(',')[0].replace(/["']/g, '').trim()],
+            title: [title.fontWeight, title.fontFamily.split(',')[0].replace(/["']/g, '').trim()],
           };
         }"""
-        for language, width, link, search in (
-            ("ar", 1440, "14px", "13px"),
-            ("ar", 1100, "13px", "12px"),
-            ("en", 1440, "13px", "12px"),
+        for language, width, link, search, role in (
+            ("ar", 1440, "15px", "13.5px", "12.5px"),
+            ("ar", 1100, "15px", "13.5px", "12.5px"),
+            ("en", 1440, "13px", "12px", "11px"),
         ):
             with self.subTest(language=language, width=width):
                 page = self._open(self._context(language=language, width=width), language=language)
                 seen = page.evaluate(probe)
                 self.assertEqual((seen["link"], seen["search"]), (link, search), seen)
-                if language == "ar":
-                    self.assertEqual(seen["title"][0], "600", seen)
-                    self.assertGreaterEqual(seen["title"][1], 1.35, seen)
-                    self.assertNotIn("Mono", seen["role"][1], seen)
-                    self.assertNotIn("Serif", seen["title"][2], seen)
-                else:
-                    self.assertEqual(seen["title"][2], "DM Serif Display", seen)
+                self.assertEqual(seen["role"], [role, "Inter"], seen)
+                self.assertEqual(seen["title"], ["600", "Inter"], seen)
                 page.context.close()
 
     # ── The icon rail ────────────────────────────────────────────────────
@@ -542,7 +540,7 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         self.assertEqual(toggle.get_attribute("aria-expanded"), "true")
         toggle.click()
         self.assertEqual(toggle.get_attribute("aria-expanded"), "false")
-        self.assertAlmostEqual(sidebar.bounding_box()["width"], 64, delta=2)
+        self.assertAlmostEqual(sidebar.bounding_box()["width"], 52, delta=2)
         # Its name says what pressing it does now, in the page's language.
         expect(toggle).to_have_accessible_name("Expand the menu")
 
@@ -552,60 +550,82 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         expect(again.locator("#nav-lbl-timetabling")).to_have_attribute("aria-expanded", "true")
         expect(again.locator("#menu .nav-lbl[aria-expanded=false]")).to_have_count(4)
 
-    def test_the_rail_keeps_every_link_named_and_shows_the_name_on_hover(self) -> None:
-        context = self._context()
-        page = self._open(context)
+    def test_the_rail_has_one_icon_for_each_group_and_its_pages_open_beside_it(self) -> None:
+        """Forty pages have no forty icons anybody knows. The rail shows the groups; the pages of
+        one open beside its icon, by name, under the pointer and for the keyboard."""
+        page = self._open(self._context())
         page.locator("#sbRailToggle").click()
+
+        heading, pages = page.locator("#nav-lbl-admin"), page.locator("#nav-grp-admin")
+        # The words are clipped, not removed: they are still the button's name.
+        expect(heading).to_have_accessible_name("Administration")
+        self.assertLess(heading.locator(".nav-lbl-t").bounding_box()["width"], 4)
+        expect(page.locator("#menu .nav-lbl:visible")).to_have_count(5)
+        expect(page.locator("#menu .nav-grp-items:visible")).to_have_count(0)
 
         link = page.locator('.sidebar .nav-a[href="/db-admin/"]')
-        # The label is clipped, not removed: it is still the link's name.
+        heading.hover()
+        expect(link).to_be_visible()
         expect(link).to_have_accessible_name("DB Admin Panel")
-        self.assertLess(link.locator(".nav-t").bounding_box()["width"], 4)
+        # Nothing cuts the names off at the rail's edge, and the pointer can go to them.
+        self.assertGreater(
+            link.bounding_box()["x"], page.locator("#appSidebar").bounding_box()["width"]
+        )
+        link.hover()
+        expect(link).to_be_visible()
 
-        tip = page.locator(".sb-tip")
+        # Escape puts them away (WCAG 1.4.13), and they come back on another visit.
+        page.keyboard.press("Escape")
+        expect(pages).to_be_hidden()
+        page.mouse.move(900, 500)
+        heading.hover()
+        expect(pages).to_be_visible()
+        page.mouse.move(900, 500)
+        expect(pages).to_be_hidden()
+
+        # With the keyboard: on the icon, then into the names, and back out with Escape.
+        heading.focus()
+        expect(pages).to_be_visible()
+        page.keyboard.press("Enter")
+        first = pages.locator(".nav-a").first
+        expect(first).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(pages).to_be_hidden()
+        expect(heading).to_be_focused()
+
+    def test_a_page_of_its_own_has_its_name_beside_the_rail(self) -> None:
+        page = self._open(self._context())
+        page.locator("#sbRailToggle").click()
+        link, tip = page.locator('.sidebar .nav-a[href="/#overview"]'), page.locator(".sb-tip")
+        expect(link).to_have_accessible_name("Dashboard")
         link.hover()
         expect(tip).to_be_visible()
-        expect(tip).to_have_text("DB Admin Panel")
-
-        # Dismissible with Escape (WCAG 1.4.13).
+        expect(tip).to_have_text("Dashboard")
         page.keyboard.press("Escape")
         expect(tip).not_to_be_visible()
-
         # And it comes up on keyboard focus too, not only under a pointer.
-        page.locator('.sidebar .nav-a[href="/audit-explorer/"]').focus()
+        page.locator("#navFind").focus()
         expect(tip).to_be_visible()
-        expect(tip).to_have_text("Audit Explorer")
+        expect(tip).to_have_text("Go to page…")
 
-    def test_the_rail_shows_every_group_even_when_one_is_collapsed(self) -> None:
-        # The group headers are gone in the rail, so a collapsed group would
-        # hide its icons with nothing left to re-open it.
-        context = self._context()
-        page = self._open(context, path="/planner/")
-        expect(page.locator("#nav-grp-insights")).not_to_be_visible()
-
-        page.locator("#sbRailToggle").click()
-        expect(page.locator("#nav-grp-insights")).to_be_visible()
-        expect(page.locator('.sidebar .nav-a[href="/audit-explorer/"]')).to_be_visible()
-
-    def test_the_rail_centres_its_icons_whatever_the_scrollbar_takes(self) -> None:
-        """A browser that reserves a gutter for its scrollbar reserves it at one
-        edge, which pushes every icon half a scrollbar off the centre of a 64px
-        rail. Where the scrollbar is an overlay there is no gutter and this is
-        already true, so it holds either way."""
-        page = self._open(self._context(height=620), path="/planner/")
-        page.locator("#sbRailToggle").click()
-        page.wait_for_function(
-            "const n = document.getElementById('menu'); n.scrollHeight - n.clientHeight > 2"
-        )
-        rail = page.locator("#appSidebar").bounding_box()
-        for href in ("/planner/", "/db-admin/", "/#student"):
-            icon = page.locator(f'.sidebar .nav-a[href="{href}"] .i').bounding_box()
-            self.assertAlmostEqual(
-                icon["x"] + icon["width"] / 2,
-                rail["x"] + rail["width"] / 2,
-                delta=2,
-                msg=href,
+    def test_the_rail_centres_its_icons_and_never_scrolls(self) -> None:
+        for language in ("en", "ar"):
+            page = self._open(
+                self._context(language=language, height=620), path="/planner/", language=language
             )
+            page.locator("#sbRailToggle").click()
+            rail = page.locator("#appSidebar").bounding_box()
+            icons = page.locator("#menu .nav-section-icon, #menu .nav-own > .i, #navFind .i")
+            self.assertGreaterEqual(icons.count(), 7)
+            for icon in icons.all():
+                box = icon.bounding_box()
+                self.assertAlmostEqual(
+                    box["x"] + box["width"] / 2, rail["x"] + rail["width"] / 2, delta=2
+                )
+            foot = page.locator(".s-foot").bounding_box()
+            last = page.locator("#menu .nav-lbl").last.bounding_box()
+            self.assertLessEqual(last["y"] + last["height"], foot["y"])
+            self.assertLessEqual(foot["y"] + foot["height"], 620)
 
     def test_the_rail_has_no_toggle_on_a_phone(self) -> None:
         # There the sidebar is already a drawer the hamburger opens, and there
@@ -630,7 +650,7 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         page = self._open(self._context())
         page.locator("#sbRailToggle").click()
         rail = page.locator("#appSidebar")
-        self.assertAlmostEqual(rail.bounding_box()["width"], 64, delta=2)
+        self.assertAlmostEqual(rail.bounding_box()["width"], 52, delta=2)
 
         button = page.locator("#navFind").bounding_box()
         toggle = page.locator("#sbRailToggle").bounding_box()
@@ -730,11 +750,10 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         self.assertEqual(strays, [], gaps)
 
     def test_staff_heading_density_on_desktop_and_large_touchscreens(self) -> None:
-        for language, width, touch, height, tile, gap in (
-            # the compact desktop ladder (owner, 2026-12-09): 34px headings on the full rail
-            ("en", 1440, False, 34, 24, 2),
-            ("ar", 900, False, 40, 24, 2),  # Longer section names wrap at this width.
-            ("en", 1440, True, 46, 28, 3),
+        for language, width, touch, height, letters in (
+            ("en", 1440, False, 30, "13px"),
+            ("ar", 1440, False, 30, "15px"),
+            ("en", 1440, True, 44, "13px"),  # a finger on a wide screen
         ):
             with self.subTest(language=language, width=width, touch=touch):
                 context = self._context(language=language, width=width, touch=touch)
@@ -744,13 +763,13 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
                 rows = [heading.bounding_box() for heading in headings.all()]
                 self.assertEqual([row["height"] for row in rows], [height] * 5)
                 for above, below in pairwise(rows):
-                    self.assertEqual(below["y"] - above["y"] - above["height"], gap)
+                    self.assertEqual(below["y"] - above["y"] - above["height"], 1)
                 first = headings.first
                 icon = first.locator(".nav-section-icon").bounding_box()
-                self.assertEqual((icon["width"], icon["height"]), (tile, tile))
-                expect(first.locator(".nav-lbl-t")).to_have_css("font-size", "14px")
+                self.assertEqual((icon["width"], icon["height"]), (16, 16))
+                expect(first.locator(".nav-lbl-t")).to_have_css("font-size", letters)
 
-                page.locator("#sbRailToggle").focus()
+                page.locator("#menu .nav-own").last.focus()
                 page.keyboard.press("Tab")
                 expect(first).to_be_focused()
                 expect(first).to_have_css("outline-width", "2px")
@@ -820,8 +839,11 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
             other = page.locator("#nav-lbl-insights")
             expect(current).to_have_attribute("aria-expanded", "true")
             expect(current).to_have_attribute("aria-current", "location")
-            background = "(button) => getComputedStyle(button).backgroundColor"
-            self.assertNotEqual(current.evaluate(background), other.evaluate(background), theme)
+            # Its name is the strong one; the green belongs to the page itself.
+            weight = "(button) => +getComputedStyle(button).fontWeight"
+            self.assertGreater(current.evaluate(weight), other.evaluate(weight), theme)
+            ink = "(button) => getComputedStyle(button).color"
+            self.assertNotEqual(current.evaluate(ink), other.evaluate(ink), theme)
             other.click()
             expect(other).to_have_attribute("aria-expanded", "true")
             expect(current).to_have_attribute("aria-expanded", "true")
@@ -892,91 +914,59 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         )
 
     def test_the_phone_drawer_is_a_touch_surface(self) -> None:
-        """On a phone the drawer kept the 195px rail's compaction: 31.5px rows,
-        24px group headings in 11px capitals under 13px items, a 12.35px product
-        name, 28-32px buttons and an 11.3px language select, which iOS zooms
-        into when it takes focus — 34 of its 35 controls under 44px. Now every
-        control in it is a 44px target (the touch ladder's --control-h), its
-        rows, search row and select carry the touch tier's 16px text, a group
-        heading is set as a heading and is no smaller than its items, and the
-        drawer is 320px wide, which keeps those 16px labels on one line (that
-        last part is measured with the real fonts; these tests load none).
-        On a short screen the list scrolls with the whole drawer instead of in
-        the two rows a fixed header and footer would leave it."""
+        """Every control of the drawer is a 44px target, the account's own among them; its rows
+        and its search row read at 16px or more, which also stops iOS zooming into a field; and it
+        is 320px wide, so a page's name stands on one line (measured with the real fonts: these
+        tests load none). The whole drawer scrolls as one and opens at its top: the person's menu
+        stands after the pages and takes no room from them."""
         probe = """() => {
           const sb = document.getElementById('appSidebar');
           const nav = sb.querySelector('.nav-sec');
           const style = (el) => getComputedStyle(el);
           const size = (selector) => parseFloat(style(sb.querySelector(selector)).fontSize);
-          /* a type token as the sidebar resolves it (Arabic restates them there) */
-          const token = (name) => { const s = document.createElement('span');
-            s.style.fontSize = `var(${name})`; sb.append(s);
-            const px = parseFloat(style(s).fontSize); s.remove(); return px; };
           const height = (selector) => sb.querySelector(selector).getBoundingClientRect().height;
-          const drawn = [...sb.querySelectorAll('a[href], button, select')]
-            .filter((el) => el.getClientRects().length && style(el).visibility !== 'hidden');
+          const drawn = [...sb.querySelectorAll('a[href], button, summary')]
+            .filter((el) => el.checkVisibility({ checkVisibilityCSS: true }));
           const small = drawn
             .map((el) => { const r = el.getBoundingClientRect();
               return [el.id || el.className, +r.width.toFixed(2), +r.height.toFixed(2)]; })
             .filter(([, w, h]) => w < 44 - 0.01 || h < 44 - 0.01);
           const heading = style(sb.querySelector('.nav-lbl'));
-          const rtl = document.documentElement.dir === 'rtl';
           return {
             width: sb.getBoundingClientRect().width, controls: drawn.length, small,
-            rows: [height('.nav-lbl'), height('.nav-a')],
-            link: size('.nav-a'), heading: size('.nav-lbl-t'),
+            rows: [height('.nav-lbl'), height('.nav-a:not(.nav-own)')],
+            words: [size('.nav-a'), size('.nav-lbl-t'), size('#navFind'), size('.acct-t')],
+            quiet: [size('.u-rl'), size('.logo-sub'), size('.acct-credit')],
             headingSet: [heading.fontWeight, heading.textTransform],
-            search: size('#navFind'), select: size('#sidebar-lang-select'), title: size('.logo-title'),
-            name: [size('.u-nm'), token('--text-base')],
-            secondary: [size('.u-rl'), size('.logo-sub'), token(rtl ? '--text-sm' : '--text-2xs')],
             sideways: Math.max(sb.scrollWidth - sb.clientWidth, nav.scrollWidth - nav.clientWidth),
-            scrolls: [nav.scrollHeight - nav.clientHeight, sb.scrollHeight - sb.clientHeight],
+            listScrolls: nav.scrollHeight - nav.clientHeight, top: sb.scrollTop,
           };
         }"""
-        for language in ("en", "ar"):
+        for language, least in (("en", 11), ("ar", 12.5)):
             with self.subTest(language=language):
                 page = self._open(
                     self._context(language=language, width=390, height=844), language=language
                 )
                 page.locator(".sidebar-toggle").click()
                 expect(page.locator("#appSidebar")).to_be_visible()
-                seen = page.evaluate(probe)
-                self.assertEqual(seen["width"], 320, seen)
-                self.assertGreaterEqual(seen["controls"], 30, seen)
-                self.assertEqual(seen["small"], [], seen)
-                self.assertEqual(seen["rows"], [44, 44], seen)
                 self.assertEqual(
-                    (seen["link"], seen["search"], seen["select"], seen["title"]),
-                    (16, 16, 16, 18),
-                    seen,
+                    page.evaluate("document.getElementById('appSidebar').scrollTop"), 0
                 )
-                self.assertGreaterEqual(seen["heading"], seen["link"], seen)
-                self.assertEqual(seen["headingSet"], ["600", "none"], seen)
-                name, base = seen["name"]
-                self.assertEqual(name, base, seen)
-                # English keeps the rail's micro step; Arabic takes the full
-                # rail's one step up, as at 1201px and above.
-                role, university, step = seen["secondary"]
-                self.assertEqual((role, university), (step, step), seen)
-                self.assertLessEqual(seen["sideways"], 1, seen)
-                # A tall phone: the list scrolls inside a drawer that fits.
-                self.assertGreater(seen["scrolls"][0], 0, seen)
-                self.assertLessEqual(seen["scrolls"][1], 1, seen)
-
-                # A narrower phone keeps 56px of backdrop beside the drawer to
-                # close it with: 360 - 56 = 304.
-                page.set_viewport_size({"width": 360, "height": 740})
-                narrow = page.evaluate(probe)
-                self.assertEqual(narrow["width"], 304, narrow)
-                self.assertEqual(narrow["small"], [], narrow)
-                self.assertLessEqual(narrow["sideways"], 1, narrow)
-
-                # A phone on its side: the whole drawer scrolls, the list not
-                # on its own.
-                page.set_viewport_size({"width": 667, "height": 375})
-                short = page.evaluate(probe)
-                self.assertLessEqual(short["scrolls"][0], 1, short)
-                self.assertGreater(short["scrolls"][1], 0, short)
+                # The person's menu stands open in the drawer.
+                expect(page.locator("#themeToggle")).to_be_visible()
+                for width, height, drawer in ((390, 844, 320), (360, 740, 304), (667, 375, 320)):
+                    # A narrow phone keeps 56px of the page beside the drawer to close it with.
+                    page.set_viewport_size({"width": width, "height": height})
+                    seen = page.evaluate(probe)
+                    self.assertEqual(seen["width"], drawer, seen)
+                    self.assertGreaterEqual(seen["controls"], 30, seen)
+                    self.assertEqual(seen["small"], [], seen)
+                    self.assertGreaterEqual(min(seen["rows"]), 44, seen)
+                    self.assertGreaterEqual(min(seen["words"]), 16, seen)
+                    self.assertGreaterEqual(min(seen["quiet"]), least, seen)
+                    self.assertEqual(seen["headingSet"], ["500", "none"], seen)
+                    self.assertLessEqual(seen["sideways"], 1, seen)
+                    self.assertLessEqual(seen["listScrolls"], 1, seen)
                 page.context.close()
 
     # ── What waits behind the closed "Advising" section ──────────────────
@@ -1099,7 +1089,7 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
                         for seen in (closed, *links):
                             self.assertEqual(seen["places"], sorted(seen["places"]), seen)
                             across, tall = seen["size"]
-                            self.assertAlmostEqual(tall, 20, delta=0.5, msg=seen)
+                            self.assertAlmostEqual(tall, 18, delta=0.5, msg=seen)
                             self.assertAlmostEqual(seen["off"], 0, delta=1, msg=seen)
                             if waiting == 3:
                                 self.assertAlmostEqual(across, 20, delta=0.5, msg=seen)
@@ -1138,14 +1128,18 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         expect(page.locator("#nav-grp-advising")).to_be_hidden()
         expect(page.locator("#nav-lbl-advising .nav-badge")).to_be_visible()
 
-        # The rail draws no headings: there every link has its own mark.
+        # The rail has no room for a number: its icon takes a dot, and the pages beside it
+        # say how many.
         page = self._open(self._context(), path="/planner/")
         number = page.locator("#nav-lbl-advising .nav-badge")
         link = page.locator(f'#nav-grp-advising a[href="{REQUESTS}"] .nav-badge')
-        expect(number).to_be_visible()
         page.locator("#sbRailToggle").click()
-        expect(number).to_be_hidden()
+        expect(number).to_be_visible()
+        self.assertEqual(number.bounding_box()["width"], 8)
+        expect(page.locator("#nav-lbl-advising")).to_have_accessible_name("Advising (Waiting: 3)")
+        page.locator("#nav-lbl-advising").hover()
         expect(link).to_be_visible()
+        expect(link).to_have_text("3")
 
     def test_a_phones_menu_button_has_the_number_while_the_menu_is_closed(self) -> None:
         """On a phone the whole menu is closed, and every number is inside it."""
@@ -1226,14 +1220,14 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
     # ── The person at the foot of the menu ───────────────────────────────
     def test_a_long_username_is_whole_and_leaves_its_neighbours_alone(self) -> None:
         """The advisors sign in as first_father_family: one word of up to 26 letters. It could
-        not wrap, so it squeezed the initials beside it and ran over the way out. Now it goes
-        on to the next line after an underscore."""
+        not wrap, so it squeezed the initials beside it and ran over the sign of the menu. It
+        goes on to the next line after an underscore."""
         people = get_user_model().objects.filter(username="sidebar-nav")
         person = people.get().pk
         for username, short in (
             ("ali_omar", True),
             ("mohammed_abdullah_alharbi", False),
-            # No sign to break after: anywhere is better than over the way out.
+            # No sign to break after: anywhere is better than over the menu's sign.
             ("mohammedabdulrahmanalharbi", False),
         ):
             get_user_model().objects.filter(pk=person).update(username=username)
@@ -1262,9 +1256,8 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
                         self.assertGreaterEqual(across, 28 - 0.5, seen)
                         self.assertEqual(seen["broken"], [], seen)
                         if short:
-                            # Who has a short name sees the menu as it was.
                             self.assertEqual(len(seen["lines"]), 1, seen)
-                            self.assertAlmostEqual(seen["tall"], 1.5, delta=0.05, msg=seen)
+                            self.assertAlmostEqual(seen["tall"], 1.3, delta=0.05, msg=seen)
                         elif width == 900:
                             self.assertGreater(len(seen["lines"]), 1, seen)
                 page.context.close()

@@ -161,7 +161,7 @@ class UIReview3BrowserTests(StaticLiveServerTestCase):
           const resolve = token => { const probe = document.createElement('div'); probe.style.background = `var(${token})`;
             document.body.appendChild(probe); const value = getComputedStyle(probe).backgroundColor; probe.remove(); return value; };
           return { start: Math.round(r.left), end: Math.round(innerWidth - r.right), width: Math.round(r.width),
-                   background: style.backgroundColor, page: resolve('--bg'), card: resolve('--card'),
+                   background: style.backgroundColor, page: resolve('--bg'),
                    edge: style.borderTopWidth };
         }"""
         phone = self._page(width=390, height=844, touch=True).evaluate(show)
@@ -169,7 +169,10 @@ class UIReview3BrowserTests(StaticLiveServerTestCase):
         self.assertLess(phone["start"], 20, phone)
         desktop = self._page().evaluate(show)
         self.assertLessEqual(desktop["width"], 340, desktop)
-        # a card with an edge, not the page's own colour with none
-        self.assertNotEqual(desktop["page"], desktop["card"], desktop)
-        self.assertEqual(desktop["background"], desktop["card"], desktop)
-        self.assertEqual(desktop["edge"], "1px", desktop)
+        # it stands out from the page, a white one and a dark one, and has an edge
+        dark_page = self._page()
+        dark_page.evaluate("document.documentElement.dataset.theme = 'dark'")
+        dark = dark_page.evaluate(show)
+        for toast in (desktop, dark):
+            self.assertNotEqual(toast["background"], toast["page"], toast)
+            self.assertEqual(toast["edge"], "1px", toast)

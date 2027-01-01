@@ -551,11 +551,12 @@ class TelegramLinkPageBrowserTests(StaticLiveServerTestCase):
         assert response is not None
         self.assertEqual(response.status, 404)
 
-        main = page.locator("main#main-content.telegram-link-wrap")
+        main = page.locator("main#main-content.gate-wide")
         self.assertEqual(main.count(), 1)
-        width = main.evaluate("node => node.getBoundingClientRect().width")
-        self.assertGreater(width, 600)
-        self.assertLessEqual(width, 720)
+        # Wide enough for the sentences about privacy (the sign-in card is 360px).
+        width = main.locator(".gate-card").evaluate("node => node.getBoundingClientRect().width")
+        self.assertGreater(width, 500)
+        self.assertLessEqual(width, 560)
 
         skip = page.locator("a.skip-link")
         self.assertEqual(skip.get_attribute("href"), "#main-content")

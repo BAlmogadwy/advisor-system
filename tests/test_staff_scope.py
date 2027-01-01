@@ -324,7 +324,7 @@ ARABIC = "لم يُحدَّد لحسابك دور بعد. يُرجى التوا�
 
 
 @pytest.mark.parametrize(
-    ("language", "button"), [("en", "Log out"), ("ar", "تسجيل الخروج")], ids=["en", "ar"]
+    ("language", "button"), [("en", "Sign out"), ("ar", "تسجيل الخروج")], ids=["en", "ar"]
 )
 def test_without_a_role_a_page_says_so_and_offers_to_sign_out(language, button) -> None:
     client = _signed_in(_user("new"), enforce_csrf_checks=True)

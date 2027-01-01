@@ -48,7 +48,7 @@ def test_committee_sidebar_has_only_exams_and_account_controls(language):
         )
     elements = Elements(html)
     assert elements.attr("a", "href") == ["/exam-timetable/", "/profile/"]
-    assert elements.attr("form", "action") == ["/logout/", "/i18n/setlang/"]
+    assert elements.attr("form", "action") == ["/i18n/setlang/", "/logout/"]
     assert "themeToggle" in elements.attr("button", "id")
     assert ("لجنة الاختبارات" if language == "ar" else "Exam Committee") in html
     assert "EXAM_COMMITTEE" not in html

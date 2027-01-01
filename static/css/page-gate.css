@@ -1,0 +1,102 @@
+/* The pages before the app: signing in, an account without a role, a page that is closed to the
+   reader, connecting Telegram (core/gate.html). One card in the middle of the window, the product's
+   name above it, the language and the theme in the corner. */
+
+.gate { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 100vh; min-height: 100dvh; background: var(--surface); color: var(--t1); font-size: var(--text-body); }
+body:has(> .gate) { display: block; margin: 0; background: var(--surface); }
+.gate:focus { outline: none; }
+.gate-bar { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-height: 60px; padding-inline: 16px; }
+.gate-bar form { margin: 0; }
+.gate-box { width: 100%; max-width: 360px; margin: auto; padding: 16px 0 60px; }
+.gate-wide .gate-box { max-width: 560px; }
+
+.gate-brand { display: flex; align-items: center; gap: 12px; margin-block-end: 22px; }
+.gate-mark { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: var(--radius); background: var(--brand-mark); color: var(--brand-mark-ink); }
+.gate-name { color: var(--t0); font-size: var(--text-xl); font-weight: 600; line-height: 1.15; }
+.gate-of { color: var(--t4); font-size: var(--text-sm); line-height: 1.4; }
+
+.gate-card { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--card); }
+.gate-in { padding: 20px 24px 24px; }
+.gate-tabs { display: flex; border-block-end: 1px solid var(--line); }
+.gate-tabs a { flex: 1; display: grid; place-items: center; min-height: 44px; margin-block-end: -1px; border-block-end: 2px solid transparent; color: var(--t2); font-weight: 500; text-decoration: none; }
+.gate-tabs a:hover { color: var(--t0); background: var(--surface); }
+.gate-tabs a[aria-current] { border-block-end-color: var(--teal); color: var(--t0); font-weight: 600; }
+.gate-tabs a:focus-visible { outline: 2px solid var(--teal); outline-offset: -3px; border-radius: var(--radius-sm); }
+
+.gate-title { margin: 0; color: var(--t0); font-size: var(--text-md); font-weight: 600; line-height: 1.4; }
+.gate-sub { margin: 2px 0 16px; color: var(--t2); overflow-wrap: anywhere; }
+.gate-sub b { color: var(--t0); font-weight: 600; }
+.gate-in > .gate-title + .gate-form { margin-block-start: 14px; }
+
+.gate-form { display: grid; gap: 14px; margin: 0; }
+.gate-field { display: grid; gap: 6px; min-width: 0; }
+.gate-field > label { margin: 0; color: var(--t0); font-weight: 500; }
+.gate-hint { margin: 0; color: var(--t4); font-size: var(--text-sm); }
+.gate-field .form-control { width: 100%; }
+html[dir="rtl"] .gate-field .form-control { text-align: end; }
+.gate-go { width: 100%; }
+@media (min-width: 769px) and (not (pointer: coarse)) {
+  .gate-form { --control-h: 38px; }
+}
+
+/* The password, and the button that shows it. */
+.gate-secret { position: relative; }
+.gate-secret .form-control { padding-inline-end: calc(var(--control-h) + 4px); }
+html[dir="rtl"] .gate-secret .form-control { padding-inline: var(--control-px) calc(var(--control-h) + 4px); direction: ltr; }
+.gate-secret .ux-iconbtn { position: absolute; inset-block: 3px; inset-inline-end: 3px; width: calc(var(--control-h) - 6px); min-height: 0; height: auto; padding: 0; }
+.gate-secret .form-control::-ms-reveal, .gate-secret .form-control::-ms-clear { display: none; }
+
+/* The code: one field, drawn as its six digits when the script is there. */
+.gate-code { position: relative; }
+.gate-code .form-control { height: 48px; font-size: var(--text-xl); font-weight: 600; text-align: center !important; }
+.gate-code.is-boxed .form-control { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; opacity: 0; cursor: text; }
+.gate-digits { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.gate-digits span { display: grid; place-items: center; height: 48px; border: 1px solid var(--control-edge); border-radius: var(--radius-sm); background: var(--card); color: var(--t0); font-size: var(--text-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
+.gate-code .form-control[aria-invalid="true"] ~ .gate-digits span { border-color: var(--sev-critical); }
+.gate-code .form-control:focus ~ .gate-digits .is-next { border-color: var(--teal); box-shadow: 0 0 0 3px var(--brand-glow); }
+
+.gate-alert, .gate-said { display: flex; align-items: flex-start; gap: 8px; margin: 0; line-height: 1.5; }
+.gate-alert { color: var(--sev-critical); }
+.gate-said { color: var(--t2); }
+:is(.gate-alert, .gate-said) > .ic { flex: none; margin-block-start: .2em; }
+.gate-news:has(> p) { display: grid; gap: 8px; margin-block-end: 16px; }
+
+.gate-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-block-start: 12px; }
+.gate-foot form { margin: 0; }
+.gate-foot a { color: var(--text-brand); font-weight: 500; text-decoration: none; }
+.gate-foot a:hover { text-decoration: underline; text-underline-offset: 3px; }
+html body .gate-foot .btn { padding-inline: 0; font-variant-numeric: tabular-nums; }
+html body .gate-foot .btn:disabled { color: var(--t4); opacity: 1; }
+
+.gate-help { margin-block-start: 16px; text-align: center; }
+.gate-help > summary { display: inline-flex; align-items: center; min-height: 32px; padding-inline: 8px; border-radius: var(--radius-sm); color: var(--text-brand); font-weight: 500; cursor: pointer; list-style: none; }
+.gate-help > summary::-webkit-details-marker { display: none; }
+.gate-help > summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.gate-help > p { margin: 4px 0 0; color: var(--t2); line-height: 1.6; text-wrap: pretty; }
+
+/* A page that only tells something: its words, and the way on. */
+.gate-words { display: grid; gap: 14px; }
+.gate-words > p { margin: 0; line-height: 1.6; }
+.gate-words > .gate-title + p { margin-block-start: -8px; }
+.gate-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.gate-acts form { margin: 0; }
+.gate-acts a:not(.btn) { color: var(--text-brand); font-weight: 500; }
+/* The privacy text says it in both languages: each paragraph runs in the direction of its own. */
+.gate-terms { padding: 12px 14px; border-radius: var(--radius); background: var(--surface); color: var(--t2); line-height: 1.6; text-align: start; unicode-bidi: plaintext; white-space: pre-wrap; overflow-wrap: break-word; }
+.gate-send { margin: 0; padding: 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--t0); font-size: var(--text-xl); font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; overflow-wrap: anywhere; }
+
+.gate-credit { margin: 0; padding: 8px 16px 22px; color: var(--t4); font-size: var(--text-xs); text-align: center; }
+
+@media (max-width: 768px) {
+  .gate-box { padding: 8px 16px 32px; max-width: 400px; }
+  .gate-in { padding: 16px 16px 20px; }
+  .gate-help > summary, .gate-foot a, .gate-acts a:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
+  .gate-tabs a { min-height: 48px; }
+  .gate-bar .ux-iconbtn { min-width: 44px; }
+  .gate-secret .ux-iconbtn { inset-block: 0; inset-inline-end: 0; width: var(--control-h); }
+}
+
+/* In the dark the card is the lighter of the two, as a raised surface is there. */
+html[data-theme="dark"] :is(.gate, body:has(> .gate)) { background: var(--card); }
+html[data-theme="dark"] .gate-card { background: var(--surface); }
+html[data-theme="dark"] .gate-terms { background: var(--card); }
