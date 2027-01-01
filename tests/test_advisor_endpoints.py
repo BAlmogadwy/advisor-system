@@ -73,44 +73,6 @@ def test_advisor_upsert_endpoint(monkeypatch: MonkeyPatch) -> None:
     assert payload["advisor"]["person"] == "Dr. Two"
 
 
-def test_ensure_students_advisor_column_endpoint(monkeypatch: MonkeyPatch) -> None:
-    _login_superadmin()
-    monkeypatch.setattr(
-        "core.advisor_views.ensure_students_advisor_column",
-        lambda: {"ok": True, "added": True, "column": "students.advisor_id"},
-    )
-
-    response = client.post("/ops/advisors/ensure-students-column/")
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["ok"] is True
-    assert payload["column"] == "students.advisor_id"
-
-
-def test_assign_students_advisors_endpoint(monkeypatch: MonkeyPatch) -> None:
-    _login_superadmin()
-    monkeypatch.setattr(
-        "core.advisor_views.assign_students_to_advisors",
-        lambda mappings: {
-            "ok": True,
-            "received": len(mappings),
-            "updated": 1,
-            "errors_count": 0,
-            "errors": [],
-        },
-    )
-
-    response = client.post(
-        "/ops/advisors/assign-students/",
-        data='{"mappings":[{"student_id":4410001,"advisor_id":"A001"}]}',
-        content_type="application/json",
-    )
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["ok"] is True
-    assert payload["updated"] == 1
-
-
 def test_advisor_upsert_duplicate_email_error(monkeypatch: MonkeyPatch) -> None:
     _login_superadmin()
 

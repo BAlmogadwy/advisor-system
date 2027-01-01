@@ -1,5 +1,3 @@
-import csv
-import io
 import logging
 import re
 import time
@@ -210,11 +208,6 @@ def _get_high_priority_by_program(program: str) -> dict[int, list[dict[str, obje
     return parsed
 
 
-def ensure_students_advisor_column() -> dict:
-    # Column always exists in Django ORM model.
-    return {"ok": True, "added": False, "column": "students.advisor_id"}
-
-
 def upsert_academic_advisor(
     advisor_id: str,
     full_name: str,
@@ -341,85 +334,6 @@ EMPTY_CASELOAD: dict[str, Any] = {
     "low_gpa_count": 0,
     "academic_warning_count": 0,
 }
-
-
-def assign_students_to_advisors(mappings: list[dict[str, Any]]) -> dict[str, Any]:
-    from django.db import transaction
-
-    updated = 0
-    errors: list[dict] = []
-
-    with transaction.atomic():
-        for i, row in enumerate(mappings):
-            try:
-                student_id = _to_int(row.get("student_id"), 0)
-                advisor_id = str(row.get("advisor_id", "")).strip()
-            except Exception:
-                errors.append({"index": i, "error": "invalid student_id/advisor_id"})
-                continue
-
-            if student_id <= 0:
-                errors.append({"index": i, "error": "invalid student_id"})
-                continue
-
-            if not advisor_id:
-                errors.append(
-                    {
-                        "index": i,
-                        "student_id": row.get("student_id"),
-                        "error": "advisor_id is required",
-                    }
-                )
-                continue
-
-            if not AcademicAdvisor.objects.filter(advisor_id=advisor_id).exists():
-                errors.append(
-                    {
-                        "index": i,
-                        "student_id": student_id,
-                        "advisor_id": advisor_id,
-                        "error": "advisor not found",
-                    }
-                )
-                continue
-
-            count = Student.objects.filter(student_id=student_id).update(advisor_id=advisor_id)
-            if count == 0:
-                errors.append(
-                    {
-                        "index": i,
-                        "student_id": student_id,
-                        "advisor_id": advisor_id,
-                        "error": "student not found",
-                    }
-                )
-                continue
-
-            updated += count
-
-    return {
-        "ok": True,
-        "received": len(mappings),
-        "updated": updated,
-        "errors_count": len(errors),
-        "errors": errors[:30],
-    }
-
-
-def parse_student_advisor_csv(csv_text: str) -> list[dict[str, str]]:
-    reader = csv.DictReader(io.StringIO(csv_text))
-    required = {"student_id", "advisor_id"}
-    if not required.issubset(set(reader.fieldnames or [])):
-        raise ValueError("CSV must include headers: student_id, advisor_id")
-
-    rows: list[dict[str, str]] = []
-    for r in reader:
-        sid = str(r.get("student_id", "")).strip()
-        aid = str(r.get("advisor_id", "")).strip()
-        if not sid:
-            continue
-        rows.append({"student_id": sid, "advisor_id": aid})
-    return rows
 
 
 def _apply_advisor_filters(

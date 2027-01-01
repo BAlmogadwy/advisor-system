@@ -5341,10 +5341,6 @@ pre {
 
   /* Panel padding: removed card wrapper, no extra padding needed */
 
-  /* Adm wizard: stack vertically */
-  .adm-wizard-bar { flex-direction: column; align-items: flex-start; gap: 0.5rem; }
-  .adm-step-line  { width: 2px; height: 20px; margin-block: 0; margin-inline: 0; margin-inline-start: 15px; }
-
   /* Student plan actions: wrap */
   #studentPlanActions { flex-wrap: wrap; overflow-x: visible; }
 
@@ -8308,64 +8304,6 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
 .t-hl { color: var(--royal); font-weight: 600; }
 .t-wrn { color: var(--sev-warning); font-weight: 600; }
 
-/* ── REC 8: Advisor admin wizard bar ────────────────── */
-.adm-wizard-bar {
-  display: flex;
-  align-items: center;
-  margin-bottom: 1.5rem;
-  padding: 1rem 1rem 0.75rem;
-  background: var(--brand-soft);
-  border: 1px solid var(--teal-border);
-  border-radius: var(--radius);
-}
-
-.adm-step {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.35rem;
-  flex: 0 0 auto;
-}
-
-.adm-step-circle {
-  width: 32px; height: 32px;
-  border-radius: 50%;
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-ink);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--text-sm);
-  font-weight: 700;
-  box-shadow: 0 0 0 3px var(--teal-border);
-}
-
-.adm-step-inactive .adm-step-circle {
-  background: var(--card);
-  color: var(--muted);
-  border: 2px solid var(--line-strong);
-  box-shadow: none;
-}
-
-.adm-step-label {
-  font-size: var(--text-micro);
-  font-weight: 600;
-  color: var(--brand-dark);
-  white-space: nowrap;
-}
-
-.adm-step-inactive .adm-step-label { color: var(--muted); }
-
-.adm-step-line {
-  flex: 1;
-  height: 2px;
-  background: var(--brand);
-  margin: 0 0.5rem;
-  margin-bottom: 1.1rem; /* align with circle center */
-}
-
-.adm-step-line-inactive { background: var(--line-strong); }
-
 /* ── REC 6: ⌘K Command palette ──────────────────────── */
 .cmd-backdrop {
   position: fixed;
@@ -9103,7 +9041,6 @@ html[data-theme="dark"] a.dcc-kpi:hover { border-color: var(--teal); }
 
 .mc-val-sm { font-size: var(--text-lg); }
 
-.adv-textarea { border-radius: var(--radius-sm); border: var(--border-subtle); background: var(--glass-bg); font-size: var(--text-sm); }
 .sticky-16 {  }
 
 .plan-side-col { width: 340px; flex-shrink: 0; }
@@ -9116,8 +9053,6 @@ html[data-theme="dark"] a.dcc-kpi:hover { border-color: var(--teal); }
 .can-register-pill { background: var(--teal-dim); }
 
 /* ── Inline style extractions (panels) ── */
-.btn-compact { padding: 6px 14px; font-size: var(--text-xs); }
-.btn-adv-ensure { padding: 8px 14px; }
 .sp-empty-hero { padding: 2.5rem 1.5rem 1.8rem; }
 .sp-empty-title { font-size: var(--text-lg); margin-bottom: 6px; }
 .sp-empty-hint { max-width: 420px; margin-bottom: 22px; }
@@ -9184,18 +9119,6 @@ html[data-theme="dark"] .cmd-item-badge {
   background: rgba(10,142,110,0.15);
   border-color: rgba(10,142,110,0.25);
 }
-
-/* ── Advisor wizard bar ───────────────────────────────── */
-html[data-theme="dark"] .adm-wizard-bar {
-  background: rgba(10,142,110,0.08);
-  border-color: rgba(10,142,110,0.2);
-}
-html[data-theme="dark"] .adm-step-inactive .adm-step-circle {
-  background: rgba(255,255,255,0.04);
-  border-color: rgba(255,255,255,0.12);
-}
-html[data-theme="dark"] .adm-step-label { color: var(--text-brand); }
-html[data-theme="dark"] .adm-step-line-inactive { background: rgba(255,255,255,0.1); }
 
 /* ── Scrape history pager ─────────────────────────────── */
 html[data-theme="dark"] .scrape-hist-pager {

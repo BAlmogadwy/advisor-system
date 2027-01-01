@@ -41,7 +41,6 @@ KNOWN_DIVERGENT = frozenset(
         # Module blurbs: the dashboard's card subtitles. The JS rewrites them
         # when it re-renders a module card; both readings are accurate.
         "Click any course row to inspect lock reason, missing prereqs, and unlock impact.",
-        "Create advisors and manage student-to-advisor assignments.",
         "Explore prerequisite links by program and optionally by a specific course.",
         "Get a per-student recommendation list and export it instantly.",
         "Inspect full program requirements, term breakdown, and credit totals.",
@@ -54,10 +53,6 @@ KNOWN_DIVERGENT = frozenset(
         "Locked",
         "Passed",
         "Studying",
-        # Built by JS as a button label; the MAP key is dead.
-        "Apply CSV mapping",
-        "Assign one student",
-        "Enable students.advisor_id",
         # The template renders these through the idiom, so the walker never
         # decides them and only the JS wording can replace them.
         "No course selected.",
