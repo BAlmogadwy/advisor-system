@@ -21,6 +21,7 @@ CARD_ASSET_CONTENT_TYPES = {
     "css/bootstrap-compat.css": "text/css; charset=utf-8",
     "css/page-student-advisor.css": "text/css; charset=utf-8",
     "css/plan-week.css": "text/css; charset=utf-8",
+    "js/shared-utils.js": "text/javascript; charset=utf-8",
     "js/plan-week.js": "text/javascript; charset=utf-8",
     "js/prereq-graph.js": "text/javascript; charset=utf-8",
     "js/advisor-words.js": "text/javascript; charset=utf-8",

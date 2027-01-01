@@ -844,7 +844,9 @@
     const courseOf = function (row) {
       const id = row.course_code + '|' + (row.section || '');
       if (!courses.has(id)) {
-        courses.set(id, { id: id, code: row.course_code, name: row.course_name, section: row.section, classes: [], lines: [] });
+        courses.set(id, {
+          id: id, code: row.course_code, name: readableName(row.course_name), section: row.section, classes: [], lines: [],
+        });
       }
       return courses.get(id);
     };
