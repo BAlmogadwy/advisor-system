@@ -444,4 +444,8 @@ What sticks is measured by the script and given to the rules as properties: `--e
 `--et-agenda-strip-block` and `--et-pop-room`.
 
 The Student lists page (`/exam-timetable/rosters/`) has its own sheet, `page-exam-rosters.css`,
-which also holds the roster drawer and the student-data dialog that open from this page.
+which also holds the roster drawer and the student-data dialog that open from this page. This page
+loads both sheets, that one last: no class of one may be styled in the other.
+
+On paper the board prints whole, in the light theme and with its colours. The tools, the line of
+views and the panel beside the board stay on the screen.

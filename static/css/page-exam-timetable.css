@@ -189,8 +189,13 @@ button.et-fig:disabled > .et-fig-name { color: inherit; text-decoration: none; }
 /* No room problem is no news. */
 @container et-line (max-width: 1000px) { .et-fig[data-health="rooms"]:where(:not(:has([data-health-links]:not([hidden])))) { display: none; } }
 /* The Arabic words are longer. */
-@container et-line (max-width: 1430px) { :where(html[dir="rtl"]) .et-fig[data-health="courses"] { display: none; } }
-@container et-line (max-width: 1320px) { :where(html[dir="rtl"]) .et-fig:is([data-health="seats"], [data-health="rooms"]:where(:not(:has([data-health-links]:not([hidden]))))) { display: none; } }
+@container et-line (max-width: 1400px) {
+  :where(html[dir="rtl"]) .et-figs { column-gap: 12px; padding-inline-start: 14px; }
+  :where(html[dir="rtl"]) .et-fig-more { display: none; }
+}
+@container et-line (max-width: 1320px) { :where(html[dir="rtl"]) .et-fig[data-health="courses"] { display: none; } }
+@container et-line (max-width: 1228px) { :where(html[dir="rtl"]) .et-fig[data-health="seats"] { display: none; } }
+@container et-line (max-width: 1108px) { :where(html[dir="rtl"]) .et-fig[data-health="rooms"]:where(:not(:has([data-health-links]:not([hidden])))) { display: none; } }
 
 .et-tab-line > .tab-line-end { flex: 0 100000 auto; min-inline-size: 110px; }
 .et-summary, .et-status { min-inline-size: 0; }
@@ -443,7 +448,7 @@ table.et-drill-table { margin: 0; border-collapse: separate; border-spacing: 0; 
 @container et-cell (min-width: 236px) { .et-course { --et-across: 3; } }
 @container et-cell (min-width: 334px) { .et-course { --et-across: 4; } }
 /* No seats beside a day's name where it is narrow. */
-@container et-board (max-width: 900px) { :is(.et-week-grid .et-week-day-seats, html[dir="rtl"] .et-week-day-facts) { display: none; } }
+@container et-board (max-width: 900px) { .et-week-grid :is(.et-week-day-seats, html[dir="rtl"] .et-week-day-facts) { display: none; } }
 @container et-board (max-width: 720px) { #schedGrid { --et-first: 64px; } .et-grid .et-week-corner, .et-grid > tbody th { padding-inline-start: 10px; } .et-week-grid .et-week-day-facts { display: none; } }
 
 /* What holds exams where they are, in one line at the board's foot. */
@@ -747,14 +752,14 @@ html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
 .et-field-error { margin: 6px 0 0; color: var(--sev-critical); font-size: var(--text-xs); line-height: 1.5; }
 .et-field-error:empty { margin: 0; }
 
-.et-when { display: grid; grid-template-columns: minmax(0, 1fr) 118px 84px 126px; align-items: end; gap: 12px 14px; }
+.et-when { display: grid; grid-template-columns: minmax(0, 1fr) 118px 84px 138px; align-items: end; gap: 12px 14px; }
 .et-when > *, .et-hold-fields > * { min-inline-size: 0; }
 .et-periods { margin-block-start: 16px; }
 #etPeriodsRepeater { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .et-period-row { display: flex; align-items: center; gap: 8px; }
 .et-period-number { min-inline-size: 10px; color: var(--t3); font-variant-numeric: tabular-nums; }
 .et-period-times { display: inline-flex; align-items: center; gap: 8px; }
-.et-period-times > input { inline-size: 72px; font-variant-numeric: tabular-nums; }
+.et-period-times > input { inline-size: 76px; font-variant-numeric: tabular-nums; }
 .et-period-sep { color: var(--t3); }
 #etAddPeriod { margin-block-start: 8px; margin-inline-start: -8px; }
 
@@ -945,7 +950,8 @@ html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
   .et-build-go { margin-inline-start: auto; }
   .et-build-go > .btn { white-space: nowrap; }
   /* Without Build there is nothing to keep at hand. */
-  .et-build[data-state="saved"] > .et-build-foot { position: static; }
+  .et-build[data-state="saved"] > .et-build-foot { position: static; flex-wrap: wrap; }
+  .et-build[data-state="saved"] .et-build-says { flex: 1 1 100%; }
 }
 
 /* ── 15. The dialogs ───────────────────────────────────────────────────── */
@@ -1066,7 +1072,7 @@ html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
   .et-search > kbd { display: none; }
   /* A finger's fields have larger letters. */
   .et-period-times > input { inline-size: 90px; }
-  .et-when { grid-template-columns: minmax(0, 1fr) 140px 84px 126px; }
+  .et-when { grid-template-columns: minmax(0, 1fr) 140px 84px 148px; }
   @container et-form (max-width: 859.98px) {
     .et-when { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .et-when-name, .et-hold-fields:not(.is-link) > .et-hold-course { grid-column: 1 / -1; }
@@ -1145,4 +1151,9 @@ html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
   .et-department-date-grid > label { grid-template-columns: 110px minmax(0, 1fr); align-items: center; }
 }
 @media (prefers-reduced-motion: reduce) { .et-job-bar-fill { transition: none; } }
-@media print { .et-tools, .et-holds, .et-inspector, .et-tab-line { display: none; } }
+@media print {
+  .et-tools, .et-course-tools, #loadedRunBuildNote, .et-holds, .et-inspector, .et-tab-line { display: none; }
+  .et-course-box { max-block-size: none; overflow: visible; }
+  /* How many sit an exam, and together, is said by colour. */
+  :is(#schedGrid, #matrixGrid, .et-cal) { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

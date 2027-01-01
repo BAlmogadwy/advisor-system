@@ -48,10 +48,13 @@ PLACES = [
     {"course_code": "PHYS103 (1)", "day": "W2-Wed", "period": P1},
     {"course_code": "PHYS103 (2)", "day": "W3-Thu", "period": P2},
 ]
-#: Resolved once every colour and place that was changing has arrived (a job's wheel turns for ever).
-FADED = """() => Promise.all(document.getAnimations()
-  .filter(one => one.effect.getComputedTiming().iterations !== Infinity)
-  .map(one => one.finished.catch(() => null))).then(() => null)"""
+#: Resolved once every colour and place that was changing has arrived. What a part inherits sets out
+#: when its parent has arrived, so it asks until nothing moves (a job's wheel turns for ever).
+FADED = """async () => {
+  const going = () => document.getAnimations().some(one =>
+    one.playState === 'running' && one.effect.getComputedTiming().iterations !== Infinity);
+  for (let tick = 0; tick < 200 && going(); tick++) await new Promise(done => setTimeout(done, 16));
+}"""
 
 
 @override_settings(EXAM_JOBS_ENABLED=False)

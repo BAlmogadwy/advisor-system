@@ -7553,7 +7553,7 @@ function openExamMoveDialog(code, { from = null } = {}) {
   const members = linkedCodes(code);
   $('examMoveTitle').textContent = members.length > 1
     ? (IS_AR ? 'نقل الاختبارات المرتبطة: ' : 'Move linked exams: ') + members.join(IS_AR ? '، ' : ', ')
-    : (IS_AR ? 'نقل الاختبار: ' : 'Move exam: ') + `${entry.course_code} — ${courseDisplayName(entry.course_name) || entry.course_code}`;
+    : (IS_AR ? 'نقل الاختبار: ' : 'Move exam: ') + `${entry.course_code} ${courseDisplayName(entry.course_name) || ''}`.trim();
   $('examMoveHelp').textContent = `${entry.day === 'OVERFLOW' ? INSPECTOR_TEXT.notPlaced() : MOVE_TEXT.now(placeSaid(entry.day, entry.period))}${members.length > 1 ? `. ${MOVE_TEXT.together()}` : ''}`;
   pinOptions('examMoveDay', uniqueByOrder(_currentResultData.slots.map(slot => slot.day)).map(day => [day, daySaid(day)]), T.chooseOne);
   pinOptions('examMovePeriod', uniqueByOrder(_currentResultData.slots.map(slot => slot.period)).map(period => [period, period]), T.chooseOne);
