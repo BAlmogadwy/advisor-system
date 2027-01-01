@@ -429,10 +429,13 @@
   <!-- The person's own menu: profile, language, dark mode, signing out -->
   <div class="s-foot">
     <details class="acct" id="accountMenu">
-      <summary class="s-usr" aria-label="{% if LANGUAGE_CODE == 'ar' %}حسابك{% else %}Your account{% endif %}{% if user.is_authenticated %}: {{ user.username }}{% endif %}">
-        <span class="avatar" aria-hidden="true">{% if user.is_authenticated %}{{ user.username|slice:":2"|upper }}{% else %}{% icon "user" 15 %}{% endif %}</span>
+      <summary class="s-usr" aria-label="{% if LANGUAGE_CODE == 'ar' %}حسابك{% else %}Your account{% endif %}{% if user.is_authenticated %}: {% if account_name %}{{ account_name }}, {% endif %}{{ user.username }}{% endif %}">
+        <span class="avatar" aria-hidden="true">{% if account_name %}{{ account_name|slice:":1"|upper }}{% elif user.is_authenticated %}{{ user.username|slice:":2"|upper }}{% else %}{% icon "user" 15 %}{% endif %}</span>
         <span class="s-usr-words">
-          {% if user.is_authenticated %}
+          {% if account_name %}
+          <span class="u-nm" dir="auto">{{ account_name }}</span>
+          <span class="u-rl"><bdi dir="ltr">{{ user.username }}</bdi></span>
+          {% elif user.is_authenticated %}
           {% comment %}A long username goes on to a second line after one of its own signs:
           first_father_ / family. The <wbr> marks the places; a copied name holds nothing of it.{% endcomment %}
           <span class="u-nm">{% for letter in user.username %}{{ letter }}{% if letter in "_.-@" %}<wbr>{% endif %}{% endfor %}</span>

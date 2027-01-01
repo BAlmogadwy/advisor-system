@@ -1,0 +1,53 @@
+/* page-student-home.css: a student's first page (student_home.html).
+
+   The timetable fills the window on a computer; beside it stand the student's figures, the plan at
+   a glance and the courses. On a phone it is read from the top: the classes of today, then the
+   same parts one under the other. The bar, the notes, the tabs, the panel and its rows are the
+   shared ones (global.css); the week is plan-week.css. */
+
+.hm-main { display: flex; flex-direction: column; }
+/* The name of the open timetable, for a reader who hears the page: the tab says it on screen. */
+.hm-title { position: absolute; inline-size: 1px; block-size: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hm-week:not([hidden]) { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+.hm-week > .empty-state { flex: 1; }
+.hm .tab-line { margin-inline: 0; }
+
+/* A line over the week: what is not in it, or why no feedback can be sent. */
+.hm-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 0; padding: 8px var(--page-pad); border-block-end: 1px solid var(--line); color: var(--t2); }
+.hm-untimed { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 0; list-style: none; }
+.hm-untimed b { color: var(--t0); font-weight: 600; }
+
+/* The place of the week: as high as the window leaves, and never lower than a day can be read. */
+.hm-week > .wk-both { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+.hm-room { flex: 1 1 auto; container: wk-room / size; min-height: 460px; padding-inline-start: 12px; }
+
+/* ── the panel ── */
+.work-side .hm-said { margin-block-start: 10px; color: var(--t3); font-size: var(--text-xs); }
+.hm-map { margin-block-start: 12px; }
+.hm-opens { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.hm-opens > svg { color: var(--t4); }
+.hm-courses .rows > li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 9px; padding-block: 7px; color: var(--t2); line-height: 1.45; }
+.hm-courses .wk-sw { margin-block-start: .45em; }
+.hm-courses small { display: block; color: var(--t3); font-size: var(--text-xs); }
+
+@media (max-width: 1024px), (max-height: 639px) {
+  .hm-room { block-size: 620px; flex: none; }
+}
+@media (max-width: 640px) {
+  /* Under the classes, in the days of the week. */
+  .hm .tab-line-end.hm-source { display: none; }
+  .hm-room { block-size: 520px; padding-inline-start: 4px; margin-inline-end: 4px; }
+  .hm .wk-days { padding: 12px var(--page-pad) 10px; }
+  .hm .wk-both[data-view="all"] .wk-days { order: -1; padding-block-end: 0; }
+}
+
+/* Without the scripts: each timetable after the other, by its name, in the words of its days. */
+@media (scripting: none) {
+  .hm-of[hidden] { display: block !important; }
+  .hm .ux-tabs, .hm-room { display: none; }
+  .hm-main, .hm-week:not([hidden]), .hm-week > .wk-both, .hm .tab-line, .hm .tab-line-end.hm-of { display: block; }
+  .hm .tab-line { padding-block: 10px; }
+  .hm .tab-line-end::before { content: attr(data-name) ': '; color: var(--t0); font-weight: 600; }
+  .hm-title { position: static; inline-size: auto; block-size: auto; clip-path: none; padding: 20px var(--page-pad) 0; font-size: var(--text-md); font-weight: 600; }
+  .hm .wk-days { padding: 0 var(--page-pad) 16px; }
+}

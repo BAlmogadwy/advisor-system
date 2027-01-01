@@ -355,7 +355,7 @@ def test_the_difference_between_the_two_is_stated(student_with_sections, monkeyp
 
     assert response.context["expected_not_registered"] == ["SA101"]
     assert response.context["registered_not_expected"] == ["SC201"]
-    assert "Expected versus registered" in response.content.decode()
+    assert "Registered and expected" in response.content.decode()
 
 
 def test_matching_course_lists_do_not_claim_the_exact_schedules_match(
@@ -388,7 +388,7 @@ def test_a_staff_planner_mapping_is_shown_as_a_forecast_never_a_registration(
     staff-only endpoints, and the screen used to title them "My weekly timetable".
 
     They ARE shown -- a department's assignment is information the student needs --
-    but under the forecast heading and its "not an actual registration" line.
+    but under the forecast heading and its "A plan, not a registration" line.
     Hiding them would be the other failure: the student would see nothing while
     their department had them seated somewhere.
     """
@@ -401,7 +401,7 @@ def test_a_staff_planner_mapping_is_shown_as_a_forecast_never_a_registration(
     assert [p["kind"] for p in response.context["timetable_panels"]] == ["expected"]
     assert response.context["has_registered_timetable"] is False
     assert "My registered timetable" not in body
-    assert "not an actual registration" in body
+    assert "A plan, not a registration" in body
 
 
 def test_a_planner_edit_supersedes_the_imported_plan_on_the_students_own_screen(
@@ -429,7 +429,7 @@ def test_expected_card_says_it_is_not_a_registration(student_with_sections, monk
 
     body = _home(monkeypatch).content.decode()
 
-    assert "not an actual registration" in body
+    assert "A plan, not a registration" in body
 
 
 def test_arabic_headings(student_with_sections, monkeypatch):
@@ -442,13 +442,10 @@ def test_arabic_headings(student_with_sections, monkeypatch):
     assert "الجدول المتوقع" in body
     assert "وفق بيانات بوابة الجامعة" in body
     assert "للتخطيط فقط" in body
-    assert body.index('id="student-home-comparison"') < body.index(
-        'id="student-home-timetable-registered"'
-    )
     assert body.index('id="student-home-timetable-registered"') < body.index(
         'id="student-home-timetable-expected"'
     )
-    assert "مقارنة المقررات" in body
+    assert "المسجّل والمتوقع" in body
 
 
 # ---------------------------------------------------------------------------
@@ -750,7 +747,7 @@ def test_a_term_that_is_over_is_not_shown_and_never_becomes_this_terms_hours(
 def test_the_two_timetables_have_distinct_accessible_names(student_with_sections, monkeypatch):
     """Two weeks on one page announced identically leave a screen-reader user unable
     to tell the registrar's record from the forecast. Colour cannot carry that
-    difference: each stands, with its courses, in a region its own title names.
+    difference: each stands in a region its own title names, and so do its courses.
     """
     _link(student_with_sections["SA101"], PLAN_SOURCE)
     _link(student_with_sections["SB201"], "scraper_timetable")
@@ -760,9 +757,13 @@ def test_the_two_timetables_have_distinct_accessible_names(student_with_sections
     names = {}
     for week in page.select("[data-week]"):
         region = week.find_parent("section", attrs={"aria-labelledby": True})
-        assert len(region.select(".wk-list li")) == 1
         names[week["data-week"]] = page.find(id=region["aria-labelledby"]).get_text(strip=True)
+        listed = page.select_one(f'.hm-courses[data-of="{region["data-of"]}"]')
+        assert len(listed.select("li")) == 1
+        names[region["data-of"]] = listed.h2.get_text(strip=True)
     assert names == {
         "studentHomeWeek-registered": "My registered timetable",
         "studentHomeWeek-expected": "My expected timetable",
+        "registered": "Registered courses",
+        "expected": "Expected courses",
     }

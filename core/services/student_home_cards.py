@@ -116,7 +116,44 @@ def progress_buckets(report: dict[str, Any]) -> dict[str, int]:
     }
 
 
+# ── the plan at a glance ─────────────────────────────────────────
+
+#: What is done first, as the eye reads the small map of a term from its top.
+_GLANCE = ("passed", "studying", "open", "locked")
+
+
+def plan_glance(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """The terms of the plan, each with the states of its courses, as the plan map has them.
+
+    The states and no counts: an elective that is not chosen yet has a place here, as it has on the
+    map, and is none of the courses the other figures count.
+    """
+    graph = report.get("graph") or {}
+    states = graph.get("statusOf") or {}
+    terms: dict[int, list[str]] = {}
+    for code, term in (graph.get("termOf") or {}).items():
+        terms.setdefault(int(term), []).append(states.get(code, "locked"))
+    return [
+        {"term": term, "states": sorted(terms[term], key=_GLANCE.index)} for term in sorted(terms)
+    ]
+
+
 # ── which courses open the most doors ────────────────────────────
+
+#: How many of the courses it opens are named; the others are counted.
+_NAMED = 3
+
+
+def _others_said(count: int, *, arabic: bool) -> str:
+    if count <= 0:
+        return ""
+    if arabic:
+        return "ثم مقرر آخر" if count == 1 else "ثم مقرران آخران" if count == 2 else _more(count)
+    return f"then {count} more"
+
+
+def _more(count: int) -> str:
+    return f"ثم {arabic_count(count)} {'أخرى' if 3 <= count % 100 <= 10 else 'آخر'}"
 
 
 def unlock_leaders(report: dict[str, Any], limit: int = 3) -> list[dict[str, Any]]:
@@ -413,6 +450,8 @@ def build_student_home_cards(
             "course_name": top["course_name"],
             "frees_now_count": top["frees"],
             "frees_now_codes": top["frees_codes"],
+            "named_codes": top["frees_codes"][:_NAMED],
+            "more_said": _others_said(len(top["frees_codes"]) - _NAMED, arabic=prefer_arabic_names),
             # Named so the number is checkable. Five courses NAME AI331; six open
             # eventually through the chain; four are waiting on it and nothing else.
             "definition": "sole_remaining_prerequisite",
@@ -420,6 +459,7 @@ def build_student_home_cards(
         # No total beside them: how many courses the plan has is not known for each student. The
         # other states of the plan's courses are on the page of the plan's courses alone.
         "plan_state": {"passed": buckets["passed"], "studying": buckets["studying"]},
+        "glance": plan_glance(report),
     }
 
 
@@ -428,6 +468,7 @@ __all__ = [
     "arabic_count",
     "build_student_home_cards",
     "gpa_band",
+    "plan_glance",
     "progress_buckets",
     "unlock_leaders",
     "validate_band_table",

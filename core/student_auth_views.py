@@ -912,6 +912,11 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
             "running_year": running.year,
             "running_term": running.term,
             "two_terms": running != planned,
+            # The running term is shown, and of the planned one nothing is on file yet.
+            "next_term_empty": running != planned
+            and bool(timetable_panels)
+            and not timetable.has_registration
+            and not timetable.has_forecast,
             # One entry per snapshot the student actually has, already separated.
             # There is deliberately no merged `timetable`/`timetable_meetings` pair
             # any more: a single list could only be rendered under a single heading,

@@ -20,8 +20,8 @@ PICTURE = ROOT / "telegram_gateway/templates/telegram_gateway/card.html"
 
 NAME = re.compile(r"\bwk(?:-[a-z0-9]+)*\b")
 #: The frame, its key, the notes under it, the lines in its place, the colour beside a name, the
-#: list beside a week, and a sentence with class times in it: what a page writes itself.
-#: Everything else of a week is the drawing.
+#: list beside a week, the days of a week in words (partials/week_days.html), and a sentence with
+#: class times in it: what a page writes itself. Everything else of a week is the drawing.
 OF_A_PAGE = {
     "wk",
     "wk-lg",
@@ -32,6 +32,21 @@ OF_A_PAGE = {
     "wk-list",
     "wk-when",
     "wk-said",
+    "wk-both",
+    "wk-week",
+    "wk-days",
+    "wk-daybar",
+    "wk-days-foot",
+    "wk-day",
+    "wk-day-b",
+    "wk-day-w",
+    "wk-day-all",
+    "wk-dc",
+    "wk-dt",
+    "wk-dw",
+    "wk-ds",
+    "wk-dn",
+    "wk-off",
 }
 
 
@@ -69,7 +84,10 @@ def test_no_other_style_says_what_a_week_looks_like():
             continue
         style = re.sub(r"/\*.*?\*/", "", _read(sheet), flags=re.DOTALL)
         found[sheet.name] = {
-            name for name in re.findall(r"\.(wk[\w-]*)", style) if name not in {"wk-lg", "wk-sw"}
+            name
+            for name in re.findall(r"\.(wk[\w-]*)", style)
+            # The key, the colour beside a name, and where a page puts a week and its days.
+            if name not in {"wk-lg", "wk-sw", "wk-both", "wk-days"}
         }
     for page in (*TEMPLATES.rglob("*.html"), PICTURE):
         inside = " ".join(re.findall(r"<style.*?</style>", _markup(page), flags=re.DOTALL))

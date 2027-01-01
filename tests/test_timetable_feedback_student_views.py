@@ -331,7 +331,7 @@ def _home(sid=SID, language="en"):
 def test_the_expected_card_offers_feedback_on_itself(world, language):
     html = _home(language=language)
     _assert_language(html, language)
-    card = html.split('id="student-home-timetable-expected"', 1)[1].split("</section>", 1)[0]
+    card = html.split('id="student-home-feedback"', 1)[1].split("</div>", 1)[0]
     assert copy.strings(language)["home_send"] in card
     assert f'href="{NEW}"' in card
     # Nothing is registered for this student, so nothing says it is.
@@ -903,12 +903,10 @@ def test_an_empty_list_says_so_and_offers_the_form(world):
 def test_the_sidebar_link_shows_for_students_and_marks_every_feedback_page(world):
     client = _client()
     home = _html(_get(client, reverse("student_home")))
-    assert f'href="{LIST}"' in home and 'aria-current="page"' not in home
+    here = rf'class="nav-a nav-own nav-link active" href="{LIST}"[^>]*aria-current="page"'
+    assert f'href="{LIST}"' in home and not re.search(here, home)
     for url in (LIST, NEW):
-        html = _html(_get(client, url))
-        assert re.search(
-            rf'class="nav-a nav-link active" href="{LIST}"[^>]*aria-current="page"', html
-        )
+        assert re.search(here, _html(_get(client, url)))
 
 
 def test_the_sidebar_link_is_absent_while_the_feature_is_off(world, settings):

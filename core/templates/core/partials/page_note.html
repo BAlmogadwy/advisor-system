@@ -1,0 +1,10 @@
+{% load icons %}{% comment %}
+  One line under the page's bar about something that waits for the reader, or that they wait for.
+  Takes: entry, with its title, body, url and link, and its kind where a script or a test asks for
+  it; place, the word in its ids; sign, the name of its icon; and quiet, for one that waits for
+  somebody else, or stands after a first one.
+{% endcomment %}<section class="page-note" id="student-home-{{ place }}-banner" aria-labelledby="student-{{ place }}-banner-title"{% if entry.kind %} data-kind="{{ entry.kind }}"{% endif %}{% if not quiet %} data-tone="info"{% endif %}>
+  {% icon sign 18 %}
+  <div class="page-note-words"><h2 class="page-note-title" id="student-{{ place }}-banner-title">{{ entry.title }}</h2> <p dir="auto">{{ entry.body }}</p></div>
+  <a class="btn btn-sm btn-outline-secondary" href="{{ entry.url }}"><span>{{ entry.link }}</span>{% icon "chevron-forward" 18 %}</a>
+</section>

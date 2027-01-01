@@ -1,7 +1,7 @@
 """One timetable on a student's home page: its week, and its courses beside it.
 
-static/js/plan-week.js draws the week (partials/week.html). The courses say the same in words, so
-the page is whole without the script.
+static/js/plan-week.js draws the week (partials/week.html). Its days in words (partials/week_days.html)
+are what a phone shows first, and what the page says without the script.
 """
 
 from __future__ import annotations
@@ -9,11 +9,25 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from core.services.readable_names import course_name
 from core.services.student_home_cards import arabic_count
 from core.services.timetable_feedback_copy import DAY, day_label
 
 #: How many colours static/css/plan-week.css has for courses.
 HUES = 10
+
+#: The days of a working week: each is shown, one without classes too.
+WORKING_DAYS = ("SUN", "MON", "TUE", "WED", "THU")
+
+#: «محاضرة» with its number.
+_CLASS_FORMS = {
+    "zero": "محاضرات",
+    "one": "محاضرة",
+    "two": "محاضرتان",
+    "few": "محاضرات",
+    "many": "محاضرة",
+    "other": "محاضرة",
+}
 
 
 def _in_week(item: Mapping[str, Any]) -> tuple[int, str, str]:
@@ -24,6 +38,39 @@ def _in_week(item: Mapping[str, Any]) -> tuple[int, str, str]:
         item["day"],
         item["start"],
     )
+
+
+def _how_many(count: int, language: str) -> tuple[str, str]:
+    """A number and its word; one of them is the whole of it where a word says both."""
+    if language == "ar":
+        said = "فارغ" if not count else arabic_count(count, _CLASS_FORMS)
+    else:
+        said = "Free" if not count else f"{count} class{'' if count == 1 else 'es'}"
+    number, _, word = said.rpartition(" ")
+    return number, word
+
+
+def week_days(classes: Iterable[Mapping[str, Any]], language: str) -> list[dict[str, Any]]:
+    """The days of a week, each with its classes in the order of their hours."""
+    held: dict[str, list[dict[str, Any]]] = {day: [] for day in WORKING_DAYS}
+    for item in classes:
+        held.setdefault(item["day"], []).append(dict(item))
+    days = []
+    for day, of_day in held.items():
+        name = day_label(day, language)
+        number, word = _how_many(len(of_day), language)
+        days.append(
+            {
+                "day": day,
+                "name": name,
+                # «الاثنين» is its own short form.
+                "short": name if language == "ar" else name[:3],
+                "number": number,
+                "word": word,
+                "classes": of_day,
+            }
+        )
+    return days
 
 
 def home_week(
@@ -44,7 +91,7 @@ def home_week(
         classes.append(
             {
                 "code": row["course_code"],
-                "name": row.get("course_name") or "",
+                "name": course_name(row.get("course_name")),
                 "section": row.get("section") or "",
                 # Stored as SUN, MON, …; a full name starts with the same three letters.
                 "day": day[:3].upper(),
@@ -71,6 +118,7 @@ def home_week(
     count = len({(item["code"], item["name"]) for item in classes})
     return {
         "week": {"key": key, "classes": classes},
+        "days": week_days(classes, language),
         "courses": list(courses.values()),
         "course_count": (
             arabic_count(count)
@@ -78,4 +126,5 @@ def home_week(
             else f"{count} course{'' if count == 1 else 's'}"
         ),
         "unscheduled": unscheduled,
+        "untimed_about": f"{key}UntimedAbout",
     }

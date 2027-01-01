@@ -422,6 +422,22 @@
     }
   }
 
+  /* The days of a week in words (partials/week_days.html): on a phone one at a time, today first,
+     or the whole week. */
+  function byDay(both) {
+    const buttons = [...both.querySelectorAll('.wk-day-b')];
+    if (!buttons.length || !both.querySelector('.wk-grid')) return;
+    const open = (day) => {
+      both.dataset.view = day === 'all' ? 'all' : 'day';
+      for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.day === day));
+      for (const part of both.querySelectorAll('.wk-day')) part.toggleAttribute('data-on', part.dataset.day === day);
+    };
+    for (const button of buttons) button.addEventListener('click', () => open(button.dataset.day));
+    const today = DAYS[new Date().getDay()];
+    open(buttons.some((button) => button.dataset.day === today) ? today : buttons[0].dataset.day);
+  }
+
   global.PlanWeek = { WEEKDAYS, DAYS, el, icon, ltr, swatch, key, when, clashes, opens, saysEnds, render, draw, text: textFor };
   draw(document);
+  document.querySelectorAll('.wk-both').forEach(byDay);
 })(typeof window !== 'undefined' ? window : this);

@@ -950,8 +950,122 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
   /* A page with words in its actions gives them a row of their own. */
   .page-header:has(> .page-header-right:not(:empty)) { flex-wrap: wrap; padding-block: 5px; }
   .page-header-right:not(:empty) { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; }
+  /* An action that a phone has in its own bar, at the thumb. */
+  .page-header-right > .ph-desk,
+  .page-header-right:not(:has(> :not(.ph-desk))) { display: none; }
   .ph-chip-dept { display: none; }
 }
+
+/* ── A note under the bar: one thing that waits for the reader ──
+   What it is, a few words, and the way to it, in one line from edge to edge. On its
+   own tint while it waits for them; without one when it waits for somebody else. */
+.page-note {
+  position: relative; display: flex; align-items: center; gap: 4px 10px;
+  box-sizing: border-box; min-height: 44px;
+  margin-inline: calc(-1 * var(--page-pad)); padding: 7px var(--page-pad);
+  border-block-end: 1px solid var(--line); color: var(--t2); line-height: 1.5;
+}
+.page-note > svg { flex: none; color: var(--t4); }
+.page-note-words { flex: 1; min-width: 0; }
+.page-note-title { display: inline; margin: 0; margin-inline-end: .5em; color: var(--t0); font-size: var(--text-sm); font-weight: 600; line-height: inherit; }
+.page-note p { display: inline; margin: 0; }
+.page-note > .btn { flex: none; }
+.page-note > .btn > svg { display: none; }
+.page-note[data-tone="info"] { border-color: var(--edge-info); background: var(--sev-info-bg); color: var(--t1); }
+.page-note[data-tone="info"] > svg { color: var(--sev-info); }
+.page-note[data-tone="warning"] { border-color: var(--edge-warning); background: var(--sev-warning-bg); color: var(--t1); }
+.page-note[data-tone="warning"] > svg { color: var(--sev-warning); }
+.page-note[data-tone="critical"] { border-color: var(--edge-critical); background: var(--sev-critical-bg); color: var(--t1); }
+.page-note[data-tone="critical"] > svg { color: var(--sev-critical); }
+@media (max-width: 768px) {
+  .page-note { gap: 12px; min-height: 60px; padding-block: 10px; }
+  .page-note-title, .page-note p { display: block; }
+  /* The whole line is the way to it. */
+  .page-note > .btn:only-of-type { min-width: 0; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+  .page-note > .btn:only-of-type::after { content: ''; position: absolute; inset: 0; }
+  .page-note > .btn:only-of-type > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .page-note > .btn:only-of-type > svg { display: block; margin: 0; color: var(--t4); }
+}
+
+/* ── A line of tabs, and at its end a word about the open one ── */
+.tab-line {
+  display: flex; flex-wrap: wrap; align-items: stretch; gap: 0 20px; min-height: 44px;
+  margin-inline: calc(-1 * var(--page-pad)); padding-inline: var(--page-pad);
+  border-block-end: 1px solid var(--line);
+}
+.tab-line > .ux-tabs { flex: none; max-width: 100%; margin-block-end: -1px; border-block-end: 0; }
+.tab-line > .ux-tabs > .ux-tab { min-height: 44px; margin-bottom: 0; }
+.tab-line-end { display: flex; align-items: center; gap: 4px; min-height: 40px; margin-inline-start: auto; min-width: 0; color: var(--t2); }
+/* On a phone what a tab holds stands under its name, and the word about the open one under both. */
+@media (max-width: 640px) {
+  .tab-line > .ux-tabs > .ux-tab:has(> .ux-tab-count:not(:empty)) { flex-direction: column; align-items: flex-start; gap: 0; min-height: 54px; padding-block: 6px 4px; line-height: 1.35; }
+  .tab-line-end { inline-size: 100%; min-height: 44px; justify-content: space-between; margin: 0; }
+}
+@media (max-width: 350px) { .tab-line { --tab-gap: 9px; } }
+
+/* ── The work, and a panel beside it ──────────────────────
+   Two panes that each scroll by themselves on a page that fills the window. Where the
+   window has no room for both, the panel stands under the work. */
+.work {
+  display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w, 340px);
+  margin-inline: calc(-1 * var(--page-pad));
+}
+.work > * { min-width: 0; }
+.work-side { border-inline-start: 1px solid var(--line); }
+.side-sec { padding: 14px var(--page-pad); }
+.side-sec + .side-sec { border-block-start: 1px solid var(--line); }
+.side-h { display: flex; align-items: center; gap: 6px; min-height: 20px; margin: 0 0 6px; color: var(--t0); font-size: var(--text-sm); font-weight: 600; line-height: 1.5; }
+.side-h > .n { color: var(--t3); font-weight: 400; font-variant-numeric: tabular-nums; }
+.side-h > a { margin-inline-start: auto; font-size: var(--text-xs); font-weight: 500; text-decoration: none; }
+.side-h > a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.side-h > .ux-info { margin-block: -3px; margin-inline-start: -6px; }
+/* Without the scripts a sign's words stand under the heading. */
+@media (scripting: none) { .side-h { flex-wrap: wrap; } .side-h > noscript { flex-basis: 100%; font-weight: 400; color: var(--t2); } }
+.side-sec p { margin: 0; color: var(--t2); }
+.side-sec p + p { margin-block-start: 8px; }
+@media (min-width: 1025px) and (min-height: 640px) {
+  main[data-fill="viewport"] .work { grid-template-rows: minmax(0, 1fr); min-height: 0; }
+  main[data-fill="viewport"] .work > * { overflow-y: auto; scrollbar-width: thin; }
+}
+@media (max-width: 1024px) {
+  .work { grid-template-columns: minmax(0, 1fr); }
+  .work-side { border-inline-start: 0; border-block-start: 8px solid var(--surface); }
+}
+@media (max-width: 768px) {
+  .side-sec + .side-sec { border-block-start: 8px solid var(--surface); }
+  .side-h { font-size: var(--text-base); }
+}
+
+/* ── Rows of courses: the code, the name, a few words at the end ── */
+.rows { margin: 0; padding: 0; list-style: none; }
+.rows > li { border-block-end: 1px solid var(--line-soft); }
+.rows > li:last-child { border-block-end: 0; }
+.row-in { display: flex; align-items: center; gap: 2px 10px; box-sizing: border-box; min-height: 36px; padding-block: 7px; color: inherit; line-height: 1.4; text-decoration: none; }
+.row-code { flex: none; color: var(--t0); font-weight: 600; font-variant-numeric: tabular-nums; }
+a.row-code { text-decoration: none; }
+a.row-code:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.row-name { flex: 1; min-width: 0; color: var(--t2); overflow-wrap: break-word; }
+.row-end { flex: none; margin-inline-start: auto; color: var(--t3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.row-in > svg { display: none; }
+a.row-in:hover .row-code { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 768px) {
+  .row-in { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; min-height: 56px; padding-block: 10px; }
+  .row-in > .row-end { grid-area: 1 / 2; justify-self: start; margin: 0; }
+  .row-in > .row-name { grid-area: 2 / 1 / auto / 3; }
+  .row-in > svg { display: block; grid-area: 1 / 3 / span 2; color: var(--t4); }
+}
+
+/* ── The whole plan at a glance: a column a term, a bar a course ──
+   The colours are those of the plan map, which it opens. */
+.plan-mini { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
+.plan-mini > span { display: flex; flex-direction: column; gap: 3px; }
+.plan-mini i { box-sizing: border-box; height: 8px; border-radius: 2px; background: var(--pg-locked-dot); }
+.plan-mini .is-passed { background: var(--pg-passed-dot); }
+.plan-mini .is-studying { background: var(--pg-studying-dot); }
+.plan-mini .is-open { border: 1.5px solid var(--pg-open-edge); background: var(--pg-open-fill); }
+a.plan-mini { padding-block: 4px; border-radius: var(--radius-xs); }
+a.plan-mini:hover i { filter: saturate(1.3) brightness(.94); }
+@media (forced-colors: active) { .plan-mini i { border: 1px solid CanvasText; } .plan-mini .is-passed { background: CanvasText; } }
 
 /* ── A student's phone: the five places at the thumb ──────── */
 .tabbar { display: none; }
@@ -1705,11 +1819,10 @@ html[dir="rtl"] :is(.logo-title, .nav-find-btn, .s-usr, .acct-i, .tab-to) { lett
 #ux-loading-bar {
   position: fixed; top: 0; inset-inline: 0; height: 2px; z-index: 9999;
   background: var(--teal); transform-origin: 0 50%;
-  animation: ux-loading-sweep 1.2s var(--ease) infinite;
   opacity: 0; transition: opacity 0.2s var(--ease); pointer-events: none;
 }
 html[dir="rtl"] #ux-loading-bar { transform-origin: 100% 50%; }
-#ux-loading-bar.active { opacity: 1; }
+#ux-loading-bar.active { opacity: 1; animation: ux-loading-sweep 1.2s var(--ease) infinite; }
 @keyframes ux-loading-sweep {
   0%   { transform: scaleX(0); opacity: 1; }
   70%  { transform: scaleX(1); opacity: 1; }
@@ -2924,10 +3037,10 @@ html[dir="rtl"] .tbl-card tbody tr.cr-row.selected td:first-child { box-shadow: 
 .cm-table tr:hover .cm-row-hdr{background:var(--surface);color:var(--t0)}
 
 /* ============================================================
-   FIGURES: a number over its name
+   FIGURES: a name over its number
    ============================================================ */
 .metric,
-.mc { display: flex; flex-direction: column-reverse; justify-content: flex-end; min-width: 0; padding: 4px 0; border: 0; background: none; color: inherit; text-decoration: none; }
+.mc { display: flex; flex-direction: column; min-width: 0; padding: 4px 0; border: 0; background: none; color: inherit; text-decoration: none; }
 .metric .k,
 .mc-lbl { color: var(--t3); font-size: var(--text-xs); font-weight: 400; line-height: 1.35; }
 .metric .v,
@@ -3858,9 +3971,13 @@ textarea:focus-visible {
 .sp-panel,
 .si-panel { margin: 0; padding: 14px 0 18px; border-top: 1px solid var(--line); }
 
-/* A figure over its name. */
-.kpi { display: flex; flex-direction: column-reverse; justify-content: flex-end; min-width: 0; padding: 4px 0; }
+/* A figure under its name, and two of them beside each other. What the number is of stands
+   after it in quiet words: "3.42 of 5". */
+.figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; }
+.figures > .kpi { padding: 0; }
+.kpi { display: flex; flex-direction: column; min-width: 0; padding: 4px 0; }
 .kpi .k { color: var(--t3); font-size: var(--text-xs); font-weight: 400; line-height: 1.35; }
+.kpi .v > small { color: var(--t3); font-size: var(--text-sm); font-weight: 400; letter-spacing: 0; }
 .kpi .v { color: var(--t0); font-family: var(--font-body); font-size: var(--text-xl); font-weight: 600; line-height: 1.3; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .kpi .v.warn { color: var(--sev-critical); }
 /* One that opens the list it counts. */

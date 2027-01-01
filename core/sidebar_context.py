@@ -11,7 +11,7 @@ from typing import Any
 from django.conf import settings
 from django.http import HttpRequest
 
-from core.models import AdvisorEscalation, TimetableFeedback
+from core.models import AdvisorEscalation, Student, TimetableFeedback
 from core.services.access import menu
 from core.services.access.catalogue import (
     EXTENSIONS_VIEW,
@@ -32,6 +32,7 @@ from core.services.rbac import (
     ensure_scope_schema,
     get_user_scope,
 )
+from core.services.readable_names import person_name
 from core.services.timetable_feedback_workflow import unread_q
 
 logger = logging.getLogger(__name__)
@@ -122,6 +123,8 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         # Only for the accounts a setting names; no query while it is empty.
         "can_open_as_student": _may_open_as_student(request),
         "my_roles": [] if access is None else role_list(access, arabic=is_arabic(request)),
+        # Who the account is of: a student signs in with a number, and is a person with a name.
+        "account_name": _student_name(scope.get("student_id")) if is_student else "",
         **(
             _student_services(request, is_student, scope.get("student_id"))
             if settings.EXTENSIONS_ENABLED
@@ -167,6 +170,13 @@ def _may_open_as_student(request: HttpRequest) -> bool:
     from core.student_test_sign_in_views import tester_of
 
     return tester_of(request) is not None
+
+
+def _student_name(student_id: object) -> str:
+    if student_id is None:
+        return ""
+    name = Student.objects.filter(student_id=student_id).values_list("name", flat=True).first()
+    return person_name(name)
 
 
 def _unread_feedback(student_id: object) -> int:

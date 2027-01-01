@@ -543,8 +543,7 @@ def test_the_home_page_says_when_there_is_a_seat(world, language):
     assert read(part.select_one("p")) == f"{words('home_in', language, sections='M2')} {seats}"
     link = part.select_one("a.btn")
     assert link["href"] == f"{reverse('student_course_detail_page', args=[SECTIONS])}#cdNeed"
-    assert read(link) == words("see_course", language) and "btn-primary" in link["class"]
-    assert page.select('link[href*="page-student-feedback.css"]')
+    assert read(link) == words("see_course", language) and part["data-tone"] == "info"
 
     # Of two courses the list is the place.
     sp.seats(sp.add_section(NO_SECTION, "M1", sp.MON_WED_13), 30, 10)
@@ -584,15 +583,16 @@ def test_the_home_page_says_nothing_of_it_when_nothing_can_be_done(world, settin
     assert home()[1] is None
 
 
-def test_what_waits_for_the_student_comes_first_and_has_the_one_button(people):
+def test_what_waits_for_the_student_comes_first(people):
     case = tr.sent_request("SP212", any_section=["SP202"])
     tr.finish(case, people.advisor, SP212="NOT_POSSIBLE:FULL", SP202="DONE")
     sp.upload_seats()
     page, part = home()
-    banners = page.select("section.ttf-banner")
-    assert [one["id"] for one in banners] == ["student-home-request-banner", part["id"]]
-    buttons = [one.select_one("a.btn")["class"] for one in banners]
-    assert ["btn-primary" in one for one in buttons] == [True, False]
+    notes = page.select("section.page-note")
+    assert [one["id"] for one in notes] == ["student-home-request-banner", part["id"]]
+    # The one filled button of the page is the way to a new timetable.
+    filled = [one.get_text(strip=True) for one in page.select("#main-content .btn-primary")]
+    assert filled == ["Build a timetable"]
 
 
 def test_a_failure_to_read_them_leaves_the_home_page_whole(world, monkeypatch):

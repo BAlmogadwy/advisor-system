@@ -11,6 +11,7 @@ from __future__ import annotations
 from django import template
 from django.utils.html import format_html
 from django.utils.safestring import SafeString, mark_safe
+from django.utils.translation import get_language
 
 register = template.Library()
 
@@ -195,4 +196,19 @@ def icon(name: str, size: int = 16, extra: str = "") -> SafeString:
         size,
         # The drawings above, never a visitor's words.
         mark_safe(ICONS[name]),  # noqa: S308  # nosec B308 B703
+    )
+
+
+@register.simple_block_tag(end_name="endinfo")
+def info(content: SafeString, element_id: str) -> SafeString:
+    """``{% info "thisId" %}What it means.{% endinfo %}``: a sign beside a name, and behind it, in
+    the page's language, what the name means (static/js/ux-controls.js shows it)."""
+    label = "توضيح" if (get_language() or "").startswith("ar") else "Explanation"
+    return format_html(
+        '<button type="button" class="ux-info" aria-label="{0}" aria-describedby="{1}">{2}</button>'
+        '<span id="{1}" hidden>{3}</span><noscript>{3}</noscript>',
+        label,
+        element_id,
+        icon("info", 16),
+        content,
     )

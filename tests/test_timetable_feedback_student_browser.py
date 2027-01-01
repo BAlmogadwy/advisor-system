@@ -193,7 +193,7 @@ class StudentTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         page.goto(f"{self.live_server_url}/student/")
         self._check(page, "1-home-en", "#student-home-timetable-expected")
 
-        page.get_by_role("link", name="Send feedback to my academic advisor").click()
+        page.get_by_role("link", name="Send feedback").click()
         page.wait_for_url("**/student/timetable-feedback/new/")
         self._check(page, "2-choose-en")
 
@@ -243,7 +243,7 @@ class StudentTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         expect(page.get_by_role("radiogroup", name="ما موضوع ملاحظتك؟")).to_be_visible()
         self._check(page, "6-choose-ar")
         page.goto(f"{self.live_server_url}/student/")
-        expect(page.get_by_role("link", name="إرسال ملاحظة إلى مرشدي الأكاديمي")).to_be_visible()
+        expect(page.get_by_role("link", name="إرسال ملاحظة")).to_be_visible()
         self._check(page, "7-home-ar", "#student-home-timetable-expected")
 
     def test_continue_with_nothing_chosen_says_so_where_the_choice_is(self):

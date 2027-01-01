@@ -539,8 +539,7 @@ def test_news_is_marked_on_the_list_the_sidebar_and_the_home_card_until_opened(w
     )
     assert _badge(listed) == (1, 1)
     home = _html(_get(client, reverse("student_home")))
-    card = home.split('id="student-home-feedback"', 1)[1].split("</div>", 1)[0]
-    assert T["unread"] in card and _badge(home) == (1, 1)
+    assert 'id="student-home-feedback-banner"' in home and _badge(home) == (1, 1)
 
     # Opening the case is seeing it: its own page already counts it as seen.
     opened = _page(client, case)

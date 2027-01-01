@@ -192,7 +192,7 @@ class StaffTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
 
         # The student sends a point from the expected card on the home page.
         student.goto(f"{base}/student/")
-        student.get_by_role("link", name="Send feedback to my academic advisor").click()
+        student.get_by_role("link", name="Send feedback").click()
         student.get_by_label("SA101", exact=False).check()
         student.get_by_role("button", name="Continue").click()
         student.get_by_label("The time does not suit me").check()

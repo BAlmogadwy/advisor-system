@@ -12,6 +12,7 @@
      .wk-note    a line under the drawing
      .wk-lines   the week as lines, where it is not drawn
      .wk-pair    a week and, beside it, the list of its courses (.wk-list)
+     .wk-both    a week, and its days in words (.wk-days): a phone shows a day at a time
      .wk-sw      the colour of a course, beside its name
      .wk-nb      days and their hour, in the words for a class time
      .wk-said    a sentence with such words in it
@@ -214,16 +215,16 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
 /* ── the colour of a course ── */
 .wk-sw { display: inline-block; flex: none; inline-size: 9px; block-size: 9px; border-radius: 2.5px; background: var(--wk-h); }
 .wk-sw:not([data-hue]) { display: none; }
-:is(.wk-b, .wk-sw)[data-hue="1"] { --wk-h: var(--c1); --wk-ht: var(--c1-bg); }
-:is(.wk-b, .wk-sw)[data-hue="2"] { --wk-h: var(--c2); --wk-ht: var(--c2-bg); }
-:is(.wk-b, .wk-sw)[data-hue="3"] { --wk-h: var(--c3); --wk-ht: var(--c3-bg); }
-:is(.wk-b, .wk-sw)[data-hue="4"] { --wk-h: var(--c4); --wk-ht: var(--c4-bg); }
-:is(.wk-b, .wk-sw)[data-hue="5"] { --wk-h: var(--c5); --wk-ht: var(--c5-bg); }
-:is(.wk-b, .wk-sw)[data-hue="6"] { --wk-h: var(--c6); --wk-ht: var(--c6-bg); }
-:is(.wk-b, .wk-sw)[data-hue="7"] { --wk-h: var(--c7); --wk-ht: var(--c7-bg); }
-:is(.wk-b, .wk-sw)[data-hue="8"] { --wk-h: var(--c8); --wk-ht: var(--c8-bg); }
-:is(.wk-b, .wk-sw)[data-hue="9"] { --wk-h: var(--c9); --wk-ht: var(--c9-bg); }
-:is(.wk-b, .wk-sw)[data-hue="10"] { --wk-h: var(--c10); --wk-ht: var(--c10-bg); }
+:is(.wk-b, .wk-sw, .wk-dc)[data-hue="1"] { --wk-h: var(--c1); --wk-ht: var(--c1-bg); }
+:is(.wk-b, .wk-sw, .wk-dc)[data-hue="2"] { --wk-h: var(--c2); --wk-ht: var(--c2-bg); }
+:is(.wk-b, .wk-sw, .wk-dc)[data-hue="3"] { --wk-h: var(--c3); --wk-ht: var(--c3-bg); }
+:is(.wk-b, .wk-sw, .wk-dc)[data-hue="4"] { --wk-h: var(--c4); --wk-ht: var(--c4-bg); }
+:is(.wk-b, .wk-sw, .wk-dc)[data-hue="5"] { --wk-h: var(--c5); --wk-ht: var(--c5-bg); }
+:is(.wk-b, .wk-sw, .wk-dc)[data-hue="6"] { --wk-h: var(--c6); --wk-ht: var(--c6-bg); }
+:is(.wk-b, .wk-sw, .wk-dc)[data-hue="7"] { --wk-h: var(--c7); --wk-ht: var(--c7-bg); }
+:is(.wk-b, .wk-sw, .wk-dc)[data-hue="8"] { --wk-h: var(--c8); --wk-ht: var(--c8-bg); }
+:is(.wk-b, .wk-sw, .wk-dc)[data-hue="9"] { --wk-h: var(--c9); --wk-ht: var(--c9-bg); }
+:is(.wk-b, .wk-sw, .wk-dc)[data-hue="10"] { --wk-h: var(--c10); --wk-ht: var(--c10-bg); }
 
 /* ── where there is less room ── */
 @container wk (max-width: 560px) {
@@ -261,6 +262,52 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
 .wk-list strong { font-size: var(--text-sm); font-weight: 600; color: var(--t0); }
 .wk-list .wk-when { display: flex; justify-content: space-between; gap: 12px; color: var(--t3); font-variant-numeric: tabular-nums; }
 .wk-list .wk-when > b { font-weight: 500; color: var(--t2); }
+
+/* ── a week and its days in words ──
+   On a computer the week alone; on a phone a day at a time, and the week behind the last button.
+   Where no script draws the week, its days stand in its place, one after the other. */
+.wk-daybar, .wk-days-foot { display: none; }
+.wk-day > h3 { margin: 14px 0 6px; font-size: var(--text-sm); font-weight: 600; color: var(--t0); }
+.wk-day > ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.wk-day > p { margin: 0; color: var(--t3); }
+.wk-dc { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 0 10px; }
+.wk-dt { padding-block-start: 9px; text-align: end; font-variant-numeric: tabular-nums; line-height: 1.35; color: var(--t2); }
+.wk-dt > small { display: block; font-size: var(--text-xs); color: var(--t3); }
+.wk-dw { padding: 9px 12px; border-inline-start: 3px solid var(--wk-h); border-radius: 4px; background: var(--wk-ht); line-height: 1.4; color: var(--t0); }
+.wk-dw > strong { font-weight: 600; }
+.wk-ds { color: var(--t2); }
+.wk-dn { display: block; overflow-wrap: break-word; }
+.wk-dw > small { display: block; font-size: var(--text-xs); color: var(--t2); }
+@media (scripting: enabled) {
+  html:not(.wk-off) .wk-days { display: none; }
+}
+.wk-both:has(.wk-grid) .wk-days { display: none; }
+@media (max-width: 640px) {
+  .wk-both:has(.wk-grid) .wk-days { display: block; }
+  .wk-both:has(.wk-grid) .wk-daybar { display: flex; gap: clamp(3px, 1.6vw, 8px); }
+  .wk-both:has(.wk-grid) .wk-days-foot { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; margin-block-start: 8px; color: var(--t3); font-size: var(--text-xs); }
+  .wk-both:has(.wk-grid) .wk-day { display: none; }
+  .wk-both:has(.wk-grid) .wk-day[data-on] { display: block; margin-block-start: 14px; }
+  .wk-both:has(.wk-grid) .wk-day > h3 { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .wk-both:has(.wk-grid):not([data-view="all"]) .wk-week { display: none; }
+  .wk-both[data-view="all"] .wk-week { margin-block-start: 14px; }
+}
+.wk-day-b {
+  flex: 1 1 0; min-width: 0; min-height: 48px; box-sizing: border-box; padding: 4px 1px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--card);
+  color: var(--t1); font: inherit; font-weight: 500; line-height: 1.3; text-align: center; cursor: pointer;
+}
+.wk-day-b > :is(span, small) { display: block; white-space: nowrap; }
+.wk-day-b > small { font-size: var(--text-micro); font-weight: 400; color: var(--t3); }
+.wk-day-b[aria-pressed="true"] { border-color: var(--teal-border); background: var(--sel); color: var(--text-brand); font-weight: 600; }
+.wk-day-b[aria-pressed="true"] > small { color: inherit; }
+.wk-day-all { flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 44px; margin-inline-start: -8px; padding-inline: 8px; border-color: transparent; font-size: var(--text-sm); white-space: nowrap; }
+.wk-day-all:not([aria-pressed="true"]) { background: none; }
+/* The narrowest phones: «3 محاضرات» is its number, and its word is for a screen reader. */
+@media (max-width: 350px) {
+  .wk-day-b { font-size: var(--text-sm); }
+  .wk-day-w:lang(ar) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 
 /* ── a week that fills its place ──
    A page that has a place of a set height for the week names that place `container: wk-room / size`.

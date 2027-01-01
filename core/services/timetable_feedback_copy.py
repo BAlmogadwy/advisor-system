@@ -60,10 +60,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "list_points": ("Points", "عدد النقاط"),
     "list_open": ("View", "عرض"),
     # The home page
-    "home_send": (
-        "Send feedback to my academic advisor",
-        "إرسال ملاحظة إلى مرشدي الأكاديمي",
-    ),
+    "home_send": ("Send feedback", "إرسال ملاحظة"),
     "home_view_case": ("View my feedback {reference}", "عرض ملاحظتي {reference}"),
     "home_case_status": ("Status: {status}", "الحالة: {status}"),
     "home_add_point": ("Add another point", "إضافة نقطة أخرى"),
