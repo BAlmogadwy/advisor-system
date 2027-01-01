@@ -1,7 +1,14 @@
 {% load icons %}{% comment %}
-  What the checks say of a request now, what stands in the way first. Takes: checked.
-{% endcomment %}<ul class="rq-checks" role="list">
-  {% for line in checked.problems %}<li data-r="look">{% icon "warning" 15 %}<span>{{ line.text }}{% if line.instead %} <small>{{ line.instead }}</small>{% endif %}</span></li>{% endfor %}
+  What the checks say of a request now. Two classes at one time are said first and loudest, each
+  pair with what would undo it; then whatever else stands in the way, and what is in order.
+  Takes: checked, t; and can_mark, for somebody who may refuse a change right here.
+{% endcomment %}{% if checked.clashes %}<div class="rq-clash" role="alert">{% icon "alert" 18 %}<div>
+  <p><b>{% if checked.clashes == 1 %}{{ t.clash_one }}{% else %}{{ t.clash_more }}{% endif %}</b></p>
+  {% for line in checked.problems %}{% if line.clash %}<p class="wk-said">{{ line.clash.where }}</p>{% if line.instead %}<p class="rq-instead wk-said">{{ line.instead }}</p>{% endif %}{% if can_mark and line.clash.ways_out %}<p class="rq-outs">{% for way in line.clash.ways_out %}<button type="button" class="btn btn-sm btn-outline-secondary" data-refuse="{{ way.id }}"><span>{{ way.label }}</span></button>{% endfor %}</p>{% endif %}{% endif %}{% endfor %}
+</div></div>{% endif %}
+{% if checked.problems|length > checked.clashes or checked.untimed %}<ul class="rq-checks" role="list">
+  {% for line in checked.problems %}{% if not line.clash %}<li data-r="look">{% icon "warning" 15 %}<span class="wk-said">{{ line.text }}{% if line.instead %} <small class="rq-instead">{{ line.instead }}</small>{% endif %}</span></li>{% endif %}{% endfor %}
   {% if checked.untimed %}<li data-r="look">{% icon "alert" 15 %}<span>{{ checked.untimed }}</span></li>{% endif %}
-  {% for line in checked.fine %}<li>{% icon "check" 15 %}<span>{{ line }}</span></li>{% endfor %}
-</ul>
+</ul>{% endif %}
+{% if checked.fine %}<ul class="rq-checks rq-fine" role="list">{% for line in checked.fine %}<li>{% icon "check" 15 %}<span>{{ line }}</span></li>{% endfor %}</ul>{% endif %}
+{% if checked.seats %}<p class="quiet" id="ttrChecksSeats">{{ checked.seats }}</p>{% endif %}

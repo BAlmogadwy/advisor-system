@@ -1,5 +1,0 @@
-{% comment %}
-  The numbers over a page of timetable requests, side by side. One that has a query opens the
-  requests it counts, and pressed again all of them. Takes: figures, each with its key, label,
-  value and note.
-{% endcomment %}<dl class="rqd-figs" id="rqdFigures">{% for one in figures %}<div data-key="{{ one.key }}"><dt>{% if one.query %}<a href="?{{ one.query }}"{% if one.current %} aria-current="true"{% endif %}>{{ one.label }}</a>{% else %}{{ one.label }}{% endif %}</dt><dd><bdi>{{ one.value }}</bdi></dd>{% if one.note %}<dd class="rqd-note">{{ one.note }}</dd>{% endif %}</div>{% endfor %}</dl>

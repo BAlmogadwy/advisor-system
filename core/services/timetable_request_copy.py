@@ -45,7 +45,6 @@ Kind = TimetableRequestChange.Kind
 
 language_of = shared.language_of
 bdi = shared.bdi
-date_html = shared.date_html
 day_html = shared.day_html
 author_label = shared.author_label
 _pick = pick = shared._pick
@@ -60,39 +59,32 @@ WHO: Mapping[bool, tuple[str, str]] = {
 SEND_ANOTHER = ("You can send another timetable.", "ويمكن إرسال جدول آخر.")
 
 STRINGS: Mapping[str, tuple[str, str]] = {
-    "page_title": ("My timetable request", "طلب الجدول"),
     "my_requests": ("My requests", "طلباتي"),
-    "kicker": ("Request {reference}", "الطلب {reference}"),
-    "back": ("Build my timetable", "بناء جدولي"),
-    "sent_on": ("Sent {date}.", "أُرسل في {date}."),
+    # Each before its day.
+    "sent": ("Sent", "أُرسل"),
+    "answered": ("Answered", "وصل الرد"),
     "for_term": ("Term {term}, {year}", "الفصل {term}، {year}"),
     "other_term": (
         "This request is about a term that is no longer the one being planned. It is shown as"
         " it was sent.",
         "يخص هذا الطلب فصلًا لم يعد هو الفصل الجاري التخطيط له، ويُعرض كما أُرسل.",
     ),
-    "progress": ("Progress", "مراحل الطلب"),
-    "step_done": ("done", "مكتملة"),
-    "step_current": ("current step", "المرحلة الحالية"),
-    "step_next": ("to come", "قادمة"),
     "list_separator": (", ", "، "),
     "and": (" and ", " و"),
     # Who has it. In English as a line of its own and after "is"; in Arabic one form does both.
     "facts": ("Where the request stands", "حالة الطلب"),
     "fact_who": ("Who has it", "أين الطلب الآن؟"),
     "fact_next": ("What comes next", "الخطوة التالية"),
-    "fact_dates": ("Dates", "المواعيد"),
+    "fact_late_from": ("Late from", "يُعد متأخرًا من"),
+    "fact_late_since": ("Late since", "متأخر منذ"),
     "department_named": ("the department of {name}", "قسم {name}"),
     "department_named_first": ("The department of {name}", "قسم {name}"),
     "has_advisor_named": ("{name}, your academic advisor", "لدى {name}، مرشدك الأكاديمي"),
     "has_advisor": ("Your academic advisor", "لدى مرشدك الأكاديمي"),
     "has_department": ("{Department}", "لدى {Department}"),
-    "has_you": ("You", "لديك"),
-    "has_nobody": ("Nobody", "انتهى العمل عليه"),
     "with_advisor_named": ("with {name}, your academic advisor", "لدى {name}، مرشدك الأكاديمي"),
     "with_advisor": ("with your academic advisor", "لدى مرشدك الأكاديمي"),
     "with_department": ("with {department}", "لدى {department}"),
-    "with_you": ("with you", "لديك"),
     # Since when, and how far they are.
     "since_unopened": ("Not opened yet.", "لم يُفتح بعد."),
     "since_opened": ("Opened on {day}.", "فُتح يوم {day}."),
@@ -119,27 +111,21 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "أُعيد للمراجعة بطلب منك يوم {day}.",
     ),
     "since_asked": ("A question was asked on {day}.", "وصلك سؤال يوم {day}."),
-    "since_answered": ("The answer came on {day}.", "وصل الرد يوم {day}."),
-    "since_settled": ("It was answered on {day}.", "وصل الرد يوم {day}."),
-    # What comes next
+    # What comes next: the same of each, and behind a sign what is done until then.
+    "next_answers": (
+        "The answer to each change, here and on your home page",
+        "الرد على كل تغيير، هنا وفي صفحتك الرئيسية",
+    ),
     "next_checked": (
-        "Each change is checked, and made in the university portal where it is possible. The"
-        " answer appears here and on your home page.",
-        "يُراجَع كل تغيير، ويُجرى الممكن منها في بوابة الجامعة، ثم يظهر الرد هنا وفي صفحتك الرئيسية.",
+        "Each change is checked, and made in the university portal where it is possible.",
+        "يُراجَع كل تغيير، ويُجرى الممكن منها في بوابة الجامعة.",
     ),
     "next_not_yet": ("Your registration has not changed yet.", "لم يتغيّر تسجيلك بعد."),
     "next_department": (
-        "The department decides what can be done. The answer appears here and on your home page.",
-        "يقرر القسم ما يمكن إجراؤه، ثم يظهر الرد هنا وفي صفحتك الرئيسية.",
+        "The department decides what can be done.",
+        "يقرر القسم ما يمكن إجراؤه.",
     ),
-    "next_goes_on": (
-        "{Who} goes on with it. The answer appears here and on your home page.",
-        "يتابع {Who} العمل على الطلب، ثم يظهر الرد هنا وفي صفحتك الرئيسية.",
-    ),
-    "next_again": (
-        "{Who} looks at it again. The answer appears here and on your home page.",
-        "يراجعه {Who} من جديد، ثم يظهر الرد هنا وفي صفحتك الرئيسية.",
-    ),
+    "next_again": ("{Who} looks at it again.", "يراجعه {Who} من جديد."),
     "next_together": (
         "The answers to all the changes come together, when the work is finished.",
         "تصل الردود على كل التغييرات معًا عند انتهاء العمل.",
@@ -147,23 +133,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "next_earlier": (
         "Until the new answers are ready, you see the earlier ones.",
         "تبقى الردود السابقة معروضة هنا حتى تصدر الردود الجديدة.",
-    ),
-    "next_answer_it": (
-        "Please answer it below. Then {who} goes on with the work.",
-        "يُرجى الرد عليه أدناه، ثم يتابع {who} العمل على الطلب.",
-    ),
-    "next_check": (
-        "Please check your timetable in the university portal, then say below whether it is right.",
-        "يُرجى التحقق من جدولك في بوابة الجامعة، ثم تأكيد النتيجة أدناه.",
-    ),
-    "next_reasons": ("The reason is beside each change.", "السبب موضح بجانب كل تغيير."),
-    "next_report": (
-        "If something is not right, you can say so below.",
-        "وإذا وُجد خطأ فيمكن الإبلاغ عنه أدناه.",
-    ),
-    "next_confirm": (
-        "If your timetable in the university portal is right, please say so below.",
-        "إذا كان جدولك في بوابة الجامعة صحيحًا فيُرجى تأكيد ذلك أدناه.",
     ),
     "next_department_too": (
         "{Department} can answer it too.",
@@ -184,12 +153,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "It has been listed as late since {day}.",
         "الطلب مدرج ضمن الطلبات المتأخرة منذ يوم {day}.",
     ),
-    "by_write": ("You can write a message below.", "يمكنك كتابة رسالة أدناه."),
-    "by_you": ("The work waits for your answer.", "العمل على الطلب متوقف حتى يصل ردك."),
-    "by_report": (
-        "A problem can be reported until {day}.",
-        "يمكن الإبلاغ عن أي خطأ حتى يوم {day}.",
-    ),
     "last_day": (
         "The last day to change registration is {day}.",
         "آخر يوم للحذف والإضافة هو {day}.",
@@ -204,10 +167,8 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     # What was asked for
     "asked_title": ("What you asked for", "ما طلبته"),
-    "col_change": ("Change", "التغيير"),
-    "col_course": ("Course", "المقرر"),
-    "col_section": ("Section", "الشعبة"),
-    "col_answer": ("Answer", "الرد"),
+    "made_title": ("Changed", "ما تغيّر"),
+    "not_made_title": ("Not changed", "ما لم يتغيّر"),
     "from_to": ("from {old} to {new}", "من {old} إلى {new}"),
     # A course that is registered while its section is on no list this system has.
     "from_unknown": (
@@ -222,10 +183,15 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     # The week beside it
     "week_asked": ("The week you asked for", "الأسبوع الذي طلبته"),
     "week_after": ("Your week after these changes", "أسبوعك بعد هذه التغييرات"),
-    "week_facts": ("{hours} · {days}.", "{hours} · {days}."),
+    # What a dashed class is.
+    "week_other": ("another section", "شعبة أخرى"),
     "week_untimed": (
         "No class times are on file for {courses}.",
         "لا تتوفر في بياناتنا مواعيد لهذه المقررات: {courses}.",
+    ),
+    "same_time": (
+        "{course} and {other} meet at the same time on {days}.",
+        "{course} و{other} في الوقت نفسه: {days}.",
     ),
     "portal_official": (
         "The university portal is the official record.",
@@ -238,32 +204,37 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     # Messages
     "messages_title": ("Messages", "الرسائل"),
-    "messages_empty": (
-        "No messages yet. {Who} can write to you here.",
-        "لا توجد رسائل بعد، وتظهر هنا رسائل {Who} إليك.",
-    ),
+    "can_do": shared.STRINGS["detail_actions"],
     "reply_label": ("Your reply", "ردك"),
-    "reply_hint": (
-        "Please answer the question above. At most {max} characters.",
-        "يُرجى الإجابة عن السؤال أعلاه. الحد الأقصى لعدد الأحرف: {max}.",
-    ),
+    "reply_about": ("The work waits for your answer.", "العمل على الطلب متوقف حتى يصل ردك."),
     "reply_send": ("Send reply", "إرسال الرد"),
     "message_label": ("Add a message", "إضافة رسالة"),
-    "message_hint": (
-        "Messages you can still add: {left}. At most {max} characters each.",
-        "عدد الرسائل التي يمكن إضافتها: {left}. الحد الأقصى لعدد الأحرف في كل رسالة: {max}.",
+    "message_left": (
+        "Messages you can still add: {left}",
+        "عدد الرسائل التي يمكن إضافتها: {left}",
     ),
     "message_send": ("Add message", "إضافة الرسالة"),
-    # When every change is answered, the student looks in the portal
-    "check_title": ("Is your timetable right?", "هل ظهرت التغييرات في جدولك؟"),
-    "check_yes": ("It is right", "ظهرت في جدولي"),
-    "check_label": ("What is not right?", "ما الخطأ؟"),
-    "check_no": ("Still a problem", "لا تزال هناك مشكلة"),
-    "none_title": ("Is the answer clear?", "هل الرد واضح؟"),
+    "text_limit": shared.STRINGS["text_limit"],
+    "cancel": shared.STRINGS["cancel"],
+    # When every change is answered, the student looks in the portal: for a section that was asked
+    # for and made, for the one change, or for several. Where none was made there is nothing there.
+    "check_section": ("Does the portal show {section}?", "هل ظهرت {section} في بوابة الجامعة؟"),
+    "check_change": (
+        "Does the portal show this change?",
+        "هل ظهر هذا التغيير في بوابة الجامعة؟",
+    ),
+    "check_changes": (
+        "Does the portal show these changes?",
+        "هل ظهرت هذه التغييرات في بوابة الجامعة؟",
+    ),
+    "check_none": ("Is the answer clear?", "هل الرد واضح؟"),
+    "check_until": ("Until {day}", "حتى {day}"),
+    "check_yes": ("Yes, finish", "نعم، إنهاء"),
     "none_yes": ("Close the request", "إغلاق الطلب"),
-    "check_hint": ("At most {max} characters.", "الحد الأقصى لعدد الأحرف: {max}."),
+    "check_no": ("Still a problem", "لا تزال هناك مشكلة"),
+    "check_label": ("What is not right?", "ما الخطأ؟"),
+    "check_send": ("Send it back", "إعادته للمراجعة"),
     # Taking it back
-    "withdraw_title": ("No longer needed?", "لم يعد الطلب لازمًا؟"),
     "withdraw_body": (
         "You can withdraw the request until {who} starts on it.",
         "يمكنك سحب الطلب قبل أن يبدأ {who} العمل عليه.",
@@ -287,8 +258,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "confirm_yes": ("Withdraw the request", "سحب الطلب"),
     "confirm_keep": ("Keep it", "الإبقاء عليه"),
     "build_another": ("Build another timetable", "بناء جدول آخر"),
-    # All of the student's requests
-    "all_requests": ("All my requests", "كل طلباتي"),
     "unsent_title": ("What you wrote was not sent", "نص لم يُرسل"),
     "unsent_help": ("It can be copied from here.", "يمكن نسخه من هنا."),
     "errors_title": ("Nothing was changed", "لم يُغيَّر شيء"),
@@ -346,8 +315,8 @@ OUTCOME: Mapping[str, tuple[tuple[str, str], tuple[str, str]]] = {
     ),
 }
 
-#: What is said of a request that is over. Of any other the three facts are told
-#: (`timetable_request_facts`).
+#: What is said of a request that is over. Of one that staff have the facts are told
+#: (`timetable_request_facts`), and of any other its heading and what can be done say it all.
 EXPLAINED_WITHDRAWN = ("Your registration was not changed.", "لم يتغيّر تسجيلك.")
 EXPLAINED_CLOSED: Mapping[str, tuple[str, str]] = {
     TimetableRequest.CloseReason.CONFIRMED: ("You confirmed the answer.", "تم تأكيد الرد."),
@@ -355,23 +324,6 @@ EXPLAINED_CLOSED: Mapping[str, tuple[str, str]] = {
         "You sent a newer timetable after this one.",
         "أُرسل جدول أحدث بعد هذا الطلب.",
     ),
-}
-
-#: The way of a request, as the student sees it.
-STEPS: tuple[tuple[str, str], ...] = (
-    ("Sent", "أُرسل"),
-    ("With {who}", "لدى {who}"),
-    ("Answered", "تم الرد"),
-    ("Checked by you", "تحققك من الجدول"),
-)
-#: How many steps are done in each status; the next one is the current one.
-STEPS_DONE: Mapping[str, int] = {
-    S.SUBMITTED: 1,
-    S.IN_REVIEW: 1,
-    S.NEEDS_INFORMATION: 1,
-    S.FORWARDED: 1,
-    S.FINISHED: 3,
-    S.CLOSED: 4,
 }
 
 KIND: Mapping[str, tuple[str, str]] = {
@@ -577,25 +529,39 @@ def render_pair(pair: tuple[str, str], language: str, **params: object) -> SafeS
     return _render(_pick(pair, language), params)
 
 
-def plain(key: str, language: str, **params: object) -> str:
-    """One page string as plain text, for places markup cannot go."""
-    return _pick(STRINGS[key], language).format(**{k: str(v) for k, v in params.items()})
-
-
 def who(department: bool, language: str) -> dict[str, str]:
     """What fills «{who}», and «{Who}» where the name opens a sentence."""
     name = _pick(WHO[department], language)
     return {"who": name, "Who": name[0].upper() + name[1:]}
 
 
-def step_label(position: int, language: str, *, department: bool) -> str:
-    return _pick(STEPS[position], language).format(**who(department, language))
+def check_question(changes: Sequence[TimetableRequestChange], language: str) -> SafeString:
+    """What the student is asked once every change is answered: whether the portal shows what was
+    made, by the name of its section where that is one."""
+    made = [change for change in changes if change.told_answer == Answer.DONE]
+    if not made:
+        return text("check_none", language)
+    if len(made) > 1:
+        return text("check_changes", language)
+    (one,) = made
+    if one.kind == Kind.DROP or not one.to_section:
+        return text("check_change", language)
+    return text("check_section", language, section=bdi(f"{one.course_code} {one.to_section}"))
 
 
 def outcome(changes: Sequence[TimetableRequestChange]) -> str:
     """What the student was told: ALL, SOME or NONE of the changes made."""
     done = sum(1 for change in changes if change.told_answer == Answer.DONE)
     return "NONE" if not done else "ALL" if done == len(changes) else "SOME"
+
+
+def outcome_text(changes: Sequence[TimetableRequestChange], language: str) -> str:
+    """The same as a heading: "1 of 2 changes was made"."""
+    done = sum(1 for change in changes if change.told_answer == Answer.DONE)
+    how = outcome(changes)
+    one, several = OUTCOME[how]
+    single = (done if how == "SOME" else len(changes)) == 1
+    return _pick(one if single else several, language).format(done=done, all=len(changes))
 
 
 def headline(
@@ -611,11 +577,7 @@ def headline(
     if case.status != S.FINISHED:
         pair = STATUS.get(case.status) or (ON_IT if stand.begun else WAITING_FOR)
         return _pick(pair, language).format(**who(stand.department, language))
-    done = sum(1 for change in changes if change.told_answer == Answer.DONE)
-    how = outcome(changes)
-    one, several = OUTCOME[how]
-    single = (done if how == "SOME" else len(changes)) == 1
-    return _pick(one if single else several, language).format(done=done, all=len(changes))
+    return outcome_text(changes, language)
 
 
 def explained(case: TimetableRequest, language: str, *, can_send: bool) -> str:
@@ -671,6 +633,15 @@ def listed(items: Iterable[object], language: str, *, last: str = "") -> SafeStr
     if last and len(shown) > 1:
         return format_html("{}{}{}", listed(shown[:-1], language), last, shown[-1])
     return format_html_join(comma, "{}", ((item,) for item in shown))
+
+
+def days_listed(days: Iterable[str], language: str) -> SafeString:
+    """ "Monday and Wednesday", of the days' codes."""
+    return listed(
+        [format_html("{}", shared.day_label(day, language)) for day in days],
+        language,
+        last=_pick(STRINGS["and"], language),
+    )
 
 
 def still_to_pass(items: Iterable[str], language: str) -> SafeString:

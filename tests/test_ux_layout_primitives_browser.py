@@ -660,9 +660,7 @@ class RightToLeftResidueBrowserTests(StaticLiveServerTestCase):
         page.set_content(
             f"""<!doctype html><html dir="{direction}" lang="{"ar" if direction == "rtl" else "en"}"><head>
             <link rel="stylesheet" href="{self.live_server_url}/static/css/global.css"></head><body>
-            <div class="ap-drawer" style="animation-play-state: paused"></div>
             <table class="cm-table"><tr><th class="cm-corner"></th></tr><tr><th class="cm-row-hdr">CS101</th></tr></table>
-            <div class="um-pw-wrap"><input class="form-control"><button class="um-gen-pw">Generate</button></div>
             </body></html>"""
         )
         page.wait_for_function(
@@ -671,31 +669,15 @@ class RightToLeftResidueBrowserTests(StaticLiveServerTestCase):
         return page.evaluate(
             """() => {
               const cs = (sel, pseudo) => getComputedStyle(document.querySelector(sel), pseudo);
-              const keyframes = [...document.styleSheets].flatMap(sheet => { try { return [...sheet.cssRules]; } catch (e) { return []; } })
-                .filter(rule => rule.type === CSSRule.KEYFRAMES_RULE && rule.name.startsWith('ap-drawer'));
-              const drawer = document.querySelector('.ap-drawer');
-              const start = drawer.getAnimations()[0];
-              if (start) { start.pause(); start.currentTime = 0; }
               return {
-                keyframes: keyframes.map(rule => rule.name),
-                drawerFrom: getComputedStyle(drawer).transform,
                 corner: [cs('.cm-corner').left, cs('.cm-corner').right],
                 rowHead: [cs('.cm-row-hdr').left, cs('.cm-row-hdr').right, cs('.cm-row-hdr').textAlign],
-                field: [cs('.um-pw-wrap .form-control').borderTopLeftRadius, cs('.um-pw-wrap .form-control').borderTopRightRadius,
-                        cs('.um-pw-wrap .form-control').borderLeftStyle, cs('.um-pw-wrap .form-control').borderRightStyle],
-                generate: [cs('.um-pw-wrap .um-gen-pw').borderTopLeftRadius, cs('.um-pw-wrap .um-gen-pw').borderTopRightRadius,
-                           cs('.um-pw-wrap .um-gen-pw').borderLeftStyle, cs('.um-pw-wrap .um-gen-pw').borderRightStyle],
               };
             }"""
         )
 
     def test_rules_follow_the_writing_direction(self) -> None:
         ltr, rtl = self._read("ltr"), self._read("rtl")
-        # One valid pair of keyframes (a `[dir] @keyframes` rule is dropped).
-        self.assertEqual(sorted(ltr["keyframes"]), ["ap-drawer-in", "ap-drawer-out"])
-        # The drawer slides in from its own edge: the right, the left in Arabic.
-        self.assertRegex(ltr["drawerFrom"], r"^matrix\(1, 0, 0, 1, \d")
-        self.assertRegex(rtl["drawerFrom"], r"^matrix\(1, 0, 0, 1, -\d")
         self.assertEqual(ltr["corner"], ["0px", "auto"])
         self.assertEqual(rtl["corner"], ["auto", "0px"])
         self.assertEqual(ltr["rowHead"][:2], ["0px", "auto"])
@@ -704,12 +686,6 @@ class RightToLeftResidueBrowserTests(StaticLiveServerTestCase):
             # (The row header's own text-align is overridden by `.cm-table th`:
             # centred in both directions, as before.)
             self.assertEqual(side["rowHead"][2], "center")
-        # The field and its button are one capsule: rounded at its outer ends,
-        # and no edge where they meet.
-        self.assertEqual(ltr["field"], ["6px", "0px", "solid", "none"])
-        self.assertEqual(rtl["field"], ["0px", "6px", "none", "solid"])
-        self.assertEqual(ltr["generate"], ["0px", "6px", "none", "solid"])
-        self.assertEqual(rtl["generate"], ["6px", "0px", "solid", "none"])
 
 
 class PageColumnBrowserTests(StaticLiveServerTestCase):

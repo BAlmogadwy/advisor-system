@@ -21,6 +21,7 @@ from django.utils.html import format_html, format_html_join
 from django.utils.safestring import SafeString
 
 from core.models import TimetableRequest, TimetableRequestChange
+from core.services import days_said
 from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as copy
@@ -60,7 +61,7 @@ NAMED_TO_STAFF = 4
 #: What a student can do with a section, by the words of its button.
 BUILD, WRITE = "build_with", "write_that"
 #: The problems of a request that another section of the course would solve.
-WANTING = (checks.SECTION_GONE, checks.SECTION_NOT_OPEN, checks.SECTION_FULL)
+WANTING = (checks.SECTION_GONE, checks.SECTION_NOT_OPEN, checks.SECTION_FULL, checks.CLASH)
 #: What `of_request` gives for a request with nothing to show.
 NO_SECTIONS: Mapping[str, Any] = {"by_course": {}, "note": ""}
 
@@ -78,10 +79,10 @@ WORDS: Mapping[str, tuple[str, str]] = {
         "A section of this course is open to you, but its times are not on this site yet.",
         "توجد شعبة من هذا المقرر متاحة لك، ولم تُدرج مواعيدها في الموقع بعد.",
     ),
-    "others_title": ("Other sections of {course}", "شُعب أخرى من {course}"),
+    "others": ("Other sections: {n}", "شُعب أخرى: {n}"),
     "none_other": (
-        "The data of this term has no other section of it that is open to you.",
-        "لا توجد في بيانات هذا الفصل شعبة أخرى منه متاحة لك.",
+        "No other section of {course} is open to you in the data of this term.",
+        "لا توجد في بيانات هذا الفصل شعبة أخرى من {course} متاحة لك.",
     ),
     "beside_asked": (
         "Compared with the timetable you asked for.",
@@ -120,6 +121,16 @@ WORDS: Mapping[str, tuple[str, str]] = {
     ),
     "more": ("More sections: {n}", "شُعب أخرى: {n}"),
     "build_with": ("Add {section}", "إضافة {section}"),
+    # The one that could be taken instead of the one asked for, said by itself. ``free`` is
+    # `free_text`.
+    "best_with_week": (
+        "{section} has {free} and fits your week",
+        "{section} فيها {free} ولا تتعارض مع أسبوعك",
+    ),
+    "best_in_week": ("{section} fits your week", "{section} لا تتعارض مع أسبوعك"),
+    "best_with": ("{section} has {free}", "{section} فيها {free}"),
+    "best": ("{section} is open to you", "{section} متاحة لك"),
+    "start_with": ("Build with {section}", "بناء جدول مع {section}"),
     # It writes `suits_me` into the message, which the student then sends or changes.
     "write_that": ("Write that {section} suits me too", "كتابة أن {section} تناسبني أيضًا"),
     "suits_me": (
@@ -200,7 +211,7 @@ def seats_line(seats_on: date | None, language: str) -> SafeString:
     """From which day the seat numbers are, or who knows of them."""
     if seats_on is None:
         return text("seats_unknown", language)
-    return text("seats_on", language, date=copy.bdi(seats_on.isoformat()))
+    return text("seats_on", language, date=days_said.day(seats_on, language))
 
 
 @dataclass(frozen=True)
@@ -485,6 +496,28 @@ def of_course(look: Look, *, language: str, status: str) -> dict[str, Any]:
     }
 
 
+def _best(one: Choice, week: OwnWeek, code: str, language: str, *, act: str) -> dict[str, Any]:
+    """The section that could be taken instead of one that is full or gone, said by itself, and
+    its classes for the week beside it."""
+    label = copy.bdi(one.label)
+    in_week = bool(week.without(code))
+    if one.free is None:
+        key = "best_in_week" if in_week else "best"
+    else:
+        key = "best_with_week" if in_week else "best_with"
+    free = "" if one.free is None else free_text(one.free, language)
+    button = {BUILD: "start_with", WRITE: WRITE}.get(act, "")
+    return {
+        "id": one.id,
+        "label": one.label,
+        "said": text(key, language, section=format_html("<b>{}</b>", label), free=free),
+        "times": copy.times_html(one.meetings, language),
+        "meetings": one.meetings,
+        "act": text(button, language, section=label) if button else "",
+        "says": _suits_me(code, one, language) if act == WRITE else "",
+    }
+
+
 def of_request(
     case: TimetableRequest,
     changes: Sequence[TimetableRequestChange],
@@ -498,7 +531,9 @@ def of_request(
     did not get, and which others of that course are open to them.
 
     ``week`` is the one the page draws. ``act`` is what they can do with a section now, '' for
-    nothing. A change that the registration on file already shows is not looked at.
+    nothing. A change that the registration on file already shows is not looked at. Where the one
+    asked for is full or gone, the first that could be taken instead is told by itself (``best``),
+    and the others wait behind a line.
     """
     term = Term(str(case.academic_year), str(case.term))
     open_to = OpenSections(int(case.student_id), term)
@@ -528,19 +563,24 @@ def of_request(
             for one in sections.get(code, ())
             if one["label"] not in (*labels, *split_labels(change.from_section))
         ]
-        lines = rows(beside(others, own_week.without(code)), own_week, code, language, act=act)
+        choices = beside(others, own_week.without(code))
+        wanted = gone or full or change.told_reason == Change.Reason.FULL
+        best = choices[0] if wanted and choices and choices[0].fits else None
+        lines = rows(choices[1:] if best else choices, own_week, code, language, act=act)
         found[code] = {
             "code": code,
-            "title": text("others_title", language, course=copy.bdi(code)),
+            "title": text("others", language, n=copy.bdi(len(lines))),
             "seats": text("gone", language)
             if gone
             else seats_text(fewest_free(now), full, language),
             "wanting": gone or full,
-            "open": gone or full or change.told_reason == Change.Reason.FULL,
+            "full": full and not gone,
+            "best": _best(best, own_week, code, language, act=act) if best else None,
+            "open": wanted and best is None,
             **folded(lines, language),
-            "none": "" if others else text("none_other", language),
+            "none": "" if others else text("none_other", language, course=copy.bdi(code)),
         }
-    compared = own_week.kind and any(one["lines"] for one in found.values())
+    compared = own_week.kind and any(one["best"] or one["lines"] for one in found.values())
     return {
         "by_course": found,
         "note": format_html_join(
@@ -564,7 +604,7 @@ def with_section(typed: str, others: Mapping[str, Mapping[str, Any]], pressed: s
         (
             line["says"]
             for one in others.values()
-            for line in (*one["lines"], *one["rest"])
+            for line in (*([one["best"]] if one["best"] else []), *one["lines"], *one["rest"])
             if str(line["id"]) == pressed
         ),
         "",
@@ -583,10 +623,18 @@ class Others:
     seats: bool
 
 
-def instead(case: TimetableRequest, report: checks.Report, language: str) -> dict[str, Others]:
+def instead(
+    case: TimetableRequest,
+    report: checks.Report,
+    language: str,
+    *,
+    full: Collection[str] = (),
+) -> dict[str, Others]:
     """For staff, by course: the other sections that are open to the student, are not full and
-    meet nothing in the week that was checked, where the one asked for cannot be had."""
+    meet nothing in the week that was checked, where the one asked for cannot be had or meets
+    another class; and for the courses whose section they have found ``full`` themselves."""
     wanting = {problem.course for problem in report.problems if problem.code in WANTING}
+    wanting.update(full)
     open_to = OpenSections(
         int(case.student_id), Term(str(case.academic_year), str(case.term)), any_age=True
     )

@@ -74,8 +74,11 @@ stays in view. The five large tools start with the narrow menu (`core/sidebar_co
 | A conversation, a history | `ol.talk`, `ol.history` |
 | A state | `.pill-status` with `data-tone` |
 | A field with its help and its error | `.ux-field`, `partials/fbk_field.html` |
+| The name of a field with its information sign | `.ux-field-named` |
+| A password with the button that shows it | `.ux-secret` |
 | A large choice, a switch | `.ux-choice`, `.sw` |
 | A menu, a dialog | `.ux-menu`, `.ux-dialog`; `ux-controls.js` gives them their keys |
+| A table to sort | `data-sort` on the heads; only the column it is sorted by shows its arrow |
 | A table on a phone | `.table.mobile-cards` with `data-label` |
 | A week of classes | `partials/week.html` and `week_files.html`, the only drawing of a student's week |
 | The map of a study plan | `partials/plan_legend.html`, `prereq-graph.js` |

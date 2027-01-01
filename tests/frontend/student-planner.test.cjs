@@ -2575,7 +2575,7 @@ sending('the version sent is that of the timetable the box shows', async (t) => 
 
 const seating = suite('seats');
 
-const DAY = (page) => page.now.workspace.seats_on;
+const DAY = (page) => page.now.workspace.seats_said;
 const SEATS_ON = (page) => say(`Free seats as the college's page showed them on ${DAY(page)}. The university portal decides.`,
   `المقاعد الشاغرة كما ظهرت في صفحة الكلية بتاريخ ${DAY(page)}، والمرجع هو بوابة الجامعة.`);
 const AT_1030 = say('Mon, Wed 10:30–11:45', 'الاثنين، الأربعاء 10:30–11:45');

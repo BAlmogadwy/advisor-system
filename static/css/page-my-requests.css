@@ -67,6 +67,7 @@ html[dir="rtl"] .asked-title > h2 { font-weight: 700; letter-spacing: 0; }
 .asked-title > h2 > bdi { white-space: nowrap; }
 .asked-title > bdi { color: var(--t3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .asked-of { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 1px 0 0; color: var(--t2); line-height: 1.5; }
+.asked-head + .side-sec { border-block-start: 1px solid var(--line); }
 .asked-leave { margin: 12px 0 0; }
 .asked-head > p:not(.asked-of) { margin: 4px 0 0; color: var(--t2); line-height: 1.55; }
 .asks-on-phone { display: none; }
@@ -120,6 +121,8 @@ html[dir="rtl"] .asked-title > h2 { font-weight: 700; letter-spacing: 0; }
 @media (max-width: 1024px) {
   .asks-at-desk { display: none; }
   .asks-on-phone { display: inline; }
+  /* The bar says which one it is. */
+  .asked-title > bdi { display: none; }
   .asks[data-opened] > .asks-list { display: none; }
   /* One column at least as tall as the screen, and what to press at its very foot: under the week
      too, which comes after it in the page. */
@@ -140,8 +143,8 @@ html[dir="rtl"] .asked-title > h2 { font-weight: 700; letter-spacing: 0; }
   /* A link in a sentence is as easy to hit as a button. */
   .asked .ux-field-hint a { position: relative; }
   .asked .ux-field-hint a::after { content: ''; position: absolute; inset: -15px 0; }
-  .asked-title > bdi { display: none; }
   .asked-head { padding-block: 14px 12px; }
+  .asked-head + .side-sec { border-block-start: 8px solid var(--surface); }
   /* What to press is as wide as the screen, and the question stands over its answers. */
   .asked .pane-foot > .btn { flex: 1; }
   .asked .pane-foot > .asked-question { flex: 1 0 100%; text-align: center; }
