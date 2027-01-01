@@ -196,8 +196,10 @@ def recommend_next_courses_for_state(
     writes simulated passes to ``StudentCourse`` and deliberately leaves elective
     placeholders unresolved instead of inventing a concrete elective selection.
 
-    The state is all it goes by. Whoever counts what the student takes now has the
-    elective rows of it among ``passed`` already (``student_graduation.record_by_then``).
+    The state is all it goes by. For a later term the forecast, its only caller, has the
+    elective rows being taken among ``passed`` (``student_graduation.record_by_then``). For
+    the running term it plans as if nothing were registered: what is studied is listed then,
+    and so are these rows.
     """
     program_name = program or get_student_program(student_id)
     if not program_name:

@@ -13,8 +13,9 @@ from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import Client
 
 from core.models import Prerequisite, UserScope
+from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_STUDENT, ROLE_SUPER_ADMIN, ensure_role_groups
-from tests.test_mapped_electives import SID, make_plan
+from tests.test_mapped_electives import SID, _take, make_plan
 
 playwright = pytest.importorskip("playwright.sync_api")
 
@@ -84,15 +85,32 @@ class MappedElectiveMaps(StaticLiveServerTestCase):
         drawn = self._drawn(self._open(ROLE_SUPER_ADMIN, path))
         assert "Q7 +1" in drawn and "M2" in drawn and "M1" not in drawn
 
-    def test_the_plan_tracker_of_the_dashboard(self) -> None:
+    def _plan_tracker(self) -> tuple[dict[str, str], list[str]]:
+        """The rows of the plan with what the dashboard says of each, and its "Action Plan"."""
         page = self._open(ROLE_SUPER_ADMIN, "/#student")
         page.wait_for_function("()=>document.getElementById('loadStudentPlan')?.offsetParent")
         page.locator("#student .fb-search input").first.fill(str(SID))
         page.click("#loadStudentPlan")
         page.wait_for_selector("#student .cr-id", state="attached")
         rows = page.evaluate(
-            "()=>[...document.querySelectorAll('#student .cr-id')].map(e=>e.textContent)"
+            "()=>Object.fromEntries([...document.querySelectorAll('#student .course-row')].map("
+            "r=>[r.querySelector('.cr-id').textContent, r.querySelector('.pill-status').textContent]))"
         )
+        picked = page.locator("#studentPlanActionPlan .title").all_text_contents()
+        return rows, picked
+
+    def test_the_plan_tracker_of_the_dashboard(self) -> None:
+        rows, picked = self._plan_tracker()
         assert "Q7 / Q8 (M1)" in rows
         assert "M2: not named by the department yet" in rows
         assert "FE1" in rows  # not an elective of the programme: the registrar names it
+        assert set(picked) == {"CORE1", "Q7 / Q8 (M1)", "M2: not named by the department yet"}
+
+    def test_the_dashboard_plans_no_elective_that_is_being_taken(self) -> None:
+        """Q7 counts for M1 now, and the next term is being planned."""
+        save_defaults(1448, 2, 1448, 1)
+        _take("Q7", "studying")
+        rows, picked = self._plan_tracker()
+        assert rows["Q7 (M1)"] == "Studying"
+        assert rows["CORE1"] == "Can register"
+        assert set(picked) == {"CORE1", "M2: not named by the department yet"}

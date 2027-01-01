@@ -17,6 +17,12 @@ and how each change was checked. How a change gets online is in
   sections, Generate and the report on too few hours. In the data of 3 December this is 352 students
   for 1448, term 2. The planners say beside the elective which course is being taken for it, in the
   next term too. Once a failed result is read, the elective is asked for again.
+- **The "Action Plan" has the same rule** (#512). The page Student Recommender puts that plan
+  together by itself, so it went on naming such electives. It calls them "Studying" now, under the
+  name of the course: "CS486 (CS2)". The plan as a file says the same.
+- **Whoever takes an elective of their next level now stays a regular student** (#512). Nobody asks
+  them for it in the next timetable any more, and that must not count as a course they leave out:
+  the student groups and the order of seating go by the regular students.
 
 ### The timetable workspace
 

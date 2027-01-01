@@ -406,14 +406,15 @@ def test_a_forecast_goes_by_the_state_it_is_given(two_terms) -> None:
 
 def test_no_page_goes_around_the_rule() -> None:
     """Every page asks a function that has the rule. The one without it is the forecast's alone,
-    which counts these rows as done by then (`record_by_then`)."""
-    core = Path(real_sections.__file__).parents[1]
+    which counts these rows as done by a later term (`record_by_then`)."""
+    root = Path(real_sections.__file__).parents[2]
     callers = {
-        path.name
-        for path in core.rglob("*.py")
+        path.relative_to(root).as_posix()
+        for folder in ("core", "scheduler", "telegram_gateway", "whatsapp_gateway", "scripts")
+        for path in (root / folder).rglob("*.py")
         if "recommend_next_courses_for_state" in path.read_text(encoding="utf-8")
     }
-    assert callers == {"recommender.py", "student_graduation.py"}
+    assert callers == {"core/services/recommender.py", "core/services/student_graduation.py"}
 
 
 def test_no_seat_is_planned_for_it(two_terms) -> None:
