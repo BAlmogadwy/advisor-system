@@ -311,6 +311,46 @@ def test_the_students_of_the_matrix_are_named_and_counted(staff, django_assert_n
             assert report["matrix"][i][j] == sum({one, other} <= courses for courses in taken)
 
 
+@pytest.mark.parametrize(
+    ("language", "names"),
+    [
+        ("en", ["Introduction to Computing", "Introduction to Bioinformatics"]),
+        ("ar", [*ARABIC.values()]),
+    ],
+)
+def test_the_courses_of_a_cohort_are_called_as_the_reader_reads(staff, language, names):
+    Student.objects.create(student_id=SID + 1, name="", program="CS", status="ACTIVE")
+    said = asked(staff, "/report/summary/", language, year=1448, semester=1, mode="strict")
+    rows = {row["course_code"]: row for row in said["top_recommended_courses"]}
+    assert [rows[code]["name"] for code in ("CS101", "CS468")] == names
+    # What the plan calls them stays, for the files and for whoever else reads the report.
+    assert [rows[code]["course_name"] for code in ("CS101", "CS468")] == [
+        "INTRODUCTION TO COMPUTING",
+        "INTRODUCTION TO BIOINFORMATICS",
+    ]
+
+
+def test_the_students_of_the_debug_report_are_named_and_counted(staff, django_assert_num_queries):
+    for n in range(1, 4):
+        Student.objects.create(
+            student_id=SID + n, name=f"SALEH ALI {n}", program="CS", section="M", status="ACTIVE"
+        )
+    query = {"year": 1448, "semester": 1, "mode": "strict"}
+    said = asked(staff, "/report/recommendation-debug/", **query, limit=2)
+    assert (said["count"], said["total_students"]) == (2, 4)
+    assert [(one["student_id"], one["name"]) for one in said["items"]] == [
+        (SID, "Abdulrahman Alsubaie"),
+        (SID + 1, "Saleh Ali 1"),
+    ]
+    # Nobody at all is none of none.
+    none = asked(staff, "/report/recommendation-debug/", **query, join_years="31")
+    assert (none["count"], none["total_students"], none["items"]) == (0, 0, [])
+    with CaptureQueriesContext(connection) as two:
+        asked(staff, "/report/recommendation-debug/", **query, limit=2)
+    with django_assert_num_queries(len(two)):
+        asked(staff, "/report/recommendation-debug/", **query, limit=4)
+
+
 def test_a_plan_says_which_rows_are_electives_and_what_they_are_this_term(staff):
     ElectiveTermMapping.objects.create(
         academic_year="1448", term=2, programme="CS", placeholder_code="CS1",

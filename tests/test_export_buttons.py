@@ -130,19 +130,17 @@ def test_the_scan_still_sees_the_controls_it_was_written_for():
     started this, plus one of each other kind it has to catch."""
     found = {key for key, _ in _export_controls()}
     for key in (
-        ("core/templates/core/partials/dashboard/_panel_batch.html", "batchCsv"),
-        ("core/templates/core/partials/dashboard/_panel_batch.html", "batchXlsx"),
-        ("core/templates/core/partials/dashboard/_panel_debug.html", "dbgXlsx"),
+        # The button over the two files of a report of the dashboard.
+        ("core/templates/core/partials/dashboard/_files.html", "{{ files_id }}"),
         ("core/templates/core/advisor_portfolio.html", "apCsvLink"),
         ("core/templates/core/user_management.html", "exportCSV"),
         ("core/templates/core/section_planning.html", "spExportRosters"),
-        ("core/templates/core/partials/dashboard/_panel_exports.html", "exHighPriorityXlsx"),
+        ("core/templates/core/partials/dashboard/_take.html", "{{ link_id }}"),
         # The copy-out controls the owner's second screenshot showed.
         ("core/templates/core/partials/dashboard/_panel_eligibility.html", "elCopyIds"),
         ("core/templates/core/advisor_portfolio.html", "copyFilteredIds"),
         ("core/templates/core/advisor_portfolio.html", "apCopyHighRisk"),
         ("core/templates/core/partials/dashboard/_bar.html", "sdCsv"),
-        ("core/templates/core/partials/dashboard/_panel_exports.html", "copy:exStudentCsv"),
-        ("core/templates/core/partials/dashboard/_panel_exports.html", "copy:exHighPriorityXlsx"),
+        ("core/templates/core/partials/dashboard/_take.html", "copy:{{ link_id }}"),
     ):
         assert key in found, key

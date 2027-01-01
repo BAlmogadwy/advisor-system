@@ -64,12 +64,10 @@ SCREENS = {
     "dashboard: student": ("/#student", "#student .sd-ask"),
     "dashboard: batch": ("/#batch", "#batch > .filter-bar"),
     "dashboard: prerequisites": ("/#prereq", "#prereq > .filter-bar"),
-    "dashboard: scrape": ("/#scrape", "#scrape > .filter-bar"),
     "dashboard: debug": ("/#debug", "#debug > .filter-bar"),
     "dashboard: conflict matrix": ("/#conflictmatrix", "#conflictmatrix > .filter-bar"),
     "dashboard: eligibility": ("/#eligibility", "#eligibility > .filter-bar"),
     "dashboard: high priority": ("/#highpriority", "#highpriority > .filter-bar"),
-    "dashboard: advisor admin": ("/#advisoradmin", "#advisoradmin .advisor-block .field-row"),
 }
 # (screen, width) pairs whose bar is folded behind a toggle on first load, so
 # there is no bar to see. None now: the planner's bar (student, year, semester,
@@ -224,7 +222,7 @@ RING = r"""(sel) => {
   const out = [];
   for (const el of bar.querySelectorAll('input, select')) {
     const r = el.getBoundingClientRect();
-    if (r.width < 2 || el.disabled || ['checkbox', 'radio', 'hidden', 'file'].includes(el.type)) continue;
+    if (r.width < 2 || el.disabled || !el.checkVisibility() || ['checkbox', 'radio', 'hidden', 'file'].includes(el.type)) continue;
     el.focus({ preventScroll: true });
     const holder = el.closest('.fb-search') || el;
     const bg = behind(holder.parentElement);

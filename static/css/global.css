@@ -1500,6 +1500,7 @@ html[dir="rtl"] .nav-lbl[aria-expanded="false"] .nav-lbl-chev { transform: rotat
   text-align:           center;
 }
 .nav-a.active > .nav-badge { background: var(--card); color: var(--text-brand); }
+.nav-badge:empty { display: none; }
 
 /* What waits behind a closed group. Its links are hidden, and the numbers
    beside them, so the heading carries their sum: drawn under the very rules
@@ -4151,8 +4152,8 @@ kbd {
 /* Never over what a page ends with, nor over the buttons at the foot of its work. */
 @media (max-width: 1024px) { .content-wrap { padding-block-end: 64px; } }
 /* A page whose foot holds what to press has neither the button nor the room left for it. */
-body:has(.pane-foot:not([hidden])) .back-to-top { display: none; }
-body:has(.pane-foot:not([hidden])) .content-wrap { padding-block-end: 0; }
+body:has(.pane-foot:not([hidden], [hidden] *)) .back-to-top { display: none; }
+body:has(.pane-foot:not([hidden], [hidden] *)) .content-wrap { padding-block-end: 0; }
 .back-to-top svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 768px) { .has-tabbar .back-to-top { inset-block-end: calc(var(--tabbar-h, 60px) + 12px + env(safe-area-inset-bottom, 0px)); } }
 
@@ -7087,11 +7088,7 @@ html[data-theme="dark"] .audit-pagination {
   border: none;
   border-block-start: 1px solid var(--rule);
 }
-html[data-theme="dark"] .btn-export {
-  background: rgba(255,255,255,0.04);
-  box-shadow: inset 0 0 0 1px var(--btn-neutral-border);
-  border: none;
-}    /* `box-shadow: none` plus a 6%-alpha border left these at about 1.1:1 in
+    /* `box-shadow: none` plus a 6%-alpha border left these at about 1.1:1 in
        dark — no boundary at rest, only on hover. */
     html[data-theme="dark"] .audit-page-btn {
       background: rgba(255,255,255,0.04);
@@ -7103,7 +7100,7 @@ html[data-theme="dark"] .btn-export {
 
     html[data-theme="dark"] .audit-view-toggle { box-shadow: none; }
     html[data-theme="dark"] .audit-view-btn { color: #a0a4b8; }
-    html[data-theme="dark"] .audit-view-btn.active { background: var(--btn-primary-bg); color: var(--btn-primary-ink); }    html[data-theme="dark"] .btn-export:hover { box-shadow: inset 0 0 0 1px var(--teal); background: rgba(255,255,255,0.10); }
+    html[data-theme="dark"] .audit-view-btn.active { background: var(--btn-primary-bg); color: var(--btn-primary-ink); }
 
     /* Timeline view dark overrides */
     html[data-theme="dark"] .atl-day { color: #e2e4ec; }

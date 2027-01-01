@@ -10,12 +10,15 @@ people are made up, and their names are as long as real ones get. How it is meas
 from __future__ import annotations
 
 import re
+from datetime import datetime
+from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth.models import Group, User
 from django.test import override_settings
 
 from core.models import (
+    AcademicAdvisor,
     Course,
     Department,
     ElectiveCourse,
@@ -29,7 +32,8 @@ from core.models import (
 from core.services.academic_settings import save_defaults
 from core.services.conflict_matrix import build_conflict_matrix_report
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
-from core.services.readable_names import person_name
+from core.services.readable_names import course_name, person_name
+from tests import test_timetable_request_browser as measured
 from tests import test_timetable_request_demand_browser as sums
 from tests.live_server_idle import live_server_paused
 from tests.test_timetable_request_browser import (
@@ -37,6 +41,7 @@ from tests.test_timetable_request_browser import (
     PHONE,
     STILL,
     UNREADABLE,
+    WIDTHS,
     _Browsers,
     expect,
 )
@@ -905,6 +910,1122 @@ class ConflictMatrixTests(_OfThePlan):
         with page.expect_response("**/report/conflict-matrix/**") as answer:
             page.click("#cmRun")
         self.assertEqual(asks(answer.value.url), wanted)
+
+
+class BatchTests(_OfThePlan):
+    """What a cohort should take next: the courses recommended to the most students."""
+
+    PATH = "/#batch"
+
+    def _run(self, page) -> None:
+        with page.expect_response("**/report/summary/**"):
+            page.click("#runBatch")
+        page.locator("#batch .db-after:not([aria-busy]), #batch .db-note:visible").first.wait_for()
+
+    def _answer(self, page, answer: dict) -> None:
+        page.route("**/report/summary/**", lambda route: route.fulfill(json=answer))
+        self._run(page)
+
+    def _of_every_plan(self, page) -> None:
+        """An answer with long names, and with the codes of many programmes."""
+        codes = ("AI", "AI2", "COE", "COE2", "CS", "CS2", "CYP", "CYP2", "DS", "DS2", "IS", "IS2")
+        rows = [
+            {
+                "course_code": f"MATH{100 + n}", "course_name": COURSES[n % 5],
+                "name": course_name(COURSES[n % 5]), "programs": codes[: 1 + n * 5 % 12],
+                "show_programs": True, "count": 1200 // n,
+            }
+            for n in range(1, 21)
+        ]  # fmt: skip
+        self._answer(page, {"student_count": 3971, "top_recommended_courses": rows})
+
+    def test_everything_fits_and_a_finger_can_hit_it(self):
+        def no_year(page) -> None:
+            page.fill("#batchYear", "")
+            page.click("#runBatch")
+
+        self._fits(
+            (
+                ("admin", self.PATH, None),
+                ("admin", self.PATH, self._of_every_plan),
+                ("admin", self.PATH, self._run),
+                ("admin", self.PATH, no_year),
+            )
+        )
+
+    def test_every_text_can_be_read(self):
+        self._reads((("admin", self.PATH, self._of_every_plan),))
+
+    def test_the_most_recommended_stands_first_with_its_students(self):
+        page = self._open(self.PATH)
+        with page.expect_response("**/report/summary/**") as answer:
+            page.click("#runBatch")
+        told = answer.value.json()["top_recommended_courses"]
+        rows = page.locator("#batchTable tbody tr")
+        expect(rows).to_have_count(len(told))
+        self.assertGreater(len(told), 4)
+        expect(page.locator("#batchCount")).to_have_text("30 students")
+        expect(page.locator("#batchOf")).to_have_text(f"{len(told)} courses")
+        seen = [int(one) for one in rows.locator(".ba-n b").all_inner_texts()]
+        self.assertEqual(seen, sorted((one["count"] for one in told), reverse=True))
+        # The bar beside a number is of the largest one.
+        bars = rows.locator(".bar-of rect")
+        widths = [int(bars.nth(n).get_attribute("width")) for n in range(len(seen))]
+        self.assertEqual(widths, [round(100 * one / seen[0]) for one in seen])
+        self.assertLessEqual(
+            set(rows.locator(".ba-name").all_inner_texts()), {course_name(one) for one in COURSES}
+        )
+        # One programme needs no column of its own.
+        expect(page.locator("#batchTable th.ba-programs")).to_be_hidden()
+        self.assertEqual(self.trouble, [])
+
+    def test_the_files_are_of_what_the_bar_says(self):
+        page = self._open(self.PATH)
+        page.locator("#batch").get_by_text("Women", exact=True).click()
+        page.locator("#batch").get_by_text("Passed and studying", exact=True).click()
+        page.select_option("#batchProgram", "CS")
+        with page.expect_response("**/report/summary/**") as answer:
+            page.click("#runBatch")
+        wanted = {
+            "year": "1448", "semester": "1", "program": "CS", "section": "F", "mode": "relaxed",
+        }  # fmt: skip
+        self.assertEqual(asks(answer.value.url), wanted)
+        files = page.locator("#batchFilesMenu")
+        expect(files).to_be_hidden()
+        page.click("#batchFiles")
+        for name in ("XLSX", "CSV"):
+            link = files.get_by_role("menuitem", name=name)
+            expect(link).to_be_visible()
+            href = link.get_attribute("href")
+            self.assertEqual(urlsplit(href).path, f"/export/aggregate.{name.lower()}")
+            self.assertEqual(asks(href), wanted)
+            self.assertTrue(page.request.get(self.live_server_url + href).ok, name)
+        # A file that could not be asked for is refused, and the bar says why.
+        page.keyboard.press("Escape")
+        page.fill("#batchYear", "")
+        page.click("#batchFiles")
+        files.get_by_role("menuitem", name="CSV").click()
+        expect(page.locator("#batch .db-note")).to_have_text("Type the year first.")
+        expect(page.locator("#batchYear")).to_be_focused()
+        self.assertEqual(self.trouble, [])
+
+    def test_a_new_start_brings_the_fields_back(self):
+        page = self._open(self.PATH)
+        before, after = (page.locator(f"#batch .db-{one}") for one in ("before", "after"))
+        page.select_option("#batchProgram", "CS")
+        self._run(page)
+        expect(after).to_be_visible()
+        expect(before).to_be_hidden()
+        page.click("#resetBatch")
+        expect(after).to_be_hidden()
+        expect(before).to_be_visible()
+        expect(page.locator("#batchProgram")).to_have_value("")
+        page.wait_for_function("!document.getElementById('batchCsv').href.includes('CS')")
+        # An answer that is on its way is of the fields as they were: it comes too late.
+        held: list = []
+        page.route("**/report/summary/**", lambda route: held.append(route))
+        page.click("#runBatch")
+        expect(page.locator("#runBatch")).to_have_attribute("aria-busy", "true")
+        page.click("#resetBatch")
+        expect(page.locator("#runBatch")).not_to_have_attribute("aria-busy", "true")
+        with page.expect_response("**/report/summary/**"):
+            held[0].continue_()
+        page.wait_for_timeout(300)
+        expect(after).to_be_hidden()
+        expect(before).to_be_visible()
+
+    def test_nobody_and_nothing_recommended_are_said_apart(self):
+        page = self._open(self.PATH)
+        none, head = page.locator("#batchNone"), page.locator("#batchTable thead")
+        for count, words in (
+            (0, "There is no student with these choices."),
+            (3, "No course is recommended to these students."),
+        ):
+            self._answer(page, {"student_count": count, "top_recommended_courses": []})
+            expect(none).to_have_text(words)
+            expect(head).to_be_hidden()
+        page.unroute("**/report/summary/**")
+        self._run(page)
+        expect(none).to_be_hidden()
+        expect(head).to_be_visible()
+
+
+class DebugTests(_OfThePlan):
+    """Why a course is recommended: the students, and for the chosen one what each course needs."""
+
+    PATH = "/#debug"
+
+    def _run(self, page) -> None:
+        with page.expect_response("**/report/recommendation-debug/**"):
+            page.click("#dbgRun")
+        page.locator("#debug .db-after:not([aria-busy]), #debug .db-note:visible").first.wait_for()
+
+    def _many(self, page) -> None:
+        """An answer with everything a row can say, and more rows than stand on one page."""
+        codes = [f"MATH{100 + n}" for n in range(60)]
+        needs = [
+            [],
+            [{"prerequisite": "90(HOURS)", "status": "MISSING"}],
+            [
+                {"prerequisite": "ENGL214", "status": "PASSED"},
+                {"prerequisite": "STAT301", "status": "STUDYING"},
+                {"prerequisite": "ACCT201", "status": "MISSING"},
+            ],
+        ]
+        items = [
+            {
+                "student_id": 4_010_001 + n, "name": person_name(PEOPLE[n % 3]), "program": "COE2",
+                "real_term": n % 12, "next_term": n % 12 + 1, "passed": codes[: n % 60],
+                "studying": codes[n % 50 : n % 50 + n % 7],
+                "recommended_courses": codes[: n % 6],
+                "recommendation_details": [
+                    {"course_code": code, "prerequisite_status": needs[at % 3]}
+                    for at, code in enumerate(codes[: n % 6])
+                ],
+            }
+            for n in range(130)
+        ]  # fmt: skip
+        answer = {"count": 130, "total_students": 3971, "items": items}
+        page.route("**/report/recommendation-debug/**", lambda route: route.fulfill(json=answer))
+        self._run(page)
+
+    def test_everything_fits_and_a_finger_can_hit_it(self):
+        def one_of_many(page) -> None:
+            self._many(page)
+            page.locator("#dbgTable tbody tr").nth(5).click()
+
+        def nobody(page) -> None:
+            page.fill("#dbgJoin", "31")
+            self._run(page)
+
+        self._fits(
+            (
+                ("admin", self.PATH, None),
+                ("admin", self.PATH, one_of_many),
+                ("admin", self.PATH, nobody),
+            )
+        )
+
+    def test_the_window_over_the_list_fits_too(self):
+        wrong: list[str] = []
+        for language in LANGUAGES:
+            page = self._page(self.people["admin"], language, viewport=TABLET)
+            self._ready(page, self.PATH)
+            self._many(page)
+            page.locator("#dbgTable tbody tr").nth(5).click()
+            expect(page.locator("#dbgDialog")).to_be_visible()
+            with mock.patch.object(measured, "WIDTHS", [one for one in WIDTHS if one < 1025]):
+                wrong += self._misfits(page, language, "#dbgDialog")
+            self._close()
+        self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+
+    def test_every_text_can_be_read(self):
+        def one_of_many(page) -> None:
+            self._many(page)
+            page.locator("#dbgTable tbody tr").nth(5).click()
+
+        self._reads((("admin", self.PATH, one_of_many),))
+
+    def test_each_student_comes_with_the_reasons(self):
+        page = self._open(self.PATH)
+        page.fill("#dbgLimit", "20")
+        with page.expect_response("**/report/recommendation-debug/**") as answer:
+            page.click("#dbgRun")
+        self.assertEqual(
+            asks(answer.value.url),
+            {
+                "year": "1448", "semester": "1", "section": "", "program": "", "join_years": "",
+                "limit": "20", "mode": "relaxed",
+            },
+        )  # fmt: skip
+        told = {one["student_id"]: one for one in answer.value.json()["items"]}
+        rows = page.locator("#dbgTable tbody tr")
+        expect(rows).to_have_count(20)
+        expect(page.locator("#dbgCount")).to_have_text("20 of 30 students")
+        some = sum(bool(one["recommended_courses"]) for one in told.values())
+        expect(page.locator("#dbgOf")).to_have_text(
+            f"{some} with a recommendation, {20 - some} without"
+        )
+        # The first one is chosen at once, and a press anywhere on a row chooses another.
+        side = page.locator("#dbgSide")
+        expect(rows.first).to_have_class("db-go selected")
+        expect(side.locator("h2")).to_have_text(person_name(PEOPLE[1]))
+        rows.nth(1).locator(".da-term").click()
+        expect(rows.nth(1)).to_have_class("db-go selected")
+        expect(rows.first).to_have_class("db-go")
+        expect(side.locator("h2")).to_have_text(person_name(PEOPLE[2]))
+        one = told[FAILED]
+        expect(side.locator(".db-facts dd")).to_have_text(
+            [str(FAILED), "CS", str(one["real_term"]), str(one["real_term"] + 1)]
+        )
+        said = {"PASSED": "Passed", "STUDYING": "Studying", "MISSING": "Missing"}
+        reasons = [
+            (
+                course.locator("> bdi").inner_text(),
+                [" ".join(need.split()) for need in course.locator("li").all_inner_texts()],
+            )
+            for course in side.locator(".da-why > li").all()
+        ]
+        self.assertEqual(
+            reasons,
+            [
+                (
+                    course["course_code"],
+                    [f"{need['prerequisite']} {said[need['status']]}" for need in course["prerequisite_status"]],
+                )
+                for course in one["recommendation_details"]
+            ],
+        )  # fmt: skip
+        self.assertIn("Passed", " ".join(need for _, all_of in reasons for need in all_of))
+        parts = side.locator(".side-sec")
+        expect(parts.nth(1).locator(".n")).to_have_text(str(len(one["recommended_courses"])))
+        for part, codes in ((2, one["studying"]), (3, one["passed"])):
+            expect(parts.nth(part).locator(".n")).to_have_text(str(len(codes)))
+            self.assertEqual(parts.nth(part).locator("bdi").all_inner_texts(), codes)
+        self.assertEqual(self.trouble, [])
+
+    def test_hours_are_a_need_without_a_state(self):
+        page = self._open(self.PATH)
+        self._many(page)
+        page.locator("#dbgTable tbody tr").nth(5).click()
+        courses = page.locator("#dbgTrace .da-why > li")
+        expect(courses.nth(0)).to_contain_text("No prerequisites")
+        expect(courses.nth(1).locator("li")).to_have_text(["90 earned hours"])
+        states = courses.nth(2).locator(".pill-status")
+        expect(states).to_have_text(["Passed", "Studying", "Missing"])
+        for state, tone in zip(states.all(), "gbr", strict=True):
+            expect(state).to_have_class(f"pill-status pill-{tone}")
+
+    def test_the_next_student_is_read_from_the_top(self):
+        page = self._open(self.PATH, viewport={"width": 1280, "height": 700})
+        self._many(page)
+        rows = page.locator("#dbgTable tbody tr")
+        rows.nth(59).locator(".da-id").click()
+        side = "document.getElementById('dbgSide')"
+        self.assertGreater(page.evaluate(f"{side}.scrollTop = 9999, {side}.scrollTop"), 0)
+        rows.nth(58).locator(".da-id").click()
+        self.assertEqual(page.evaluate(f"{side}.scrollTop"), 0)
+
+    def test_a_narrow_window_opens_the_student_over_the_list(self):
+        page = self._open(self.PATH, viewport=TABLET)
+        self._run(page)
+        window, trace = page.locator("#dbgDialog"), page.locator("#dbgTrace")
+        rows = page.locator("#dbgTable tbody tr")
+        expect(rows.first).to_have_class("db-go")
+        expect(window).to_be_hidden()
+        rows.nth(2).locator(".da-id").click()
+        expect(window).to_be_visible()
+        expect(trace.locator("h2")).to_have_text(person_name(PEOPLE[0]))
+        page.keyboard.press("Escape")
+        expect(window).to_be_hidden()
+        expect(rows.nth(2).locator("button")).to_be_focused()
+        # With room beside the list again, the student stands there.
+        rows.nth(1).locator("button").click()
+        expect(window).to_be_visible()
+        page.set_viewport_size({"width": 1280, "height": 900})
+        expect(window).to_be_hidden()
+        expect(page.locator("#dbgSide h2")).to_have_text(person_name(PEOPLE[2]))
+        expect(rows.nth(1)).to_have_class("db-go selected")
+        self.assertEqual(self.trouble, [])
+
+    def test_a_student_is_copied_in_a_few_lines(self):
+        page = self._open(self.PATH)
+        self._many(page)
+        page.locator("#dbgTable tbody tr").nth(5).click()
+        page.locator("#dbgTrace").get_by_role("button", name="Copy summary").click()
+        copied = page.evaluate("() => navigator.clipboard.readText()")
+        self.assertIn("4010006", copied)
+        self.assertIn("MATH100, MATH101, MATH102, MATH103, MATH104", copied)
+
+    def test_the_files_are_of_what_the_bar_says(self):
+        page = self._open(self.PATH)
+        page.fill("#dbgJoin", "1445")
+        page.fill("#dbgLimit", "7")
+        page.locator("#debug").get_by_text("Passed only", exact=True).click()
+        page.locator("#debug").get_by_text("Men", exact=True).click()
+        page.click("#dbgFiles")
+        for name in ("XLSX", "CSV"):
+            href = (
+                page.locator("#dbgFilesMenu")
+                .get_by_role("menuitem", name=name)
+                .get_attribute("href")
+            )
+            self.assertEqual(urlsplit(href).path, f"/export/recommendation-debug.{name.lower()}")
+            self.assertEqual(
+                asks(href),
+                {
+                    "year": "1448", "semester": "1", "section": "M", "program": "",
+                    "join_years": "45", "limit": "7", "mode": "strict",
+                },
+            )  # fmt: skip
+            self.assertTrue(page.request.get(self.live_server_url + href).ok, name)
+
+
+class ExportsTests(_OfThePlan):
+    """The files of the reports: whose and for which term, and the rest as each report is set."""
+
+    PATH = "/#exports"
+    BAR = {"year": "1448", "semester": "1", "program": "CS", "section": "F"}
+
+    @staticmethod
+    def _file(page, link: str) -> tuple[str, dict[str, str]]:
+        href = page.locator(f"#{link}").get_attribute("href")
+        return urlsplit(href).path, asks(href)
+
+    @staticmethod
+    def _without_a_student(page) -> None:
+        page.click("#exPlanCsv")
+
+    def test_everything_fits_and_a_finger_can_hit_it(self):
+        self._fits((("admin", self.PATH, None), ("admin", self.PATH, self._without_a_student)))
+
+    def test_every_text_can_be_read(self):
+        self._reads((("admin", self.PATH, self._without_a_student),))
+
+    def test_every_file_is_there_and_of_what_is_asked_here(self):
+        page = self._open(self.PATH)
+        page.select_option("#exProgram", "CS")
+        page.locator("#exSection").get_by_text("Women", exact=True).click()
+        page.fill("#exCourse", "cs242")
+        page.fill("#exStudent", str(MIDDLE))
+        joined, mode = {"join_years": "", "limit": "80"}, {"mode": "strict"}
+        wanted = {
+            "exAggregateCsv": ("aggregate.csv", {**self.BAR, **mode}),
+            "exDebugCsv": ("recommendation-debug.csv", {**self.BAR, **joined, "mode": "relaxed"}),
+            "exConflictXlsx": ("conflict-matrix.xlsx", {**self.BAR, **joined}),
+            "exEligibilityCsv": (
+                "course-eligibility.csv",
+                {"course_code": "cs242", "program": "CS", "section": "F", "join_years": "", **mode},
+            ),
+            "exStudentCsv": (
+                "student.csv", {"student_id": str(MIDDLE), "year": "1448", "semester": "1", **mode},
+            ),
+            "exPlanCsv": (
+                "student-plan.csv", {"student_id": str(MIDDLE), "eligibility_mode": "strict"},
+            ),
+        }  # fmt: skip
+        for link, (name, query) in wanted.items():
+            self.assertEqual(self._file(page, link), (f"/export/{name}", query), link)
+        path, query = self._file(page, "exHighPriorityXlsx")
+        self.assertEqual(path, "/export/missing-high-priority.xlsx")
+        self.assertEqual({one: query[one] for one in self.BAR}, self.BAR)
+        # The other form of the same file.
+        for link in ("Aggregate", "Debug"):
+            page.locator(f"#ex{link}As").get_by_text("XLSX", exact=True).click()
+            path, query = self._file(page, f"ex{link}Csv")
+            self.assertTrue(path.endswith(".xlsx"), path)
+            self.assertEqual(query, wanted[f"ex{link}Csv"][1])
+        for link in (*wanted, "exHighPriorityXlsx", "exAdvisorCsv"):
+            href = page.locator(f"#{link}").get_attribute("href")
+            self.assertTrue(page.request.get(self.live_server_url + href).ok, link)
+        self.assertEqual(self.trouble, [])
+
+    def test_a_row_says_what_its_report_is_set_to(self):
+        page = self._open("/#conflictmatrix")
+        page.fill("#cmLimit", "12")
+        page.fill("#cmJoin", "1445")
+        page.evaluate("location.hash = 'highpriority'")
+        page.click("#hpSettings summary")
+        page.fill("#hpMinScore", "3")
+        page.evaluate("location.hash = 'eligibility'")
+        page.fill("#elCourse", "CS343")
+        page.locator("#elSection").get_by_text("Men", exact=True).click()
+        page.locator("#eligibility").get_by_text("Passed and studying", exact=True).click()
+        page.evaluate("location.hash = 'exports'")
+        how = lambda link: page.locator(f"tr:has(#{link}) .dx-how span").all_inner_texts()  # noqa: E731
+        self.assertEqual(how("exConflictXlsx"), ["Joined: 1445", "Students, at most: 12"])
+        self.assertEqual(how("exHighPriorityXlsx"), ["Minimum score: 3"])
+        self.assertEqual(how("exEligibilityCsv"), ["Passed and studying"])
+        self.assertEqual(how("exAggregateCsv"), ["Passed only"])
+        self.assertEqual(self._file(page, "exConflictXlsx")[1]["join_years"], "45")
+        # What a report was last asked about is asked about here.
+        expect(page.locator("#exCourse")).to_have_value("CS343")
+        expect(page.locator('#exSection [value="M"]')).to_be_checked()
+        self.assertEqual(self.trouble, [])
+
+    def test_the_student_looked_at_is_the_one_of_the_files(self):
+        page = self._open(f"/?student_id={MIDDLE}#student")
+        page.locator("#sdRows tr").first.wait_for()
+        for link in ("exStudentCsv", "exPlanCsv"):
+            self.assertEqual(self._file(page, link)[1]["student_id"], str(MIDDLE), link)
+
+    def test_what_is_missing_is_said_and_no_file_is_asked_for(self):
+        page = self._open(self.PATH)
+        sent: list[str] = []
+        page.on("request", lambda one: "/export/" in one.url and sent.append(one.url))
+        note = page.locator("#exports .db-note")
+        for press, words, field in (
+            ("#exPlanCsv", "Type the student ID first.", "exStudent"),
+            ('[data-link-id="exStudentCsv"]', "Type the student ID first.", "exStudent"),
+            ("#exEligibilityCsv", "Type the course first.", "exCourse"),
+        ):
+            page.evaluate("() => navigator.clipboard.writeText('as before')")
+            page.click(press)
+            self.assertIsNone(page.locator(press).get_attribute("aria-busy"))
+            expect(note).to_have_text(words)
+            self.assertEqual(page.evaluate("() => navigator.clipboard.readText()"), "as before")
+            # It stands beside the field, which may be far from the top of the page.
+            expect(page.locator(f"tr:has(#{field}) .db-note")).to_be_visible()
+            expect(page.locator(f"#{field}")).to_be_focused()
+            page.keyboard.type("1")
+            expect(note).to_be_hidden()
+            page.fill(f"#{field}", "")
+        # The report of the high priority is for the two main terms.
+        page.select_option("#exSemester", "3")
+        page.click("#exHighPriorityXlsx")
+        expect(note).to_have_text("This report is for Term 1 or Term 2.")
+        expect(page.locator("#exSemester")).to_be_focused()
+        page.select_option("#exSemester", "1")
+        expect(note).to_be_hidden()
+        # What is wrong in the report itself is said here, until a file can be made.
+        page.evaluate("document.getElementById('dbgJoin').value = 'abc'")
+        page.click("#exDebugCsv")
+        expect(note).to_contain_text("45 or 1445")
+        expect(page.locator("#exports form + .db-note")).to_be_visible()
+        expect(page.locator("#dbgJoin")).not_to_have_attribute("aria-invalid", "true")
+        self.assertEqual(sent, [])
+        page.route("**/export/**", lambda route: route.fulfill(status=204))
+        page.click("#exAggregateCsv")
+        expect(note).to_be_hidden()
+        self.assertEqual(len(sent), 1)
+
+    def test_a_link_is_copied_whole(self):
+        page = self._open(self.PATH)
+        page.fill("#exStudent", str(MIDDLE))
+        page.click('[data-link-id="exPlanCsv"]')
+        expect(page.locator("#toast-container")).to_contain_text("Link copied")
+        wanted = self.live_server_url + page.locator("#exPlanCsv").get_attribute("href")
+        self.assertEqual(page.evaluate("() => navigator.clipboard.readText()"), wanted)
+
+    def test_a_file_on_its_way_takes_no_second_press(self):
+        page = self._open(self.PATH)
+        page.route("**/export/**", lambda route: route.fulfill(status=204))
+        link = page.locator("#exAggregateCsv")
+        link.click()
+        expect(link).to_have_attribute("aria-busy", "true")
+        expect(link).to_have_css("pointer-events", "none")
+        # Of a file in a menu, the button over the menu.
+        page.evaluate("location.hash = 'batch'")
+        page.click("#batchFiles")
+        page.locator("#batchXlsx").click()
+        expect(page.locator("#batchFiles")).to_have_attribute("aria-busy", "true")
+        expect(page.locator("#batchFiles")).not_to_have_attribute("aria-busy", "true")
+        expect(link).not_to_have_attribute("aria-busy", "true")
+
+
+def a_count(done: int, left: str = "11:15", speed: str = "2.30it/s") -> str:
+    """What the counter of a run writes, over and over."""
+    bar = "\u2588" * (10 * done // 3971)
+    return f"Scraping students: {100 * done // 3971:3d}%|{bar:<10}| {done}/3971 [17:32<{left},  {speed}]"
+
+
+def a_run_of_the_scraper(how: str = "running") -> dict[str, object]:
+    """What the server says of a run that began on 23 July at 09:04, and of the runs before it."""
+    BEGUN = {
+        "event": "started", "at": "2024-07-23 09:04:11", "pid": 4242, "concurrency": 4,
+        "student_source": "database", "students_csv": None, "student_count": 3971,
+        "read_term": "1448/1",
+    }  # fmt: skip
+    before = [
+        # Two events to a run; the first of these began before the list does.
+        {**BEGUN, "event": "finished", "at": "2023-09-22 10:00:00", "pid": 7, "exit_code": 0},
+        {**BEGUN, "at": "2024-04-16 11:00:10", "pid": 8},
+        {**BEGUN, "event": "stopped", "at": "2024-04-16 11:06:20", "pid": 8, "exit_code": 1},
+        {
+            **BEGUN, "at": "2024-05-10 08:30:00", "pid": 9, "concurrency": 2, "read_term": "1448/2",
+            "student_source": "csv", "students_csv": "/app/data/students_list.csv",
+            "student_count": None,
+        },
+        {**BEGUN, "event": "failed", "at": "2024-05-10 08:30:20", "pid": 9, "exit_code": None},
+    ]  # fmt: skip
+    over = how not in {"running", "lost"}
+    lines = [
+        "Loaded 3971 students from the database",
+        "Starting scrape for 3971 students, term 1448/1 (concurrency=4)",
+        a_count(12),
+        a_count(13),
+        "Student 4510003 failed: the portal gave no answer in 60 s",
+        *(a_count(done) for done in range(2300, 2419)),
+    ]
+    if over:
+        lines += [
+            a_count(3971, "00:00"),
+            "Done. 3957 succeeded, 14 not scraped.",
+            "Advisors: 31 student(s) got a new or changed advisor from the portal.",
+            "Not scraped: 14 student(s): 2 refused, 12 failed. Retry them with the file.",
+            *(f"  {4_510_003 + n} failed: the portal gave no answer in 60 s" for n in range(14)),
+        ]
+    end = {**BEGUN, "event": how, "at": "2024-07-23 09:33:40", "exit_code": 1}
+    return {
+        "running": not over, "process_control_available": how == "running", "pid": 4242,
+        "started_at": BEGUN["at"], "stopped_at": end["at"] if over else None,
+        "last_action": how if over else "started", "exit_code": 1 if over else None,
+        "log_path": "/app/runtime/batch_scrape.log", "log_tail": "\n".join(lines),
+        "history": [*before, BEGUN, *([end] if over else [])],
+    }  # fmt: skip
+
+
+#: Before the first run.
+NO_RUN = {
+    "running": False, "process_control_available": False, "pid": None, "started_at": None,
+    "stopped_at": None, "last_action": None, "exit_code": None, "log_tail": "", "history": [],
+    "log_path": "/app/runtime/batch_scrape.log",
+}  # fmt: skip
+
+
+class ScrapeTests(_OfThePlan):
+    """Reading many students from the portal: whom and how, the run with its log, and the runs
+    before it. Whatever the page asks or orders is answered here, and no run ever starts."""
+
+    PATH = "/#scrape"
+    ROSTER = {
+        "total": 1527, "valid": 1396, "excluded": 131, "invalid": 0, "ready": True,
+        "roster_token": "token",
+    }  # fmt: skip
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.status: dict[str, object] | None = a_run_of_the_scraper()
+        self.after: dict[str, object] = NO_RUN
+        self.roster: dict[str, object] = self.ROSTER
+        self.oracle = {"ok": True, "count": 1204, "skipped": 3, "path": "data/students_list.csv"}
+        self.asked: list[tuple[str, str]] = []
+
+    def _ready(self, page, path: str) -> None:
+        page.clock.set_fixed_time(datetime(2024, 7, 23, 12, 0))
+        page.route("**/ops/scrape/**", self._answer)
+        super()._ready(page, path)
+
+    def _answer(self, route) -> None:
+        what = urlsplit(route.request.url).path.split("/")[-2]
+        sent = route.request.post_data_buffer or b""
+        self.asked.append((what, sent.decode()))
+        if what in {"start", "stop"}:
+            self.status = self.after
+        said = {
+            "status": self.status,
+            "source-summary": {"ok": True, "database": self.roster},
+            "start": {"ok": True, "pid": 4242},
+            "stop": {"ok": True},
+            "oracle-students-csv": self.oracle,
+        }[what]
+        route.fulfill(status=200 if said else 503, json=said or {})
+
+    def _asked(self, what: str) -> list[str]:
+        return [sent for name, sent in self.asked if name == what]
+
+    def _look(self, page, status) -> None:
+        """Somebody asks for the state again, and it is this one."""
+        self.status = a_run_of_the_scraper(status) if isinstance(status, str) else status
+        before = len(self._asked("status"))
+        page.click("#scrapeRefresh")
+        page.wait_for_function("() => !document.querySelector('#scrapeState').hidden")
+        self.assertGreater(len(self._asked("status")), before)
+
+    def _failed(self, page) -> None:
+        """A run with students who were not read, and the list of students open."""
+        self._look(page, "failed")
+        page.select_option("#scrapeSource", "csv")
+        page.click(".sc-list summary")
+        page.click("#oracleStudentsBtn")
+        page.locator("#oracleStudentsResult").wait_for()
+
+    def test_everything_fits_and_a_finger_can_hit_it(self):
+        lost = lambda page: self._look(page, "lost")  # noqa: E731
+        for before in (None, self._failed, lost):
+            self.status = a_run_of_the_scraper()
+            self._fits((("admin", self.PATH, before),))
+
+    def test_every_text_can_be_read(self):
+        self._reads((("admin", self.PATH, None), ("admin", self.PATH, self._failed)))
+
+    def test_a_run_is_told_by_its_log(self):
+        page = self._open(self.PATH)
+        expect(page.locator("#scDone")).to_have_text("2418 of 3971 students")
+        expect(page.locator("#scLeft")).to_have_text("about 11 minutes left")
+        bar = page.locator("#scBar")
+        expect(bar).to_have_attribute("aria-valuenow", "60")
+        share = bar.evaluate(
+            "el => el.firstElementChild.getBoundingClientRect().width / el.getBoundingClientRect().width"
+        )
+        self.assertAlmostEqual(share, 0.6, places=2)
+        facts = page.locator("#scFacts")
+        expect(facts).to_have_text("Each second2.3Started09:04Process4242")
+        expect(page.locator("#scrapeState")).to_have_text("Running")
+        expect(page.locator("#scrapeState")).to_have_attribute("data-tone", "info")
+        expect(page.locator("#scrapeUpdatedAt")).to_have_text("Last update: 12:00:00")
+        expect(page.locator("#scLogFile")).to_have_text("batch_scrape.log")
+        expect(page.locator("#scLogFile")).to_have_attribute(
+            "title", "/app/runtime/batch_scrape.log"
+        )
+        # Of the counter only what it says last, before another line and now.
+        lines = page.locator("#scrapeOut > div")
+        self.assertEqual(
+            lines.all_inner_texts(),
+            [
+                "Loaded 3971 students from the database",
+                "Starting scrape for 3971 students, term 1448/1 (concurrency=4)",
+                a_count(13),
+                "Student 4510003 failed: the portal gave no answer in 60 s",
+                a_count(2418),
+            ],
+        )
+        self.assertEqual(page.locator("#scrapeOut > .is-bad").count(), 1)
+
+        # A slow run counts the seconds of a student, and does not know yet how long it will take.
+        slow = a_run_of_the_scraper()
+        slow["log_tail"] = a_count(3, "?", "2.50s/it")
+        self._look(page, slow)
+        expect(page.locator("#scDone")).to_have_text("3 of 3971 students")
+        expect(page.locator("#scLeft")).to_have_text("")
+        expect(facts).to_have_text("Each second0.4Started09:04Process4242")
+        slow["log_tail"] = a_count(3970, "00:02")
+        self._look(page, slow)
+        expect(page.locator("#scLeft")).to_have_text("less than a minute left")
+
+        self._look(page, "failed")
+        expect(page.locator("#scrapeState")).to_have_text("Failed")
+        expect(page.locator("#scrapeState")).to_have_attribute("data-tone", "critical")
+        expect(page.locator("#scDone")).to_have_text("3971 of 3971 students")
+        expect(page.locator("#scLeft")).to_have_text("")
+        expect(facts).to_have_text("Read3957Not read14Started09:04Ended09:33Process4242")
+        expect(facts.locator(".is-bad")).to_have_text("Not read14")
+        for how, words in (("finished", "Finished"), ("stopped", "Stopped")):
+            self._look(page, how)
+            expect(page.locator("#scrapeState")).to_have_text(words)
+        self._look(page, NO_RUN)
+        expect(page.locator("#scrapeState")).to_have_text("Idle")
+        expect(page.locator("#scNow")).to_be_hidden()
+        expect(page.locator("#scrapeOut")).to_have_text("No logs yet.")
+        expect(page.locator("#scrapeHistory")).to_have_text("No runs yet.")
+        self.assertEqual(self.trouble, [])
+
+    def test_the_newest_line_stays_in_sight_unless_somebody_reads_above_it(self):
+        def more(n: int) -> dict[str, object]:
+            return {**a_run_of_the_scraper(), "log_tail": "\n".join(f"line {i}" for i in range(n))}
+
+        self.status = more(90)
+        page = self._open(self.PATH, viewport={"width": 1440, "height": 700})
+        out = page.locator("#scrapeOut")
+        under = lambda: out.evaluate("el => el.scrollHeight - el.scrollTop - el.clientHeight")  # noqa: E731
+        expect(out).to_contain_text("line 89")
+        self.assertGreater(out.evaluate("el => el.scrollHeight - el.clientHeight"), 400)
+        self.assertLess(under(), 2)
+        self._look(page, more(100))
+        expect(out).to_contain_text("line 99")
+        self.assertLess(under(), 2)
+        out.evaluate("el => { el.scrollTop = 30; }")
+        self._look(page, more(110))
+        expect(out).to_contain_text("line 109")
+        self.assertEqual(out.evaluate("el => el.scrollTop"), 30)
+        expect(page.locator("#scrapeTermToggle")).to_be_hidden()
+
+    def test_a_phone_shows_the_last_lines_of_the_log_until_all_are_asked_for(self):
+        self.status = a_run_of_the_scraper("failed")
+        page = self._open(self.PATH, viewport=PHONE)
+        lines, toggle = page.locator("#scrapeOut > div:visible"), page.locator("#scrapeTermToggle")
+        expect(lines).to_have_count(12)
+        expect(lines.last).to_contain_text("4510016 failed")
+        for words, count, opened in (("Show less", 22, "true"), ("Show all", 12, "false")):
+            toggle.click()
+            expect(lines).to_have_count(count)
+            expect(toggle).to_have_text(words)
+            expect(toggle).to_have_attribute("aria-expanded", opened)
+        # A short one is there as it is.
+        self._look(page, "running")
+        expect(lines).to_have_count(5)
+        expect(toggle).to_be_hidden()
+
+    def test_the_history_has_one_line_for_a_run(self):
+        page = self._open(self.PATH)
+        runs = page.locator("#scrapeHistory > li")
+        said = [
+            (
+                one.locator(".sc-when").inner_text(),
+                one.locator(".pill-status").inner_text(),
+                one.locator(".sc-of > span").all_inner_texts(),
+            )
+            for one in runs.all()
+        ]
+        four = ["3971 current students", "Term 1, 1448", "4 at the same time"]
+        self.assertEqual(
+            said,
+            [
+                ("23 July 09:04", "Running", [*four, "process 4242"]),
+                (
+                    "10 May 08:30",
+                    "Failed",
+                    ["students_list.csv", "less than a minute", "Term 2, 1448", "2 at the same time",
+                     "process 9", "its end was not seen"],
+                ),
+                ("16 April 11:00", "Stopped", [four[0], "6 min", *four[1:], "process 8"]),
+                ("22 September 2023 10:00", "Finished", [*four, "process 7"]),
+            ],
+        )  # fmt: skip
+        expect(page.locator('#scrapeHistory [title="/app/data/students_list.csv"]')).to_be_visible()
+        self._look(page, "failed")
+        expect(runs.first).to_contain_text("Failed")
+        expect(runs.first.locator(".sc-of")).to_contain_text("29 min")
+        expect(runs.first.locator(".sc-of")).to_contain_text("exit code 1")
+        expect(runs).to_have_count(4)
+
+    def test_a_run_is_started_as_it_is_set_and_after_a_question(self):
+        self.status, self.after = NO_RUN, a_run_of_the_scraper()
+        page = self._open(self.PATH)
+        start, note = page.locator("#scrapeStart"), page.locator("#scrapeMeta")
+        expect(start).to_be_enabled()
+        expect(page.locator("#scrapeSource")).to_be_focused()
+        expect(page.locator("#scrapeSourceMeta")).to_have_text("1396 students, 131 left out")
+        page.select_option("#scrapeTerm", "1448/2")
+        for wrong in ("9", "0", "x"):
+            page.fill("#scrapeConcurrency", wrong)
+            start.click()
+            expect(note).to_have_text("Type a number from 1 to 8.")
+            expect(page.locator("#scrapeConcurrency")).to_be_focused()
+            page.fill("#scrapeConcurrency", "3")
+            expect(note).to_be_hidden()
+        page.press("#scrapeConcurrency", "Enter")
+        question = page.locator(".dlg-body dl")
+        expect(question).to_have_text(
+            "Students1396 students, 131 left outTermTerm 2, 1448At the same time3"
+        )
+        page.locator(".dlg-backdrop").get_by_text("Cancel", exact=True).click()
+        expect(question).to_have_count(0)
+        self.assertEqual(self._asked("start"), [])
+        start.click()
+        page.click(".btn-confirm")
+        expect(page.locator("#scrapeStop")).to_be_focused()
+        expect(start).to_be_hidden()
+        self.assertEqual(
+            parse_qs(self._asked("start")[0], True),
+            {
+                "concurrency": ["3"],
+                "read_term": ["1448/2"],
+                "student_source": ["database"],
+                "students_csv": [""],
+                "database_roster_token": ["token"],
+            },
+        )
+        self.assertEqual(len(self._asked("start")), 1)
+        self.assertEqual(self.trouble, [])
+
+    def test_nobody_can_start_a_run_without_students(self):
+        for roster, words in (
+            ({"total": 0, "valid": 0, "ready": False}, "There are no students in the database."),
+            ({"valid": 0, "ready": False}, "There are no eligible current students to scrape."),
+            ({"invalid": 4, "ready": False}, "Cannot start: 4 database student records"),
+            ({"ready": True, "roster_token": ""}, "Could not inspect the database"),
+        ):
+            self.status, self.roster = NO_RUN, {**self.ROSTER, **roster}
+            page = self._open(self.PATH)
+            hint, start = page.locator("#scrapeSourceMeta"), page.locator("#scrapeStart")
+            expect(hint).to_contain_text(words)
+            expect(hint).to_have_attribute("data-tone", "critical")
+            expect(start).to_be_disabled()
+            page.select_option("#scrapeSource", "csv")
+            expect(hint).to_have_text("")
+            expect(start).to_be_enabled()
+            page.select_option("#scrapeSource", "database")
+            expect(hint).to_contain_text(words)
+            expect(start).to_be_disabled()
+            self._close()
+
+    def test_a_run_is_stopped_after_a_question(self):
+        page = self._open(self.PATH)
+        stop, start = page.locator("#scrapeStop"), page.locator("#scrapeStart")
+        expect(start).to_be_hidden()
+        stop.click()
+        page.locator(".dlg-backdrop").get_by_text("Cancel", exact=True).click()
+        expect(stop).to_be_focused()
+        self.assertEqual(self._asked("stop"), [])
+        self.after = a_run_of_the_scraper("stopped")
+        stop.click()
+        page.click(".btn-confirm")
+        expect(start).to_be_focused()
+        expect(stop).to_be_hidden()
+        self.assertEqual(len(self._asked("stop")), 1)
+        expect(page.locator("#scrapeState")).to_have_text("Stopped")
+        # One the server cannot reach any more is told of, and has no way to be stopped.
+        self._look(page, "lost")
+        expect(stop).to_be_visible()
+        expect(stop).to_be_disabled()
+        expect(page.locator("#scrapeMeta")).to_contain_text("its control handle was lost")
+        expect(page.locator("#scrapeMeta")).to_have_attribute("data-tone", "warning")
+        self.assertEqual(self.trouble, [])
+
+    def test_a_run_is_followed_while_the_panel_is_open(self):
+        page = self._page(self.people["admin"])
+        page.clock.install(time=datetime(2024, 7, 23, 12, 0))
+        page.route("**/ops/scrape/**", self._answer)
+        _Panels._ready(self, page, "/")
+        asked = lambda: len(self._asked("status"))  # noqa: E731
+
+        def later() -> int:
+            before = asked()
+            page.clock.run_for(3100)
+            page.wait_for_timeout(300)
+            return asked() - before
+
+        self.assertEqual(asked(), 0)
+        page.evaluate("location.hash = 'scrape'")
+        expect(page.locator("#scrapeState")).to_have_text("Running")
+        self.assertEqual(later(), 1)
+        self.assertEqual(later(), 1)
+        page.evaluate("location.hash = 'batch'")
+        expect(page.locator("#scrape")).to_be_hidden()
+        self.assertEqual(later(), 0)
+        page.evaluate("location.hash = 'scrape'")
+        self.assertEqual(later(), 2)
+        # Nothing follows a run that is over, or a server that does not answer.
+        self.status = a_run_of_the_scraper("finished")
+        self.assertEqual(later(), 1)
+        expect(page.locator("#scrapeStart")).to_be_enabled()
+        self.assertEqual(later(), 0)
+        self.assertEqual(self.trouble, [])
+        self.status = None
+        page.click("#scrapeRefresh")
+        expect(page.locator("#scrapeMeta")).to_have_text("Could not load scraper status.")
+        expect(page.locator("#scrapeStart")).to_be_disabled()
+        expect(page.locator("#scrapeState")).to_be_hidden()
+        self.assertEqual(later(), 0)
+
+    def test_the_list_of_oracle_becomes_the_file_of_the_next_run(self):
+        self.status = NO_RUN
+        page = self._open(self.PATH)
+        page.click(".sc-list summary")
+        result = page.locator("#oracleStudentsResult")
+        page.click("#oracleStudentsBtn")
+        expect(result).to_have_text("Please select an Oracle file.")
+        expect(page.locator("#oracleStudentsFile")).to_be_focused()
+        a_list = {"name": "list.csv", "mimeType": "text/csv", "buffer": b"4510001,CS"}
+        page.set_input_files("#oracleStudentsFile", a_list)
+        page.select_option("#oracleStudentsSection", "F")
+        oracle, self.oracle = self.oracle, {"ok": False, "error": "no student numbers in it"}
+        page.click("#oracleStudentsBtn")
+        expect(result).to_have_text("Failed to generate CSV: no student numbers in it")
+        expect(result).to_have_attribute("data-tone", "critical")
+        expect(page.locator("#scrapeSource")).to_have_value("database")
+        self.oracle = oracle
+        page.click("#oracleStudentsBtn")
+        expect(result).to_have_text("1204 students in data/students_list.csv, 3 lines skipped")
+        expect(result).not_to_have_attribute("data-tone", "critical")
+        sent = self._asked("oracle-students-csv")[1]
+        for name, value in (("program", "CS"), ("section", "F")):
+            self.assertRegex(sent, rf'name="{name}"\s+{value}\s')
+        self.assertIn("4510001,CS", sent)
+        expect(page.locator("#scrapeSource")).to_have_value("csv")
+        expect(page.locator("#scrapeCsv")).to_have_value("data/students_list.csv")
+        page.click("#scrapeStart")
+        expect(page.locator(".dlg-body dl")).to_contain_text("data/students_list.csv")
+        page.click(".btn-confirm")
+        expect(page.locator(".dlg-body")).to_have_count(0)
+        started = parse_qs(self._asked("start")[0], True)
+        self.assertEqual(started["students_csv"], ["data/students_list.csv"])
+        self.assertEqual(started["database_roster_token"], [""])
+        self.assertEqual(self.trouble, [])
+
+
+class AdvisorAdminTests(_OfThePlan):
+    """Advisors: one added or changed by hand, and many made from the names on the students. What
+    the second does to the data is in `test_seed_advisors_button_browser`."""
+
+    PATH = "/#advisoradmin"
+    SAVE, PREVIEW = "**/ops/advisors/upsert/", "**/ops/advisors/seed/preview/"
+    QUESTION = {
+        "key": "one", "name": PEOPLE[1], "why": "department",
+        "people": [
+            {
+                "id": 41, "name": PEOPLE[1], "teaches": True, "advises": False, "signs_in": True,
+                "sides": ["M"], "programmes": ["CS", "CS2"], "same_allowed": True,
+            },
+        ],
+    }  # fmt: skip
+    ASKED = {
+        "error": "Somebody already has this name. Say whether it is the same person, then save.",
+        "question": QUESTION,
+    }
+    FOUND = {"ok": True, "fingerprint": "a" * 64, "new_accounts": 27, "questions": [QUESTION]}
+
+    def _found(self, many: int) -> dict[str, object]:
+        """What the preview of so many advisors answers: a table made for a terminal."""
+        lines = [
+            "",
+            "  #  ID     Status   Username",
+            "-" * 115,
+            *(
+                f"{n:>3}  {4000 + n}   NEW      advisor.{4000 + n}   {PEOPLE[1]}"
+                for n in range(many)
+            ),
+            "",
+            "Dry run -- no changes made.",
+        ]
+        return {**self.FOUND, "output": "\n".join(lines)}
+
+    def _fill(self, page, **other: str) -> None:
+        typed = {
+            "advId": "4990001",
+            "advName": PEOPLE[1],
+            "advEmail": "one@uni.edu",
+            "advDept": "CS",
+        }
+        for field, words in {**typed, **other}.items():
+            page.fill(f"#{field}", words)
+
+    def _nothing_typed(self, page) -> None:
+        page.click("#advSave")
+        page.locator("#advIdErr").wait_for()
+
+    def _both_ask(self, page) -> None:
+        """A name somebody has, by hand, and the same in the preview of the many."""
+        page.route(self.SAVE, lambda route: route.fulfill(status=409, json=self.ASKED))
+        page.route(self.PREVIEW, lambda route: route.fulfill(json=self._found(8)))
+        self._fill(page)
+        page.click("#advSave")
+        page.locator("#advNameQuestion select").wait_for()
+        self.trouble.clear()
+        page.click("#advSeedBtn")
+        page.locator("#advSeedQuestions select").wait_for()
+
+    def test_everything_fits_and_a_finger_can_hit_it(self):
+        self._fits(
+            (("admin", self.PATH, self._nothing_typed), ("admin", self.PATH, self._both_ask))
+        )
+
+    def test_every_text_can_be_read(self):
+        def both_and_a_wrong_field(page) -> None:
+            self._both_ask(page)
+            page.fill("#advEmail", "")
+            page.click("#advSave")
+
+        self._reads((("admin", self.PATH, both_and_a_wrong_field),))
+
+    def test_what_is_missing_or_wrong_is_said_at_its_field(self):
+        page = self._open(self.PATH)
+        expect(page.locator("#advId")).to_be_focused()
+        sent: list[str] = []
+        page.on("request", lambda one: "/ops/advisors/" in one.url and sent.append(one.url))
+        errors = page.locator("#aaForm .ux-field-error:visible")
+        page.fill("#advName", PEOPLE[2])
+        page.press("#advName", "Enter")
+        self.assertEqual(
+            errors.all_inner_texts(),
+            ["Type the advisor ID.", "Type the email.", "Type at least one department."],
+        )
+        expect(page.locator("#advId")).to_be_focused()
+        expect(page.locator("#advId")).to_have_accessible_description("Type the advisor ID.")
+        page.keyboard.type("4990001")
+        expect(errors).to_have_count(2)
+        self._fill(page, advEmail="one@uni")
+        expect(errors).to_have_count(0)
+        page.click("#advSave")
+        self.assertEqual(
+            errors.all_inner_texts(), ["Type the whole address, like advisor@uni.edu."]
+        )
+        expect(page.locator("#advEmail")).to_be_focused()
+        self.assertEqual(sent, [])
+
+    def test_an_advisor_is_saved_and_a_refusal_is_told_at_its_field(self):
+        with live_server_paused(self.server_thread):
+            AcademicAdvisor.objects.create(
+                advisor_id="4990002", full_name=PEOPLE[0], email="taken@uni.edu", department="AI"
+            )
+        page = self._open(self.PATH)
+        self._fill(page, advEmail="taken@uni.edu")
+        page.click("#advSave")
+        expect(page.locator("#advEmailErr")).to_have_text("Email is invalid or already used.")
+        expect(page.locator("#advEmail")).to_be_focused()
+        expect(page.locator("#advSaid")).to_be_hidden()
+        self._fill(page)
+        page.click("#advSave")
+        expect(page.locator("#advSaid")).to_contain_text("Advisor saved: 4990001")
+        expect(page.locator("#advSaid")).to_have_attribute("data-tone", "done")
+        expect(page.locator("#advSave")).not_to_have_attribute("aria-busy", "true")
+        with live_server_paused(self.server_thread):
+            made = AcademicAdvisor.objects.get(advisor_id="4990001")
+        self.assertEqual(
+            (made.full_name, made.email, made.department), (PEOPLE[1], "one@uni.edu", "CS")
+        )
+
+    def test_a_name_somebody_has_is_asked_about(self):
+        page = self._open(self.PATH)
+        sent: list[dict[str, str]] = []
+
+        def answer(route) -> None:
+            sent.append(route.request.post_data_json)
+            known = sent[-1]["person"]
+            route.fulfill(status=200 if known else 409, json={"ok": True} if known else self.ASKED)
+
+        page.route(self.SAVE, answer)
+        self._fill(page)
+        page.click("#advSave")
+        question, note = page.locator("#advNameQuestion select"), page.locator("#advSaid")
+        expect(question).to_be_focused()
+        expect(note).to_have_text(self.ASKED["error"])
+        # The question speaks of another department. That says nothing of the field.
+        expect(page.locator("#aaForm .ux-field-error:visible")).to_have_count(0)
+        question.select_option("41")
+        page.click("#advSave")
+        expect(note).to_contain_text("Advisor saved: 4990001")
+        expect(question).to_have_count(0)
+        self.assertEqual([one["person"] for one in sent], ["", "41"])
+        # Another name is another question.
+        page.fill("#advName", PEOPLE[2])
+        expect(note).to_be_hidden()
+        page.unroute(self.SAVE)
+        page.route(self.SAVE, lambda route: route.abort())
+        page.click("#advSave")
+        expect(note).to_have_attribute("data-tone", "critical")
+        expect(note).not_to_be_empty()
+
+    def test_the_preview_of_many_is_shown_taken_back_or_not_there(self):
+        page = self._open(self.PATH)
+        note, output = page.locator("#advMeta"), page.locator("#advSeedOutput")
+        confirm, before = page.locator("#advSeedConfirm"), page.locator("#aaBefore")
+        expect(before).to_be_visible()
+        expect(note).to_be_hidden()
+        page.route(self.PREVIEW, lambda route: route.fulfill(json=self._found(60)))
+        page.click("#advSeedBtn")
+        expect(note).to_have_text("Check the preview, then confirm. Nothing has changed yet.")
+        expect(before).to_be_hidden()
+        expect(page.locator("#advSeedQuestions select")).to_be_focused()
+        # All of it is there, the buttons as well: the list scrolls by itself.
+        self.assertEqual(output.inner_text().split("\n")[0], "  #  ID     Status   Username")
+        self.assertNotIn("----", output.inner_text())
+        self.assertTrue(output.evaluate("el => el.scrollHeight > el.clientHeight + 200"))
+        expect(page.locator("#advSeedCancelBtn")).to_be_in_viewport(ratio=1)
+        page.click("#advSeedCancelBtn")
+        expect(note).to_have_text("Seed cancelled. Nothing was changed.")
+        expect(page.locator("#advSeedBtn")).to_be_focused()
+        for gone in (output, confirm):
+            expect(gone).to_be_hidden()
+        # Nobody to ask about and no new account: only the confirmation is left.
+        quiet = {**self._found(3), "questions": [], "new_accounts": 0}
+        page.unroute(self.PREVIEW)
+        page.route(self.PREVIEW, lambda route: route.fulfill(json=quiet))
+        page.click("#advSeedBtn")
+        expect(page.locator("#advSeedConfirmBtn")).to_be_focused()
+        for gone in ("#advSeedPasswordRow", "#advSeedQuestionsBox"):
+            expect(page.locator(gone)).to_be_hidden()
+        nothing = {
+            "ok": True,
+            "output": "No advisors found in student data.\n",
+            "fingerprint": None,
+        }
+        page.unroute(self.PREVIEW)
+        page.route(self.PREVIEW, lambda route: route.fulfill(json=nothing))
+        page.click("#advSeedBtn")
+        expect(note).to_have_text("Nothing to seed. The preview has the details.")
+        expect(output).to_have_text("No advisors found in student data.")
+        expect(confirm).to_be_hidden()
+        self.assertEqual(self.trouble, [])
+        page.unroute(self.PREVIEW)
+        page.route(
+            self.PREVIEW, lambda route: route.fulfill(status=500, json={"error": "no table"})
+        )
+        page.click("#advSeedBtn")
+        expect(note).to_contain_text("no table")
+        expect(note).to_have_attribute("data-tone", "critical")
+        expect(before).to_be_visible()
 
 
 class PrerequisitesTests(_OfThePlan):

@@ -22,7 +22,7 @@
           <div class="db-head">
             <p role="status"><b id="elCount"></b> <span id="elOf" class="db-quiet"></span></p>
             <button id="elCopyIds" type="button" class="btn btn-sm btn-export el-some" title="{% if LANGUAGE_CODE == 'ar' %}نسخ أرقام الطلاب المؤهلين للصقها في صفحة التوافر الجماعي{% else %}Copy eligible IDs to paste into Group Availability{% endif %}">{% icon "copy" 14 %}{% if LANGUAGE_CODE == 'ar' %}نسخ الأرقام{% else %}Copy IDs{% endif %}</button>
-            <a id="elCsv" class="btn btn-sm btn-export el-some" href="#">{% icon "download" 14 %}CSV</a>
+            <a id="elCsv" class="btn btn-sm btn-export el-some" href="#">{% icon "download" 14 %}<span>CSV</span></a>
           </div>
           <div class="table-wrap bleed db-list el-some">
             <table id="elTable" class="el-table" role="table">

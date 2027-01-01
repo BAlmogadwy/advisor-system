@@ -601,14 +601,6 @@
           sbHp.style.display = 'none';
         }
       }
-
-      // Export: show "Ready" if any export link is set
-      const sbExport = document.querySelector('.sb-badge-export');
-      const exportReady = Boolean(q('exStudentCsv')?.href?.includes('?'));
-      if (sbExport) {
-        sbExport.textContent = exportReady ? (IS_AR ? 'جاهز' : 'Ready') : '';
-        sbExport.style.display = exportReady ? '' : 'none';
-      }
     }
 
     window.updateSidebarBadges = updateSidebarBadges;

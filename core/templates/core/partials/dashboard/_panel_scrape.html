@@ -1,89 +1,78 @@
+{% load icons terms %}
+{% comment %}
+  Reading many students from the portal at once: whom and how, beside it the run with its log, and
+  the runs before it. What starts and stops a run is in the page's bar (_bar.html). page-dashboard.js
+  asks /ops/scrape/status/ and fills it in.
+{% endcomment %}
 {% if can_db_admin %}
-    <div id="scrape" class="panel" role="region">
-      <div class="filter-bar fb-fit sticky-cta mb-14">
-        <div class="fb-search"><span class="fb-lbl" aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}المسارات{% else %}Concurrency threads{% endif %}</span><input id="scrapeConcurrency" class="fb-w-9ch" type="text" inputmode="numeric" pattern="[0-9]*" min="1" max="8" value="2" placeholder="{% if LANGUAGE_CODE == 'ar' %}المسارات{% else %}Threads{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}المسارات{% else %}Concurrency threads{% endif %}"></div>
-        <div class="fb-search"><span class="fb-lbl" aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}</span><select id="scrapeTerm" aria-label="{% if LANGUAGE_CODE == 'ar' %}الفصل الذي يُقرأ{% else %}Term to read{% endif %}">{% for one in read_terms %}<option value="{{ one }}"{% if forloop.first %} selected{% endif %}>{{ one }} · {% if forloop.first %}{% if LANGUAGE_CODE == 'ar' %}الجاري{% else %}running{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}التالي{% else %}next{% endif %}{% endif %}</option>{% endfor %}</select></div>
-        <div class="fb-search"><span class="i i-sm flex-shrink-0"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span><select id="scrapeSource" aria-label="{% if LANGUAGE_CODE == 'ar' %}مصدر الطلاب{% else %}Student source{% endif %}"><option value="database" selected>{% if LANGUAGE_CODE == 'ar' %}الطلاب الحاليون في قاعدة البيانات{% else %}Current database students{% endif %}</option><option value="csv">{% if LANGUAGE_CODE == 'ar' %}ملف CSV{% else %}CSV file{% endif %}</option></select></div>
-        <div id="scrapeCsvWrap" class="fb-search fb-grow d-none"><span class="i i-sm flex-shrink-0"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg></span><input id="scrapeCsv" class="fb-w-34ch" disabled placeholder="{% if LANGUAGE_CODE == 'ar' %}مسار CSV{% else %}CSV path (default: data/students_list.csv){% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}مسار CSV{% else %}CSV file path{% endif %}"></div>
-        <div class="fb-actions">
-          <button id="scrapeStart" class="btn btn-danger" disabled><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}بدء{% else %}Start{% endif %}</button>
-          <button id="scrapeStop" class="btn btn-warning" disabled><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}إيقاف{% else %}Stop{% endif %}</button>
-          <button id="scrapeRefresh" class="btn-circle" title="{% if LANGUAGE_CODE == 'ar' %}تحديث الحالة{% else %}Refresh status{% endif %}"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span></button>
-        </div>
-      </div>
-      <div id="scrapeSourceMeta" class="meta-banner meta-info mb-10" role="status" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}جارٍ فحص طلاب قاعدة البيانات…{% else %}Checking database student roster…{% endif %}</div>
-      <div id="scrapeMetrics" class="page-summary">
-          <span class="ps-item mc-teal"><span class="ps-lbl">Status</span><span class="ps-val" id="scrapeMetricStatus"><span class="status-dot status-stopped"></span>{% if LANGUAGE_CODE == 'ar' %}خامل{% else %}Idle{% endif %}</span></span>
-          <span class="ps-item mc-royal"><span class="ps-lbl">PID</span><span class="ps-val" id="scrapeMetricPid">-</span></span>
-          <span class="ps-item mc-sky"><span class="ps-lbl">Started</span><span class="ps-val" id="scrapeMetricStarted">-</span></span>
-          <span class="ps-item mc-warn"><span class="ps-lbl">Stopped</span><span class="ps-val" id="scrapeMetricStopped">-</span></span>
-        </div>
-      <!-- Oracle Student List Generator -->
-      <div class="cpanel mb-14">
-        <div class="cp-h">
-          <span class="i i-faint"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>
-          <div class="cp-t">{% if LANGUAGE_CODE == 'ar' %}استيراد قائمة الطلاب من Oracle{% else %}Generate Student List from Oracle{% endif %}</div>
-        </div>
-        <div class="cp-b">
-          <div class="filter-bar flex-wrap" style="gap:8px">
-            <div class="fb-search flex-fill" style="min-width:200px">
-              <input type="file" id="oracleStudentsFile" accept=".csv,.tsv,.txt,.dat" style="font-size:0.85rem">
+    <div id="scrape" class="panel app-fill" data-fill="viewport" role="region" aria-labelledby="currentModule">
+      <div id="scrapeMeta" class="page-note" data-tone="critical" role="alert" hidden><p class="page-note-words"></p></div>
+      <div class="work app-fill sc-work">
+        <div class="sc-set">
+          <form id="scForm" class="side-sec" novalidate>
+            <div class="ux-field">
+              <div class="sc-label"><label class="ux-field-label" for="scrapeSource">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</label>{% info "scWho" %}{% if LANGUAGE_CODE == 'ar' %}الطلاب المستبعدون: من لم يعد نشطًا، ومن برنامجه لا يُقرأ من البوابة، ومن رقمه ليس رقمًا جامعيًا في البوابة.{% else %}Left out are students who are not active any more, programs that are not read from the portal, and numbers that are not of the portal.{% endif %}{% endinfo %}</div>
+              <select id="scrapeSource" class="form-select" aria-describedby="scrapeSourceMeta">
+                <option value="database" selected>{% if LANGUAGE_CODE == 'ar' %}الطلاب الحاليون{% else %}Current students{% endif %}</option>
+                <option value="csv">{% if LANGUAGE_CODE == 'ar' %}ملف CSV{% else %}CSV file{% endif %}</option>
+              </select>
+              <p id="scrapeSourceMeta" class="ux-field-hint" role="status"></p>
             </div>
-            <div class="fb-search fb-w-110">
-              <input id="oracleStudentsProgram" placeholder="{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}" value="AI">
+            <div id="scrapeCsvWrap" class="ux-field" hidden>
+              <label class="ux-field-label" for="scrapeCsv">{% if LANGUAGE_CODE == 'ar' %}مسار الملف{% else %}Path of the file{% endif %}</label>
+              <input id="scrapeCsv" class="form-control" type="text" dir="ltr" placeholder="data/students_list.csv" autocomplete="off" spellcheck="false" disabled>
             </div>
-            <div class="fb-search fb-w-110">
-              <input id="oracleStudentsSection" placeholder="{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}" value="M">
+            <div class="ux-field">
+              <label class="ux-field-label" for="scrapeTerm">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}</label>
+              <select id="scrapeTerm" class="form-select">{% for one in read_terms %}
+                <option value="{{ one }}"{% if forloop.first %} selected{% endif %}>{% term_name one.year one.term %} {% if forloop.first %}{% if LANGUAGE_CODE == 'ar' %}(الجاري){% else %}(running){% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}(التالي){% else %}(next){% endif %}{% endif %}</option>{% endfor %}
+              </select>
             </div>
-            <button id="oracleStudentsBtn" class="btn btn-primary" type="button">
-              <span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>
-              {% if LANGUAGE_CODE == 'ar' %}توليد CSV{% else %}Generate CSV{% endif %}
-            </button>
-          </div>
-          <div id="oracleStudentsResult" class="meta-banner meta-info meta-mono mt-8 d-none"></div>
+            <div class="ux-field">
+              <label class="ux-field-label" for="scrapeConcurrency">{% if LANGUAGE_CODE == 'ar' %}طلاب في الوقت نفسه{% else %}Students at the same time{% endif %}</label>
+              <input id="scrapeConcurrency" class="form-control sc-many" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="2" autocomplete="off" aria-describedby="scMany">
+              <p id="scMany" class="ux-field-hint">{% if LANGUAGE_CODE == 'ar' %}من 1 إلى 8{% else %}1 to 8{% endif %}</p>
+            </div>
+          </form>
+          <details class="sc-list">
+            <summary class="btn btn-ghost">{% icon "file" 16 %}{% if LANGUAGE_CODE == 'ar' %}تحويل قائمة الطلاب إلى CSV{% else %}Student list to CSV{% endif %}</summary>
+            <form id="oracleStudentsForm" novalidate>
+              <div class="ux-field">
+                <label class="ux-field-label" for="oracleStudentsFile">{% if LANGUAGE_CODE == 'ar' %}قائمة الطلاب من Oracle{% else %}Student list from Oracle{% endif %}</label>
+                <input type="file" id="oracleStudentsFile" class="form-control" accept=".csv,.tsv,.txt,.dat">
+              </div>
+              <div class="db-pair">
+                <div class="ux-field">
+                  <label class="ux-field-label" for="oracleStudentsProgram">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</label>
+                  <select id="oracleStudentsProgram" class="form-select">{% for one in programs %}<option value="{{ one }}">{{ one }}</option>{% endfor %}</select>
+                </div>
+                <div class="ux-field">
+                  <label class="ux-field-label" for="oracleStudentsSection">{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}</label>
+                  <select id="oracleStudentsSection" class="form-select"><option value="M">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Men{% endif %}</option><option value="F">{% if LANGUAGE_CODE == 'ar' %}الطالبات{% else %}Women{% endif %}</option></select>
+                </div>
+              </div>
+              <button id="oracleStudentsBtn" class="btn btn-outline-secondary" type="submit"><span>{% if LANGUAGE_CODE == 'ar' %}توليد CSV{% else %}Generate CSV{% endif %}</span></button>
+              <p id="oracleStudentsResult" class="ux-field-hint" role="status" hidden></p>
+            </form>
+          </details>
         </div>
-      </div>
 
-      <div id="scrapeMeta" class="meta-banner meta-info meta-mono mb-10">No scrape run started.</div>
-      <div id="scrapeUpdatedAt" class="ts-updated mb-14">{% if LANGUAGE_CODE == 'ar' %}آخر تحديث: لا يوجد{% else %}Last update: never{% endif %}</div>
-      <div class="scrape-term mb-18">
-        <div class="scrape-term-head">
-          <div class="scrape-term-status">
-            <span class="scrape-term-status-dot" id="scrapeLogDot" aria-hidden="true"></span>
-            <span class="scrape-term-label">{% if LANGUAGE_CODE == 'ar' %}سجل مباشر{% else %}Live Log{% endif %}</span>
-          </div>
-          <span class="scrape-term-file">scrape_students</span>
-          <button type="button" id="scrapeTermToggle" class="scrape-term-toggle" aria-label="{% if LANGUAGE_CODE == 'ar' %}تبديل حجم السجل{% else %}Toggle log size{% endif %}">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-            <span id="scrapeTermToggleLabel">{% if LANGUAGE_CODE == 'ar' %}توسيع{% else %}Expand{% endif %}</span>
-          </button>
+        <div class="work-main sc-run">
+          <section id="scNow" class="sc-now" aria-label="{% if LANGUAGE_CODE == 'ar' %}العملية{% else %}The run{% endif %}" hidden>
+            <div id="scFar" class="sc-far"><p id="scDone"></p><p id="scLeft"></p></div>
+            <div id="scBar" class="sc-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-labelledby="scDone"><i></i></div>
+            <dl id="scFacts" class="sc-facts"></dl>
+          </section>
+          <div class="sc-head"><h2 id="scLogName" class="side-h">{% if LANGUAGE_CODE == 'ar' %}السجل المباشر{% else %}Live log{% endif %}</h2><span id="scrapeUpdatedAt" class="db-quiet"></span><span id="scLogFile" class="db-quiet sc-file" dir="ltr"></span><button type="button" id="scrapeTermToggle" class="btn btn-ghost" aria-expanded="false" aria-controls="scrapeOut" hidden>{% if LANGUAGE_CODE == 'ar' %}عرض الكل{% else %}Show all{% endif %}</button></div>
+          <div id="scrapeOut" class="db-log sc-log" role="log" aria-live="off" aria-labelledby="scLogName" tabindex="0"></div>
         </div>
-        <div id="scrapeOut" class="scrape-term-body" aria-live="polite" aria-atomic="false" role="log"><span class="scrape-term-empty">{% if LANGUAGE_CODE == 'ar' %}لا توجد سجلات بعد.{% else %}No logs yet.{% endif %}</span></div>
-      </div>
-      <div class="tbl-section mb-14">
-        <div class="tbl-header">
-          <div class="tbl-title">{% if LANGUAGE_CODE == 'ar' %}سجل العمليات{% else %}Scrape History{% endif %} <span class="tbl-cnt" id="scrapeHistoryCnt">0</span></div>
-        </div>
-        <div class="overflow-x">
-          <table class="tbl-card" id="scrapeHistoryTable">
-            <thead><tr><th scope="col">{% if LANGUAGE_CODE == 'ar' %}وقت الخادم المحلي{% else %}Server local time{% endif %}</th><th scope="col">Event</th><th scope="col">PID</th><th scope="col">Concurrency</th><th scope="col">{% if LANGUAGE_CODE == 'ar' %}المصدر{% else %}Source{% endif %}</th></tr></thead>
-            <tbody><tr><td colspan="5"><div class="empty-state"><span class="i empty-icon-muted"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span><div class="empty-title">No scrape history</div><div class="empty-hint">Run a scrape to see history here</div></div></td></tr></tbody>
-          </table>
-        </div>
-        <nav class="scrape-hist-pager d-none" id="scrapeHistPager" role="navigation" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصفح سجل العمليات{% else %}Scrape history pagination{% endif %}">
-          <div class="scrape-hist-page-info" aria-live="polite">
-            {% if LANGUAGE_CODE == 'ar' %}عرض{% else %}Showing{% endif %} <strong id="shPageStart">1</strong>–<strong id="shPageEnd">5</strong> {% if LANGUAGE_CODE == 'ar' %}من{% else %}of{% endif %} <strong id="shPageTotal">0</strong>
-          </div>
-          <div class="scrape-hist-page-btns">
-            <button type="button" id="shPrev" class="sh-page-btn" aria-label="{% if LANGUAGE_CODE == 'ar' %}الصفحة السابقة{% else %}Previous page{% endif %}" disabled>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-            </button>
-            <span class="sh-page-num" id="shPageNum">1 / 1</span>
-            <button type="button" id="shNext" class="sh-page-btn" aria-label="{% if LANGUAGE_CODE == 'ar' %}الصفحة التالية{% else %}Next page{% endif %}" disabled>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
-            </button>
-          </div>
-        </nav>
+
+        <aside class="work-side" aria-labelledby="scHistoryName">
+          <section class="side-sec">
+            <h2 id="scHistoryName" class="side-h">{% if LANGUAGE_CODE == 'ar' %}سجل العمليات{% else %}History{% endif %} <span class="n">{% if LANGUAGE_CODE == 'ar' %}وقت الخادم المحلي{% else %}Server local time{% endif %}</span></h2>
+            <ol id="scrapeHistory" class="sc-runs"></ol>
+          </section>
+        </aside>
       </div>
     </div>
 {% endif %}

@@ -237,6 +237,17 @@ def _build_batch_course_rows(
     return student_count, rows
 
 
+def _called_on_a_page(rows: list[dict[str, Any]], *, arabic: bool) -> None:
+    """How a page calls the courses of a cohort, in the reader's language. What a plan calls each
+    of them stays beside it."""
+    codes = [row["course_code"] for row in rows]
+    in_arabic = arabic_term_section_course_names(codes) if arabic else {}
+    for row in rows:
+        name, code = row["course_name"], row["course_code"]
+        said = (name_in_arabic(name) or in_arabic.get(code, "")) if arabic else ""
+        row["name"] = said or readable_names.course_name(name)
+
+
 def _program_importance_scores(program: str) -> dict[str, float]:
     """Compatibility wrapper retaining the report's six-decimal output."""
 
@@ -475,6 +486,7 @@ def report_summary_view(request: HttpRequest) -> JsonResponse:
         strict_passed_only=mode == "strict",
         limit=20,
     )
+    _called_on_a_page(rows, arabic=is_arabic(request))
 
     return JsonResponse(
         {
@@ -1724,6 +1736,7 @@ def recommendation_debug_view(request: HttpRequest) -> JsonResponse:
         strict_passed_only=strict_mode,
         advisor_id=advisor_filter_for_request(request),
     )
+    _with_names(payload["items"])
     return JsonResponse(payload)
 
 
@@ -1766,9 +1779,7 @@ def conflict_matrix_view(request: HttpRequest) -> JsonResponse:
         limit=limit,
         advisor_id=advisor_filter_for_request(request),
     )
-    people = _people(one["student_id"] for one in payload["students"])
-    for one in payload["students"]:
-        one["name"] = people.get(one["student_id"], _NOBODY)["name"]
+    _with_names(payload["students"])
     return JsonResponse(payload)
 
 
@@ -1833,6 +1844,13 @@ def _people(numbers: Iterable[int]) -> dict[int, dict[str, Any]]:
             student_id__in=list(numbers)
         ).values_list("student_id", "name", "gpa", "total_earned_credits")
     }
+
+
+def _with_names(students: list[dict[str, Any]]) -> None:
+    """The name of each of these students, beside the number."""
+    people = _people(one["student_id"] for one in students)
+    for one in students:
+        one["name"] = people.get(one["student_id"], _NOBODY)["name"]
 
 
 def _eligible_for_a_page(report: dict[str, Any], *, arabic: bool) -> None:

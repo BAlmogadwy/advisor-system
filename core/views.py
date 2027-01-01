@@ -197,7 +197,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         "student_id": student_id_raw,
         "year": year_raw,
         "semester": semester_raw,
-        "read_terms": [str(one) for one in real_sections.open_terms()],
+        "read_terms": real_sections.open_terms(),
         # The terms that have a timetable to compare with.
         "timetable_terms": " ".join(
             str(one) for one in dict.fromkeys((real_sections.running(), real_sections.planned()))

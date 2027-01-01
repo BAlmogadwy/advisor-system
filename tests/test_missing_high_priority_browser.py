@@ -151,12 +151,15 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
             assert words in note.inner_text(), typed
             assert page.locator("#hpSettings .db-note").count() == 1, typed
             assert page.evaluate("document.activeElement.id") == "hpJoin", typed
+        # The file is refused as the report is, in the same words at the same field.
+        page.locator("#hpSettings").evaluate("(one) => { one.open = false; }")
         page.click("#hpXlsx")
         page.wait_for_timeout(200)
         assert asked == []
+        assert words in note.inner_text()
+        assert page.evaluate("document.activeElement.id") == "hpJoin"
 
         # Digits of any keyboard are digits, as they are for the server.
-        page.click("#hpSettings summary")
         page.fill("#hpJoin", "\u06f1\u06f4\u06f4\u06f5")
         with page.expect_response("**/report/missing-high-priority/?*") as answer:
             page.click("#hpRun")

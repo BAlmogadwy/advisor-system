@@ -1,7 +1,7 @@
 const IS_AR = document.documentElement.lang === 'ar';
   const T = {
     // ── Common / Shared ──
-    typeFirst: (name) => IS_AR ? `اكتب ${name} أولًا.` : `Type the ${name.toLowerCase()} first.`,
+    typeFirst: (name) => IS_AR ? `اكتب ${name} أولًا.` : `Type the ${name[0].toLowerCase()}${name.slice(1)} first.`,
     pageOf: (page, pages) => IS_AR ? `الصفحة ${page} من ${pages}` : `Page ${page} of ${pages}`,
     running: IS_AR ? 'جارٍ التنفيذ...' : 'Running...',
     saving: IS_AR ? 'جارٍ الحفظ...' : 'Saving...',
@@ -103,40 +103,68 @@ const IS_AR = document.documentElement.lang === 'ar';
     failedLoadPlan: IS_AR ? 'تعذّر تحميل خطة الطالب.' : 'Failed to load student plan.',
     passFirst: IS_AR ? 'الأولوية للاجتياز' : 'Pass first',
 
-    // ── Scrape ──
-    idle: IS_AR ? 'خامل' : 'Idle',
-    scrapeRunning: IS_AR ? 'قيد التنفيذ' : 'Running',
-    scrapeFailed: IS_AR ? 'فشل' : 'Failed',
+    // ── Reading many students from the portal ──
+    scLooking: IS_AR ? 'جارٍ فحص طلاب قاعدة البيانات…' : 'Checking the students of the database…',
+    scRoster: (n, out) => IS_AR ? `الطلاب: ${n}، المستبعدون: ${out}` : `${n} student${n === 1 ? '' : 's'}, ${out} left out`,
+    scCurrent: (n) => IS_AR ? `الطلاب الحاليون${n == null ? '' : `: ${n}`}` : `${n == null ? 'Current' : `${n} current`} student${n === 1 ? '' : 's'}`,
+    scStudents: IS_AR ? 'الطلاب' : 'Students',
+    scTermName: IS_AR ? 'الفصل' : 'Term',
+    scAtOnce: IS_AR ? 'في الوقت نفسه' : 'At the same time',
+    scTerm: (year, term) => IS_AR ? `الفصل ${term}، ${year}` : `Term ${term}, ${year}`,
+    scStates: IS_AR
+      ? { running: 'قيد التنفيذ', finished: 'اكتمل', stopped: 'توقف', failed: 'فشل', started: 'بدأ', idle: 'خامل' }
+      : { running: 'Running', finished: 'Finished', stopped: 'Stopped', failed: 'Failed', started: 'Started', idle: 'Idle' },
+    scDone: (n, all) => IS_AR ? safeHtml`الطلاب <b>${n}</b> من ${all}` : safeHtml`<b>${n}</b> of ${all} student${all === 1 ? '' : 's'}`,
+    scLeft: (n) => IS_AR
+      ? (n < 1 ? 'بقي أقل من دقيقة' : `بقي نحو ${pluralAr(n, { one: 'دقيقة', two: 'دقيقتين', few: '{n} دقائق', other: '{n} دقيقة' })}`)
+      : n < 1 ? 'less than a minute left' : `about ${n} minute${n === 1 ? '' : 's'} left`,
+    scTook: (n) => IS_AR
+      ? (n < 1 ? 'أقل من دقيقة' : pluralAr(n, { one: 'دقيقة', two: 'دقيقتان', few: '{n} دقائق', other: '{n} دقيقة' }))
+      : n < 1 ? 'less than a minute' : `${n} min`,
+    scRead: IS_AR ? 'قُرئ' : 'Read',
+    scNotRead: IS_AR ? 'لم يُقرأ' : 'Not read',
+    scSpeed: IS_AR ? 'في الثانية' : 'Each second',
+    scStarted: IS_AR ? 'البدء' : 'Started',
+    scEnded: IS_AR ? 'الانتهاء' : 'Ended',
+    scProcess: IS_AR ? 'رقم العملية' : 'Process',
+    scPid: (pid) => IS_AR ? `العملية ${pid}` : `process ${pid}`,
+    scMany: (n) => IS_AR ? `في الوقت نفسه: ${n}` : `${n} at the same time`,
+    scExit: (code) => IS_AR ? `رمز الخروج ${code}` : `exit code ${code}`,
+    scNoExit: IS_AR ? 'لم تُعرف نهايتها' : 'its end was not seen',
+    scNoRuns: IS_AR ? 'لا توجد عمليات بعد.' : 'No runs yet.',
+    scAll: IS_AR ? 'عرض الكل' : 'Show all',
+    scLess: IS_AR ? 'عرض أقل' : 'Show less',
+    scFromTo: IS_AR ? 'اكتب رقمًا من 1 إلى 8.' : 'Type a number from 1 to 8.',
     scrapeStatusUnavailable: IS_AR ? 'تعذّر تحميل حالة أداة الجلب.' : 'Could not load scraper status.',
     scrapeControlUnavailable: IS_AR ? 'العملية تعمل لكن مقبض التحكم فُقد بعد إعادة تشغيل خدمة الويب. لا يمكن إيقاف معرّف عملية غير موثوق؛ أعد تشغيل الخدمة أو الحاوية قبل أي تشغيل جديد.' : 'The scraper is running, but its control handle was lost after a web restart. An unverified PID cannot be stopped; restart the service or container before another run.',
     noLogsYet: IS_AR ? 'لا توجد سجلات حتى الآن.' : 'No logs yet.',
-    noScrapeHistory: IS_AR ? 'لا يوجد سجل عمليات' : 'No scrape history',
-    runScrapeHint: IS_AR ? 'شغّل عملية جلب لعرض السجل هنا' : 'Run a scrape to see history here',
-    started: IS_AR ? 'بدأ' : 'started',
-    stopped: IS_AR ? 'توقف' : 'stopped',
     startScrapeTitle: IS_AR ? 'بدء جلب البيانات؟' : 'Start batch scraping?',
     startScrapeBody: IS_AR ? 'سيتم تشغيل أداة الجلب في الخلفية.' : 'This will run the scraper in the background.',
-    concurrencyLabel: IS_AR ? 'التزامن:' : 'Concurrency:',
-    csvDefault: IS_AR ? 'الافتراضي data/students_list.csv' : 'default data/students_list.csv',
     startScraping: IS_AR ? 'بدء الجلب' : 'Start scraping',
     failedStartScrape: (err) => IS_AR ? `تعذّر بدء الجلب: ${err}` : `Failed to start scrape: ${err}`,
     stopScrapeTitle: IS_AR ? 'إيقاف عملية الجلب؟' : 'Stop scraping process?',
     stopScrapeBody: IS_AR ? 'سيتم إرسال إشارة إيقاف. قد يُكمل الطالب الجاري معالجته.' : 'This will send a stop signal. Any in-progress student may still complete.',
     stopScraping: IS_AR ? 'إيقاف الجلب' : 'Stop scraping',
     failedStopScrape: (err) => IS_AR ? `تعذّر إيقاف الجلب: ${err}` : `Failed to stop scrape: ${err}`,
-
-    readTermLabel: IS_AR ? 'الفصل الذي يُقرأ:' : 'Term to read:',
-    sourceLabel: IS_AR ? 'مصدر الطلاب:' : 'Student source:',
-    databaseStudents: IS_AR ? 'الطلاب الحاليون في قاعدة البيانات' : 'Current database students',
-    databaseStudentsReady: (eligible, excluded) => IS_AR ? `${eligible} طالب مؤهلون للجلب؛ تم استبعاد ${excluded} سجل غير حالي أو غير صالح.` : `${eligible} current students are eligible to scrape; ${excluded} terminal, inactive, or invalid records are excluded.`,
-    databaseRosterDescription: (eligible, excluded) => IS_AR ? `${eligible} مؤهلون، ${excluded} مستبعدون` : `${eligible} eligible, ${excluded} excluded`,
     databaseStudentsInvalid: (count) => IS_AR ? `لا يمكن البدء: توجد ${count} سجلات طلاب ناقصة أو غير صالحة.` : `Cannot start: ${count} database student records are incomplete or invalid.`,
     databaseStudentsEmpty: IS_AR ? 'لا يوجد طلاب في قاعدة البيانات.' : 'There are no students in the database.',
     databaseStudentsNoneEligible: IS_AR ? 'لا يوجد طلاب حاليون مؤهلون للجلب في قاعدة البيانات.' : 'There are no eligible current students to scrape.',
     databaseSourceUnavailable: IS_AR ? 'تعذّر فحص طلاب قاعدة البيانات.' : 'Could not inspect the database student roster.',
-    csvSource: IS_AR ? 'ملف CSV' : 'CSV file',
-    csvSourceReady: IS_AR ? 'سيتم استخدام ملف CSV المحدد، أو data/students_list.csv عند ترك المسار فارغًا.' : 'The selected CSV will be used, or data/students_list.csv when the path is empty.',
-    invalidConcurrency: IS_AR ? 'يجب أن يكون عدد المسارات بين 1 و8.' : 'Concurrency must be between 1 and 8.',
+    oracleSelectFile: IS_AR ? 'يُرجى اختيار ملف Oracle.' : 'Please select an Oracle file.',
+    oracleGenerated: (count, path, skipped) => IS_AR
+      ? `الطلاب: ${count}، في الملف \u2068${path}\u2069${skipped ? `، الأسطر المتجاوَزة: ${skipped}` : ''}`
+      : `${count} student${count === 1 ? '' : 's'} in ${path}${skipped ? `, ${skipped} line${skipped === 1 ? '' : 's'} skipped` : ''}`,
+    failedGenerateCsv: IS_AR ? 'تعذّر إنشاء ملف CSV' : 'Failed to generate CSV',
+
+    // ── What a cohort should take next, and why a course is recommended ──
+    baOf: (n) => IS_AR ? (n < 20 ? `المقررات: ${n}` : `المقررات الأكثر توصية: ${n}`) : n < 20 ? `${n} course${n === 1 ? '' : 's'}` : `${n} most recommended courses`,
+    baStudents: IS_AR ? 'الطلاب' : 'Students',
+    daId: IS_AR ? 'الرقم' : 'ID',
+    daProgram: IS_AR ? 'البرنامج' : 'Program',
+    daTerm: IS_AR ? 'الفصل الفعلي' : 'Real term',
+    daNext: IS_AR ? 'الفصل التالي' : 'Next term',
+    daRecommended: IS_AR ? 'المقررات الموصى بها' : 'Recommended',
+    daSome: (some, none) => IS_AR ? `لديهم توصيات: ${some}، بدون توصيات: ${none}` : `${some} with a recommendation, ${none} without`,
 
     // ── Debug Report ──
     debugReport: IS_AR ? 'تقرير التشخيص' : 'Debug report',
@@ -174,19 +202,14 @@ const IS_AR = document.documentElement.lang === 'ar';
     idsCopied: (n) => IS_AR ? `تم نسخ ${n} رقم طالب — الصقها في صفحة التوافر الجماعي` : `Copied ${n} student IDs — paste into Group Availability`,
 
     // ── Advisor ──
-    emailInvalid: IS_AR ? 'البريد الإلكتروني غير صالح أو مستخدم مسبقاً.' : 'Email is invalid or already used.',
-    advisorIdInvalid: IS_AR ? 'رقم المرشد غير صالح أو موجود مسبقاً.' : 'Advisor ID is invalid or already exists.',
-    deptRequired: IS_AR ? 'يرجى إدخال قسم واحد على الأقل.' : 'Please provide at least one department.',
-    nameRequired: IS_AR ? 'يرجى إدخال اسم المرشد.' : 'Please provide advisor full name.',
-    advisorIdReq: IS_AR ? 'رقم المرشد مطلوب.' : 'Advisor ID is required.',
-    fullNameReq: IS_AR ? 'الاسم الكامل مطلوب.' : 'Full name is required.',
-    emailReq: IS_AR ? 'البريد الإلكتروني مطلوب.' : 'Email is required.',
-    deptReqShort: IS_AR ? 'القسم مطلوب.' : 'Department(s) is required.',
-    fixFieldsRetry: IS_AR ? 'صحّح الحقول المظللة وأعد المحاولة.' : 'Please correct highlighted fields and retry.',
-    emailFormatError: IS_AR ? 'أدخل صيغة بريد إلكتروني صحيحة (مثال: advisor@uni.edu).' : 'Enter a valid email format (example: advisor@uni.edu).',
+    aaMissing: IS_AR
+      ? { advId: 'اكتب رقم المرشد.', advName: 'اكتب الاسم الكامل.', advEmail: 'اكتب البريد الإلكتروني.', advDept: 'اكتب قسمًا واحدًا على الأقل.' }
+      : { advId: 'Type the advisor ID.', advName: 'Type the full name.', advEmail: 'Type the email.', advDept: 'Type at least one department.' },
+    aaRefused: IS_AR
+      ? { advId: 'رقم المرشد غير صالح أو موجود مسبقاً.', advName: 'الاسم غير صالح.', advEmail: 'البريد الإلكتروني غير صالح أو مستخدم مسبقاً.', advDept: 'القسم غير صالح.' }
+      : { advId: 'Advisor ID is invalid or already exists.', advName: 'The name is invalid.', advEmail: 'Email is invalid or already used.', advDept: 'The department is invalid.' },
+    aaEmail: IS_AR ? 'اكتب البريد كاملًا، مثل advisor@uni.edu.' : 'Type the whole address, like advisor@uni.edu.',
     advisorSaved: (id, name) => IS_AR ? `تم حفظ المرشد: ${id} • ${name}` : `Advisor saved: ${id} • ${name}`,
-    advisorSavedToast: IS_AR ? 'تم حفظ المرشد' : 'Advisor saved',
-    saveAdvisor: IS_AR ? 'حفظ المرشد' : 'Save advisor',
 
     // ── High Priority ──
     hpCount: (n) => IS_AR ? `الطلاب: ${n}` : `${n} student${n === 1 ? '' : 's'}`,
@@ -200,10 +223,11 @@ const IS_AR = document.documentElement.lang === 'ar';
       const each = terms.map((one) => one.split('/')).map(([year, term]) => (IS_AR ? `السنة ${year}، الفصل ${term}` : `Term ${term}, ${year}`));
       return IS_AR ? `خيار «يقرّب التخرج» يقارن بجدول الطالب في الفصل. اختر: ${each.join('، أو ')}.` : `"Shortens graduation" compares with the timetable students have in the term. Choose ${each.join(', or ')}.`;
     },
+    hpMainTerms: IS_AR ? 'هذا التقرير للفصل 1 أو الفصل 2.' : 'This report is for Term 1 or Term 2.',
     hpJoinYearsInvalid: IS_AR ? 'اكتب سنة الالتحاق هكذا: 45 أو 1445. ولأكثر من سنة: 44, 45.' : 'Write the join year like 45 or 1445. For more than one: 44, 45.',
 
     // ── Export ──
-    linkCopied: (label, path) => IS_AR ? `تم نسخ ${label}: ${path}` : `${label} copied to clipboard: ${path}`,
+    linkCopied: IS_AR ? 'تم نسخ الرابط' : 'Link copied',
     labelCopied: (label) => IS_AR ? `تم نسخ ${label}` : `${label} copied`,
     studentCsvLink: IS_AR ? 'رابط CSV الطالب' : 'Student CSV link',
     requiredFilters: IS_AR ? 'الفلاتر المطلوبة' : 'required filters',
@@ -244,28 +268,11 @@ const IS_AR = document.documentElement.lang === 'ar';
        trace status, scrape action): translated for display only, never
        compared. Any other value passes through unchanged. */
     modeLabel: (m) => (IS_AR ? ({ strict: 'صارم', relaxed: 'مرن' }[m] || m) : m),
-    traceStatus: (s) => (IS_AR ? ({ PASSED: 'مُجتاز', STUDYING: 'قيد الدراسة', MISSING: 'ناقص' }[s] || s) : s),
-    scrapeAction: (a) => (IS_AR ? ({ started: 'بدأ', stopped: 'توقف', finished: 'اكتمل', failed: 'فشل' }[a] || a) : a),
-    /* The status line is technical: Arabic labels, Latin values. The path is
-       isolated (FSI…PDI) so its slashes and dots keep their order. */
-    scrapeStatusLine: (action, path) => IS_AR
-      ? `الإجراء: ${action} · السجل: ⁨${path}⁩`
-      : `action=${action} log=${path}`,
+    traceStatus: (s) => (IS_AR ? { PASSED: 'مُجتاز', STUDYING: 'قيد الدراسة', MISSING: 'ناقص' } : { PASSED: 'Passed', STUDYING: 'Studying', MISSING: 'Missing' })[s] || s,
     networkError: IS_AR ? 'خطأ في الاتصال' : 'Network error',
     networkRequestFailed: IS_AR ? 'خطأ في الاتصال بالشبكة.' : 'Network request failed.',
     networkRetriesFailed: IS_AR ? 'تعذّر الاتصال بالشبكة بعد عدة محاولات' : 'Network request failed after retries',
     missingRequired: (label, fields) => IS_AR ? `${label}: حقول مطلوبة غير مكتملة (${fields})` : `${label}: missing required fields (${fields})`,
-    failedRefreshScrape: IS_AR ? 'تعذّر تحديث حالة الجلب' : 'Failed to refresh scrape status',
-    failedStartScrapeTitle: IS_AR ? 'تعذّر بدء الجلب' : 'Failed to start scrape',
-    failedStopScrapeTitle: IS_AR ? 'تعذّر إيقاف الجلب' : 'Failed to stop scrape',
-    oracleSelectFile: IS_AR ? 'يُرجى اختيار ملف Oracle.' : 'Please select an Oracle file.',
-    oracleProgramSection: IS_AR ? 'البرنامج والشعبة مطلوبان.' : 'Program and Section are required.',
-    parsing: IS_AR ? 'جارٍ التحليل…' : 'Parsing…',
-    oracleGenerated: (count, path, skipped) => IS_AR
-      ? `✅ تم إنشاء القائمة — عدد الطلاب: ${count}، الملف: ⁨${path}⁩ (عدد المتجاوَزين: ${skipped})`
-      : `✅ Generated ${count} students → ${path} (skipped: ${skipped})`,
-    studentListGenerated: (n) => IS_AR ? `تم إنشاء قائمة الطلاب — عدد الطلاب: ${n}` : `Student list generated: ${n} students`,
-    failedGenerateCsv: IS_AR ? 'تعذّر إنشاء ملف CSV' : 'Failed to generate CSV',
     unableLoadDebug: IS_AR ? 'تعذّر تحميل تقرير التشخيص.' : 'Unable to load debug report.',
     debugSummary: (sid, prog, real, next, recs) => IS_AR
       ? `الطالب ${sid} (${prog})\nالفصل الفعلي: ${real}، الفصل التالي: ${next}\nالمقررات الموصى بها: ${recs}`
@@ -277,11 +284,8 @@ const IS_AR = document.documentElement.lang === 'ar';
     prereqsLbl: IS_AR ? 'المتطلبات السابقة' : 'Prereqs',
     noPrereqStatus: IS_AR ? 'لا توجد حالة للمتطلبات السابقة' : 'No prerequisite status',
     noTraceDetails: IS_AR ? 'لا توجد تفاصيل تتبع لهذا الطالب.' : 'No trace details for this student.',
-    advisorSaveFailed: IS_AR ? 'تعذّر حفظ المرشد' : 'Advisor save failed',
     failedSaveAdvisor: IS_AR ? 'تعذّر حفظ المرشد.' : 'Failed to save advisor.',
     seedFailedMeta: IS_AR ? 'فشل بذر المرشدين.' : 'Seed advisors failed.',
-    seedPreview: IS_AR ? 'معاينة البذر' : 'Preview seed',
-    seedPreviewing: IS_AR ? 'جاري المعاينة...' : 'Previewing...',
     seedPreviewFailed: IS_AR ? 'فشلت معاينة البذر.' : 'Seed preview failed.',
     seedNothingToDo: IS_AR ? 'لا شيء للبذر. التفاصيل في المعاينة.' : 'Nothing to seed. The preview has the details.',
     seedPreviewReady: IS_AR ? 'راجع المعاينة ثم أكّد. لم يتغير شيء بعد.' : 'Check the preview, then confirm. Nothing has changed yet.',
@@ -294,9 +298,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     seedStale: IS_AR ? 'تغيّرت البيانات بعد المعاينة، فلم يتغير شيء. اعرض المعاينة مرة أخرى.' : 'The data changed after the preview, so nothing was changed. Preview again.',
     seedCancelled: IS_AR ? 'أُلغي البذر. لم يتغير شيء.' : 'Seed cancelled. Nothing was changed.',
     seedSeeding: IS_AR ? 'جاري البذر...' : 'Seeding...',
-    seedConfirm: IS_AR ? 'بذر المرشدين' : 'Seed Advisors',
     seedSucceeded: IS_AR ? 'تم بذر المرشدين بنجاح' : 'Advisors seeded successfully',
-    seedFailedToast: IS_AR ? 'فشل بذر المرشدين' : 'Seed advisors failed',
     unknownError: IS_AR ? 'خطأ غير معروف' : 'Unknown error',
     done: IS_AR ? 'تم' : 'Done',
     networkErrorReport: IS_AR ? 'خطأ في الاتصال أثناء تحميل التقرير.' : 'Network error while loading report.',
@@ -316,7 +318,7 @@ const IS_AR = document.documentElement.lang === 'ar';
   /* The field that is ready to type in when a panel opens. */
   const PANEL_FOCUS = {
     student: 'studentIdInput', batch: 'batchYear', prereq: 'preProgram',
-    scrape: 'scrapeConcurrency', debug: 'dbgYear', conflictmatrix: 'cmYear',
+    scrape: 'scrapeSource', debug: 'dbgYear', conflictmatrix: 'cmYear',
     eligibility: 'elCourse', advisoradmin: 'advId', highpriority: 'hpYear',
     plan: 'planProgram',
   };
@@ -324,7 +326,7 @@ const IS_AR = document.documentElement.lang === 'ar';
      work of its own (data-fill) gets the window to its edges. */
   function activatePanel(target) {
     const panel = document.getElementById(target);
-    panels.forEach((one) => one.classList.toggle('active', one === panel));
+    panels.forEach((one) => { one.classList.toggle('active', one === panel); one.hidden = one !== panel; });
     links.forEach((one) => one.classList.toggle('active', one.dataset.target === target));
     const link = [...links].find((one) => one.dataset.target === target);
     const name = link?.querySelector('.nav-t')?.textContent.trim() || panel?.dataset.name;
@@ -349,7 +351,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     else requestAnimationFrame(begin);
   }
 
-  links.forEach(link => link.addEventListener('click', async (e) => {
+  links.forEach(link => link.addEventListener('click', (e) => {
     e.preventDefault();
     const target = link.dataset.target;
     if (!target) return;
@@ -357,18 +359,14 @@ const IS_AR = document.documentElement.lang === 'ar';
     // pushState updates the URL without triggering the browser's
     // native scroll-to-anchor behaviour that location.hash causes.
     history.pushState(null, '', '#' + target);
-
-    if (target === 'scrape' && q('scrape')) {
-      await Promise.all([refreshScrapeStatus(), syncScrapeSourceUi()]);
-    }
   }));
 
   // ── The first page ────────────────────────────────────────────
-  /* A row that leads somewhere: a press anywhere on it is a press on its link. */
+  /* A row that leads somewhere: a press anywhere on it is a press on its link, or its button. */
   document.addEventListener('click', (e) => {
     const row = e.target.closest('tr.db-go');
     if (!row || e.target.closest('a, button, input, label') || String(window.getSelection())) return;
-    row.querySelector('a').click();
+    row.querySelector('a, button').click();
   });
   /* Who waits for an advisor: all of them, or those with one kind of question. */
   q('ovTabs')?.addEventListener('click', (e) => {
@@ -381,139 +379,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     if (q('ovClear')) q('ovClear').hidden = Boolean(queue.querySelector(kind === 'all' ? 'tr[data-kind]' : `tr[data-kind="${kind}"]`));
   });
 
-
-  /* ── Custom dialog open/close helpers for dlg-backdrop modals ── */
-  function openDlgModal(el) {
-    el.classList.remove('d-none');
-    el.style.display = 'flex';
-    const box = el.querySelector('.dlg-box');
-    if (box) { box.style.animation = ''; void box.offsetWidth; box.style.animation = 'dlg-slide-up 0.22s cubic-bezier(0.34,1.56,0.64,1)'; }
-  }
-  function closeDlgModal(el) {
-    const box = el.querySelector('.dlg-box');
-    if (box) box.style.animation = 'dlg-slide-up 0.15s ease reverse';
-    setTimeout(() => { el.classList.add('d-none'); el.style.display = ''; }, 140);
-  }
-  document.querySelectorAll('.dlg-backdrop .dlg-close').forEach(btn => {
-    btn.addEventListener('click', () => closeDlgModal(btn.closest('.dlg-backdrop')));
-  });
-  document.querySelectorAll('.dlg-backdrop').forEach(bd => {
-    bd.addEventListener('click', e => { if (e.target === bd) closeDlgModal(bd); });
-  });
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') {
-      const open = document.querySelector('.dlg-backdrop[id][style*="display: flex"], .dlg-backdrop[id][style*="display:flex"]');
-      if (open) closeDlgModal(open);
-    }
-  });
-
-  q('resetBatch').onclick = () => {
-    q('batchProgram').value = '';
-    q('batchSection').value = '';
-    q('batchMode').value = Array.from(q('batchMode').options).find((one) => one.defaultSelected).value;
-    const tbody = document.querySelector('#batchTable tbody');
-    if (tbody) tbody.innerHTML = `<tr><td colspan="5"><div class="ap-empty"><span class="ap-empty-icon"><span class="i empty-icon-32"><svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span></span><div class="ap-empty-title">${T.noBatchData}</div><div class="ap-empty-hint">${T.setBatchFilters}</div></div></td></tr>`;
-    q('batchMetrics').classList.add('d-none');
-    q('batchCsv').href = '#';
-    q('batchXlsx').href = '#';
-    q('batchTopChips').innerHTML = `<div class="empty-note">${T.runBatchHint}</div>`;
-    const bpEl = document.getElementById('batchPager'); if (bpEl) bpEl.innerHTML = '';
-    syncExportCenterLinks();
-  };
-
-  function batchProgramTags(row) {
-    const programs = Array.isArray(row.programs) ? row.programs.filter(Boolean) : [];
-    if (!row.show_programs || programs.length === 0) return '';
-    return `<span style="display:inline-flex;flex-wrap:wrap;gap:4px;margin-inline-end:6px;vertical-align:middle">${programs.map(p => `<span class="sp-pill sp-pill-ext">${esc(p)}</span>`).join('')}</span>`;
-  }
-
-  function batchCourseNameHtml(row) {
-    const name = String(row.course_name || '').trim();
-    if (!name && !row.show_programs) return '<span class="color-t3">-</span>';
-    return `${batchProgramTags(row)}<span>${name ? esc(name) : '-'}</span>`;
-  }
-
-  q('runBatch').onclick = async () => {
-    if (!requireFields(['batchYear','batchSemester'], 'batchMeta', T.batchPreview)) return;
-    const runBtn = q('runBatch');
-      showSkeleton('batchTable', 5);
-    runBtn.disabled = true;
-    runBtn.textContent = T.running;
-
-    const year = q('batchYear').value, semester = q('batchSemester').value;
-    const program = q('batchProgram').value, section = q('batchSection').value;
-    const mode = q('batchMode').value;
-    const url = `/report/summary/?year=${encodeURIComponent(year)}&semester=${encodeURIComponent(semester)}&program=${encodeURIComponent(program)}&section=${encodeURIComponent(section)}&mode=${encodeURIComponent(mode)}`;
-
-    const tbody = document.querySelector('#batchTable tbody');
-    if (tbody) {
-      tbody.innerHTML = `<tr><td colspan="5" class="empty-note">${T.running}</td></tr>`;
-    }
-
-    let res, data;
-    try {
-      res = await fetch(url);
-      data = await res.json();
-    } catch (err) {
-      if (tbody) tbody.innerHTML = `<tr><td colspan="5" class="text-danger">${T.networkError}</td></tr>`;
-      q('batchMeta').textContent = preciseError(null, null, T.batchLoadFailed, err);
-      q('batchMeta').className = 'meta-banner meta-danger mb-14';
-      q('batchMetrics').classList.add('d-none');
-      notify.error(T.batchLoadFailed, err.message || String(err));
-      runBtn.disabled = false;
-      runBtn.textContent = T.runPreview;
-      return;
-    }
-
-    q('batchMeta').textContent = '';
-    q('batchMeta').className = 'meta-banner meta-danger mb-14 d-none';
-    q('batchCsv').href = `/export/aggregate.csv?year=${encodeURIComponent(year)}&semester=${encodeURIComponent(semester)}&program=${encodeURIComponent(program)}&section=${encodeURIComponent(section)}&mode=${encodeURIComponent(mode)}`;
-    q('batchXlsx').href = `/export/aggregate.xlsx?year=${encodeURIComponent(year)}&semester=${encodeURIComponent(semester)}&program=${encodeURIComponent(program)}&section=${encodeURIComponent(section)}&mode=${encodeURIComponent(mode)}`;
-
-    if (!res.ok || !Array.isArray(data.top_recommended_courses)) {
-      if (tbody) {
-        tbody.innerHTML = `<tr><td colspan="5" class="text-danger">${preciseError(res, data, T.batchLoadFailed)}</td></tr>`;
-      }
-      q('batchTopChips').innerHTML = `<div class="empty-note">${T.batchRecFailed}</div>`;
-      q('batchMetrics').classList.add('d-none');
-      runBtn.disabled = false;
-      runBtn.textContent = T.runPreview;
-      return;
-    }
-
-    q('batchMetricTerm').textContent = `${data.year}/${data.semester}`;
-    q('batchMetricStudents').textContent = String(data.student_count ?? 0);
-    q('batchMetricTopCount').textContent = String(data.top_recommended_courses.length);
-    q('batchMetricMode').textContent = T.modeLabel(data.mode || (data.strict_passed_only ? 'strict' : 'relaxed'));
-    q('batchMetrics').classList.remove('d-none');
-
-    if (tbody) {
-      if (data.top_recommended_courses.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" class="empty-note">${T.noRecsFound}</td></tr>`;
-        q('batchTopChips').innerHTML = `<div class="empty-note">${T.noCoursesDisplay}</div>`;
-      } else {
-        const maxCount = Math.max(...data.top_recommended_courses.map((x) => Number(x.count) || 0), 1);
-        tbody.innerHTML = data.top_recommended_courses
-          .map((row, idx) => {
-            const count = Number(row.count) || 0;
-            const pct = Math.max(3, Math.round((count / maxCount) * 100));
-            const fillCls = idx < 3 ? 'cr-fill-hi' : idx < 8 ? 'cr-fill-md' : 'cr-fill-lo';
-            return `<tr class="cr-row"><td class="font-mono fw-bold" style="color:${idx < 3 ? 'var(--teal)' : 'var(--t3)'}; font-size:12px">${idx + 1}</td><td><span class="cr-id">${esc(row.course_code || '')}</span></td><td>${batchCourseNameHtml(row)}</td><td><span class="font-mono fw-semibold" style="font-size:13px">${count}</span></td><td><div class="cr-bar"><div class="cr-track" style="width:100px;"><div class="cr-fill ${fillCls}" style="width:${pct}%"></div></div><span class="cr-txt">${pct}%</span></div></td></tr>`;
-          })
-          .join('');
-
-        const top5 = data.top_recommended_courses.slice(0, 5);
-        q('batchTopChips').innerHTML = top5
-          .map((x, i) => `<div class="rec"><div><div class="rec-code">${esc(x.course_code || '')}</div><div class="rec-pre">${batchCourseNameHtml(x)}</div><div class="rec-pre">${x.count} ${T.studentsRecommended}</div></div><span class="pill-status pill-g"><span class="pill-dot"></span>#${i + 1}</span></div>`)
-          .join('');
-      }
-    }
-
-    toast(T.batchLoaded, true);
-    runBtn.disabled = false;
-    runBtn.textContent = T.runPreview;
-    paginateTable('batchTable', 'batchPager', 25);
-  };
 
   // ── The plan of a programme, and what comes before what ───────
   /* Two panels: `prereq` has the map, `plan` the list, the terms and the map again. */
@@ -1035,7 +900,8 @@ const IS_AR = document.documentElement.lang === 'ar';
     q('spCsvExport').href = `/export/student-plan.csv?student_id=${encodeURIComponent(number)}&eligibility_mode=${sdMode()}`;
     q('studentCtxFullProfile').href = `/planner/?student=${encodeURIComponent(number)}`;
     history.replaceState(null, '', `/?${asked}#student`);
-    syncExportCenterLinks();
+    carry({ student_id: 'studentIdInput', year: 'sdYear', semester: 'sdTerm' });
+    exSync();
   }
 
   /* What is on the page: nothing yet, a plan, or what went wrong. */
@@ -1082,7 +948,7 @@ const IS_AR = document.documentElement.lang === 'ar';
   q('sdMode').addEventListener('change', () => sdLoad());
   ['sdTerm', 'sdYear'].forEach((id) => q(id).addEventListener('change', () => { if (sd && q(id).checkValidity()) sdLoad(); }));
   q('spPrintPdf').onclick = () => window.print();
-  q('copyStudentCsv').onclick = () => copyLinkFrom('studentCsvLink', T.studentCsvLink);
+  q('copyStudentCsv').onclick = () => copyOut(q('studentCsvLink').href, T.linkCopied);
   q('sdTabs').addEventListener('click', (e) => {
     const tab = e.target.closest('[data-show]');
     if (!tab || !sd) return;
@@ -1126,399 +992,6 @@ const IS_AR = document.documentElement.lang === 'ar';
   });
   /* The plan stands open where there is room for it beside its list. */
   q('sdPlan').open = !window.matchMedia('(max-width: 768px)').matches;
-
-  const scrapePanel = q('scrape');
-  let scrapeAutoTimer = null;
-  let scrapeIsRunning = false;
-  let scrapeStatusKnown = false;
-  let scrapeDatabaseReady = false;
-  let scrapeDatabaseCount = null;
-  let scrapeDatabaseExcluded = null;
-  let scrapeDatabaseRosterToken = '';
-  let scrapeSourceRequestId = 0;
-  let scrapeStatusRequestId = 0;
-
-  function selectedScrapeSource() {
-    return q('scrapeSource')?.value === 'csv' ? 'csv' : 'database';
-  }
-
-  function updateScrapeStartAvailability() {
-    const startButton = q('scrapeStart');
-    if (!scrapePanel || !startButton) return;
-    const databaseBlocked = selectedScrapeSource() === 'database' && !scrapeDatabaseReady;
-    startButton.disabled = !scrapeStatusKnown || scrapeIsRunning || databaseBlocked;
-  }
-
-  async function refreshScrapeSourceSummary() {
-    if (!scrapePanel) return;
-    const meta = q('scrapeSourceMeta');
-    if (!meta) return;
-    const requestId = ++scrapeSourceRequestId;
-    const requestedSource = selectedScrapeSource();
-    scrapeDatabaseReady = false;
-    scrapeDatabaseCount = null;
-    scrapeDatabaseExcluded = null;
-    scrapeDatabaseRosterToken = '';
-    updateScrapeStartAvailability();
-    if (requestedSource !== 'database') {
-      meta.className = 'meta-banner meta-info mb-10';
-      meta.textContent = T.csvSourceReady;
-      return;
-    }
-
-    meta.className = 'meta-banner meta-info mb-10';
-    meta.textContent = IS_AR ? 'جارٍ فحص طلاب قاعدة البيانات…' : 'Checking database student roster…';
-    try {
-      const res = await fetch('/ops/scrape/source-summary/');
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || `${T.databaseSourceUnavailable} (${res.status})`);
-      }
-      if (!data.ok || !data.database) {
-        throw new Error(data.error || T.databaseSourceUnavailable);
-      }
-      if (requestId !== scrapeSourceRequestId || selectedScrapeSource() !== requestedSource) return;
-      const summary = data.database;
-      scrapeDatabaseCount = Number(summary.valid ?? 0);
-      scrapeDatabaseExcluded = Number(summary.excluded ?? 0);
-      scrapeDatabaseRosterToken = typeof summary.roster_token === 'string' ? summary.roster_token : '';
-      scrapeDatabaseReady = Boolean(summary.ready);
-      if (scrapeDatabaseReady && !scrapeDatabaseRosterToken) {
-        throw new Error(T.databaseSourceUnavailable);
-      }
-      if (scrapeDatabaseReady) {
-        meta.className = 'meta-banner meta-info mb-10';
-        meta.textContent = T.databaseStudentsReady(scrapeDatabaseCount, scrapeDatabaseExcluded);
-      } else if (Number(summary.total ?? 0) === 0) {
-        meta.className = 'meta-banner meta-danger mb-10';
-        meta.textContent = T.databaseStudentsEmpty;
-      } else if (Number(summary.valid ?? 0) === 0) {
-        meta.className = 'meta-banner meta-danger mb-10';
-        meta.textContent = T.databaseStudentsNoneEligible;
-      } else {
-        meta.className = 'meta-banner meta-danger mb-10';
-        meta.textContent = T.databaseStudentsInvalid(Number(summary.invalid ?? 0));
-      }
-    } catch (err) {
-      if (requestId !== scrapeSourceRequestId || selectedScrapeSource() !== requestedSource) return;
-      console.error('[refreshScrapeSourceSummary] Request failed:', err);
-      scrapeDatabaseReady = false;
-      scrapeDatabaseRosterToken = '';
-      meta.className = 'meta-banner meta-danger mb-10';
-      meta.textContent = T.databaseSourceUnavailable;
-    }
-    updateScrapeStartAvailability();
-  }
-
-  async function syncScrapeSourceUi() {
-    if (!scrapePanel) return;
-    const isCsv = selectedScrapeSource() === 'csv';
-    q('scrapeCsvWrap').classList.toggle('d-none', !isCsv);
-    q('scrapeCsv').disabled = !isCsv;
-    await refreshScrapeSourceSummary();
-  }
-
-  const scrapeSourceSelect = q('scrapeSource');
-  if (scrapeSourceSelect) scrapeSourceSelect.onchange = syncScrapeSourceUi;
-
-  function stopScrapeAutoRefresh() {
-    if (scrapeAutoTimer !== null) {
-      clearInterval(scrapeAutoTimer);
-      scrapeAutoTimer = null;
-    }
-  }
-
-  function startScrapeAutoRefresh() {
-    if (!scrapePanel || scrapeAutoTimer !== null) return;
-    scrapeAutoTimer = setInterval(async () => {
-      const scrapePanelVisible = scrapePanel.classList.contains('active');
-      if (!scrapePanelVisible) return;
-      await refreshScrapeStatus();
-    }, 3000);
-  }
-
-  async function refreshScrapeStatus() {
-    if (!scrapePanel) return;
-    const requestId = ++scrapeStatusRequestId;
-    let res, data;
-    try {
-      res = await fetch('/ops/scrape/status/');
-      data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || `${T.scrapeStatusUnavailable} (${res.status})`);
-      }
-      if (typeof data.running !== 'boolean') {
-        throw new Error(T.scrapeStatusUnavailable);
-      }
-      if (requestId !== scrapeStatusRequestId) return;
-    } catch (err) {
-      if (requestId !== scrapeStatusRequestId) return;
-      console.error('[refreshScrapeStatus] Request failed:', err);
-      scrapeStatusKnown = false;
-      updateScrapeStartAvailability();
-      q('scrapeStop').disabled = true;
-      const statusMeta = q('scrapeMeta');
-      statusMeta.className = 'meta-banner meta-danger meta-mono mb-10';
-      statusMeta.textContent = T.scrapeStatusUnavailable;
-      stopScrapeAutoRefresh();
-      notify.error(T.failedRefreshScrape, err.message || String(err));
-      return;
-    }
-
-    scrapeStatusKnown = true;
-    scrapeIsRunning = Boolean(data.running);
-
-    const hasFailureTrace = typeof data.log_tail === 'string' && data.log_tail.includes('Traceback');
-    let statusHtml = '<span class="status-dot status-stopped"></span>' + T.idle;
-    if (data.running) {
-      statusHtml = '<span class="status-dot status-running"></span>' + T.scrapeRunning;
-    } else if (data.last_action === 'failed' || hasFailureTrace) {
-      statusHtml = '<span class="status-dot status-failed"></span>' + T.scrapeFailed;
-    }
-
-    q('scrapeMetricStatus').innerHTML = statusHtml;
-    q('scrapeMetricPid').textContent = String(data.pid ?? '-');
-    q('scrapeMetricStarted').textContent = String(data.started_at ?? '-');
-    q('scrapeMetricStopped').textContent = String(data.stopped_at ?? '-');
-
-    const statusMeta = q('scrapeMeta');
-    if (data.running && data.process_control_available === false) {
-      statusMeta.className = 'meta-banner meta-warn meta-mono mb-10';
-      statusMeta.textContent = T.scrapeControlUnavailable;
-    } else {
-      statusMeta.className = 'meta-banner meta-info meta-mono mb-10';
-      statusMeta.textContent = T.scrapeStatusLine(T.scrapeAction(data.last_action ?? '-'), data.log_path ?? '-');
-    }
-    q('scrapeUpdatedAt').textContent = `${T.lastUpdate}: ${new Date().toLocaleTimeString(IS_AR ? 'ar-SA' : 'en-US')}`;
-    const logEl = q('scrapeOut');
-    const rawLog = data.log_tail || '';
-    if (!rawLog) {
-      logEl.innerHTML = `<span class="scrape-term-empty">${T.noLogsYet}</span>`;
-    } else {
-      /* esc() from shared-utils.js handles HTML entities */
-      logEl.innerHTML = rawLog.split('\n').map(line => {
-        const l = esc(line);
-        /* colorize timestamps like [HH:MM:SS] or [YYYY-MM-DD HH:MM:SS] */
-        let colored = l.replace(/^(\[[\d\-: ]+\])/, '<span class="t-ts">$1</span>');
-        /* colorize success markers */
-        colored = colored.replace(/(✓|OK|SUCCESS|DONE|completed)/gi, '<span class="t-ok">$1</span>');
-        /* colorize error/fail markers */
-        colored = colored.replace(/(✗|ERROR|FAIL|Traceback|Exception|timeout)/gi, '<span class="t-er">$1</span>');
-        /* colorize warnings */
-        colored = colored.replace(/(WARNING|WARN|retry|retrying)/gi, '<span class="t-wrn">$1</span>');
-        /* highlight numbers like counts 423/764 */
-        colored = colored.replace(/(\d+)\s*\/\s*(\d+)/g, '<span class="t-hl">$1</span>/$2');
-        return '<div>' + colored + '</div>';
-      }).join('');
-    }
-    if (data.running) {
-      logEl.scrollTop = logEl.scrollHeight;
-    }
-
-    updateScrapeStartAvailability();
-    q('scrapeStop').disabled = !scrapeIsRunning || data.process_control_available === false;
-
-    const historyBody = document.querySelector('#scrapeHistoryTable tbody');
-    if (historyBody) {
-      const history = Array.isArray(data.history) ? data.history : [];
-      const cntEl = document.getElementById('scrapeHistoryCnt');
-      const pagerEl = document.getElementById('scrapeHistPager');
-      if (history.length === 0) {
-        historyBody.innerHTML = `<tr><td colspan="5"><div class="empty-state"><span class="i empty-icon-muted"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span><div class="empty-title">${T.noScrapeHistory}</div><div class="empty-hint">${T.runScrapeHint}</div></div></td></tr>`;
-        if (cntEl) cntEl.textContent = '0';
-        if (pagerEl) pagerEl.classList.add('d-none');
-      } else {
-        const allRows = history.slice().reverse().map((h) => {
-          const evt = String(h.event ?? '-');
-          const evtPill = evt === 'started' ? 'pill-g' : evt === 'stopped' ? 'pill-a' : evt === 'failed' ? 'pill-r' : 'pill-b';
-          const evtLabel = evt === 'started' ? T.started : evt === 'stopped' ? T.stopped : evt === 'failed' ? T.failed : T.scrapeAction(evt);
-          let source = '-';
-          if (h.student_source === 'database') {
-            const count = h.student_count === null || h.student_count === undefined ? '' : ` (${h.student_count})`;
-            source = `${T.databaseStudents}${count}`;
-          } else if (h.student_source === 'csv' || h.students_csv) {
-            source = h.students_csv || T.csvDefault;
-          }
-          if (h.read_term) source = `${h.read_term} · ${source}`;
-          return `<tr class="cr-row"><td class="font-mono fs-11 text-t3">${esc(h.at ?? '-')}</td><td><span class="pill ${evtPill} fs-11" style="padding:3px 10px"><span class="pill-dot" style="width:6px;height:6px;border-radius:50%;display:inline-block;margin-inline-end:5px;background:currentColor;opacity:0.5"></span>${esc(evtLabel)}</span></td><td class="font-mono">${esc(h.pid ?? '-')}</td><td>${esc(h.concurrency ?? '-')}</td><td class="font-mono fs-11" style="max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${esc(source)}</td></tr>`;
-        });
-        if (cntEl) cntEl.textContent = history.length;
-        /* ── Paginate scrape history (5 rows per page) ── */
-        const PER_PAGE = 5;
-        const total = allRows.length;
-        const pages = Math.ceil(total / PER_PAGE);
-        let curPage = 1;
-        const prevBtn = document.getElementById('shPrev');
-        const nextBtn = document.getElementById('shNext');
-        const pageNum = document.getElementById('shPageNum');
-        const pageStart = document.getElementById('shPageStart');
-        const pageEnd = document.getElementById('shPageEnd');
-        const pageTotal = document.getElementById('shPageTotal');
-        function renderHistPage() {
-          const start = (curPage - 1) * PER_PAGE;
-          const end = Math.min(start + PER_PAGE, total);
-          historyBody.innerHTML = allRows.slice(start, end).join('');
-          if (pageStart) pageStart.textContent = start + 1;
-          if (pageEnd) pageEnd.textContent = end;
-          if (pageTotal) pageTotal.textContent = total;
-          if (pageNum) pageNum.textContent = curPage + ' / ' + pages;
-          if (prevBtn) prevBtn.disabled = curPage <= 1;
-          if (nextBtn) nextBtn.disabled = curPage >= pages;
-        }
-        if (pagerEl) {
-          pagerEl.classList.toggle('d-none', pages <= 1);
-          if (prevBtn) prevBtn.onclick = () => { if (curPage > 1) { curPage--; renderHistPage(); } };
-          if (nextBtn) nextBtn.onclick = () => { if (curPage < pages) { curPage++; renderHistPage(); } };
-        }
-        renderHistPage();
-      }
-    }
-
-    if (data.running) {
-      startScrapeAutoRefresh();
-    } else {
-      stopScrapeAutoRefresh();
-    }
-  }
-
-  const scrapeStartButton = q('scrapeStart');
-  if (scrapeStartButton) scrapeStartButton.onclick = async () => {
-    const concurrency = Number(q('scrapeConcurrency').value || '2');
-    if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) {
-      notify.error(T.invalidConcurrency);
-      return;
-    }
-    const readTerm = q('scrapeTerm').value;
-    const studentSource = selectedScrapeSource();
-    const studentsCsv = studentSource === 'csv' ? (q('scrapeCsv').value || '') : '';
-    if (studentSource === 'database' && !scrapeDatabaseReady) {
-      notify.error(T.databaseSourceUnavailable);
-      await refreshScrapeSourceSummary();
-      return;
-    }
-    const sourceDescription = studentSource === 'database'
-      ? `${T.databaseStudents}: ${T.databaseRosterDescription(scrapeDatabaseCount, scrapeDatabaseExcluded)}`
-      : `${T.csvSource}: ${studentsCsv || T.csvDefault}`;
-
-    const ok = await dlg.confirm({
-      title: T.startScrapeTitle,
-      body: `<p>${T.startScrapeBody}</p>
-             <p><strong>${T.readTermLabel}</strong> <bdi>${esc(readTerm)}</bdi><br>
-             <strong>${T.concurrencyLabel}</strong> ${concurrency}<br>
-             <strong>${T.sourceLabel}</strong> ${esc(sourceDescription)}</p>`,
-      confirmText: T.startScraping,
-      cancelText: T.cancel,
-      kind: 'info',
-    });
-    if (!ok) return;
-
-    scrapeStatusKnown = false;
-    updateScrapeStartAvailability();
-    q('scrapeStop').disabled = true;
-    try {
-      const res = await fetch('/ops/scrape/start/', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-          'X-CSRFToken': csrfToken,
-        },
-        body: new URLSearchParams({
-          concurrency: String(concurrency),
-          read_term: readTerm,
-          student_source: studentSource,
-          students_csv: studentsCsv,
-          database_roster_token: studentSource === 'database' ? scrapeDatabaseRosterToken : '',
-        }),
-      });
-      const data = await res.json();
-      q('scrapeMeta').textContent = JSON.stringify(data, null, 2);
-      if (!res.ok) notify.error(T.failedStartScrape(data.error || res.statusText));
-    } catch (err) {
-      q('scrapeMeta').textContent = T.failedStartScrape(err);
-      notify.error(T.failedStartScrapeTitle, err.message || String(err));
-    }
-    await Promise.all([refreshScrapeStatus(), syncScrapeSourceUi()]);
-  };
-
-  const scrapeStopButton = q('scrapeStop');
-  if (scrapeStopButton) scrapeStopButton.onclick = async () => {
-    const ok = await dlg.confirm({
-      title: T.stopScrapeTitle,
-      body: `<p>${T.stopScrapeBody}</p>`,
-      confirmText: T.stopScraping,
-      kind: 'warning',
-    });
-    if (!ok) return;
-
-    scrapeStatusKnown = false;
-    updateScrapeStartAvailability();
-    scrapeStopButton.disabled = true;
-    try {
-      const res = await fetch('/ops/scrape/stop/', {
-        method: 'POST',
-        headers: { 'X-CSRFToken': csrfToken },
-      });
-      const data = await res.json();
-      q('scrapeMeta').textContent = JSON.stringify(data, null, 2);
-      if (!res.ok) notify.error(T.failedStopScrape(data.error || res.statusText));
-    } catch (err) {
-      q('scrapeMeta').textContent = T.failedStopScrape(err);
-      notify.error(T.failedStopScrapeTitle, err.message || String(err));
-    }
-    await refreshScrapeStatus();
-  };
-
-  /* ── Oracle Student List Generator ──────────────────────────── */
-  const oracleStudentsButton = q('oracleStudentsBtn');
-  if (oracleStudentsButton) oracleStudentsButton.onclick = async () => {
-    const fileInput = q('oracleStudentsFile');
-    const program = q('oracleStudentsProgram').value.trim();
-    const section = q('oracleStudentsSection').value.trim();
-    const resultEl = q('oracleStudentsResult');
-
-    if (!fileInput.files.length) {
-      notify.error(T.oracleSelectFile);
-      return;
-    }
-    if (!program || !section) {
-      notify.error(T.oracleProgramSection);
-      return;
-    }
-
-    const fd = new FormData();
-    fd.append('file', fileInput.files[0]);
-    fd.append('program', program);
-    fd.append('section', section);
-
-    q('oracleStudentsBtn').disabled = true;
-    resultEl.classList.remove('d-none');
-    resultEl.textContent = T.parsing;
-
-    try {
-      const res = await fetch('/ops/scrape/oracle-students-csv/', {
-        method: 'POST',
-        headers: { 'X-CSRFToken': csrfToken },
-        body: fd,
-      });
-      const data = await res.json();
-      if (data.ok) {
-        resultEl.textContent = T.oracleGenerated(data.count, data.path, data.skipped);
-        // The generated file is an explicit CSV scrape source.
-        q('scrapeSource').value = 'csv';
-        await syncScrapeSourceUi();
-        q('scrapeCsv').value = data.path;
-        notify.success(T.studentListGenerated(data.count));
-      } else {
-        resultEl.textContent = `❌ ${data.error}`;
-        notify.error(data.error);
-      }
-    } catch (err) {
-      resultEl.textContent = `❌ ${err.message || err}`;
-      notify.error(T.failedGenerateCsv, err.message || String(err));
-    } finally {
-      q('oracleStudentsBtn').disabled = false;
-    }
-  };
 
   function toast(message, ok = true) {
     /* Proxy to new notify engine */
@@ -1633,12 +1106,44 @@ const IS_AR = document.documentElement.lang === 'ar';
   const question = (fields) => Object.entries(fields)
     .map(([name, one]) => `${name}=${encodeURIComponent(typeof one === 'function' ? one() : said(one))}`).join('&');
 
+  /* What is said under the bar of a panel: what keeps it from an answer. About a field of the
+     settings it stands over the settings, which cover that place, and about one in the list beside
+     the field. The field is marked until somebody types. */
+  function noteOf(panel) {
+    const form = panel.querySelector('form'), note = panel.querySelector('.db-note');
+    const say = (words, field) => {
+      const settings = field?.closest('.fb-panel'), line = field?.closest('th');
+      if (settings) settings.prepend(note); else if (line) line.append(note); else form.after(note);
+      note.firstElementChild.textContent = words;
+      note.hidden = !words;
+      if (!field) return;
+      if (settings) settings.closest('details').open = true;
+      field.setAttribute('aria-invalid', 'true');
+      field.focus();
+    };
+    panel.addEventListener('input', () => {
+      const field = panel.querySelector('[aria-invalid]');
+      if (!field) return;
+      field.removeAttribute('aria-invalid');
+      say('');
+    });
+    return say;
+  }
+
   /* Links to a file of what the fields of a panel say, also before its report has run: at every
-     change, and before the press that downloads, since a value the browser fills in sends no event. */
-  function filesOf(panelId, fields, links) {
-    const sync = () => Object.entries(links).forEach(([id, path]) => { if (q(id)) q(id).href = `${path}?${question(fields)}`; });
-    ['input', 'change'].forEach((type) => q(panelId).addEventListener(type, sync));
-    Object.keys(links).forEach((id) => q(id)?.addEventListener('click', sync));
+     change, and before the press that downloads, since a value the browser fills in sends no event.
+     Where the report could not be asked for, its form says why instead. */
+  function filesOf(panelId, fields, links, wrong) {
+    const panel = q(panelId), form = panel.querySelector('form');
+    const sync = () => Object.entries(links).forEach(([id, path]) => { q(id).href = `${path}?${question(fields)}`; });
+    ['input', 'change'].forEach((type) => panel.addEventListener(type, sync));
+    panel.addEventListener('reset', () => setTimeout(sync));
+    Object.keys(links).forEach((id) => q(id).addEventListener('click', (e) => {
+      sync();
+      if (!amiss(form.querySelectorAll('input[id]')) && !wrong?.()) return;
+      e.preventDefault();
+      form.requestSubmit();
+    }));
     sync();
     return sync;
   }
@@ -1665,9 +1170,9 @@ const IS_AR = document.documentElement.lang === 'ar';
     toast(copied ? done : T.copyFailed, copied);
   }
 
-  /* The first field that keeps a form from asking, and what to say about it. */
-  function amiss(form) {
-    for (const field of form.querySelectorAll('input[id]')) {
+  /* The first of these fields that says too little, or what nobody can read, and what to say of it. */
+  function amiss(fields) {
+    for (const field of fields) {
       const name = field.closest('.fb-search')?.querySelector('.fb-lbl')?.textContent || field.getAttribute('aria-label');
       if (field.required && !said(field.id)) return [field, T.typeFirst(name)];
       if (field.dataset.years !== undefined && joinYears(said(field.id)) === null) return [field, T.hpJoinYearsInvalid];
@@ -1679,34 +1184,24 @@ const IS_AR = document.documentElement.lang === 'ar';
      The same question asked twice is one question, and the newest is the one whose answer shows.
      `wrong` may keep it from asking for a reason of its own: [the field, what to say]. */
   function wireReport(id, { path, fields, key, draw, failed, wrong }) {
-    const panel = q(id), form = panel.querySelector('form');
-    const [note, before, after] = ['.db-note', '.db-before', '.db-after'].map((one) => panel.querySelector(one));
+    const panel = q(id), form = panel.querySelector('form'), say = noteOf(panel);
+    const [before, after] = ['.db-before', '.db-after'].map((one) => panel.querySelector(one));
     const busy = [form.querySelector('[type="submit"]'), before, after];
-    /* Under the bar; about a field of the settings, over the settings, which cover that place. */
-    const say = (words, field) => {
-      const settings = field?.closest('.fb-panel');
-      if (settings) settings.prepend(note); else form.after(note);
-      note.firstElementChild.textContent = words;
-      note.hidden = !words;
-    };
     let waiting = '';
-    form.addEventListener('input', () => {
-      const field = form.querySelector('[aria-invalid]');
-      if (!field) return;
-      field.removeAttribute('aria-invalid');
+    form.addEventListener('change', () => carry(fields));
+    /* The fields as they began, and no answer. */
+    form.addEventListener('reset', () => {
+      waiting = '';
+      busy.forEach((one) => one.removeAttribute('aria-busy'));
       say('');
+      before.hidden = false;
+      after.hidden = true;
     });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const [field, words] = amiss(form) || wrong?.() || [];
+      const [field, words] = amiss(form.querySelectorAll('input[id]')) || wrong?.() || [];
+      if (field) { say(words, field); return; }
       const settings = form.querySelector('details');
-      if (field) {
-        say(words, field);
-        if (settings?.contains(field)) settings.open = true;
-        field.setAttribute('aria-invalid', 'true');
-        field.focus();
-        return;
-      }
       if (settings?.open) {
         if (settings.contains(document.activeElement)) settings.querySelector('summary').focus();
         settings.open = false;
@@ -1768,101 +1263,107 @@ const IS_AR = document.documentElement.lang === 'ar';
     return () => { clearTableSort(table); all.setAttribute('aria-pressed', 'false'); turn(0); };
   }
 
-  q('dbgRun').onclick = async () => {
-    if (!requireFields(['dbgYear','dbgSemester'], 'dbgMeta', T.debugReport)) return;
-    const btn = q('dbgRun');
-    btn.disabled = true;
-    btn.innerHTML = '<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>' + T.running;
-    const url = `/report/recommendation-debug/?year=${encodeURIComponent(q('dbgYear').value)}&semester=${encodeURIComponent(q('dbgSemester').value)}&section=${encodeURIComponent(q('dbgSection').value)}&program=${encodeURIComponent(q('dbgProgram').value)}&join_years=${encodeURIComponent(q('dbgJoin').value)}&limit=${encodeURIComponent(q('dbgLimit').value)}&mode=${encodeURIComponent(q('dbgMode').value)}`;
-    q('dbgCsv').href = `/export/recommendation-debug.csv?year=${encodeURIComponent(q('dbgYear').value)}&semester=${encodeURIComponent(q('dbgSemester').value)}&section=${encodeURIComponent(q('dbgSection').value)}&program=${encodeURIComponent(q('dbgProgram').value)}&join_years=${encodeURIComponent(q('dbgJoin').value)}&limit=${encodeURIComponent(q('dbgLimit').value)}&mode=${encodeURIComponent(q('dbgMode').value)}`;
-    q('dbgXlsx').href = `/export/recommendation-debug.xlsx?year=${encodeURIComponent(q('dbgYear').value)}&semester=${encodeURIComponent(q('dbgSemester').value)}&section=${encodeURIComponent(q('dbgSection').value)}&program=${encodeURIComponent(q('dbgProgram').value)}&join_years=${encodeURIComponent(q('dbgJoin').value)}&limit=${encodeURIComponent(q('dbgLimit').value)}&mode=${encodeURIComponent(q('dbgMode').value)}`;
-    const tbody = document.querySelector('#dbgTable tbody');
-    if (!tbody) return;
+  // ── What a cohort should take next ────────────────────────────
+  const batchFields = { year: 'batchYear', semester: 'batchSemester', program: 'batchProgram', section: 'batchSection', mode: 'batchMode' };
+  const codesOf = (codes) => safeHtml`<span class="db-codes">${codes.map((code) => safeHtml`<bdi dir="ltr">${code}</bdi> `)}</span>`;
+  filesOf('batch', batchFields, { batchCsv: '/export/aggregate.csv', batchXlsx: '/export/aggregate.xlsx' });
+  wireReport('batch', {
+    path: '/report/summary/', fields: batchFields, key: 'top_recommended_courses', failed: T.batchLoadFailed,
+    draw({ student_count: students, top_recommended_courses: courses }) {
+      q('batchCount').textContent = T.hpCount(students);
+      q('batchOf').textContent = courses.length ? T.baOf(courses.length) : '';
+      q('batchTable').closest('.table-wrap').hidden = !courses.length;
+      q('batchNone').hidden = courses.length > 0;
+      q('batchNone').querySelector('.empty-title').textContent = students ? T.cmNoCourse : T.cmNobody;
+      q('batchTable').classList.toggle('is-one', !courses[0]?.show_programs);
+      q('batchTable').tBodies[0].innerHTML = safeHtml`${courses.map((one, at) => safeHtml`<tr role="row">
+        <td role="cell" class="num ba-rank">${at + 1}</td>
+        <td role="cell" class="ba-code is-main"><bdi dir="ltr">${one.course_code}</bdi></td>
+        <td role="cell" class="ba-name is-main"><bdi>${one.name}</bdi></td>
+        <td role="cell" class="ba-programs">${codesOf(one.programs)}</td>
+        <td role="cell" class="num ba-n" data-label="${T.baStudents}">${barOf(one.count / courses[0].count)}<b>${one.count}</b></td></tr>`)}`;
+      clearTableSort(q('batchTable'));
+    },
+  });
 
-    let res, data;
-    try {
-      ({ res, data } = await fetchJsonWithRetry(url));
-    } catch (err) {
-      tbody.innerHTML = `<tr><td colspan="7" class="text-danger">${T.networkErrorDebug}</td></tr>`;
-      q('dbgMeta').textContent = preciseError(null, null, T.unableLoadDebug, err);
-      q('dbgMeta').className = 'meta-banner meta-danger';
-      q('dbgSummary').classList.add('d-none');
-      toast(T.debugFailed, false);
-      btn.disabled = false;
-      btn.innerHTML = '<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>' + T.run;
-      return;
-    }
+  // ── Why a course is recommended ───────────────────────────────
+  const dbgFields = { year: 'dbgYear', semester: 'dbgSemester', section: 'dbgSection', program: 'dbgProgram', join_years: 'dbgJoin', limit: 'dbgLimit', mode: 'dbgMode' };
+  const dbgPages = pagesOf('dbgTable'), dbgStates = { PASSED: 'pill-g', STUDYING: 'pill-b', MISSING: 'pill-r' };
+  const dbgRoom = window.matchMedia('(min-width: 1025px)');
+  let dbgFound = [];
+  filesOf('debug', dbgFields, { dbgCsv: '/export/recommendation-debug.csv', dbgXlsx: '/export/recommendation-debug.xlsx' });
 
-    if (!res.ok || !Array.isArray(data.items)) {
-      tbody.innerHTML = `<tr><td colspan="7" class="text-danger">${T.failedLoadDebug}</td></tr>`;
-      q('dbgMeta').textContent = preciseError(res, data, T.failedLoadDebug);
-      q('dbgMeta').className = 'meta-banner meta-warn';
-      q('dbgSummary').classList.add('d-none');
-      btn.disabled = false;
-      btn.innerHTML = '<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>' + T.run;
-      return;
-    }
-    /* The count is the summary line's first figure; section, program, join and
-       mode are the filter inputs directly above, unchanged since the run. */
-    q('dbgMeta').textContent = '';
-    q('dbgMeta').className = 'meta-banner meta-info d-none';
-    const withRec = (data.items || []).filter((x) => (x.recommended_courses || []).length > 0).length;
-    q('dbgCount').textContent = String(data.count || 0);
-    q('dbgWithRec').textContent = String(withRec);
-    q('dbgWithoutRec').textContent = String((data.count || 0) - withRec);
-    q('dbgSummary').classList.remove('d-none');
-    if (q('dbgTableCnt')) q('dbgTableCnt').textContent = String(data.count || 0);
-    tbody.innerHTML = data.items.map((x) => {
-      const tracePayload = encodeURIComponent(JSON.stringify(x.recommendation_details || []));
-      const summary = T.debugSummary(x.student_id, x.program, x.real_term, x.next_term, (x.recommended_courses || []).join(', ') || '-');
-      const recList = (x.recommended_courses || []);
-      const recHtml = recList.length ? recList.map(r => `<span class="pill-status pill-g fs-10" style="margin:1px"><span class="pill-dot"></span>${r}</span>`).join('') : '<span class="text-t3 fs-11">—</span>';
-      return `<tr class="cr-row">
-        <td><span class="cr-id">${x.student_id}</span></td>
-        <td class="font-mono" style="font-size:12px">${x.program}</td>
-        <td class="font-mono fs-11">${x.real_term} → ${x.next_term}</td>
-        <td class="fs-11">${(x.passed || []).slice(0,4).join(', ')}${(x.passed || []).length > 4 ? ' ...' : ''}</td>
-        <td class="fs-11">${(x.studying || []).join(', ') || '-'}</td>
-        <td>${recHtml}</td>
-        <td style="white-space:nowrap"><div class="trace-actions"><button type="button" class="trace-btn trace-btn-view dbg-trace" data-trace="${tracePayload}" title="${T.viewTrace}"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></span>${T.view}</button><button type="button" class="trace-btn trace-btn-copy dbg-copy" data-summary="${encodeURIComponent(summary)}" title="${T.copySummary}"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></span>${T.copy}</button></div></td>
-      </tr>`;
-    }).join('') || `<tr><td colspan="7" class="empty-note">${T.noStudentsMatched}</td></tr>`;
-
-    document.querySelectorAll('.dbg-trace').forEach((b) => {
-      b.addEventListener('click', () => {
-        const raw = b.getAttribute('data-trace') || '';
-        const body = q('debugTraceBody');
-        if (!body) return;
-        let items = [];
-        try { items = JSON.parse(decodeURIComponent(raw)); } catch {}
-        body.innerHTML = Array.isArray(items) && items.length
-          ? items.map((it) => `<div class="plan-item"><div class="title">${it.course_code}</div><div class="sub">${T.prereqsLbl}: ${esc((it.prerequisites || []).join(', ') || T.none)}</div><div class="sub">${it.prerequisite_status && it.prerequisite_status.length ? it.prerequisite_status.map((s) => `<span class="pill-status ${s.status === 'PASSED' ? 'pill-g' : s.status === 'STUDYING' ? 'pill-b' : 'pill-r'} fs-10" style="margin:1px"><span class="pill-dot"></span>${s.prerequisite}: ${esc(T.traceStatus(s.status))}</span>`).join(' ') : T.noPrereqStatus}</div></div>`).join('')
-          : `<div class="empty-note">${T.noTraceDetails}</div>`;
-        const modalEl = q('debugTraceModal');
-        if (modalEl) openDlgModal(modalEl);
-      });
+  /* One student: what each recommended course needs, and whether they have it; then what they passed
+     and what they study. It stands beside the list, or over it in a window that is its own. */
+  function dbgChoose(at) {
+    const one = dbgFound[at];
+    q('dbgTable').querySelectorAll('[data-student]').forEach((button) => {
+      const on = Number(button.dataset.student) === at;
+      button.setAttribute('aria-pressed', String(on));
+      button.closest('tr').classList.toggle('selected', on);
     });
-    document.querySelectorAll('.dbg-copy').forEach((b) => {
-      b.addEventListener('click', async () => {
-        const s = decodeURIComponent(b.getAttribute('data-summary') || '');
-        await navigator.clipboard.writeText(s);
-        b.classList.add('copied');
-        const orig = b.innerHTML;
-        b.innerHTML = '<span class="i i-xxs"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span>' + T.copiedBang;
-        setTimeout(() => { b.innerHTML = orig; b.classList.remove('copied'); }, 1500);
-        toast(T.debugCopied, true);
-      });
-    });
-
-    toast(T.debugLoaded, true);
-    btn.disabled = false;
-    btn.innerHTML = '<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>' + T.run;
-    paginateTable('dbgTable', 'dbgPager', 25);
+    /* A number of hours is no course: the report has no state for it. */
+    const need = ({ prerequisite, status }) => {
+      const { hours, name } = sdNeed(prerequisite);
+      return hours ? safeHtml`<li>${name}</li>` : safeHtml`<li><bdi dir="ltr">${name}</bdi><span class="pill-status ${dbgStates[status]}">${T.traceStatus(status)}</span></li>`;
+    };
+    const part = (name, codes, body) => safeHtml`<section class="side-sec"><h3 class="side-h">${name} <span class="n">${codes.length}</span></h3>${codes.length ? body : safeHtml`<p class="db-quiet">${T.none}</p>`}</section>`;
+    q('dbgTrace').innerHTML = safeHtml`<section class="side-sec">
+        <h2 id="dbgWho" class="db-code"><bdi>${one.name}</bdi></h2>
+        <dl class="db-facts"><div><dt>${T.daId}</dt><dd>${one.student_id}</dd></div><div><dt>${T.daProgram}</dt><dd>${one.program}</dd></div>
+          <div><dt>${T.daTerm}</dt><dd>${one.real_term}</dd></div><div><dt>${T.daNext}</dt><dd>${one.next_term}</dd></div></dl>
+        <button type="button" class="btn btn-sm btn-export da-copy" data-copy="${at}">${uiIcon('copy', 14)}${T.copySummary}</button></section>
+      ${part(T.daRecommended, one.recommended_courses, safeHtml`<ul class="da-why">${one.recommendation_details.map((course) => safeHtml`<li><bdi dir="ltr" class="row-code">${course.course_code}</bdi>${course.prerequisite_status.length
+        ? safeHtml`<ul>${course.prerequisite_status.map(need)}</ul>` : safeHtml`<span class="db-quiet">${T.pqNeedsNone}</span>`}</li>`)}</ul>`)}
+      ${part(T.sdStates.studying, one.studying, codesOf(one.studying))}${part(T.sdStates.passed, one.passed, codesOf(one.passed))}`;
+  }
+  const dbgPlace = () => {
+    (dbgRoom.matches ? q('dbgSide') : q('dbgDialog').querySelector('.da-window')).append(q('dbgTrace'));
+    if (dbgRoom.matches && dbgFound.length && !q('dbgTrace').hasChildNodes()) dbgChoose(0);
   };
+  dbgRoom.addEventListener('change', () => { UXControls.dialog.close(q('dbgDialog')); dbgPlace(); });
+  dbgPlace();
+
+  wireReport('debug', {
+    path: '/report/recommendation-debug/', fields: dbgFields, key: 'items', failed: T.failedLoadDebug,
+    draw({ items, total_students: all }) {
+      const some = items.filter((one) => one.recommended_courses.length).length;
+      const codes = (name, list) => (list.length ? safeHtml`<td role="cell" data-label="${name}">${codesOf(list)}</td>` : safeHtml`<td role="cell" class="is-none"><span class="db-no">–</span></td>`);
+      dbgFound = items;
+      q('dbgCount').textContent = T.cmCount(items.length, all);
+      q('dbgOf').textContent = items.length ? T.daSome(some, items.length - some) : '';
+      q('debug').querySelectorAll('.dbg-some').forEach((one) => { one.hidden = !items.length; });
+      q('dbgNone').hidden = items.length > 0;
+      q('dbgNone').querySelector('.empty-title').textContent = T.cmNobody;
+      q('dbgTable').tBodies[0].innerHTML = safeHtml`${items.map((one, at) => safeHtml`<tr role="row" class="db-go">
+        <td role="cell" class="da-id">${one.student_id}</td>
+        <td role="cell" class="da-name is-main"><button type="button" data-student="${at}" aria-pressed="false"><bdi>${one.name}</bdi></button></td>
+        <td role="cell" class="da-program">${one.program}</td>
+        <td role="cell" class="da-term">${one.real_term}${uiIcon('arrow-forward', 12)}${one.next_term}</td>
+        ${codes(T.sdStates.studying, one.studying)}${codes(T.daRecommended, one.recommended_courses)}</tr>`)}`;
+      dbgPages();
+      q('dbgTrace').replaceChildren();
+      dbgPlace();
+    },
+  });
+  q('dbgTable').addEventListener('click', (e) => {
+    const one = e.target.closest('[data-student]');
+    if (!one) return;
+    dbgChoose(Number(one.dataset.student));
+    q('dbgSide').scrollTop = 0;
+    if (!dbgRoom.matches) UXControls.dialog.open(q('dbgDialog'), { initialFocus: () => q('dbgTrace').parentElement, returnFocus: () => one });
+  });
+  q('dbgTrace').addEventListener('click', (e) => {
+    const copy = e.target.closest('[data-copy]');
+    if (!copy) return;
+    const one = dbgFound[copy.dataset.copy];
+    copyOut(T.debugSummary(one.student_id, one.program, one.real_term, one.next_term, one.recommended_courses.join(', ') || '-'), T.debugCopied);
+  });
 
   // ── Which courses share students ──────────────────────────────
   const cmFields = { year: 'cmYear', semester: 'cmSemester', section: 'cmSection', program: 'cmProgram', join_years: 'cmJoin', limit: 'cmLimit' };
-  filesOf('conflictmatrix', cmFields, { cmXlsx: '/export/conflict-matrix.xlsx' });
+  const cmFile = '/export/conflict-matrix.xlsx';
+  filesOf('conflictmatrix', cmFields, { cmXlsx: cmFile });
   const cmTwo = ([one, other]) => safeHtml`<bdi dir="ltr">${one}</bdi>${uiIcon('swap', 14)}<bdi dir="ltr">${other}</bdi>`;
   let cmPairs = [], cmStudents = [];
 
@@ -1980,7 +1481,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     const people = data.eligible;
     q('elCount').textContent = T.elCount(people.length);
     q('elOf').textContent = T.elOf(data.total_students);
-    q('elCsv').href = `/export/course-eligibility.csv?${asked}`;
+    q('elCsv').href = `${elFile}?${asked}`;
     q('eligibility').querySelectorAll('.el-some').forEach((one) => { one.hidden = !people.length; });
     q('elNone').hidden = people.length > 0;
     q('elNone').querySelector('.empty-title').textContent = data.per_program.length ? T.elNobody : T.elNotInPlan(data.course_code, data.filters?.program);
@@ -1996,11 +1497,9 @@ const IS_AR = document.documentElement.lang === 'ar';
     if (data.per_program.length) elSide(data);
   }
 
-  wireReport('eligibility', {
-    path: '/report/course-eligibility/',
-    fields: { course_code: 'elCourse', section: 'elSection', program: 'elProgram', join_years: 'elJoin', mode: 'elMode' },
-    key: 'per_program', draw: elDraw, failed: T.failedLoadEligibility,
-  });
+  const elFields = { course_code: 'elCourse', section: 'elSection', program: 'elProgram', join_years: 'elJoin', mode: 'elMode' };
+  const elFile = '/export/course-eligibility.csv';
+  wireReport('eligibility', { path: '/report/course-eligibility/', fields: elFields, key: 'per_program', draw: elDraw, failed: T.failedLoadEligibility });
   q('elSide').addEventListener('click', (e) => {
     const one = e.target.closest('[data-program]');
     if (!one) return;
@@ -2013,270 +1512,164 @@ const IS_AR = document.documentElement.lang === 'ar';
     await copyOut(ids.join('\n'), T.idsCopied(ids.length));
   });
 
-  function clearAdvisorFieldErrors() {
-    ['advId','advName','advEmail','advDept'].forEach((id) => q(id)?.classList.remove('input-invalid'));
-    ['advIdErr','advNameErr','advEmailErr','advDeptErr'].forEach((id) => {
-      const el = q(id);
-      if (!el) return;
-      el.textContent = '';
-      el.style.display = 'none';
-    });
-  }
+  // ── Advisors ──────────────────────────────────────────────────
+  (() => {
+    if (!q('advisoradmin')) return;
+    const tell = (note, words, tone = '') => {
+      note.textContent = words;
+      note.dataset.tone = tone;
+      note.hidden = !words;
+    };
 
-  function setAdvisorFieldError(inputId, errId, msg) {
-    const inp = q(inputId);
-    const err = q(errId);
-    if (inp) inp.classList.add('input-invalid');
-    if (err) {
-      err.textContent = msg;
-      err.style.display = 'block';
-    }
-  }
+    /* One advisor, by hand. */
+    const fields = ['advId', 'advName', 'advEmail', 'advDept'];
+    const names = window.NameQuestion.forInput(q('advName'), q('advNameQuestion'));
+    const wrong = (id, words) => {
+      if (words) q(id).setAttribute('aria-invalid', 'true'); else q(id).removeAttribute('aria-invalid');
+      q(`${id}Err`).textContent = words;
+      q(`${id}Err`).hidden = !words;
+    };
+    /* Which field the server speaks of when it refuses one. */
+    const spokenOf = (words) => [['advEmail', /email/i], ['advId', /advisor[ _]id/i], ['advDept', /department/i], ['advName', /full[ _]name/i]]
+      .find(([, name]) => name.test(words))?.[0];
+    fields.forEach((id) => q(id).addEventListener('input', () => { wrong(id, ''); tell(q('advSaid'), ''); }));
 
-  function mapAdvisorSaveErrorToFields(msg) {
-    const m = String(msg || '').toLowerCase();
-    if (m.includes('email')) {
-      setAdvisorFieldError('advEmail', 'advEmailErr', T.emailInvalid);
-      return true;
-    }
-    if (m.includes('advisor id') || m.includes('advisor_id')) {
-      setAdvisorFieldError('advId', 'advIdErr', T.advisorIdInvalid);
-      return true;
-    }
-    if (m.includes('department')) {
-      setAdvisorFieldError('advDept', 'advDeptErr', T.deptRequired);
-      return true;
-    }
-    if (m.includes('full_name') || m.includes('full name')) {
-      setAdvisorFieldError('advName', 'advNameErr', T.nameRequired);
-      return true;
-    }
-    return false;
-  }
-
-  ['advId','advName','advEmail','advDept'].forEach((id) => q(id)?.addEventListener('input', clearAdvisorFieldErrors));
-
-  const advNames = q('advNameQuestion') ? window.NameQuestion.forInput(q('advName'), q('advNameQuestion')) : null;
-  const advSaveBtn = q('advSave');
-  if (advSaveBtn) advSaveBtn.onclick = async () => {
-    clearAdvisorFieldErrors();
-    const advisor_id = (q('advId').value || '').trim();
-    const full_name = (q('advName').value || '').trim();
-    const email = (q('advEmail').value || '').trim();
-    const department = (q('advDept').value || '').trim();
-
-    if (!advisor_id || !full_name || !email || !department) {
-      if (!advisor_id) setAdvisorFieldError('advId', 'advIdErr', T.advisorIdReq);
-      if (!full_name) setAdvisorFieldError('advName', 'advNameErr', T.fullNameReq);
-      if (!email) setAdvisorFieldError('advEmail', 'advEmailErr', T.emailReq);
-      if (!department) setAdvisorFieldError('advDept', 'advDeptErr', T.deptReqShort);
-      q('advMeta').textContent = T.fixFieldsRetry;
-      toast(T.advisorSaveFailed, false);
-      return;
-    }
-
-    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-    if (!emailOk) {
-      setAdvisorFieldError('advEmail', 'advEmailErr', T.emailFormatError);
-      q('advMeta').textContent = T.fixFieldsRetry;
-      toast(T.advisorSaveFailed, false);
-      return;
-    }
-
-    const btn = q('advSave');
-    btn.disabled = true;
-    btn.textContent = T.saving;
-
-    try {
-      const res = await fetch('/ops/advisors/upsert/', {
-        method: 'POST',
-        headers: csrfHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ advisor_id, full_name, email, department, person: advNames.answer() }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        const msg = preciseError(res, data, T.failedSaveAdvisor);
-        mapAdvisorSaveErrorToFields(msg);
-        q('advMeta').textContent = msg;
-        if (data.question) advNames.ask(data.question);
-        toast(T.advisorSaveFailed, false);
-        return;
+    q('aaForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const button = q('advSave'), note = q('advSaid');
+      if (button.getAttribute('aria-busy')) return;
+      const [advisor_id, full_name, email, department] = fields.map((id) => q(id).value.trim());
+      const missing = { advId: !advisor_id, advName: !full_name, advEmail: !email, advDept: !department };
+      fields.forEach((id) => wrong(id, missing[id] ? T.aaMissing[id] : ''));
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) wrong('advEmail', T.aaEmail);
+      tell(note, '');
+      const first = fields.find((id) => q(id).hasAttribute('aria-invalid'));
+      if (first) { q(first).focus(); return; }
+      button.setAttribute('aria-busy', 'true');
+      try {
+        const res = await fetch('/ops/advisors/upsert/', {
+          method: 'POST',
+          headers: csrfHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ advisor_id, full_name, email, department, person: names.answer() }),
+        });
+        const data = await res.json();
+        const field = res.ok || data.question ? null : spokenOf(data.error);
+        if (res.ok) {
+          names.clear();
+          tell(note, T.advisorSaved(advisor_id, full_name), 'done');
+        } else if (data.question) {
+          tell(note, data.error, 'warning');
+          names.ask(data.question);
+        } else if (field) {
+          wrong(field, T.aaRefused[field]);
+          q(field).focus();
+        } else tell(note, preciseError(res, data, T.failedSaveAdvisor), 'critical');
+      } catch (err) {
+        tell(note, preciseError(null, null, T.networkRequestFailed, err), 'critical');
       }
-      advNames.clear();
-      q('advMeta').textContent = T.advisorSaved(advisor_id, full_name);
-      toast(T.advisorSavedToast, true);
-    } catch (err) {
-      q('advMeta').textContent = preciseError(null, null, T.networkRequestFailed, err);
-      toast(T.advisorSaveFailed, false);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = T.saveAdvisor;
-    }
-  };
-
-  /* ── Seed Advisors from Student Data: preview, then confirm ── */
-  // The preview is the seed's dry run and writes nothing. The confirm sends back
-  // the preview's fingerprint, so the server refuses a seed that is no longer the
-  // one shown, with the shared first password typed twice; both fields are
-  // cleared as soon as the request is built.
-  let advSeedFingerprint = null;
-  let advSeedNewAccounts = 0;
-  let advSeedQuestions = [];
-  const advSeedOutput = q('advSeedOutput');
-  const advSeedConfirm = q('advSeedConfirm');
-  const advSeedPassword = q('advSeedPassword');
-  const advSeedPasswordAgain = q('advSeedPasswordAgain');
-
-  function advSeedClearPasswords() {
-    if (advSeedPassword) advSeedPassword.value = '';
-    if (advSeedPasswordAgain) advSeedPasswordAgain.value = '';
-  }
-
-  function advSeedReset() {
-    advSeedFingerprint = null;
-    advSeedNewAccounts = 0;
-    advSeedClearPasswords();
-    if (q('advSeedQuestionsBox')) q('advSeedQuestionsBox').hidden = true;
-    if (advSeedConfirm) advSeedConfirm.classList.add('d-none');
-  }
-
-  /* An answer makes one more sign-in, unless it names somebody who already has one. */
-  function advSeedNeedsPassword(answers) {
-    return advSeedNewAccounts > 0 || advSeedQuestions.some(question => {
-      const answer = answers[question.key];
-      const person = question.people.find(one => String(one.id) === answer);
-      return Boolean(answer) && !(person && person.signs_in);
+      button.removeAttribute('aria-busy');
     });
-  }
 
-  function advSeedShowOutput(text) {
-    advSeedOutput.textContent = text;
-    advSeedOutput.classList.remove('d-none');
-  }
+    /* Many, from the names on the students: a preview, then the confirmation. The preview writes
+       nothing. The confirmation sends its fingerprint back, so that the server refuses to do what was
+       not shown, and the shared first password typed twice; both fields are emptied as soon as the
+       request is built. */
+    const preview = q('advSeedBtn'), sure = q('advSeedConfirmBtn'), cancel = q('advSeedCancelBtn'), note = q('advMeta');
+    const password = q('advSeedPassword'), again = q('advSeedPasswordAgain');
+    let fingerprint = null, accounts = 0, questions = [];
 
-  const advSeedBtn = q('advSeedBtn');
-  const advSeedConfirmBtn = q('advSeedConfirmBtn');
-  const advSeedCancelBtn = q('advSeedCancelBtn');
-  if (advSeedBtn) advSeedBtn.onclick = async () => {
-    advSeedReset();
-    advSeedBtn.disabled = true;
-    advSeedBtn.textContent = T.seedPreviewing;
-    advSeedShowOutput(IS_AR ? 'جاري المعالجة...' : 'Processing...');
-
-    try {
-      const res = await fetch('/ops/advisors/seed/preview/', {
-        method: 'POST',
-        headers: csrfHeaders(),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        q('advMeta').textContent = preciseError(res, data, T.seedPreviewFailed);
-        advSeedShowOutput(data.error || T.unknownError);
-        toast(T.seedPreviewFailed, false);
-        return;
-      }
-      advSeedShowOutput(data.output || '');
-      if (!data.fingerprint) {
-        q('advMeta').textContent = T.seedNothingToDo;
-        return;
-      }
-      advSeedFingerprint = data.fingerprint;
-      advSeedNewAccounts = Number(data.new_accounts) || 0;
-      q('advSeedSummary').textContent = advSeedNewAccounts
-        ? T.seedSummaryAccounts(advSeedNewAccounts)
-        : T.seedSummaryNoAccounts;
-      advSeedQuestions = Array.isArray(data.questions) ? data.questions : [];
-      // An answer can make a sign-in too.
-      q('advSeedPasswordRow').classList.toggle('d-none', !advSeedNewAccounts && !advSeedQuestions.length);
-      window.NameQuestion.show(q('advSeedQuestions'), advSeedQuestions, { later: true });
-      q('advSeedQuestionsBox').hidden = advSeedQuestions.length === 0;
-      advSeedConfirm.classList.remove('d-none');
-      q('advMeta').textContent = T.seedPreviewReady;
-      (q('advSeedQuestions').querySelector('select') || (advSeedNewAccounts ? advSeedPassword : advSeedConfirmBtn)).focus();
-    } catch (err) {
-      q('advMeta').textContent = preciseError(null, null, T.networkRequestFailed, err);
-      advSeedShowOutput(err.message || T.networkError);
-      toast(T.seedPreviewFailed, false);
-    } finally {
-      advSeedBtn.disabled = false;
-      advSeedBtn.textContent = T.seedPreview;
+    const forgetPasswords = () => { password.value = again.value = ''; };
+    function show(output) {
+      /* A table made for a terminal: its ruler says nothing here. */
+      const lines = output.replace(/^\n+|\s+$/g, '').split('\n').filter((line) => !/^-+$/.test(line));
+      q('advSeedOutput').innerHTML = safeHtml`${lines.map((line) => safeHtml`<div>${line || '\u00a0'}</div>`)}`;
+      q('advSeedOutput').hidden = !output;
+      q('aaBefore').hidden = Boolean(output);
     }
-  };
-
-  if (advSeedConfirmBtn) advSeedConfirmBtn.onclick = async () => {
-    if (!advSeedFingerprint) return;
-    const password = advSeedPassword.value;
-    const passwordAgain = advSeedPasswordAgain.value;
-    const answers = window.NameQuestion.answers(q('advSeedQuestions'));
-    if (advSeedNeedsPassword(answers) && !password) {
-      q('advMeta').textContent = T.seedTypePassword;
-      advSeedPassword.focus();
-      return;
+    function reset() {
+      fingerprint = null;
+      accounts = 0;
+      forgetPasswords();
+      q('advSeedConfirm').hidden = true;
     }
-    if (password !== passwordAgain) {
-      q('advMeta').textContent = T.seedPasswordsDiffer;
-      advSeedClearPasswords();
-      advSeedPassword.focus();
-      return;
-    }
-    const body = JSON.stringify({
-      fingerprint: advSeedFingerprint,
-      password,
-      password_again: passwordAgain,
-      answers,
+    /* An answer makes one more account, unless it names somebody who already has one. */
+    const needsPassword = (answers) => accounts > 0 || questions.some((one) => {
+      const answer = answers[one.key];
+      return Boolean(answer) && !one.people.find((person) => String(person.id) === answer)?.signs_in;
     });
-    advSeedClearPasswords();
-    advSeedBtn.disabled = true;
-    advSeedConfirmBtn.disabled = true;
-    if (advSeedCancelBtn) advSeedCancelBtn.disabled = true;
-    advSeedConfirmBtn.textContent = T.seedSeeding;
 
-    try {
-      const res = await fetch('/ops/advisors/seed/', {
-        method: 'POST',
-        headers: csrfHeaders({ 'Content-Type': 'application/json' }),
-        body,
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (res.status === 409) {
-          advSeedReset();
-          // The table on screen is the stale preview: take it away.
-          advSeedOutput.textContent = '';
-          advSeedOutput.classList.add('d-none');
-          q('advMeta').textContent = T.seedStale;
-        } else {
-          q('advMeta').textContent = preciseError(res, data, T.seedFailedMeta);
+    preview.addEventListener('click', async () => {
+      if (preview.getAttribute('aria-busy')) return;
+      reset();
+      show('');
+      tell(note, '');
+      preview.setAttribute('aria-busy', 'true');
+      try {
+        const res = await fetch('/ops/advisors/seed/preview/', { method: 'POST', headers: csrfHeaders() });
+        const data = await res.json();
+        if (!res.ok) tell(note, preciseError(res, data, T.seedPreviewFailed), 'critical');
+        else {
+          show(data.output || '');
+          if (!data.fingerprint) tell(note, T.seedNothingToDo);
+          else {
+            fingerprint = data.fingerprint;
+            accounts = Number(data.new_accounts) || 0;
+            questions = Array.isArray(data.questions) ? data.questions : [];
+            q('advSeedSummary').textContent = accounts ? T.seedSummaryAccounts(accounts) : T.seedSummaryNoAccounts;
+            q('advSeedPasswordRow').hidden = !accounts && !questions.length;
+            window.NameQuestion.show(q('advSeedQuestions'), questions, { later: true });
+            q('advSeedQuestionsBox').hidden = !questions.length;
+            q('advSeedConfirm').hidden = false;
+            tell(note, T.seedPreviewReady, 'info');
+            (q('advSeedQuestions').querySelector('select') || (accounts ? password : sure)).focus();
+          }
         }
-        toast(T.seedFailedToast, false);
-        return;
+      } catch (err) {
+        tell(note, preciseError(null, null, T.networkRequestFailed, err), 'critical');
       }
-      advSeedReset();
-      advSeedShowOutput(data.output || T.done);
-      q('advMeta').textContent = T.seedSucceeded;
-      toast(IS_AR ? 'تم بذر المرشدين' : 'Advisors seeded', true);
-    } catch (err) {
-      q('advMeta').textContent = preciseError(null, null, T.networkRequestFailed, err);
-      toast(T.seedFailedToast, false);
-    } finally {
-      advSeedBtn.disabled = false;
-      advSeedConfirmBtn.disabled = false;
-      if (advSeedCancelBtn) advSeedCancelBtn.disabled = false;
-      advSeedConfirmBtn.textContent = T.seedConfirm;
-      // Still confirming (a refused password, a failed request): back to the
-      // fields. Done or stale: back to the preview button.
-      (advSeedFingerprint ? (advSeedNewAccounts ? advSeedPassword : advSeedConfirmBtn) : advSeedBtn).focus();
-    }
-  };
+      preview.removeAttribute('aria-busy');
+    });
 
-  if (advSeedPasswordAgain) advSeedPasswordAgain.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && advSeedConfirmBtn) advSeedConfirmBtn.click();
-  });
-
-  if (advSeedCancelBtn) advSeedCancelBtn.onclick = () => {
-    advSeedReset();
-    q('advMeta').textContent = T.seedCancelled;
-  };
+    sure.addEventListener('click', async () => {
+      if (!fingerprint) return;
+      const answers = window.NameQuestion.answers(q('advSeedQuestions'));
+      const refuse = (words) => { tell(note, words, 'critical'); forgetPasswords(); password.focus(); };
+      if (needsPassword(answers) && !password.value) { refuse(T.seedTypePassword); return; }
+      if (password.value !== again.value) { refuse(T.seedPasswordsDiffer); return; }
+      const body = JSON.stringify({ fingerprint, password: password.value, password_again: again.value, answers });
+      forgetPasswords();
+      const buttons = [preview, sure, cancel];
+      buttons.forEach((one) => { one.disabled = true; });
+      sure.setAttribute('aria-busy', 'true');
+      tell(note, T.seedSeeding, 'info');
+      try {
+        const res = await fetch('/ops/advisors/seed/', { method: 'POST', headers: csrfHeaders({ 'Content-Type': 'application/json' }), body });
+        const data = await res.json();
+        if (res.ok) {
+          reset();
+          show(data.output || T.done);
+          tell(note, T.seedSucceeded, 'done');
+        } else if (res.status === 409) {
+          reset();
+          show(''); // what was shown is not true any more
+          tell(note, T.seedStale, 'critical');
+        } else tell(note, preciseError(res, data, T.seedFailedMeta), 'critical');
+      } catch (err) {
+        tell(note, preciseError(null, null, T.networkRequestFailed, err), 'critical');
+      }
+      buttons.forEach((one) => { one.disabled = false; });
+      sure.removeAttribute('aria-busy');
+      /* Refused: ready to type it again. Done, or to be looked at again: back to the preview. */
+      (!fingerprint ? preview : accounts ? password : sure).focus();
+    });
+    again.addEventListener('keydown', (e) => { if (e.key === 'Enter') sure.click(); });
+    cancel.addEventListener('click', () => {
+      reset();
+      show('');
+      tell(note, T.seedCancelled);
+      preview.focus();
+    });
+  })();
 
   function requestSidebarBadgeUpdate() {
     if (typeof window.updateSidebarBadges === 'function') {
@@ -2293,15 +1686,16 @@ const IS_AR = document.documentElement.lang === 'ar';
   };
   const hpPages = pagesOf('hpTable');
 
-  /* What to say when graduation is asked about for a term that is neither running nor being planned, or ''. */
-  function hpWrongTerm() {
-    if (said('hpOther') !== 'sooner') return '';
-    const terms = q('hpOther').dataset.terms.split(' ');
-    return terms.includes(`${said('hpYear')}/${said('hpSemester')}`) ? '' : T.hpTermsOnly(terms);
+  /* The field that is wrong and what to say of it: the report is for the two main terms, and about
+     graduation only for the term that is running or being planned. */
+  function hpWrong({ year, semester }) {
+    const terms = q('hpOther').dataset.terms.split(' '), asked = `${said(year)}/${said(semester)}`;
+    if (said(semester) === '3') return [q(semester), T.hpMainTerms];
+    return said('hpOther') === 'sooner' && !terms.includes(asked) ? [q(semester), T.hpTermsOnly(terms)] : null;
   }
 
   const hpFile = '/export/missing-high-priority.xlsx';
-  const hpLinks = filesOf('highpriority', hpFields, { hpXlsx: hpFile, exHighPriorityXlsx: hpFile });
+  filesOf('highpriority', hpFields, { hpXlsx: hpFile }, () => hpWrong(hpFields));
   /* The button of the settings says how many of them are not as they begin. For an empty box the
      server takes its default. */
   q('highpriority').addEventListener('input', () => {
@@ -2340,10 +1734,7 @@ const IS_AR = document.documentElement.lang === 'ar';
 
   wireReport('highpriority', {
     path: '/report/missing-high-priority/', fields: hpFields, key: 'items', failed: T.failedLoadReport,
-    wrong() {
-      const words = hpWrongTerm();
-      return words && [q('hpSemester'), words];
-    },
+    wrong: () => hpWrong(hpFields),
     draw(data) {
       const sooner = data.params.missing_other === 'sooner';
       const items = [...data.items].sort((a, b) => b.missing_total - a.missing_total || a.student_id - b.student_id);
@@ -2363,128 +1754,329 @@ const IS_AR = document.documentElement.lang === 'ar';
     },
   });
 
-  async function copyLinkFrom(elId, label) {
-    const el = q(elId);
-    if (!el) return;
-    const href = el.getAttribute('href') || '';
-    if (!href || href === '#') return;
-    const absolute = new URL(href, window.location.origin).toString();
-    await navigator.clipboard.writeText(absolute);
-    const scrapeMeta = q('scrapeMeta');
-    if (scrapeMeta) scrapeMeta.textContent = T.linkCopied(label, absolute);
-    toast(T.labelCopied(label), true);
-  }
+  // ── The files of the reports ──────────────────────────────────
+  /* Whose and for which term is asked here, for all of them at once; the rest is as it is set in the
+     report itself. */
+  const exBar = { year: 'exYear', semester: 'exSemester', program: 'exProgram', section: 'exSection' };
+  const exFiles = {
+    exAggregateCsv: { path: () => `/export/aggregate.${said('exAggregateAs')}`, fields: { ...batchFields, ...exBar } },
+    exDebugCsv: { path: () => `/export/recommendation-debug.${said('exDebugAs')}`, fields: { ...dbgFields, ...exBar } },
+    exHighPriorityXlsx: { path: () => hpFile, fields: { ...hpFields, ...exBar }, wrong: () => hpWrong(exBar) },
+    exConflictXlsx: { path: () => cmFile, fields: { ...cmFields, ...exBar } },
+    exEligibilityCsv: { path: () => elFile, fields: { ...elFields, course_code: 'exCourse', program: 'exProgram', section: 'exSection' } },
+    exStudentCsv: { path: () => '/export/student.csv', fields: { student_id: 'exStudent', year: 'exYear', semester: 'exSemester', mode: 'sdMode' } },
+    exPlanCsv: { path: () => '/export/student-plan.csv', fields: { student_id: 'exStudent', eligibility_mode: 'sdMode' } },
+  };
+  const exSay = noteOf(q('exports'));
 
-  function syncExportCenterLinks() {
-    const sid = q('studentIdInput')?.value || '';
-    const year = q('batchYear')?.value || q('dbgYear')?.value || '';
-    const sem = q('batchSemester')?.value || q('dbgSemester')?.value || '';
-    q('exStudentCsv').href = sid && year !== '' && sem !== '' ? `/export/student.csv?student_id=${encodeURIComponent(sid)}&year=${encodeURIComponent(year)}&semester=${encodeURIComponent(sem)}&mode=${sdMode()}` : '#';
-    q('exAggregateCsv').href = `/export/aggregate.csv?year=${encodeURIComponent(q('batchYear')?.value || '')}&semester=${encodeURIComponent(q('batchSemester')?.value || '')}&program=${encodeURIComponent(q('batchProgram')?.value || '')}&section=${encodeURIComponent(q('batchSection')?.value || '')}&mode=${encodeURIComponent(q('batchMode')?.value || 'strict')}`;
-    q('exPlanCsv').href = sid ? `/export/student-plan.csv?student_id=${encodeURIComponent(sid)}` : '#';
-    q('exDebugCsv').href = `/export/recommendation-debug.csv?year=${encodeURIComponent(q('dbgYear')?.value || '')}&semester=${encodeURIComponent(q('dbgSemester')?.value || '')}&section=${encodeURIComponent(q('dbgSection')?.value || '')}&program=${encodeURIComponent(q('dbgProgram')?.value || '')}&join_years=${encodeURIComponent(q('dbgJoin')?.value || '')}&limit=${encodeURIComponent(q('dbgLimit')?.value || '')}`;
-    q('exEligibilityCsv').href = `/export/course-eligibility.csv?${question({ course_code: 'elCourse', section: 'elSection', program: 'elProgram', join_years: 'elJoin', mode: 'elMode' })}`;
-    q('exAdvisorCsv').href = '/advisor-portfolio/';  // portfolio is now standalone
-    hpLinks();
-    requestSidebarBadgeUpdate();
+  /* One setting of a report in words: the choice, or a box with its name. What is as it began goes
+     without saying, but for what opens a course and how many students are looked at. */
+  function exSetting(id) {
+    const field = q(id), choice = field.querySelector('input:checked'), one = field.options?.[field.selectedIndex];
+    const plain = choice ? choice.defaultChecked : one ? one.defaultSelected : field.value.trim() === field.defaultValue;
+    if (plain && !/(Mode|Limit)$/.test(id)) return '';
+    if (choice) return choice.parentElement.textContent.trim();
+    const name = field.labels[0].querySelector('.fb-lbl') || field.labels[0];
+    return `${name.firstChild.textContent.trim()}: ${one ? one.text : field.value.trim()}`;
   }
-
-  document.querySelectorAll('.ex-copy').forEach((b) => {
-    b.addEventListener('click', async () => {
-      const id = b.getAttribute('data-link-id') || '';
-      if (!id) return;
-      await copyLinkFrom(id, T.exportLink);
+  function exSync() {
+    Object.entries(exFiles).forEach(([id, { path, fields }]) => {
+      q(id).href = `${path()}?${question(fields)}`;
+      const set = Object.values(fields).filter((field) => !q('exports').contains(q(field))).map(exSetting).filter(Boolean);
+      q(id).closest('tr').querySelector('.dx-how').innerHTML = safeHtml`${set.map((words) => safeHtml`<span>${words}</span>`)}`;
     });
+  }
+  /* The students, the term, the course and the student that a report was last asked about are those
+     of the files as well. */
+  function carry(fields) {
+    Object.entries({ ...exBar, course_code: 'exCourse', student_id: 'exStudent' }).forEach(([name, id]) => {
+      if (!fields[name]) return;
+      const field = q(id), value = said(fields[name]);
+      if (field.matches('.ux-seg')) field.querySelector(`[value="${value}"]`).checked = true;
+      else field.value = value;
+    });
+  }
+  main.addEventListener('change', exSync);
+  main.addEventListener('reset', () => setTimeout(exSync));
+  q('exports').addEventListener('input', exSync);
+  q('exports').addEventListener('submit', (e) => e.preventDefault());
+  q('exports').addEventListener('click', (e) => {
+    const copy = e.target.closest('.ex-copy'), link = copy ? q(copy.dataset.linkId) : e.target.closest('.dx-do a');
+    if (!link) return;
+    exSync();
+    const { fields = {}, wrong } = exFiles[link.id] || {};
+    const [field, words = ''] = amiss(Object.values(fields).map(q)) || wrong?.() || [];
+    exSay(words, q('exports').contains(field) ? field : null);
+    if (field) e.preventDefault(); else if (copy) copyOut(link.href, T.linkCopied);
+  });
+  exSync();
+
+  /* A file takes a moment to be made: its button says so, and takes no second press meanwhile. */
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest('a[href^="/export/"]');
+    if (!link || e.defaultPrevented) return;
+    const button = link.closest('.ux-menu-anchor')?.querySelector('.btn') || link;
+    button.setAttribute('aria-busy', 'true');
+    setTimeout(() => button.removeAttribute('aria-busy'), 3000);
   });
 
-  ['studentIdInput','studentRecommendationMode','batchYear','batchSemester','batchProgram','batchSection','batchMode','dbgYear','dbgSemester','dbgSection','dbgProgram','dbgJoin','dbgLimit','dbgMode','cmYear','cmSemester','cmSection','cmProgram','cmJoin','cmLimit','elCourse','elSection','elProgram','elJoin','elMode','hpYear','hpSemester','hpSection','hpProgram','hpJoin','hpDiscount','hpMinScore','hpTopK','hpStudying','hpOther'].forEach((id) => {
-    const el = q(id);
-    if (el) el.addEventListener('change', syncExportCenterLinks);
-  });
-  syncExportCenterLinks();
+  // ── Reading many students from the portal ─────────────────────
+  (() => {
+    const scrapePanel = q('scrape');
+    if (!scrapePanel) return;
+    const start = q('scrapeStart'), stop = q('scrapeStop'), state = q('scrapeState');
+    const listFile = 'data/students_list.csv', scTones = { running: 'info', finished: 'ok', stopped: 'warning', failed: 'critical' };
+    let known = false, running = false, timer = null, shown = null;
+    /* The students of the database, once it has been looked at and all of them can be read. */
+    let roster = null;
+    let scrapeSourceRequestId = 0;
+    let scrapeStatusRequestId = 0;
 
-  function exportMissingFields(href) {
-    if (!href || href.endsWith('#')) return [T.requiredFilters];
-    try {
-      const u = new URL(href, window.location.origin);
-      const p = u.searchParams;
-      if (u.pathname.includes('/export/aggregate.csv')) {
-        const out = [];
-        if (!p.get('year')) out.push('year');
-        if (!p.get('semester')) out.push('semester');
-        return out;
-      }
-      if (u.pathname.includes('/export/student.csv') || u.pathname.includes('/export/student-plan.csv')) {
-        return !p.get('student_id') ? ['student_id'] : [];
-      }
-      if (u.pathname.includes('/export/recommendation-debug.csv')) {
-        const out = [];
-        if (!p.get('year')) out.push('year');
-        if (!p.get('semester')) out.push('semester');
-        return out;
-      }
-      if (u.pathname.includes('/export/course-eligibility.csv')) {
-        return !p.get('course_code') ? ['course_code'] : [];
-      }
-      if (u.pathname.includes('/export/students-by-advisor.csv')) {
-        return !p.get('advisor_id') ? ['advisor_id'] : [];
-      }
-      if (u.pathname.includes('/export/missing-high-priority.xlsx')) {
-        const out = [];
-        if (!p.get('year')) out.push('year');
-        if (!['1', '2'].includes(p.get('semester'))) out.push('semester');
-        if (joinYears(p.get('join_years') || '') === null) out.push('join_years');
-        return out;
-      }
-      return [];
-    } catch {
-      return [T.requiredFilters];
+    const source = () => (q('scrapeSource').value === 'csv' ? 'csv' : 'database');
+    /* A run can begin once the last one is known to be over, and it is known whom to read. */
+    const mayStart = () => { start.disabled = !known || running || (source() === 'database' && !roster); };
+    function say(words, tone = 'critical') {
+      const note = q('scrapeMeta');
+      note.dataset.tone = tone;
+      note.firstElementChild.textContent = words;
+      note.hidden = !words;
     }
-  }
 
-  [
-    'studentCsvLink','batchCsv','spCsv','dbgCsv','elCsv','hpXlsx',
-    'exStudentCsv','exAggregateCsv','exPlanCsv','exDebugCsv','exEligibilityCsv','exAdvisorCsv','exHighPriorityXlsx'
-  ].forEach((id) => {
-    const a = q(id);
-    if (!a || !(a instanceof HTMLAnchorElement)) return;
-    a.addEventListener('click', (ev) => {
-      const wrongTerm = a.pathname === '/export/missing-high-priority.xlsx' && hpWrongTerm();
-      if (wrongTerm) {
-        ev.preventDefault();
-        toast(wrongTerm, false);
-        return;
+    async function readSource() {
+      const requestId = ++scrapeSourceRequestId, asked = source(), hint = q('scrapeSourceMeta');
+      const tell = (words, tone = '') => { hint.textContent = words; hint.dataset.tone = tone; };
+      roster = null;
+      q('scrapeCsvWrap').hidden = asked !== 'csv';
+      q('scrapeCsv').disabled = asked !== 'csv';
+      tell(asked === 'csv' ? '' : T.scLooking);
+      mayStart();
+      if (asked === 'csv') return;
+      try {
+        const res = await fetch('/ops/scrape/source-summary/');
+        const data = await res.json().catch(() => ({}));
+        if (requestId !== scrapeSourceRequestId) return;
+        if (!res.ok || !data.ok || !data.database) throw new Error(data.error || `HTTP ${res.status}`);
+        const { total, valid, excluded, invalid, ready, roster_token: token } = data.database;
+        if (ready && typeof token === 'string' && token) {
+          roster = { token, words: T.scRoster(Number(valid), Number(excluded)) };
+          tell(roster.words);
+        } else if (ready) throw new Error('no roster token');
+        else tell(!Number(total) ? T.databaseStudentsEmpty : !Number(valid) ? T.databaseStudentsNoneEligible : T.databaseStudentsInvalid(Number(invalid)), 'critical');
+      } catch (err) {
+        if (requestId !== scrapeSourceRequestId) return;
+        console.error('[scrape] whom to read:', err);
+        tell(T.databaseSourceUnavailable, 'critical');
       }
-      const missing = exportMissingFields(a.href);
-      if (missing.length) {
-        ev.preventDefault();
-        toast(T.exportBlocked(missing.map(T.exportField).join(T.listSep)), false);
-        return;
-      }
-      // Let the browser handle download directly to preserve server filename.
-      window.location.href = a.href;
-      ev.preventDefault();
+      mayStart();
+    }
+
+    /* The server writes its own local time: 2026-07-23 09:04:11. */
+    const moment = (at) => new Date(String(at).replace(' ', 'T'));
+    const dayOf = (at) => moment(at).toLocaleDateString(IS_AR ? 'ar-u-ca-gregory-nu-latn' : 'en-GB', {
+      day: 'numeric', month: 'long', ...(moment(at).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
     });
-  });
+    const timeOf = (at) => String(at).slice(11, 16);
+    const isToday = (at) => moment(at).toDateString() === new Date().toDateString();
+    const termOf = (said) => T.scTerm(...String(said).split('/'));
 
-  const scrapeRefreshButton = q('scrapeRefresh');
-  if (scrapeRefreshButton) scrapeRefreshButton.onclick = refreshScrapeStatus;
+    /* How far a run has come: the last its counter says in the log,
+       2418/3971 [17:32<11:15,  2.30it/s]. */
+    const counter = /(\d+)\/(\d+) \[[\d:]+<([\d:]+|\?), *([\d.]+|\?) ?(it\/s|s\/it)\]/;
+    function drawRun(data) {
+      const log = String(data.log_tail || ''), far = counter.exec(log.split('\n').findLast((line) => counter.test(line)) || '');
+      const done = /Done\. (\d+) succeeded, (\d+) not scraped/.exec(log);
+      q('scNow').hidden = !data.started_at;
+      q('scFar').hidden = q('scBar').hidden = !far;
+      const facts = [];
+      if (done) facts.push([T.scRead, done[1]], [T.scNotRead, done[2], Number(done[2]) > 0]);
+      if (far) {
+        const [, n, all, left, speed, unit] = far, share = Math.floor(100 * n / Math.max(all, 1));
+        q('scDone').innerHTML = T.scDone(Number(n), Number(all));
+        q('scLeft').textContent = running && left !== '?' ? T.scLeft(Math.round(left.split(':').reduce((sum, part) => 60 * sum + Number(part), 0) / 60)) : '';
+        q('scBar').setAttribute('aria-valuenow', share);
+        q('scBar').style.setProperty('--done', `${share}%`);
+        if (running && Number(speed)) facts.push([T.scSpeed, (unit === 'it/s' ? Number(speed) : 1 / speed).toFixed(1)]);
+      }
+      const said = (at) => (isToday(at) ? timeOf(at) : `${dayOf(at)} ${timeOf(at)}`);
+      if (data.started_at) facts.push([T.scStarted, said(data.started_at)]);
+      if (!running && data.stopped_at) facts.push([T.scEnded, said(data.stopped_at)]);
+      facts.push([T.scProcess, data.pid]);
+      q('scFacts').innerHTML = safeHtml`${facts.map(([name, value, bad]) => safeHtml`<div class="${bad ? 'is-bad' : ''}"><dt>${name}</dt><dd>${value}</dd></div>`)}`;
 
-  /* ─────────────────────────────────────────────────────────────
-     SKELETON ENGINE
-  ───────────────────────────────────────────────────────────── */
-  function showSkeleton(tableId, colCount = 4, rowCount = 4) {
-    const table = document.getElementById(tableId);
-    if (!table) return;
-    const tbody = table.querySelector('tbody');
-    if (!tbody) return;
-    const widths = ['40%','70%','55%','80%','45%','65%','35%','75%'];
-    tbody.innerHTML = Array.from({ length: rowCount }, () =>
-      `<tr class="skel-row">${Array.from({ length: colCount }, (_, i) =>
-        `<td><div class="skel-cell" style="width:${widths[(i * 3 + Math.floor(Math.random()*3)) % widths.length]}"></div></td>`
-      ).join('')}</tr>`
-    ).join('');
-  }
+      q('scrapeUpdatedAt').textContent = `${T.lastUpdate}: ${new Date().toLocaleTimeString('en-GB')}`;
+      const file = String(data.log_path || '');
+      q('scLogFile').textContent = file.split(/[\\/]/).pop();
+      q('scLogFile').title = file;
+      if (log === shown) return;
+      shown = log;
+      /* The counter writes over itself: of its lines only the last in a row is read. The newest line
+         stays in sight, unless somebody went up to read. */
+      const lines = log.split('\n').filter((line, i, all) => line.trim() && !(counter.test(line) && counter.test(all[i + 1] || '')));
+      const out = q('scrapeOut'), low = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+      const bad = /traceback|error|exception|\bfailed\b|\brefused\b|not scraped:/i;
+      out.innerHTML = lines.length ? safeHtml`${lines.map((line) => safeHtml`<div class="${bad.test(line) ? 'is-bad' : ''}">${line}</div>`)}` : safeHtml`<p class="db-quiet">${T.noLogsYet}</p>`;
+      if (low) out.scrollTop = out.scrollHeight;
+      q('scrapeTermToggle').hidden = lines.length <= 12;
+    }
+
+    /* The runs, the newest first. Each has two events, when it began and how it ended. */
+    function drawHistory(events, pid) {
+      const runs = [];
+      events.forEach((one) => {
+        const begun = one.event === 'started' ? null : runs.findLast((run) => run.pid === one.pid && !run.end);
+        if (begun) Object.assign(begun, { end: one.at, how: one.event, exit_code: one.exit_code });
+        else runs.push({ ...one, how: one.event, ...(one.event === 'started' ? {} : { end: one.at }) });
+      });
+      q('scrapeHistory').innerHTML = runs.length ? safeHtml`${runs.reverse().map((one) => {
+        const how = one.how === 'started' && running && one.pid === pid ? 'running' : one.how;
+        const path = one.students_csv || listFile, took = Math.round((moment(one.end) - moment(one.at)) / 60000);
+        const whom = one.student_source === 'database' ? T.scCurrent(one.student_count) : safeHtml`<bdi dir="ltr" title="${path}">${path.split(/[\\/]/).pop()}</bdi>`;
+        const facts = [whom, one.end !== one.at && one.end && T.scTook(took), one.read_term && termOf(one.read_term), one.concurrency && T.scMany(one.concurrency), T.scPid(one.pid),
+          how === 'failed' && (Number.isInteger(one.exit_code) ? T.scExit(one.exit_code) : T.scNoExit)];
+        return safeHtml`<li><p class="sc-when">${dayOf(one.at)} <span>${timeOf(one.at)}</span></p><span class="pill-status" data-tone="${scTones[how] || ''}">${T.scStates[how] || how}</span>
+          <p class="sc-of">${facts.filter(Boolean).map((words) => safeHtml`<span>${words}</span>`)}</p></li>`;
+      })}` : safeHtml`<li class="db-quiet">${T.scNoRuns}</li>`;
+    }
+
+    async function readStatus() {
+      const requestId = ++scrapeStatusRequestId;
+      let res, data;
+      try {
+        res = await fetch('/ops/scrape/status/');
+        data = await res.json().catch(() => ({}));
+        if (requestId !== scrapeStatusRequestId) return;
+        if (!res.ok || typeof data.running !== 'boolean') throw new Error(data.error || `HTTP ${res.status}`);
+      } catch (err) {
+        if (requestId !== scrapeStatusRequestId) return;
+        console.error('[scrape] status:', err);
+        known = false;
+        stop.disabled = true;
+        state.hidden = true;
+        mayStart();
+        follow(false);
+        say(T.scrapeStatusUnavailable);
+        return;
+      }
+      known = true;
+      running = data.running;
+      const lost = running && data.process_control_available === false;
+      const fell = data.last_action === 'failed' || String(data.log_tail || '').includes('Traceback');
+      const now = running ? 'running' : fell ? 'failed' : scTones[data.last_action] && data.last_action !== 'running' ? data.last_action : 'idle';
+      state.hidden = false;
+      state.dataset.tone = scTones[now] || '';
+      state.textContent = T.scStates[now];
+      say(lost ? T.scrapeControlUnavailable : '', 'warning');
+
+      const held = document.activeElement;
+      start.hidden = running;
+      stop.hidden = !running;
+      stop.disabled = !running || lost;
+      mayStart();
+      if (held?.hidden) toPress().focus();
+
+      drawRun(data);
+      drawHistory(Array.isArray(data.history) ? data.history : [], data.pid);
+      follow(running);
+    }
+    /* What can be pressed now, for somebody whose button has gone. */
+    const toPress = () => [running ? stop : start, q('scrapeRefresh')].find((one) => !one.disabled);
+    /* A run is looked at again every three seconds, as long as somebody has the panel open. */
+    function follow(on) {
+      if (on && timer === null) timer = setInterval(() => { if (!scrapePanel.hidden) readStatus(); }, 3000);
+      if (!on) { clearInterval(timer); timer = null; }
+    }
+
+    scrapePanel.addEventListener('db:open', () => { readSource(); readStatus(); });
+    q('scrapeSource').addEventListener('change', readSource);
+    q('scrapeRefresh').addEventListener('click', readStatus);
+    q('scrapeTermToggle').addEventListener('click', () => {
+      const whole = q('scrapeOut').classList.toggle('is-whole');
+      q('scrapeTermToggle').setAttribute('aria-expanded', String(whole));
+      q('scrapeTermToggle').textContent = whole ? T.scLess : T.scAll;
+    });
+
+    /* Ask the server to start or to stop, and look at once at what came of it. */
+    async function order(button, path, body, failed) {
+      if (button.getAttribute('aria-busy')) return;
+      known = false;
+      button.setAttribute('aria-busy', 'true');
+      try {
+        const res = await fetch(path, { method: 'POST', headers: { 'X-CSRFToken': csrfToken }, body });
+        const data = await res.json();
+        if (!res.ok) notify.error(failed(data.error || res.statusText));
+      } catch (err) {
+        notify.error(failed(err.message || String(err)));
+      }
+      button.removeAttribute('aria-busy');
+      await Promise.all([readStatus(), readSource()]);
+      if ([document.body, q('scrapeRefresh')].includes(document.activeElement)) toPress().focus();
+    }
+
+    q('scForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (start.disabled || start.hidden || start.getAttribute('aria-busy')) return;
+      const box = q('scrapeConcurrency'), concurrency = Number(said('scrapeConcurrency') || '2');
+      if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) {
+        say(T.scFromTo);
+        box.setAttribute('aria-invalid', 'true');
+        box.focus();
+        return;
+      }
+      const readTerm = q('scrapeTerm').value;
+      const studentSource = source();
+      const studentsCsv = studentSource === 'csv' ? q('scrapeCsv').value.trim() : '';
+      const whom = studentSource === 'database' ? roster.words : safeHtml`<bdi dir="ltr">${studentsCsv || listFile}</bdi>`;
+      const ok = await dlg.confirm({
+        title: T.startScrapeTitle,
+        body: safeHtml`<p>${T.startScrapeBody}</p><dl class="facts sc-sure"><div><dt>${T.scStudents}</dt><dd>${whom}</dd></div><div><dt>${T.scTermName}</dt><dd>${termOf(readTerm)}</dd></div><div><dt>${T.scAtOnce}</dt><dd>${concurrency}</dd></div></dl>`,
+        confirmText: T.startScraping, cancelText: T.cancel, waitForClose: true,
+      });
+      if (!ok) return;
+      await order(start, '/ops/scrape/start/', new URLSearchParams({
+        concurrency: String(concurrency),
+        read_term: readTerm,
+        student_source: studentSource,
+        students_csv: studentsCsv,
+        database_roster_token: studentSource === 'database' ? roster?.token || '' : '',
+      }), T.failedStartScrape);
+    });
+    q('scrapeConcurrency').addEventListener('input', () => {
+      if (!q('scrapeConcurrency').hasAttribute('aria-invalid')) return;
+      q('scrapeConcurrency').removeAttribute('aria-invalid');
+      say('');
+    });
+    stop.addEventListener('click', async () => {
+      const ok = await dlg.confirm({ title: T.stopScrapeTitle, body: safeHtml`<p>${T.stopScrapeBody}</p>`, confirmText: T.stopScraping, cancelText: T.cancel, kind: 'danger', waitForClose: true });
+      if (ok) await order(stop, '/ops/scrape/stop/', null, T.failedStopScrape);
+    });
+
+    /* A list of students from Oracle, as the file a run can read. */
+    q('oracleStudentsForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const field = q('oracleStudentsFile'), button = q('oracleStudentsBtn'), result = q('oracleStudentsResult');
+      const tell = (words, tone = '') => { result.textContent = words; result.dataset.tone = tone; result.hidden = false; };
+      if (button.getAttribute('aria-busy')) return;
+      if (!field.files.length) { tell(T.oracleSelectFile, 'critical'); field.focus(); return; }
+      const body = new FormData();
+      body.append('file', field.files[0]);
+      body.append('program', q('oracleStudentsProgram').value);
+      body.append('section', q('oracleStudentsSection').value);
+      button.setAttribute('aria-busy', 'true');
+      try {
+        const res = await fetch('/ops/scrape/oracle-students-csv/', { method: 'POST', headers: { 'X-CSRFToken': csrfToken }, body });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error);
+        tell(T.oracleGenerated(data.count, data.path, data.skipped));
+        /* The file is there to be read, so it is chosen. */
+        q('scrapeSource').value = 'csv';
+        readSource();
+        q('scrapeCsv').value = data.path;
+      } catch (err) {
+        tell(`${T.failedGenerateCsv}: ${err.message || err}`, 'critical');
+      }
+      button.removeAttribute('aria-busy');
+    });
+  })();
 
   /* ─────────────────────────────────────────────────────────────
      KEYBOARD SHORTCUT HELP  (?  key)
@@ -2512,89 +2104,11 @@ const IS_AR = document.documentElement.lang === 'ar';
     }, { once: false });
   });
 
-  /* ── Client-side table pagination ── */
-  function paginateTable(tableId, pagerId, perPage) {
-    perPage = perPage || 25;
-    const table = document.getElementById(tableId);
-    const pager = document.getElementById(pagerId);
-    if (!table || !pager) return;
-
-    const tbody = table.querySelector('tbody');
-    if (!tbody) return;
-
-    const allRows = Array.from(tbody.querySelectorAll('tr'));
-    /* If the table shows an empty-state / empty-note placeholder, or has 0 real data rows, hide pager */
-    const hasEmpty = allRows.length <= 1 && (
-      tbody.querySelector('.empty-state, .empty-note, .ap-empty') ||
-      allRows.length === 0
-    );
-    if (hasEmpty) { pager.innerHTML = ''; return; }
-
-    const totalRows = allRows.length;
-    /* Hide pager entirely when total rows fit within default page size */
-    if (totalRows <= perPage) { pager.innerHTML = ''; return; }
-
-    let currentPage = 1;
-    let rowsPerPage = perPage;
-
-    function render() {
-      const total = totalRows;
-      const totalPages = rowsPerPage === 0 ? 1 : Math.ceil(total / rowsPerPage);
-      if (currentPage > totalPages) currentPage = totalPages;
-      if (currentPage < 1) currentPage = 1;
-
-      const start = rowsPerPage === 0 ? 0 : (currentPage - 1) * rowsPerPage;
-      const end = rowsPerPage === 0 ? total : Math.min(start + rowsPerPage, total);
-
-      allRows.forEach((row, i) => {
-        row.style.display = (i >= start && i < end) ? '' : 'none';
-      });
-
-      const showStart = total === 0 ? 0 : start + 1;
-      const showEnd = end;
-      const isAr = typeof IS_AR !== 'undefined' && IS_AR;
-      const prevLabel = isAr ? 'السابق' : 'Prev';
-      const nextLabel = isAr ? 'التالي' : 'Next';
-      const pageLabel = isAr ? '\u0635\u0641\u062D\u0629' : 'Page';
-      const ofLabel = isAr ? '\u0645\u0646' : 'of';
-      const showingLabel = isAr ? '\u0639\u0631\u0636' : 'Showing';
-      const allLabel = isAr ? '\u0627\u0644\u0643\u0644' : 'All';
-
-      pager.innerHTML =
-        '<span class="tbl-pager-info">' + showingLabel + ' ' + showStart + '\u2013' + showEnd + ' ' + ofLabel + ' ' + total + '</span>' +
-        '<span class="tbl-pager-nav d-flex align-items-center" style="gap:8px">' +
-          '<button type="button" class="tbl-pg-prev" ' + (currentPage <= 1 ? 'disabled' : '') + ' aria-label="' + prevLabel + '">\u2039 ' + prevLabel + '</button>' +
-          '<span class="tbl-pg-num">' + pageLabel + ' ' + currentPage + ' ' + ofLabel + ' ' + totalPages + '</span>' +
-          '<button type="button" class="tbl-pg-next" ' + (currentPage >= totalPages ? 'disabled' : '') + ' aria-label="' + nextLabel + '">' + nextLabel + ' \u203A</button>' +
-        '</span>' +
-        '<span class="tbl-pager-size d-flex align-items-center" style="gap:4px">' +
-          '<label for="' + pagerId + 'Sel" style="margin:0;font-weight:400">' + (isAr ? '\u0635\u0641\u0648\u0641' : 'Rows') + ':</label>' +
-          '<select id="' + pagerId + 'Sel" aria-label="' + T.rowsPerPage + '">' +
-            '<option value="10"' + (rowsPerPage === 10 ? ' selected' : '') + '>10</option>' +
-            '<option value="25"' + (rowsPerPage === 25 ? ' selected' : '') + '>25</option>' +
-            '<option value="50"' + (rowsPerPage === 50 ? ' selected' : '') + '>50</option>' +
-            '<option value="0"' + (rowsPerPage === 0 ? ' selected' : '') + '>' + allLabel + '</option>' +
-          '</select>' +
-        '</span>';
-
-      const prevBtn = pager.querySelector('.tbl-pg-prev');
-      const nextBtn = pager.querySelector('.tbl-pg-next');
-      const sel = pager.querySelector('select');
-
-      if (prevBtn) prevBtn.onclick = function() { if (currentPage > 1) { currentPage--; render(); } };
-      if (nextBtn) nextBtn.onclick = function() { if (currentPage < totalPages) { currentPage++; render(); } };
-      if (sel) sel.onchange = function() { rowsPerPage = parseInt(sel.value, 10); currentPage = 1; render(); };
-    }
-
-    render();
-  }
-
   /* Wire up sortable tables (provided by shared-ux.js) */
   wireSortableTable('batchTable');
   wireSortableTable('planTable');
   wireSortableTable('dbgTable');
   wireSortableTable('elTable');
-  wireSortableTable('exportsTable');
   wireSortableTable('hpTable');
 
   const hashTargetRaw = (window.location.hash || '').replace('#', '');
@@ -2628,88 +2142,4 @@ const IS_AR = document.documentElement.lang === 'ar';
     }
   });
 
-  if (scrapePanel) {
-    syncScrapeSourceUi();
-    refreshScrapeStatus();
-  }
   /* -- User Management JS → moved to standalone page at /user-management/ -- */
-
-  /* ═══════════════════════════════════════════════════════════════
-     ENHANCEMENT JS — Student Context, Issues 14/15/20/28
-     ═══════════════════════════════════════════════════════════════ */
-
-  /* Issue #14 double-click wrapper removed — dlg.confirm() already provides
-     a proper confirmation dialog before starting the scrape. */
-
-  /* ── Issue #15: Export button loading state ── */
-  (() => {
-    const exportIds = [
-      'exStudentCsv', 'exAggregateCsv', 'exPlanCsv', 'exDebugCsv',
-      'exEligibilityCsv', 'exAdvisorCsv', 'exHighPriorityXlsx',
-      'batchCsv', 'dbgCsv', 'elCsv', 'hpXlsx', 'spCsvExport'
-    ];
-    exportIds.forEach(id => {
-      const el = q(id);
-      if (!el) return;
-      el.addEventListener('click', () => {
-        /* Only add loading state if the link actually has a valid href */
-        const href = el.getAttribute('href') || '';
-        if (!href || href === '#') return;
-        el.classList.add('ux-loading');
-        el.style.pointerEvents = 'none';
-        setTimeout(() => {
-          el.classList.remove('ux-loading');
-          el.style.pointerEvents = '';
-        }, 3000);
-      });
-    });
-  })();
-
-  /* ── Issue #20: Batch progress indicator ── */
-  (() => {
-    const origRunBatch = q('runBatch');
-    if (!origRunBatch) return;
-    const progressWrap = q('batchProgressWrap');
-    const progressBar = q('batchProgressBar');
-    if (!progressWrap || !progressBar) return;
-
-    let batchProgressInterval = null;
-
-    const origOnClick = origRunBatch.onclick;
-    origRunBatch.onclick = async (e) => {
-      /* Show progress bar */
-      progressWrap.classList.remove('d-none');
-      progressBar.style.width = '0%';
-      let pct = 0;
-      batchProgressInterval = setInterval(() => {
-        pct += Math.random() * 12 + 3;
-        if (pct > 90) pct = 90;
-        progressBar.style.width = pct + '%';
-      }, 300);
-
-      if (origOnClick) await origOnClick.call(origRunBatch, e);
-
-      /* Complete progress */
-      clearInterval(batchProgressInterval);
-      progressBar.style.width = '100%';
-      setTimeout(() => {
-        progressWrap.classList.add('d-none');
-        progressBar.style.width = '0%';
-      }, 600);
-    };
-  })();
-
-  /* ── Issue #28: Scrape terminal expand/collapse toggle ── */
-  (() => {
-    const toggleBtn = q('scrapeTermToggle');
-    const termBody = q('scrapeOut');
-    const label = q('scrapeTermToggleLabel');
-    if (!toggleBtn || !termBody) return;
-
-    toggleBtn.addEventListener('click', () => {
-      const isExpanded = termBody.classList.toggle('expanded');
-      if (label) label.textContent = IS_AR
-        ? (isExpanded ? 'تصغير' : 'توسيع')
-        : (isExpanded ? 'Collapse' : 'Expand');
-    });
-  })();
