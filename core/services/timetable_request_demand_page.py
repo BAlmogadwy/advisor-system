@@ -379,10 +379,9 @@ def _figures(part: _Part, reach: Reach, department: str, way: Row, language: str
     else:
         where = t["where_known"] if short.partly else ""
     many = sum(course.needing > 0 for course in part.taught)
+    looked = t["ready_unknown"] if way["ready"] and way["unknown"] else ""
     if way["looked"]:
         looked = copy.text("ready_of", language, n=copy.bdi(way["looked"]))
-    else:
-        looked = t["ready_unknown"] if way["ready"] and way["unknown"] else ""
     rows = [
         _figure(
             "waiting",
