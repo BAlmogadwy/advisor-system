@@ -30,7 +30,7 @@ async function harness(t, intercept = () => undefined) {
   w.eval("const LANGUAGE_CODE = 'en';");
   w._injectCsrf = value => value;
   w.esc = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
-  w.safeHtml = loadSharedUtils().safeHtml;
+  ({ safeHtml: w.safeHtml, courseDisplayName: w.courseDisplayName } = loadSharedUtils());
   w.debounce = callback => callback;
   w.notify = Object.fromEntries(['error', 'warning', 'success'].map(type => [type, text => notices.push({ type, text })]));
   w.dlg = { confirm: async () => false };

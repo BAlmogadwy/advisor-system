@@ -1,7 +1,7 @@
-"""The planner screen's course picker (zone 02), in a real browser.
+"""The planner screen's course picker, in a real browser.
 
-Courses from <source> | Available | arrows | Your plan, with a section popover for each planned
-course. The synthetic student and fakes are the other board tests' (tests/planner_board_support.py);
+The plan, and under it the courses that can be added from the chosen source, with a section panel
+for each planned course. The synthetic student and fakes are the other board tests' (tests/planner_board_support.py);
 the whole-term catalogue (source 4) is answered by the same fake, here with credit hours.
 
 The plan after loading: AI331 and AI342 (the suggestions). The recommendations also hold two
@@ -9,8 +9,6 @@ blocked courses (AI431, AI450); the student's plan offers STAT305 and CS351 besi
 """
 
 from __future__ import annotations
-
-import re
 
 from tests.planner_board_support import (
     OVERFLOWS,
@@ -84,7 +82,7 @@ class PlannerBoardPickerTests(PlannerBoardCase):
 
     def _all_loaded(self, page) -> None:
         self._source(page, "all")
-        expect(page.locator("#plbSource option[value='all']")).to_have_text(re.compile(r"\(\d+\)"))
+        expect(page.locator(ROW.format("DS410"))).to_be_visible()
 
     # ── sources ──────────────────────────────────────────────────────────────
     def test_each_source_lists_the_right_courses_with_its_count(self) -> None:
@@ -94,16 +92,16 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         self.assertEqual(
             names,
             [
-                "Recommended for this student (3)",
-                "This student's plan (4)",
-                "Everything they can register (3)",
-                "All programmes' courses",
+                "Recommended",  # the chosen one: its number is in the head of the list
+                "Student's plan 4",
+                "Can register 3",
+                "All programs",  # not asked for yet
             ],
         )
         self.assertEqual(page.locator("#plbSource").input_value(), "recommended")
         self.assertEqual(self._avail(page), ["AI342"])
         self.assertEqual(self._rows(page, "blocked"), ["AI431", "AI450"])
-        expect(page.locator("#plbAvailCount")).to_have_text("Available · 1 course")
+        expect(page.locator("#plbAvailCount")).to_have_text("Available 1")
         self._source(page, "plan")
         self.assertEqual(self._avail(page), ["AI342", "STAT305", "CS351"])
         page.click("#plbFold")
@@ -111,15 +109,16 @@ class PlannerBoardPickerTests(PlannerBoardCase):
             page.eval_on_selector_all("#plbBlocked .plb-arow", "r => r.map(x => x.dataset.code)"),
             ["AI431"],
         )
-        self.assertIn("Prerequisites not met", self._text(page, "#plbBlocked"))
+        expect(page.locator("#plbFold")).to_have_text("Prerequisites missing 1")
         self._source(page, "eligible")
         self.assertEqual(self._avail(page), ["AI342", "STAT305", "CS351"])
         self.assertEqual(page.locator("#plbFold").count(), 0)
         self._all_loaded(page)
         self.assertEqual(self._avail(page), ["AI342", "CS351", "DS410", "STAT305", "XX900"])
+        expect(page.locator("#plbAvailCount")).to_have_text("Available 5")
+        self._source(page, "plan")
         self.assertEqual(
-            page.locator("#plbSource option[value='all']").text_content(),
-            "All programmes' courses (5)",
+            page.locator("#plbSource option[value='all']").text_content(), "All programs 5"
         )
 
     def test_the_whole_term_source_loads_once_and_marks_compare_only(self) -> None:
@@ -134,7 +133,7 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         self.assertIs(body["program_sections_only"], False)
         tag = page.locator(f"{ROW.format('DS410')} .plb-flag", has_text="Compare only")
         expect(tag).to_be_visible()
-        self.assertIn("Any programme", tag.get_attribute("title"))
+        self.assertIn("Any program", tag.get_attribute("title"))
         self.assertEqual(
             page.locator(ROW.format("STAT305") + " .plb-flag", has_text="Compare").count(), 0
         )
@@ -149,7 +148,7 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         box = page.locator(f"{ROW.format('XX900')} input[data-act='tick']")
         expect(box).to_be_disabled()
         self.assertIn("not known", box.get_attribute("title"))
-        self.assertIn("? cr", self._text(page, ROW.format("XX900")))
+        self.assertEqual(self._text(page, f"{ROW.format('XX900')} .plb-cr"), "? hours not known")
         # its sections cannot be ticked either, and there is no "Add only these" for it
         page.click(f"{ROW.format('XX900')} button[data-act='open']")
         expect(page.locator(f"{ROW.format('XX900')} input[data-act='sectick']")).to_be_disabled()
@@ -163,7 +162,7 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         self.assertIn("DS410", self._plan(page))
         status = self._text(page, "#plbStatus")
         self.assertIn("XX900", status)
-        self.assertIn("credits are not known", status)
+        self.assertIn("hours are not known", status)
 
     def test_ticked_sections_that_leave_the_catalogue_are_dropped_with_their_button(self) -> None:
         page, fake = self._page()
@@ -181,13 +180,11 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         self._rules(page, prog=False)
         # With no section left it folds away with the courses that cannot be added, and its ticked
         # sections and their button go with it.
-        expect(page.locator("#plbFoldNoSec")).to_have_text(
-            "1 can't be added · no section this term"
-        )
+        expect(page.locator("#plbFoldNoSec")).to_have_text("No section this term 1")
         expect(page.locator(f"{row}:not(.plb-arow--off)")).to_have_count(0)
         self.assertEqual(page.locator(f"{row} button[data-act='only']").count(), 0)
         self.assertEqual(page.locator(f"{row} input[data-act='tick']").count(), 0)
-        expect(page.locator("#plbAvailTicked")).to_have_text("0 ticked · 0 cr")
+        expect(page.locator("#plbAvailTicked")).to_be_empty()
 
     def test_the_whole_term_list_survives_a_reload_of_the_same_student(self) -> None:
         page, fake = self._page()
@@ -250,11 +247,11 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         page, fake = self._page()
         self._source(page, "eligible")
         self._tick(page, "STAT305")
-        expect(page.locator("#plbAvailTicked")).to_have_text("1 ticked · 3 cr")
+        expect(page.locator("#plbAvailTicked")).to_have_text("1 selected · 3 hours")
         page.click("#plbXAdd")
         self.assertEqual(self._plan(page), ["AI331", "AI342", "STAT305"])
         self.assertEqual(self._avail(page), ["CS351"])
-        self.assertEqual(self._cell(page, "STAT305"), "Any section")
+        self.assertEqual(self._cell(page, "STAT305"), "Any")
         body = self._build(page, fake)
         self.assertEqual(self._pins(fake, "STAT305"), "absent")
         self.assertEqual(
@@ -274,7 +271,7 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         expect(page.locator(f"{ROW.format('STAT305')} input[data-act='tick']")).to_be_checked()
         page.click(f"{ROW.format('STAT305')} button[data-act='only']")
         self.assertEqual(self._plan(page)[-1], "STAT305")
-        self.assertEqual(self._cell(page, "STAT305"), "Section M1")
+        self.assertEqual(self._cell(page, "STAT305"), "M1")
         self._build(page, fake)
         self.assertEqual(self._pins(fake, "STAT305"), [{"term_section_id": 13, "section": "M1"}])
 
@@ -285,8 +282,8 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         page.check(f"{ROW.format('CS351')} input[data-tsid='14']")
         self._tick(page, "STAT305")
         page.click("#plbXAdd")
-        self.assertEqual(self._cell(page, "CS351"), "Section M1")
-        self.assertEqual(self._cell(page, "STAT305"), "Any section")
+        self.assertEqual(self._cell(page, "CS351"), "M1")
+        self.assertEqual(self._cell(page, "STAT305"), "Any")
         self._build(page, fake)
         self.assertEqual(self._pins(fake, "CS351"), [{"term_section_id": 14, "section": "M1"}])
         self.assertEqual(self._pins(fake, "STAT305"), "absent")
@@ -301,9 +298,9 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         expect(page.locator(f"{ROW.format('CS351')} input[data-act='tick']")).to_be_checked()
         self.assertEqual(page.locator(f"{ROW.format('CS351')} button[data-act='only']").count(), 0)
         page.click("#plbXAdd")
-        self.assertEqual(self._cell(page, "CS351"), "Any section")
+        self.assertEqual(self._cell(page, "CS351"), "Any")
 
-    def test_the_double_arrow_adds_every_course_shown_never_a_blocked_one(self) -> None:
+    def test_add_all_takes_every_course_shown_never_a_blocked_one(self) -> None:
         page, fake = self._page()
         self._source(page, "plan")
         page.fill("#plbFind", "stat")
@@ -316,14 +313,15 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         expect(page.locator("#plbXAddAll")).to_be_disabled()
         expect(page.locator("#plbXAdd")).to_be_disabled()
 
-    def test_the_left_arrows_remove_ticked_rows_or_all_and_kept_rows_stay(self) -> None:
+    def test_the_plan_loses_the_ticked_rows_or_all_and_the_kept_rows_stay(self) -> None:
         page, fake = self._page()
         self.assertEqual(self._rows(page, "registered"), ["CS301", "CS322", "CS330"])
-        expect(page.locator("#plbXRem")).to_be_disabled()
+        # "Remove selected" is there while something is selected.
+        expect(page.locator("#plbXRem")).to_be_hidden()
         page.check("#plbPlanList .plb-prow[data-code='AI342'] input[data-act='ptick']")
         page.click("#plbXRem")
         self.assertEqual(self._plan(page), ["AI331"])
-        expect(page.locator("#plbXRem")).to_be_disabled()
+        expect(page.locator("#plbXRem")).to_be_hidden()
         self._add(page, "STAT305")
         # « in Keep starts from scratch (S7): every row goes, the registered ones too (made
         # editable first); Back to Keep is one click away.
@@ -331,8 +329,8 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         self.assertEqual(self._plan(page), [])
         self.assertEqual(self._rows(page, "registered"), [])
         expect(page.locator("#plbBackKeep")).to_have_text("Back to Keep (drops 3 changes)")
-        expect(page.locator("#plbXRemAll")).to_be_disabled()
-        expect(page.locator("#plbPlanList .plb-hint")).to_be_visible()
+        expect(page.locator("#plbXRemAll")).to_be_hidden()
+        expect(page.locator("#plbPlanCount")).to_have_text("Plan 0")
         # the removed courses come back to their source
         self._source(page, "recommended")
         self.assertEqual(self._avail(page), ["AI331", "AI342"])
@@ -347,43 +345,44 @@ class PlannerBoardPickerTests(PlannerBoardCase):
     def test_the_blocked_fold_lists_each_courses_reason(self) -> None:
         page, fake = self._page()
         fold = page.locator("#plbFold")
-        expect(fold).to_have_text(re.compile(r"2 can't be registered yet · prerequisites missing"))
+        expect(fold).to_have_text("Prerequisites missing 2")
         self.assertEqual(fold.get_attribute("aria-expanded"), "false")
         fold.click()
         self.assertEqual(fold.get_attribute("aria-expanded"), "true")
-        self.assertIn(
-            "Missing: AI331", self._text(page, "#plbBlocked .plb-arow[data-code='AI431']")
-        )
+        self.assertIn("needs AI331", self._text(page, "#plbBlocked .plb-arow[data-code='AI431']"))
         self.assertEqual(page.locator("#plbBlocked input").count(), 0)  # nothing to tick
 
     # ── the plan ─────────────────────────────────────────────────────────────
-    def test_the_plan_header_load_meter_and_hint(self) -> None:
+    def test_the_plan_header_its_load_and_the_line_under_the_meter(self) -> None:
         page, fake = self._page()
-        expect(page.locator("#plbPlanCount")).to_have_text("Your plan · 3 registered + 2 added")
-        expect(page.locator("#plbPlanLoad")).to_have_text("15 / 18 cr")
-        expect(page.locator("#plbMeterLine")).to_have_text("6 planned + 9 registered · 3 cr free")
+        expect(page.locator("#plbPlanCount")).to_have_text("Plan 5")
+        expect(page.locator("#plbPlanLoad")).to_have_text("15 of 18 hours")
+        expect(page.locator("#plbMeterLine")).to_have_text(
+            "6 planned + 9 registered · 3 hours free"
+        )
         self.assertEqual(page.locator("#plbPlanLoad").get_attribute("data-over"), "false")
-        self.assertIn("Tick courses on the left", self._text(page, "#plbPlanList .plb-hint"))
         # Ignore with the registered courses taken out (S7: Ignore makes them rows of the plan).
         self._registered_ignored(page)
-        expect(page.locator("#plbMeterLine")).to_have_text("6 planned + 0 registered · 12 cr free")
+        expect(page.locator("#plbMeterLine")).to_have_text(
+            "6 planned + 0 registered · 12 hours free"
+        )
         self.assertEqual(self._rows(page, "registered"), [])
         # Under 4 the limit stands at the 9 registered credits (decision 2), so 6 are not over it.
         self._rules(page, max=4)
         expect(page.locator("#plbMeterLine")).to_have_text(
-            "6 planned + 0 registered · 3 cr free · the limit stands at 9 cr, the registered load:"
-            " a swap for the same credits fits"
+            "6 planned + 0 registered · 3 hours free · the limit stands at 9 hours, the registered load:"
+            " a swap for the same hours fits"
         )
         self.assertEqual(page.locator("#plbPlanLoad").get_attribute("data-over"), "false")
         self._add(page, "STAT305")
         self._add(page, "CS351")
         expect(page.locator("#plbMeterLine")).to_have_text(
-            "12 planned + 0 registered · 3 cr over the limit · the limit stands at 9 cr, the"
-            " registered load: a swap for the same credits fits"
+            "12 planned + 0 registered · 3 hours over the limit · the limit stands at 9 hours, the"
+            " registered load: a swap for the same hours fits"
         )
         self.assertEqual(page.locator("#plbPlanLoad").get_attribute("data-over"), "true")
         self._rules(page, max="")
-        expect(page.locator("#plbPlanLoad")).to_have_text("12 cr")
+        expect(page.locator("#plbPlanLoad")).to_have_text("12 hours")
 
     def test_required_toggles_must_take_in_the_request(self) -> None:
         page, fake = self._page()
@@ -392,7 +391,7 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         self.assertEqual(button.get_attribute("aria-label"), "Make AI342 required")
         button.click()
         self.assertEqual(button.get_attribute("aria-pressed"), "true")
-        expect(button).to_have_text("Required")
+        expect(page.locator("#plbPlanList [data-code='AI342'] .plb-must")).to_have_text("Required")
         self._build(page, fake)
         must = {c["course_code"]: c["must_take"] for c in fake.build_bodies[-1]["shortlist"]}
         self.assertEqual(must, {"AI331": False, "AI342": True})
@@ -406,7 +405,7 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         pop = page.locator("#plbPop")
         box = pop.locator("input[name='plbOnly'][value='12']")
         box.check()
-        self.assertEqual(self._cell(page, "AI331"), "Section M2")
+        self.assertEqual(self._cell(page, "AI331"), "M2")
         self.assertEqual(
             page.locator("#plbPlanList .plb-secbtn[data-code='AI331']").get_attribute(
                 "data-limited"
@@ -414,7 +413,7 @@ class PlannerBoardPickerTests(PlannerBoardCase):
             "true",
         )
         pop.locator("input[name='plbOnly'][value='11']").check()
-        self.assertEqual(self._cell(page, "AI331"), "Sections M1, M2")
+        self.assertEqual(self._cell(page, "AI331"), "M1, M2")
         page.keyboard.press("Escape")
         expect(pop).to_be_hidden()
         expect(
@@ -440,7 +439,7 @@ class PlannerBoardPickerTests(PlannerBoardCase):
     def test_the_popover_closes_on_an_outside_click_and_on_its_button(self) -> None:
         page, fake = self._page()
         self._sections_pop(page, "AI331")
-        page.click("#plbFind", force=True)
+        page.click("#plbPlanCount")
         expect(page.locator("#plbPop")).to_be_hidden()
         self._sections_pop(page, "AI331")
         page.click("#plbPlanList button[data-act='detail'][data-code='AI331']")
@@ -487,13 +486,13 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         self.assertEqual(self._avail(page), ["AI342"])
         expect(page.locator(f"{ROW.format('AI342')} input[data-act='tick']")).to_be_focused()
 
-    # ── Arabic, mirrored arrows, phone ───────────────────────────────────────
-    def test_arabic_texts_and_the_arrows_point_at_the_plan(self) -> None:
+    # ── Arabic, the plan over what can be added, phone ───────────────────────
+    def test_the_words_in_arabic_and_the_plan_above_what_can_be_added(self) -> None:
         page, fake = self._page(language="ar")
         self.assertEqual(page.evaluate("document.documentElement.dir"), "rtl")
-        expect(page.locator("#plbPlanCount")).to_have_text(re.compile(r"^خطتك · "))
-        expect(page.locator("#plbAvailCount")).to_have_text(re.compile(r"^المتاحة · "))
-        self.assertIn("مقترحة لهذا الطالب", page.locator("#plbSource option").first.text_content())
+        expect(page.locator("#plbPlanCount")).to_have_text("الخطة 5")
+        expect(page.locator("#plbAvailCount")).to_have_text("المتاحة 0")
+        self.assertEqual(page.locator("#plbSource option").first.text_content(), "المقترحة")
         self.assertIn("متطلبات سابقة ناقصة", self._text(page, "#plbFold"))
         self.assertEqual(
             page.locator("#plbPlanList .plb-secbtn[data-code='AI331']").text_content().strip(),
@@ -505,29 +504,27 @@ class PlannerBoardPickerTests(PlannerBoardCase):
             ),
             "اجعل AI331 إلزاميًا",
         )
-        # the available panel is on the right, the plan on the left, and the arrow points left
-        avail = page.locator("#plbAvail").bounding_box()
-        plan = page.locator("#plbPlan").bounding_box()
-        self.assertGreater(avail["x"], plan["x"])
-        pointing = page.evaluate(
-            """() => {
-              const dir = (id) => {
-                const m = new DOMMatrix(getComputedStyle(document.querySelector('#' + id + ' svg')).transform);
-                return m.a < 0 ? 'left' : 'right';
-              };
-              return [dir('plbXAdd'), dir('plbXAddAll'), dir('plbXRem'), dir('plbXRemAll')];
-            }"""
-        )
-        self.assertEqual(pointing, ["left", "left", "right", "right"])
-        # and in English the plan is on the right and the arrow points right
-        page_en, _ = self._page()
-        pointing = page_en.evaluate(
-            """() => ['plbXAdd', 'plbXRem'].map((id) => {
-              const m = new DOMMatrix(getComputedStyle(document.querySelector('#' + id + ' svg')).transform);
-              return m.a < 0 ? 'left' : 'right';
-            })"""
-        )
-        self.assertEqual(pointing, ["right", "left"])
+        # What moves a course says so in words, in both languages.
+        words = {
+            "ar": ["إضافة إلى الخطة", "إضافة الكل", "إزالة المحدد", "إزالة الكل"],
+            "en": ["Add to plan", "Add all", "Remove selected", "Remove all"],
+        }
+        for language, open_page in (("ar", page), ("en", self._page()[0])):
+            open_page.check("#plbPlanList .plb-prow[data-code='AI342'] input[data-act='ptick']")
+            self.assertEqual(
+                [
+                    self._text(open_page, button)
+                    for button in ("#plbXAdd", "#plbXAddAll", "#plbXRem", "#plbXRemAll")
+                ],
+                words[language],
+            )
+            # The plan stands over what can be added, both at the start side of the week.
+            plan = open_page.locator("#plbPlan").bounding_box()
+            avail = open_page.locator("#plbAvail").bounding_box()
+            week = open_page.locator("#plbWeek").bounding_box()
+            self.assertLessEqual(plan["y"] + plan["height"], avail["y"] + 1)
+            self.assertAlmostEqual(plan["x"], avail["x"], delta=1)
+            self.assertEqual(plan["x"] > week["x"], language == "ar")
 
     def test_on_a_phone_one_panel_shows_and_nothing_overflows(self) -> None:
         page, fake = self._page(width=390, height=844)

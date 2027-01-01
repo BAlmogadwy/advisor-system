@@ -7,7 +7,7 @@
  *   and posted with it; a course already in the plan shows its weekly
  *   meetings and, when its credit hours allow another, changes them with its
  *   own Save (POST /ops/tw/scenarios/<id>/budget/meeting-pattern/), never
- *   with "Add to scenario", which holds a change not saved yet instead of
+ *   with "Add to timetable", which holds a change not saved yet instead of
  *   dropping it. What a course meets now is its minutes ("4 × 180 min" for an
  *   English bundle), never "from credit hours". Its status line says saved
  *   or unchanged and which placed sections still meet the old way (locked
@@ -97,7 +97,7 @@ function editor(t, { answer = body => savedAnswer(body), arabic = false, publish
   const w = dom.window, d = w.document, calls = [], saved = [];
   w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new w.Event('close')); };
-  w.eval(read('static/js/timetable-course-editor.js'));
+  for (const name of ['shared-utils', 'icons', 'timetable-course-editor']) w.eval(read(`static/js/${name}.js`));
   w.TimetableCourseEditor.open({
     scenarioId: 42, published, budget, arabic,
     request: async (url, opts, onError) => {
@@ -167,7 +167,7 @@ test('a new course is added with its weekly meetings; the standard pattern is th
     ['/ops/tw/scenarios/42/budget/', 'STAT103::PROBABILITY', false]);
 });
 
-for (const arabic of [false, true]) test(`(${arabic ? 'ar' : 'en'}) Add to scenario holds a weekly-meetings change not saved yet: nothing is sent, the alert says so, the keyboard goes to the choice`, async t => {
+for (const arabic of [false, true]) test(`(${arabic ? 'ar' : 'en'}) Add to timetable holds a weekly-meetings change not saved yet: nothing is sent, the alert says so, the keyboard goes to the choice`, async t => {
   const h = editor(t, { arabic, answer: () => ({ ok: true, budget: [] }) });
   h.choose('STAT103::PROBABILITY');
   const weekly = control(h.form, arabic ? 'اللقاءات الأسبوعية' : 'Weekly meetings');
@@ -191,7 +191,7 @@ for (const arabic of [false, true]) test(`(${arabic ? 'ar' : 'en'}) Add to scena
 // (shape_for), while the choices go by the exact credit hours (pattern_choices).
 const ZERO_CREDIT = shaped({ ...AI222, course_code: 'AI000', course_key: 'AI000::SEMINAR', credit_hours: 0, meeting_pattern_choices: [''] }, '2x100');
 
-test('Add to scenario is never held for a course whose weekly meetings are not offered (one choice, or an older answer)', async t => {
+test('Add to timetable is never held for a course whose weekly meetings are not offered (one choice, or an older answer)', async t => {
   for (const [budget, key] of [[BUDGET, 'CS240::SYSTEMS'], [[{ course_key: 'AI101::PLAN', course_code: 'AI101', course_name: 'Plan' }], 'AI101::PLAN'],
     [[ZERO_CREDIT], 'AI000::SEMINAR']]) {
     const h = editor(t, { budget, answer: () => ({ ok: true, budget: [] }) });
@@ -299,9 +299,9 @@ test('an unchanged save says nothing changed; the sections still on the old way 
   for (const [arabic, expected] of [
     [false, `Saved: ${iso('STAT103')} is now set to 2 × 100 min. 3 placed sections still meet the old way: ${iso('S1')}, ${iso('S2')}, ${iso('S4')}. `
       + `Remove them and run Optimise (or Full rebuild) to place them in this pattern. Locked (unlock before removing): ${iso('S2')}. `
-      + `Owned by another scenario (change there): ${iso('S4')}.`],
+      + `Owned by another timetable (change there): ${iso('S4')}.`],
     [true, `حُفظ: ضُبط ${iso('STAT103')} على ٢ × ١٠٠ دقيقة. عدد الشعب الموضوعة التي ما زالت تجتمع بالطريقة السابقة: 3 (${iso('S1')}، ${iso('S2')}، ${iso('S4')}). `
-      + `احذفها ثم شغّل «تحسين» (أو «إعادة بناء كاملة») لتوضع بهذا النمط. مقفلة (ألغِ قفلها قبل الحذف): ${iso('S2')}. يملكها سيناريو آخر (عدّلها هناك): ${iso('S4')}.`],
+      + `احذفها ثم شغّل «تحسين» (أو «إعادة بناء كاملة») لتوضع بهذا النمط. مقفلة (ألغِ قفلها قبل الحذف): ${iso('S2')}. يملكها جدول آخر (عدّلها هناك): ${iso('S4')}.`],
   ]) {
     const h = editor(t, { arabic, answer: body => savedAnswer(body, { mismatched }) });
     h.choose('STAT103::PROBABILITY');
@@ -325,7 +325,7 @@ test('a refusal is the server’s words in the dialog’s alert; with none, the 
   silent.choose('STAT103::PROBABILITY');
   button(silent.form, 'حفظ اللقاءات الأسبوعية').click();
   await wait(() => silent.alert());
-  assert.equal(silent.alert(), 'تعذر حفظ اللقاءات الأسبوعية. تحقق من حالة السيناريو ثم أعد المحاولة.');
+  assert.equal(silent.alert(), 'تعذر حفظ اللقاءات الأسبوعية. تحقق من حالة الجدول ثم أعد المحاولة.');
 });
 
 test('Arabic: the dialog is right to left, the weekly meetings in Arabic words', async t => {
@@ -401,7 +401,7 @@ async function classic(t, { arabic = false, budget = () => BUDGET, readiness = R
   const w = dom.window, d = w.document, requests = [], notices = [], errors = [], dialogs = [];
   w.addEventListener('error', e => errors.push(e.error));
   t.after(() => assert.deepEqual(errors, []));
-  w.eval(read('static/js/shared-utils.js'));
+  for (const name of ['shared-utils', 'icons']) w.eval(read(`static/js/${name}.js`));
   w.LANGUAGE_CODE = arabic ? 'ar' : 'en';
   d.documentElement.lang = arabic ? 'ar' : 'en';
   w._injectCsrf = x => x;
@@ -447,7 +447,7 @@ async function classic(t, { arabic = false, budget = () => BUDGET, readiness = R
   await wait(() => w.TW.loadedBoardId === 2 && d.querySelector('#twSectionList .tw-section-item')
     && d.querySelector('.tw-workspace').dataset.busy === 'false');
   const row = (key, label = 'S1') => d.querySelector(`#twSectionList [data-focus-key="place:${key}|${label}"]`);
-  const facts = key => [...row(key).querySelector('.meta.ux-meta').children].map(span => span.textContent);
+  const facts = key => [...row(key).querySelector('.meta.line-of').children].map(span => span.textContent);
   // Enter on a list row opens Place…, as the keyboard gives it.
   const place = async key => {
     row(key).focus();
@@ -553,11 +553,11 @@ for (const lang of ['en', 'ar']) test(`(${lang}) Check words a section of anothe
   assert.deepEqual(lines, arabic ? [
     `تجتمع ${iso('STAT103 S2')} بواقع ٢ × ٧٥ دقيقة، لكن المقرر مضبوط على ٢ × ١٠٠ دقيقة. انقل لقاءاتها إلى أعمدة مدتها ١٠٠ دقيقة، أو احذفها ثم شغّل «تحسين».`,
     `تجتمع ${iso('STAT103 S3')} بواقع ٧٥ + ١٠٠ دقيقة، لكن المقرر مضبوط على ٢ × ١٠٠ دقيقة. انقل لقاءاتها إلى أعمدة مدتها ١٠٠ دقيقة، أو احذفها ثم شغّل «تحسين».`,
-    `${iso('STAT103')} مضبوط على ٢ × ١٠٠ دقيقة، لكن هذا السيناريو بلا عمود مدته ١٠٠ دقيقة للمحاضرات الحضورية. استخدم «تعديل الفترات الزمنية…» لإضافة عمود.`,
+    `${iso('STAT103')} مضبوط على ٢ × ١٠٠ دقيقة، لكن هذا الجدول بلا عمود مدته ١٠٠ دقيقة للمحاضرات الحضورية. استخدم «تعديل الفترات الزمنية…» لإضافة عمود.`,
   ] : [
     `${iso('STAT103 S2')} meets 2 × 75 min but the course is set to 2 × 100 min. Move its meetings into 100-minute columns, or remove it and run Optimise.`,
     `${iso('STAT103 S3')} meets 75 + 100 min but the course is set to 2 × 100 min. Move its meetings into 100-minute columns, or remove it and run Optimise.`,
-    `${iso('STAT103')} is set to 2 × 100 min, but this scenario has no 100-minute column for in-person classes. Use Edit time slots… to add one.`,
+    `${iso('STAT103')} is set to 2 × 100 min, but this timetable has no 100-minute column for in-person classes. Use Edit time slots… to add one.`,
   ]);
   assert.doesNotMatch(lines.join(' '), /section_meeting_pattern_mismatch|meeting_pattern_no_window/);
 });
@@ -631,7 +631,7 @@ async function split(t, { arabic = false, budget = () => BUDGET, save = body => 
     if (body.response) return body.response;
     return { ok: !body.httpError, status: body.httpError || 200, headers: { get: () => null }, json: async () => body };
   };
-  w.eval(read('static/js/shared-utils.js'));
+  for (const name of ['shared-utils', 'icons']) w.eval(read(`static/js/${name}.js`));
   for (const file of ['timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-course-editor']) {
     w.eval(read(`static/js/${file}.js`));
   }
@@ -929,18 +929,18 @@ test('split: Save weekly meetings says its own message for a page that is not JS
     course.value = 'STAT103::PROBABILITY'; course.dispatchEvent(new h.w.Event('change'));
     button(form, 'Save weekly meetings').click();
     await wait(() => form.querySelector('[role=alert]').textContent);
-    assert.equal(form.querySelector('[role=alert]').textContent, 'Could not save the weekly meetings. Check the scenario status, then retry.', what);
+    assert.equal(form.querySelector('[role=alert]').textContent, 'Could not save the weekly meetings. Check the timetable status, then retry.', what);
     assert.deepEqual([h.notices, form.querySelector('[role=status]').textContent], [[], ''], what);
   }
 });
 
-test('split: Add to scenario says its own message for a page that is not JSON; the copy-in-progress words are said before any request', async t => {
+test('split: Add to timetable says its own message for a page that is not JSON; the copy-in-progress words are said before any request', async t => {
   const h = await split(t, { answer: (url, options) => (url === '/ops/tw/scenarios/1/budget/' && options.method === 'POST' ? notJson(500) : undefined) });
   h.d.getElementById('twsAddCourse').click();
   const form = h.d.querySelector(EDITOR);
   control(form, 'Course code').value = 'AI999';
   await form.onsubmit({ preventDefault() {} });
-  assert.equal(form.querySelector('[role=alert]').textContent, 'Could not add. Check the values and scenario status, then retry.');
+  assert.equal(form.querySelector('[role=alert]').textContent, 'Could not add. Check the values and timetable status, then retry.');
   assert.deepEqual(h.notices, []);
 
   for (const arabic of [false, true]) {

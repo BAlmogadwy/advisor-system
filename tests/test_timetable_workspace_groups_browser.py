@@ -3,15 +3,15 @@
 
 27 regular students of AI2 Term 2, counted on CS112 (20 a section), are two
 groups. Both take the one English section, 13:00-16:00 on four days over three
-of the columns, and the one lab; their AI201 is taught on the Term 8 board, on
+of the times, and the one lab; their AI201 is taught on the Term 8 board, on
 Tuesday while the lab still runs; STAT101 has no time yet.
 
 * The weeks read and fit, in both languages and themes and in the wide font: a
   week never runs into the list of its courses, no line is cut, text is 4.5:1,
   and what the bar says after an edit moves nothing below it, with ten groups too.
-* Chromium's own drag onto the English class gives a lecture the column under
-  the pointer (mirrored in Arabic), and the groups are read once more.
-* The arrows cross that class as one cell, and each of its columns keeps its
+* Chromium's own drag onto the English class gives a lecture the time under
+  the pointer, and the groups are read once more.
+* The arrows cross that class as one cell, and each of its times keeps its
   own block toggle.
 * A class of another board leads to that board, selected there.
 * The filter folds a week without a match together with its courses.
@@ -43,7 +43,7 @@ def _slots(*starts: str, minutes: int) -> list[dict[str, str]]:
     return [{"label": start, "start": start, "end": end(start)} for start in starts]
 
 
-#: The owner's own columns: 10:30 and 10:50 overlap, and so do 14:30 and 14:45.
+#: The owner's own times: 10:30 and 10:50 overlap, and so do 14:30 and 14:45.
 LECTURES = _slots("09:00", "10:30", "10:50", "13:00", "14:30", "14:45", "16:00", minutes=75)
 LABS = _slots("09:00", "10:45", "13:00", "14:45", "16:30", minutes=100)
 ENGLISH = "SUN 13:00-16:00, MON 13:00-16:00, WED 13:00-16:00, THU 13:00-16:00"
@@ -51,7 +51,6 @@ ENGLISH = "SUN 13:00-16:00, MON 13:00-16:00, WED 13:00-16:00, THU 13:00-16:00"
 CARDS = 2 * (2 + 2 + 4 + 1)
 
 TEXT = [
-    ".tw-groups-intro",
     ".tw-level-head .tw-lane-note",
     ".tw-week-head .tw-lane-chip",
     ".tw-week-head .tw-group-meta",
@@ -102,9 +101,11 @@ WEEKS = r"""() => {
     }
     note.style.width = '';
   });
-  // The English class covers its three columns.
-  const over = box(document.querySelector('#twGrid .tw-cell[data-parts]')).width / box(document.querySelector('#twGrid .tw-cell:not([data-parts])')).width;
-  if (Math.abs(over - 3) > 0.1) bad.push(`English over ${over.toFixed(2)} columns`);
+  // The English class covers its three times.
+  const english = document.querySelector('#twGrid .tw-cell[data-parts]'), edge = box(english);
+  const over = [...english.closest('[role="grid"]').querySelectorAll('.tw-grid-slot-label')].map(box)
+    .filter(time => time.top + time.height / 2 > edge.top && time.top + time.height / 2 < edge.bottom).length;
+  if (over !== 3) bad.push(`English over ${over} times`);
   return bad;
 }"""
 
@@ -127,33 +128,33 @@ SAY = r"""others => {
   return [document.getElementById('twLaneStatus').textContent, top() - before];
 }"""
 
-#: Where the keyboard is: the day, the column and the course.
+#: Where the keyboard is: the day, the time and the course.
 FOCUSED = r"""() => {
   const at = document.activeElement, cell = at.closest('[role="gridcell"]');
   return [cell?.dataset.day, cell?.dataset.start, at.querySelector('.tw-card-code')?.textContent].filter(Boolean).join(' ');
 }"""
 
 #: The block toggles of the first English class: the time each one names, and
-#: the time of the column it is drawn in.
+#: the time of the row it is drawn in.
 TOGGLES = r"""() => {
   const grid = document.querySelector('#twGrid .tw-week [role="grid"]');
-  const heads = [...grid.querySelectorAll('.tw-grid-header')].slice(1);
+  const heads = [...grid.querySelectorAll('.tw-grid-slot-label')];
   return [...grid.querySelector('.tw-cell[data-parts]').querySelectorAll('.tw-block-toggle')].map(toggle => {
-    const edge = toggle.getBoundingClientRect(), x = edge.left + edge.width / 2;
-    const head = heads.find(h => x > h.getBoundingClientRect().left && x < h.getBoundingClientRect().right);
+    const edge = toggle.getBoundingClientRect(), y = edge.top + edge.height / 2;
+    const head = heads.find(h => y > h.getBoundingClientRect().top && y < h.getBoundingClientRect().bottom);
     const time = /\d\d:\d\d/;
     return [time.exec(toggle.getAttribute('aria-label'))?.[0], time.exec(head?.textContent || '')?.[0], edge.width > 0];
   });
 }"""
 
 
-def _drop(page, source, cell, across: float) -> None:
-    """Chromium's own drag of ``source`` onto ``cell``, ``across`` it (0 its
-    left edge, 1 its right). Both must be in view: a drag never scrolls."""
+def _drop(page, source, cell, down: float) -> None:
+    """Chromium's own drag of ``source`` onto ``cell``, ``down`` it (0 its
+    top edge, 1 its bottom). Both must be in view: a drag never scrolls."""
     source.hover()
     page.mouse.down()
     box = cell.bounding_box()
-    x, y = box["x"] + box["width"] * across, box["y"] + box["height"] / 2
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] * down
     page.mouse.move(x, y, steps=8)
     # The first move starts the drag; Chromium sends dragover on the next one.
     page.mouse.move(x, y)
@@ -213,15 +214,15 @@ class WorkspaceGroupsBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCas
             page.context.close()
         self.assertEqual(problems, {})
 
-    def test_a_lecture_dropped_on_the_english_class_takes_the_column_under_the_pointer(
+    def test_a_lecture_dropped_on_the_english_class_takes_the_time_under_the_pointer(
         self,
     ) -> None:
         moves = (
-            # The last of its three columns: at the right in English, at the left in Arabic.
-            ("en", "AI2|2|1", "S1", "SUN", "THU", 5 / 6),
-            ("ar", "AI2|2|2", "S2", "WED", "SUN", 1 / 6),
+            # The last of its three times, then the second.
+            ("en", "AI2|2|1", "S1", "SUN", "THU", 5 / 6, ("14:45", "16:00")),
+            ("ar", "AI2|2|2", "S2", "WED", "SUN", 1 / 2, ("14:30", "15:45")),
         )
-        for language, week, section, day, to, across in moves:
+        for language, week, section, day, to, down, time in moves:
             page, sent, errors = self._open(language, height=1300)
             grid = page.locator(f'[role="grid"][data-group="week:{week}"]')
             grid.scroll_into_view_if_needed()
@@ -230,7 +231,7 @@ class WorkspaceGroupsBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCas
                 page,
                 grid.locator(f'.tw-card[data-placement-id="{placement.id}"]'),
                 grid.locator(f'.tw-cell[data-day="{to}"][data-parts]'),
-                across,
+                down,
             )
             page.wait_for_function(
                 'id => [...document.querySelectorAll(`.tw-week .tw-card[data-placement-id="${id}"]`)]'
@@ -242,7 +243,7 @@ class WorkspaceGroupsBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCas
                 placement.refresh_from_db()
             self.assertEqual(
                 (placement.day, str(placement.start_time)[:5], str(placement.end_time)[:5]),
-                (to, "14:45", "16:00"),
+                (to, *time),
                 language,
             )
             self.assertEqual(
@@ -254,14 +255,11 @@ class WorkspaceGroupsBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCas
             page.context.close()
 
     def test_the_arrows_cross_the_english_class_as_one_cell_mirrored_in_arabic(self) -> None:
-        for language, on, back in (
-            ("en", "ArrowRight", "ArrowLeft"),
-            ("ar", "ArrowLeft", "ArrowRight"),
-        ):
+        for language, on in (("en", "ArrowRight"), ("ar", "ArrowLeft")):
             page, sent, errors = self._open(language)
             page.locator("#twGrid .tw-card").first.focus()
             walked = [page.evaluate(FOCUSED)]
-            for key in (on, on, on, on, back, "ArrowDown"):
+            for key in (*["ArrowDown"] * 4, "ArrowUp", on):
                 page.keyboard.press(key)
                 walked.append(page.evaluate(FOCUSED))
             self.assertEqual(

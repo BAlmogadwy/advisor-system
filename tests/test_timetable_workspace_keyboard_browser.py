@@ -52,38 +52,48 @@ ACTIVE = """() => {
   const cell = a && (a.closest('[role="gridcell"]') || a);
   return { inGrid: document.getElementById('twGrid').contains(a), zero: a.getAttribute('tabindex'),
            visible: a.matches(':focus-visible'), key: a.dataset.focusKey || '', start: cell.dataset.start || '',
-           x: a.getBoundingClientRect().left };
+           day: cell.dataset.day || '', x: a.getBoundingClientRect().left, y: a.getBoundingClientRect().top };
 }"""
+WEEK = ["SUN", "MON", "TUE", "WED", "THU"]
 
 
 class WorkspaceKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
     maxDiff = None
 
     def _into_board(self, page) -> dict:
-        # Below 1600px the list starts collapsed to its rail. From the rail,
-        # Tab passes the lane bar's two stops (Group by, then the lanes
-        # toolbar; test_timetable_workspace_lanes_browser.py pins them) and
-        # reaches the board's one stop.
-        page.focus("#twLeft .tw-rail")
-        for _ in range(3):
+        # From the last control before the panes, Tab passes the list (its filter,
+        # its button, its one stop) where it is open, and the lanes' one stop
+        # (test_timetable_workspace_lanes_browser.py pins it), then reaches the
+        # board's one stop.
+        page.focus("#twToggleRight")
+        for _ in range(9):
             page.keyboard.press("Tab")
             if page.evaluate("document.getElementById('twGrid').contains(document.activeElement)"):
                 break
         return page.evaluate(ACTIVE)
 
-    def test_tab_reaches_the_board_once_and_arrows_move_by_time_in_both_directions(self) -> None:
+    def test_tab_reaches_the_board_once_and_arrows_move_by_day_and_by_time(self) -> None:
         for language in ("en", "ar"):
             page, sent, errors = self._load(language, "light", 1440, 790)
             first = self._into_board(page)
             self.assertTrue(first["inGrid"], f"{language}: {first}")
             self.assertEqual((first["zero"], first["visible"]), ("0", True), language)
             page.keyboard.press("ArrowLeft" if language == "ar" else "ArrowRight")
-            moved = page.evaluate(ACTIVE)
-            self.assertGreater(moved["start"], first["start"], f"{language}: the next time")
+            beside = page.evaluate(ACTIVE)
+            self.assertEqual(
+                (WEEK.index(beside["day"]), beside["start"]),
+                (WEEK.index(first["day"]) + 1, first["start"]),
+                f"{language}: the next day at the same time",
+            )
             if language == "ar":
-                self.assertLess(moved["x"], first["x"], "Arabic: the next time is to the left")
+                self.assertLess(beside["x"], first["x"], "Arabic: the next day is to the left")
             else:
-                self.assertGreater(moved["x"], first["x"])
+                self.assertGreater(beside["x"], first["x"])
+            page.keyboard.press("ArrowDown")
+            moved = page.evaluate(ACTIVE)
+            self.assertGreater(moved["start"], beside["start"], f"{language}: the next time")
+            self.assertEqual(moved["day"], beside["day"], f"{language}: on the same day")
+            self.assertGreater(moved["y"], beside["y"], language)
             page.keyboard.press("Tab")
             self.assertFalse(page.evaluate(ACTIVE)["inGrid"], f"{language}: one stop, Tab leaves")
             page.keyboard.press("Shift+Tab")
@@ -110,9 +120,13 @@ class WorkspaceKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestC
         self.assertTrue(any(g.lower().startswith("term") for g in grids), grids)
         self.assertGreaterEqual(sum(1 for node in nodes if role(node) == "row"), 6)
         self.assertTrue(
-            any(role(n) == "columnheader" and name(n).startswith("Slot 1, ") for n in nodes)
+            any(role(n) == "columnheader" and name(n).startswith("Sunday") for n in nodes),
+            [name(n) for n in nodes if role(n) == "columnheader"],
         )
-        self.assertTrue(any(role(n) == "rowheader" and name(n) == "Sunday" for n in nodes))
+        self.assertTrue(
+            any(role(n) == "rowheader" and "09:00" in name(n) for n in nodes),
+            [name(n) for n in nodes if role(n) == "rowheader"],
+        )
         self.assertTrue(any(role(n) == "gridcell" for n in nodes))
         # A card, named with its own day and time (not an Issues row).
         self.assertTrue(
@@ -182,18 +196,17 @@ class WorkspaceKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestC
     def test_a_card_the_keyboard_moves_to_is_never_under_the_header_or_the_job_card(self) -> None:
         for language in ("en", "ar"):
             page, sent, errors = self._load(language, "light", 1366, 650)
-            # ↑ from Monday to Sunday, with Sunday's row 20px under the sticky header.
+            # ↑ from the second time to the first, its row 20px under the sticky header.
             seen = page.evaluate(
                 """async () => {
                   const centre = document.getElementById('twGridWrap');
                   const table = document.querySelector('#twGrid [role="grid"]');
                   const header = table.querySelector('.tw-grid-header').getBoundingClientRect();
-                  const sun = table.querySelector('[role="gridcell"][data-day="SUN"]');
-                  const mon = table.querySelector('[role="gridcell"][data-day="MON"]');
-                  const monStop = mon.querySelector('.tw-card') || mon;
-                  centre.scrollTop += sun.getBoundingClientRect().top - (header.bottom - 20);
-                  monStop.focus({ preventScroll: true });
-                  return { header: header.height };
+                  const [first, second] = table.querySelectorAll('[role="gridcell"][data-day="SUN"]');
+                  const stop = second.querySelector('.tw-card') || second;
+                  centre.scrollTop += first.getBoundingClientRect().top - (header.bottom - 20);
+                  stop.focus({ preventScroll: true });
+                  return { header: header.height, first: first.dataset.start };
                 }"""
             )
             self.assertLessEqual(
@@ -205,10 +218,10 @@ class WorkspaceKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestC
                   const a = document.activeElement, r = a.getBoundingClientRect();
                   const header = a.closest('[role="grid"]').querySelector('.tw-grid-header').getBoundingClientRect();
                   const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-                  return { day: (a.closest('[role="gridcell"]') || a).dataset.day, clear: r.top >= header.bottom - 0.5, seen: a.contains(hit) };
+                  return { start: (a.closest('[role="gridcell"]') || a).dataset.start, clear: r.top >= header.bottom - 0.5, seen: a.contains(hit) };
                 }"""
             )
-            self.assertEqual(check, {"day": "SUN", "clear": True, "seen": True}, language)
+            self.assertEqual(check, {"start": seen["first"], "clear": True, "seen": True}, language)
             # ↓ to a stop near the bottom while the job card floats over it.
             page.evaluate(
                 """() => { const card = document.querySelector('.ux-job'); card.hidden = false; card.style.minHeight = '260px'; }"""
@@ -220,32 +233,31 @@ class WorkspaceKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestC
                 """() => {
                   const table = document.querySelector('#twGrid [role="grid"]');
                   const job = document.querySelector('.ux-job').getBoundingClientRect();
-                  // The column the card floats over (it sits at the window's end corner).
-                  const across = cell => { const r = cell.getBoundingClientRect(); return r.right > job.left + 4 && r.left < job.right - 4; };
-                  const wed = [...table.querySelectorAll('[role="gridcell"][data-day="WED"]')].find(across);
-                  const thuCell = [...table.querySelectorAll('[role="gridcell"][data-day="THU"]')].find(across);
-                  (wed.querySelector('.tw-card') || wed).focus({ preventScroll: true });
+                  // The day the card floats over (it sits at the window's end corner): its last two times.
+                  const [upper, lower] = [...table.querySelectorAll('[role="gridcell"][data-day="THU"]')].slice(-2);
+                  (upper.querySelector('.tw-card') || upper).focus({ preventScroll: true });
                   const centre = document.getElementById('twGridWrap');
-                  // Thursday's row 30px under the job card's top edge.
-                  centre.scrollTop -= job.top + 30 - thuCell.getBoundingClientRect().bottom;
-                  const thu = thuCell.getBoundingClientRect();
-                  return { under: thu.bottom > job.top + 10, overlapX: thu.right > job.left && thu.left < job.right };
+                  // The last time's row 30px under the job card's top edge.
+                  centre.scrollTop -= job.top + 30 - lower.getBoundingClientRect().bottom;
+                  const r = lower.getBoundingClientRect();
+                  return { under: r.bottom > job.top + 10, overlapX: r.right > job.left && r.left < job.right, last: lower.dataset.start };
                 }"""
             )
+            last = under.pop("last")
             self.assertEqual(
                 under, {"under": True, "overlapX": True}, f"{language}: the test's own setup"
             )
             page.keyboard.press("ArrowDown")
             below = page.evaluate(
                 """() => { const a = document.activeElement, r = a.getBoundingClientRect(), job = document.querySelector('.ux-job').getBoundingClientRect();
-                  return { day: (a.closest('[role="gridcell"]') || a).dataset.day, clear: r.bottom <= job.top + 0.5 }; }"""
+                  return { start: (a.closest('[role="gridcell"]') || a).dataset.start, clear: r.bottom <= job.top + 0.5 }; }"""
             )
-            self.assertEqual(below, {"day": "THU", "clear": True}, language)
+            self.assertEqual(below, {"start": last, "clear": True}, language)
             self.assertEqual([*sent, *errors], [])
 
     def test_a_list_collapsed_at_load_gets_its_one_stop_when_it_opens(self) -> None:
-        # Below 1600px the list starts collapsed: its first drawing has no box.
-        page, sent, errors = self._load("en", "light", 1440, 790)
+        # Under 1200px of page the list starts collapsed: its first drawing has no box.
+        page, sent, errors = self._load("en", "light", 1200, 790)
         self.assertEqual(
             page.evaluate("document.getElementById('twWorkspace').dataset.left"), "collapsed"
         )
@@ -256,8 +268,8 @@ class WorkspaceKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestC
             "document.querySelectorAll('#twSectionList [tabindex=\"0\"]').length === 1"
         )
         page.focus("#twSectionSearch")
-        # The pane header's "+ Course / section" sits between the filter box and
-        # the list, so it takes the first Tab; the list's one stop is the next.
+        # The pane's "Add" sits between the filter box and the list, so it takes
+        # the first Tab; the list's one stop is the next.
         page.keyboard.press("Tab")
         self.assertEqual(page.evaluate("document.activeElement.id"), "twAddCourse")
         page.keyboard.press("Tab")
@@ -273,7 +285,8 @@ class WorkspaceKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestC
         from core.models import DeliveryBoard
 
         board = DeliveryBoard.objects.get(scenario=self.scenario)
-        # A section with no room: a critical card.
+        # A section with no room blocks publishing. A missing room alone is said in
+        # words, without a ring: here the card stands for one with more than that.
         key = fx.requirement("AI", "MATH101", "Calculus")
         fx.budget(self.scenario, key, 1)
         fx.place(
@@ -289,7 +302,10 @@ class WorkspaceKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestC
                   const probe = document.createElement('span'); document.body.appendChild(probe);
                   const colour = value => { probe.style.color = value; return getComputedStyle(probe).color; };
                   const critical = colour('var(--sev-critical)'), t0 = colour('var(--t0)');
+                  document.querySelectorAll('.tw-card.critical').forEach(card => card.removeAttribute('data-room-only'));
                   const toned = document.querySelector('.tw-card.critical');
+                  getComputedStyle(toned).boxShadow;
+                  toned.getAnimations().forEach(one => one.finish());
                   toned.focus();
                   const focused = getComputedStyle(toned).boxShadow.includes(critical);
                   toned.blur();
@@ -1115,9 +1131,10 @@ class PlaceDialogTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
         )
 
     def _open_list(self, page) -> None:
-        # Below 1600px the list starts collapsed to its rail: [ opens it.
+        # Where the page is narrow the list starts collapsed to its rail: [ opens it.
         page.evaluate("document.activeElement && document.activeElement.blur()")
-        page.keyboard.press("BracketLeft")
+        if page.evaluate("document.getElementById('twWorkspace').dataset.left") != "open":
+            page.keyboard.press("BracketLeft")
         page.wait_for_function("document.getElementById('twWorkspace').dataset.left === 'open'")
         page.wait_for_function(
             "document.querySelectorAll('#twSectionList [tabindex=\"0\"]').length === 1"
@@ -1139,7 +1156,7 @@ class PlaceDialogTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             )
             self._open_list(page)
             page.focus("#twSectionSearch")
-            page.keyboard.press("Tab")  # the header's "+ Course / section"
+            page.keyboard.press("Tab")  # the pane's "Add"
             page.keyboard.press("Tab")  # the list's one stop
             self.assertTrue(
                 page.evaluate(
@@ -1249,7 +1266,7 @@ class PlaceDialogTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
                     page, sent, errors = self._load(language, theme, width, height)
                     self._open_list(page)
                     page.focus("#twSectionSearch")
-                    page.keyboard.press("Tab")  # the header's "+ Course / section"
+                    page.keyboard.press("Tab")  # the pane's "Add"
                     page.keyboard.press("Tab")  # the list's one stop
                     for _ in range(10):
                         if page.evaluate(ON_S2):

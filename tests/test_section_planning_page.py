@@ -1,6 +1,6 @@
 """The Section Planning page as its view renders it, in English and in Arabic.
 
-The markup the server writes (the scope form, labels, toggles, the status
+The markup the server writes (the scope form, labels, tabs, the status
 line) is read with an HTML parser; what the page script draws is covered by
 tests/frontend/section-planning.test.cjs, and the layout in Chromium by
 tests/test_section_planning_browser.py.
@@ -46,10 +46,19 @@ def test_scope_fields_are_a_form_whose_only_submit_is_generate(
     form = soup.find("form", id="spScopeForm")
     assert form is not None
     assert form.has_attr("novalidate"), "the page's own messages, not the browser's bubbles"
-    fields = [field["id"] for field in form.find_all("input")]
-    assert fields == ["spYear", "spSemester", "spProgram", "spSectionM", "spSectionF"]
-    buttons = {button["id"]: button.get("type") for button in form.find_all("button")}
-    assert buttons == {"spGenerate": "submit", "spReset": "button"}
+    fields = [field["id"] for field in form.find_all(["input", "select"])]
+    assert fields == [
+        "spProgram",
+        "spSemester",
+        "spYear",
+        "spSectionM",
+        "spSectionF",
+        "spCapLocal4",
+        "spCapLocalOther",
+        "spCapExternal",
+    ]
+    buttons = {button.get("id", "info"): button["type"] for button in form.find_all("button")}
+    assert buttons == {"info": "button", "spGenerate": "submit", "spReset": "button"}
     # Enter submits through the form's first submit button, which must be Generate;
     # the seat limits and their Save are never inside it.
     assert form.find(id="spAdvSaveDb") is None
@@ -69,7 +78,7 @@ def test_the_section_is_a_required_choice_of_one_with_nothing_chosen(
     assert group["role"] == "radiogroup"
     assert group["aria-required"] == "true"
     assert soup.find(id=group["aria-labelledby"]).get_text(strip=True) == (
-        "الشطر" if language == "ar" else "Section"
+        "الطلاب" if language == "ar" else "Students"
     )
     message = soup.find(id=group["aria-describedby"])
     assert message.get("role") == "alert" and message.get_text(strip=True) == ""
@@ -85,51 +94,80 @@ def test_the_section_is_a_required_choice_of_one_with_nothing_chosen(
     assert not any(r.has_attr("required") or r.has_attr("aria-invalid") for r in radios)
     assert not group.has_attr("aria-invalid")
     labels = [soup.find("label", attrs={"for": r["id"]}).get_text(" ", strip=True) for r in radios]
-    assert labels == (
-        ["طلاب (M)", "طالبات (F)"] if language == "ar" else ["Male (M)", "Female (F)"]
-    )
+    assert labels == (["طلاب", "طالبات"] if language == "ar" else ["Male", "Female"])
     # The old promise that both are planned, and summed, is gone from the page.
     text = soup.get_text(" ", strip=True)
     assert "M + F" not in text and "Total sections" not in text and "مجموع الشعب" not in text
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
-def test_scope_and_filter_fields_are_not_capped_at_the_compact_width(
+def test_every_field_has_its_label_and_the_page_its_own_rules(
     client: Client, language: str
 ) -> None:
     soup = _page(client, language)
-    for field_id in ("spYear", "spSemester", "spProgram", "spDeptFilter", "spAdvSearch"):
-        classes = soup.find(id=field_id).get("class", [])
-        assert "form-control-compact" not in classes, field_id
-    assert "sp-fb-year" in soup.find(id="spYear")["class"]
-    assert "sp-fb-term" in soup.find(id="spSemester")["class"]
-    assert "sp-fb-codes" in soup.find(id="spProgram")["class"]
-    # Each scope field has its own label, and the page's rules are scoped to it.
-    for field_id in ("spYear", "spSemester", "spProgram", "spDeptFilter"):
-        assert soup.find("label", attrs={"for": field_id}) is not None, field_id
-    assert soup.find(id="spScopeForm").find_parent(class_="sp-page") is not None
-    assert soup.find(id="spResults").find_parent(class_="sp-page") is not None
+    for field_id in (
+        "spProgram",
+        "spSemester",
+        "spYear",
+        "spCapLocal4",
+        "spCapLocalOther",
+        "spCapExternal",
+        "spDeptFilter",
+        "spAdvSearch",
+    ):
+        field = soup.find(id=field_id)
+        label = soup.find("label", attrs={"for": field_id}) or field.find_parent("label")
+        assert label is not None and label.get_text(strip=True), field_id
+        # Each takes the room its place gives it, never the shared compact width.
+        assert "form-control-compact" not in field.get("class", []), field_id
+    for part in ("spScopeForm", "spPane"):
+        assert soup.find(id=part).find_parent(class_="sp-page") is not None, part
+    sheets = [link["href"] for link in soup.find_all("link", rel="stylesheet")]
+    assert sum("page-section-planning" in href for href in sheets) == 1, sheets
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
-def test_toggles_fields_and_status_carry_their_names_states_and_roles(
+def test_the_term_is_one_of_three_and_opens_on_the_planning_term(
     client: Client, language: str
 ) -> None:
     soup = _page(client, language)
-    for toggle_id, panel_id in (
-        ("spToggleCaps", "spCapsWrap"),
-        ("spToggleAdv", "spAdvPanel"),
-        ("spToggleMeet", "spMeetPanel"),
+    terms = soup.find(id="spSemester").find_all("option")
+    word = "الفصل" if language == "ar" else "Term"
+    assert [(o["value"], o.get_text(strip=True)) for o in terms] == [
+        (str(n), f"{word} {n}") for n in (1, 2, 3)
+    ]
+    response = client.get("/section-planning/", HTTP_ACCEPT_LANGUAGE=language)
+    chosen = [option["value"] for option in terms if option.has_attr("selected")]
+    assert chosen == [str(response.context["default_term"])]
+    assert soup.find(id="spYear")["value"] == str(response.context["default_year"])
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_tabs_and_status_carry_their_names_states_and_roles(client: Client, language: str) -> None:
+    soup = _page(client, language)
+    tabs = soup.find(id="spTabs")
+    assert tabs["role"] == "tablist" and tabs["aria-label"]
+    for tab_id, panel_id, en, ar in (
+        ("spTabCourses", "spCourses", "Courses", "المقررات"),
+        ("spTabDepartments", "spDepartments", "Departments", "الأقسام"),
+        ("spTabPrograms", "spMultiPrograms", "Programs", "البرامج"),
+        ("spToggleAdv", "spAdvPanel", "Limits", "الحدود"),
+        ("spToggleMeet", "spMeetPanel", "Weekly meetings", "اللقاءات الأسبوعية"),
     ):
-        toggle = soup.find(id=toggle_id)
-        assert toggle.name == "button" and toggle.get("type") == "button", toggle_id
-        assert toggle.get("aria-expanded") == "false", toggle_id
-        assert toggle.get("aria-controls") == panel_id, toggle_id
-        assert soup.find(id=panel_id) is not None, panel_id
-    for field_id in ("spCapLocal4", "spCapLocalOther", "spCapExternal"):
-        label = soup.find("label", attrs={"for": field_id})
-        assert label is not None and label.get_text(strip=True), field_id
-    assert soup.find(id="spAdvSearch").get("aria-label")
+        tab, panel = soup.find(id=tab_id), soup.find(id=panel_id)
+        assert tab.find_parent(id="spTabs") is tabs, tab_id
+        assert (tab.name, tab["type"], tab["role"]) == ("button", "button", "tab"), tab_id
+        assert tab["aria-controls"] == panel_id
+        assert tab.get_text(strip=True) == (ar if language == "ar" else en)
+        assert (panel["role"], panel["aria-labelledby"]) == ("tabpanel", tab_id)
+        first = tab_id == "spTabCourses"
+        assert tab["aria-selected"] == str(first).lower(), tab_id
+        assert panel.has_attr("hidden") is not first, panel_id
+    # Only a plan has departments and programs.
+    assert [tab["id"] for tab in tabs.find_all("button") if tab.has_attr("hidden")] == [
+        "spTabDepartments",
+        "spTabPrograms",
+    ]
     status = soup.find(id="spStatus")
     assert status.get("role") == "status"
     assert status.get("aria-live") == "polite"
@@ -139,26 +177,35 @@ def test_toggles_fields_and_status_carry_their_names_states_and_roles(
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
-def test_the_department_summary_is_a_labelled_region_the_script_fills(
-    client: Client, language: str
-) -> None:
+def test_the_two_files_wait_for_a_plan(client: Client, language: str) -> None:
     soup = _page(client, language)
-    summary = soup.find(id="spDeptSummary")
-    region = summary.find_parent("section")
-    title = soup.find(id=region["aria-labelledby"])
-    assert title.get_text(strip=True) == (
-        "ملخص الأقسام" if language == "ar" else "Department Summary"
+    for button_id, en, ar in (
+        ("spExport", "Export", "تصدير"),
+        ("spExportRosters", "Export rosters", "تصدير القوائم"),
+    ):
+        button = soup.find(id=button_id)
+        assert button.has_attr("disabled"), button_id
+        assert button.get_text(strip=True) == (ar if language == "ar" else en)
+    nothing = soup.find(id="spNone")
+    assert not nothing.has_attr("hidden") and soup.find(id="spResults")["class"][-1] == "d-none"
+    assert nothing.get_text(strip=True) == (
+        "لا توجد خطة بعد" if language == "ar" else "No plan yet"
     )
-    assert soup.find(id="spDeptGrid") is None, "the old per-department cards are gone"
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
-def test_arrows_and_chevrons_follow_the_reading_direction(client: Client, language: str) -> None:
+def test_what_is_explained_stands_behind_its_sign_in_the_pages_language(
+    client: Client, language: str
+) -> None:
+    """Each ⓘ of the page names words that are there, and that say what the page cannot show."""
     soup = _page(client, language)
-    flow = soup.find(class_="ph-chip-gray").get_text(strip=True)
-    forward, backward = ("←", "→") if language == "ar" else ("→", "←")
-    assert flow.count(forward) == 2 and backward not in flow, flow
-    for toggle_id in ("spToggleCaps", "spToggleAdv", "spToggleMeet"):
-        chevron = soup.find(id=toggle_id).find("svg", recursive=False)
-        assert chevron is not None and "sp-chev" in chevron["class"], toggle_id
-        assert chevron.get("aria-hidden") == "true", toggle_id
+    words = {
+        "spProgramAbout": ("Left empty", "إذا تُرك الحقل"),
+        "spSizesAbout": ("without a limit of its own", "ليس له حد خاص به"),
+        "spAdvAbout": ("Nothing is saved until", "ولا يُحفظ شيء إلا بعد"),
+        "spMeetNote": ("Saved scenarios keep their own", "تحتفظ السيناريوهات المحفوظة"),
+    }
+    for note_id, (en, ar) in words.items():
+        sign = soup.find("button", class_="ux-info", attrs={"aria-describedby": note_id})
+        assert sign is not None, note_id
+        assert (ar if language == "ar" else en) in soup.find(id=note_id).get_text(" ", strip=True)

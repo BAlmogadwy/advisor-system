@@ -37,17 +37,18 @@ const LABEL_IN_USE = (label = 'S1', next = 'S2', course = 'AI201') => ({ httpErr
     details: { course_code: course, label, next_free: next } } });
 const OWNED = { httpError: 409, ok: false,
   error: { code: 'PLACEMENT_EXTERNALLY_OWNED', message: 'This section is also placed by another scenario, which owns its time and room.' } };
-// The words, as each page says them.
+// The words, as both pages say them.
 const WORDS = {
   en: {
-    label: 'AI201 S1 is already placed in this scenario. The next free section is S2.',
-    external: "Another scenario owns this section's time and room; change it there.",
+    label: 'AI201 S1 is already placed in this timetable. The next free section is S2.',
+    external: "Another timetable owns this section's time and room; change it there.",
   },
   ar: {
-    label: 'الشعبة AI201 S1 موضوعة بالفعل في هذا السيناريو. أول شعبة متاحة: S2.',
-    external: 'يملك سيناريو آخر وقت هذه الشعبة وقاعتها؛ عدّلها هناك.',
+    label: 'الشعبة AI201 S1 موضوعة بالفعل في هذا الجدول. أول شعبة متاحة: S2.',
+    external: 'يملك جدول آخر وقت هذه الشعبة وقاعتها؛ عدّلها هناك.',
   },
 };
+const asTimetable = text => text.replaceAll('scenario', 'timetable').replaceAll('سيناريو', 'جدول');
 
 /* ── Classic: the page's own harness (tests/frontend/timetable-workspace.test.cjs), trimmed ── */
 const scenario = { id: 1, name: 'Write guards', status: 'draft', slot_config: [{ label: '09:00', start: '09:00', end: '10:15' }, { label: '10:30', start: '10:30', end: '11:45' }] };
@@ -273,7 +274,7 @@ test('classic Place: a label refusal arriving after the dialog was left is said 
   held.resolve(LABEL_IN_USE('S2', 'S3', 'AI222'));
   await wait(() => h.notices.length > toasts && h.atRest());
   assert.deepEqual(h.notices.slice(toasts).map(n => ({ ...n, text: strip(n.text) })),
-    [{ type: 'warning', text: 'AI222 S2 is already placed in this scenario. The next free section is S3.' }]);
+    [{ type: 'warning', text: 'AI222 S2 is already placed in this timetable. The next free section is S3.' }]);
 });
 
 /* ── The English chooser creates a whole pattern ── */
@@ -287,7 +288,7 @@ test('classic: the English chooser’s create refused for a label in use says so
   await wait(() => h.budgetReads() === budgets + 1);
   assert.equal(result, null);
   assert.deepEqual(h.notices.slice(toasts).map(n => ({ ...n, text: strip(n.text) })),
-    [{ type: 'warning', text: 'ENG101 M1 is already placed in this scenario. The next free section is S1.' }]);
+    [{ type: 'warning', text: 'ENG101 M1 is already placed in this timetable. The next free section is S1.' }]);
   assert.equal(h.w.TW.undoStack.length, 0);
 });
 
@@ -359,7 +360,7 @@ async function split(t, { arabic = false, answer = () => undefined } = {}) {
   // base.html loads shared-utils.js (esc, safeHtml, pluralAr) on every page, first.
   w.eval(read('static/js/shared-utils.js'));
   w.esc = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
-  w.notify = Object.fromEntries(['success', 'warning', 'error'].map(kind => [kind, message => notices.push({ kind, message })]));
+  w.notify = Object.fromEntries(['success', 'warning', 'error'].map(kind => [kind, message => notices.push({ kind, message: asTimetable(message) })]));
   w.console.error = () => {};
   w.confirm = () => true;
   w.matchMedia = () => ({ matches: false });
@@ -499,13 +500,13 @@ test('classic and split say the same words for the same refusal, in English and 
     const c = await classic(t, { arabic });
     const s = await split(t, { arabic });
     const said = errors.map(error => [c.w.serverRefusalWords(error), s.w.serverRefusalWords(error)]);
-    for (const [one, other] of said) assert.equal(one, other);
+    for (const [one, other] of said) assert.equal(one, asTimetable(other));
     // One isolate around the pair and one around the free label, so Arabic never reverses them.
     assert.equal(said[2][0], arabic
-      ? 'الشعبة \u2066CS112 S3\u2069 موضوعة بالفعل في هذا السيناريو. أول شعبة متاحة: \u2066S10\u2069.'
-      : '\u2066CS112 S3\u2069 is already placed in this scenario. The next free section is \u2066S10\u2069.');
-    assert.equal(strip(said[3][0]), arabic ? 'الشعبة AI201 S1 موضوعة بالفعل في هذا السيناريو.' : 'AI201 S1 is already placed in this scenario.');
-    assert.equal(said[4][0], arabic ? 'هذه الشعبة موضوعة بالفعل في هذا السيناريو.' : 'This section is already placed in this scenario.');
+      ? 'الشعبة \u2066CS112 S3\u2069 موضوعة بالفعل في هذا الجدول. أول شعبة متاحة: \u2066S10\u2069.'
+      : '\u2066CS112 S3\u2069 is already placed in this timetable. The next free section is \u2066S10\u2069.');
+    assert.equal(strip(said[3][0]), arabic ? 'الشعبة AI201 S1 موضوعة بالفعل في هذا الجدول.' : 'AI201 S1 is already placed in this timetable.');
+    assert.equal(said[4][0], arabic ? 'هذه الشعبة موضوعة بالفعل في هذا الجدول.' : 'This section is already placed in this timetable.');
     assert.deepEqual([said[5][0], said[6][0]], ['', ''], 'a refusal the pages do not word is not theirs to say');
   }
 });
