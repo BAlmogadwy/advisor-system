@@ -302,9 +302,9 @@ def day_limit_texts(code: str, retry_after: int) -> tuple[str, str]:
     """(Arabic, English) for a day limit, the same words on every channel."""
     if code == DAILY_LIMIT_ALL:
         return (
-            "أجاب مرشد التخطيط الأكاديمي عن كل الأسئلة التي يسمح بها اليوم الواحد. "
+            "أجاب المساعد الافتراضي عن كل الأسئلة التي يسمح بها اليوم الواحد. "
             "حاول لاحقًا، أو راسل مرشدك الأكاديمي.",
-            "The adviser has answered as many questions as one day allows. "
+            "The assistant has answered as many questions as one day allows. "
             "Please try again later, or write to your academic advisor.",
         )
     questions = limit_of(GENERATION_DAILY)[0]
