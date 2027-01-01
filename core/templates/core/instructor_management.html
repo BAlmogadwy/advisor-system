@@ -60,7 +60,6 @@
     <div class="list-foot picked" id="caPicked" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}المقررات المحددة{% else %}Selected courses{% endif %}">
       <p class="picked-said"><span>{% if LANGUAGE_CODE == 'ar' %}المحدد{% else %}Selected{% endif %} <b><bdi dir="ltr" id="caPickedCount">0</bdi></b></span></p>
       <button type="button" class="btn btn-sm btn-neutral" id="caBulkAssign" aria-haspopup="dialog">{% if LANGUAGE_CODE == 'ar' %}تكليف مدرس…{% else %}Assign to…{% endif %}</button>
-      <button type="button" class="btn btn-sm btn-ghost" id="caBulkRemove">{% if LANGUAGE_CODE == 'ar' %}إزالة المدرسين{% else %}Remove the instructors{% endif %}</button>
     </div>
     {% endif %}
   </section>
@@ -140,7 +139,7 @@
   <label class="fb-search ca-pop-find">{% icon "search" 16 %}<input type="search" id="caPopSearch" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="caPopResults" aria-autocomplete="list" aria-label="{% if LANGUAGE_CODE == 'ar' %}اسم المدرس أو بريده{% else %}Name or email of the instructor{% endif %}" placeholder="{% if LANGUAGE_CODE == 'ar' %}الاسم أو البريد{% else %}Name or email{% endif %}"></label>
   <p class="ca-pop-said" id="caPopSaid" role="status"></p>
   <div class="ca-pop-results" id="caPopResults" role="listbox" aria-label="{% if LANGUAGE_CODE == 'ar' %}المدرسون{% else %}Instructors{% endif %}"></div>
-  <div class="ca-pop-foot" id="caPopFoot" hidden><button type="button" class="btn btn-sm btn-ghost" id="caPopRemove">{% if LANGUAGE_CODE == 'ar' %}إزالة{% else %}Remove{% endif %}</button><button type="button" class="btn btn-sm btn-link" id="caPopDetails">{% if LANGUAGE_CODE == 'ar' %}التفاصيل{% else %}Details{% endif %}</button></div>
+  <div class="ca-pop-foot" id="caPopFoot" hidden><button type="button" class="btn btn-sm btn-ghost" id="caPopRemove">{% if LANGUAGE_CODE == 'ar' %}إزالة{% else %}Remove{% endif %}</button><button type="button" class="btn btn-sm btn-ghost" id="caPopRemoveAll">{% if LANGUAGE_CODE == 'ar' %}إزالة الكل{% else %}Remove all{% endif %}</button><button type="button" class="btn btn-sm btn-link" id="caPopDetails">{% if LANGUAGE_CODE == 'ar' %}التفاصيل{% else %}Details{% endif %}</button></div>
 </div>
 {% endif %}
 

@@ -635,7 +635,6 @@ const ca = {
     all.indeterminate = ticked > 0 && ticked < shown.length;
     all.disabled = !shown.length;
     $('caPickedCount').textContent = this.ticked.size;
-    $('caBulkRemove').disabled = !this.taught().length;
   },
   /* The ticked courses that have an instructor. */
   taught() { return [...this.ticked].filter(code => this.teachersOf(this.courseOf(code)).length); },
@@ -701,6 +700,7 @@ const ca = {
       ? say(`${taught} of them ${taught === 1 ? 'has' : 'have'} an instructor now. The new one takes ${taught === 1 ? 'that' : 'their'} place.`, `مقررات لها مدرس الآن: ${taught}. يحل المدرس الجديد محله.`) : '';
     $('caPopWarn').hidden = !(how === 'bulk' && taught);
     $('caPopFoot').hidden = how !== 'replace';
+    $('caPopRemoveAll').hidden = this.teachersOf(course).length < 2;
     $('caPopSearch').value = '';
     pop.hidden = false;
     this.search('');
@@ -865,8 +865,9 @@ const ca = {
     return this.saveTeachers(code, list => (list.some(one => one.id === id) ? list.filter(one => one.id !== id) : null),
       { selector: '[data-ca-who], [data-ca-assign]', from: `[data-ca-who="${id}"]` });
   },
-  removeAll(code) {
-    return this.saveTeachers(code, list => (list.length ? [] : null), { selector: '[data-ca-assign]', from: '[data-ca-clear]' });
+  /* `from`: what was pressed for it in the row. */
+  removeAll(code, from) {
+    return this.saveTeachers(code, list => (list.length ? [] : null), { selector: '[data-ca-assign]', from });
   },
 
   /* All that are ticked, in one request; whoever taught one of them is replaced. */
@@ -881,43 +882,13 @@ const ca = {
         notify.error(error.message);
         return;
       }
-      await this.doneWith(program, side, codes, `[data-ca-who="${id}"]`);
+      imChanged();
+      if (program !== this.program || side !== this.side) return;
+      // What was done is seen in their rows; they are not ticked any more.
+      for (const code of codes) { this.ticked.delete(code); this.kept.add(code); }
+      this.pendingFocus = { code: codes[0], selector: `[data-ca-who="${id}"]`, from: '' };
+      await this.loadCourses({ quiet: true });
     });
-  },
-
-  async clearTicked() {
-    const { program, side } = this, codes = this.taught();
-    const sure = await dlg.confirm({
-      title: say('Remove the instructors?', 'إزالة المدرسين؟'),
-      body: String(safeHtml`<p>${say('Courses that lose their instructor:', 'مقررات تبقى بلا مدرس:')} ${codes.map((code, i) => safeHtml`${i ? say(', ', '، ') : ''}<bdi dir="ltr">${code}</bdi>`)}</p>`),
-      kind: 'warning',
-      confirmText: T.remove,
-      initialFocus: 'cancel',
-    });
-    if (!sure) return;
-    await this.enqueue(async () => {
-      const done = [];
-      try {
-        for (const code of codes) {
-          await imApi('/ops/instructors/course-assignments/clear/', { program, course_code: code, section: side });
-          done.push(code);
-        }
-      } catch (error) {
-        notify.error(error.message);
-      }
-      if (!done.length) return;
-      notify.success(say(`Courses without an instructor now: ${done.length}`, `مقررات أصبحت بلا مدرس: ${done.length}`));
-      await this.doneWith(program, side, done, '[data-ca-assign]');
-    });
-  },
-
-  /* What was done with these courses is seen in their rows; they are not ticked any more. */
-  async doneWith(program, side, codes, selector) {
-    imChanged();
-    if (program !== this.program || side !== this.side) return;
-    for (const code of codes) { this.ticked.delete(code); this.kept.add(code); }
-    this.pendingFocus = { code: codes[0], selector, from: '' };
-    await this.loadCourses({ quiet: true });
   },
 };
 
@@ -981,7 +952,7 @@ if (IM_MAY_ASSIGN) {
     const control = event.target.closest('[data-ca-who], [data-ca-assign], [data-ca-clear]');
     if (!control) return;
     const { caWho, caAssign, caClear, caCode } = control.dataset;
-    if (caClear) ca.removeAll(caClear);
+    if (caClear) ca.removeAll(caClear, '[data-ca-clear]');
     else if (caWho) ca.pressed(control, 'replace', { code: caCode, old: Number(caWho) });
     else ca.pressed(control, 'add', { code: caAssign });
   });
@@ -991,7 +962,6 @@ if (IM_MAY_ASSIGN) {
   });
   $('caSelectAll').addEventListener('change', event => ca.tickAll(event.target.checked));
   $('caBulkAssign').addEventListener('click', event => ca.pressed(event.currentTarget, 'bulk'));
-  $('caBulkRemove').addEventListener('click', () => ca.clearTicked());
 
   const pop = $('caPop'), search = $('caPopSearch');
   search.addEventListener('input', () => {
@@ -1010,6 +980,11 @@ if (IM_MAY_ASSIGN) {
     const { code, old } = ca.picker;
     ca.closePicker();
     ca.removeTeacher(code, old);
+  });
+  $('caPopRemoveAll').addEventListener('click', () => {
+    const { code, selector } = ca.picker;
+    ca.closePicker();
+    ca.removeAll(code, selector);
   });
   $('caPopDetails').addEventListener('click', () => {
     const { code, old, selector } = ca.picker;

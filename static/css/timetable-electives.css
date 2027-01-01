@@ -26,8 +26,8 @@
 .el-courses { padding-block: 4px 2px; }
 .el-row { display: grid; grid-template-columns: 5rem minmax(0, 1fr) minmax(0, max-content) var(--control-h-sm); align-items: center; gap: 0 12px; min-height: 36px; }
 .el-courses .el-row + .el-row { border-top: 1px solid var(--line-soft); }
-/* A code and a name run from left to right, and stand where the row begins. */
-.el-row > bdi { justify-self: start; text-align: start; }
+/* A code and a name run from left to right, and every line of them stands where the row begins. */
+.el-row > bdi { justify-self: start; text-align: -webkit-match-parent; text-align: match-parent; }
 .el-name { min-width: 0; color: var(--t1); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .el-note { color: var(--t3); font-size: var(--text-xs); text-align: start; }
 .el-none { margin: 4px 0 2px; color: var(--sev-warning); font-size: var(--text-sm); font-weight: 500; }
@@ -45,7 +45,7 @@ p.el-doubt { padding-block: 12px 0; border-top: 1px solid var(--line); font-size
 .el-options { max-height: 16rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
 .el-options:not(:has(> li:not([hidden]))) { display: none; }
 .el-options > li + li { border-top: 1px solid var(--line-soft); }
-.el-option { width: 100%; grid-template-columns: 5rem minmax(0, 1fr) minmax(0, max-content); padding: 6px 12px; border: 0; background: none; font: inherit; cursor: pointer; }
+.el-option { width: 100%; grid-template-columns: 5rem minmax(0, 1fr) minmax(0, max-content); padding: 6px 12px; border: 0; background: none; font: inherit; text-align: start; cursor: pointer; }
 .el-option:hover { background: var(--surface); }
 html body .el-option:focus-visible { outline-offset: -2px !important; box-shadow: none !important; }
 .el-offer > .ux-choice-status:empty { display: none; }

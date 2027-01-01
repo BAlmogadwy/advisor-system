@@ -436,6 +436,10 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
         for program in page.locator(".sp-prog > summary").all():
             program.click()
         yield "its programs"
+        page.locator("#spDeptFilter").fill("cs")
+        expect(page.locator(".sp-prog .sp-no-match:visible")).to_have_count(1)
+        yield "its programs, narrowed to a code that one of them does not have"
+        page.locator("#spDeptFilter").fill("")
         self._limits(page)
         page.locator('tr[data-code="STAT103"] .adv-input').fill("9999")
         yield "the limits, with one that is none"
@@ -477,7 +481,7 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
             seen += 1
             page.set_viewport_size({"width": 1440, "height": 900})
         self.assertEqual(wrong, {}, f"{language}, {'wide' if wide_font else 'own'} fonts")
-        self.assertEqual(seen, 7)
+        self.assertEqual(seen, 8)
 
     def test_nothing_is_cut_at_any_width(self) -> None:
         self._assert_whole("en", wide_font=False)
@@ -751,6 +755,56 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
         page.keyboard.type("probab")
         expect(page.locator("#spAdvBody tr[data-code]:visible")).to_have_count(2)
 
+    # Where a field stands in the pane: from its two sides, from its top, and how high it is.
+    PLACE = """(field) => {
+      const box = field.getBoundingClientRect(), pane = document.getElementById('spPane').getBoundingClientRect();
+      return [box.left - pane.left, pane.right - box.right, box.top - pane.top, box.height].map(Math.round);
+    }"""
+
+    def test_the_files_hold_the_courses_that_the_open_tab_shows(self) -> None:
+        """The field of the codes stands over the tables it narrows, and the files take it from there.
+        Where it is not in sight they hold the whole plan."""
+        for language, width in (("en", 1440), ("ar", 390)):
+            page = self._page(language, width, plan=MULTI)
+            page.route(
+                "**/ops/section-planning/export/",
+                lambda route: route.fulfill(
+                    status=200, body=b"PK\x03\x04 not a real workbook, only a download"
+                ),
+            )
+            self._generate(page, "AI2, DS2")
+            field = page.locator("#spDeptFilter")
+            field.fill("cs")
+            for tab, codes in (
+                ("spTabCourses", "CS"),
+                ("spTabDepartments", None),
+                ("spTabPrograms", "CS"),
+                ("spToggleAdv", None),
+                ("spToggleMeet", None),
+            ):
+                with self.subTest(language=language, tab=tab):
+                    page.locator(f"#{tab}").click()
+                    expect(field).to_be_visible(visible=codes is not None)
+                    with page.expect_request(lambda r: r.url.endswith("/export/")) as sent:
+                        page.locator("#spExport").click()
+                    self.assertEqual(json.loads(sent.value.post_data).get("dept_filter"), codes)
+                    expect(page.locator("#spExport")).to_be_enabled()
+            page.locator("#spTabPrograms").click()
+            for program in page.locator(".sp-prog > summary").all():
+                program.click()
+            shown = page.locator("#spMultiPrograms tr[data-code]:visible")
+            expect(shown).to_have_count(1)
+            expect(shown).to_have_attribute("data-code", "CS323")
+            page.evaluate("document.activeElement.blur()")
+            page.keyboard.press("/")
+            expect(field).to_be_focused()
+            # Alone in its line it stands as the one over the limits does.
+            over_programs = page.locator("#spPlanHead .sp-find").evaluate(self.PLACE)
+            page.locator("#spToggleAdv").click()
+            over_limits = page.locator("#spAdvPanel .sp-find").evaluate(self.PLACE)
+            self.assertEqual(over_programs, over_limits, f"{language}, {width} px")
+            page.context.close()
+
     # ── what the plan looks like ─────────────────────────────────
 
     FILLS = (
@@ -789,7 +843,7 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
     # stands beside the last line of its name.
     FIGURES = """() => {
       const rows = {}, box = (el) => el.getBoundingClientRect();
-      for (const figure of document.querySelectorAll('#spCourses .fig-line > div')) {
+      for (const figure of document.querySelectorAll('#spPlanHead .fig-line > div')) {
         if (!figure.checkVisibility()) continue;
         const [name, number] = figure.children, letters = document.createRange();
         letters.selectNodeContents(name.firstChild);

@@ -383,7 +383,8 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
         page.locator("#imTabBtnAssignments").click()
         page.locator(f'tr[data-course="AI221"] [data-ca-who="{self.hala.pk}"]').click()
         expect(page.locator("#caPopResults .ca-pop-opt")).to_have_count(4)
-        words = ["#caPopTitle", "#caPopSearch", "#caPopRemove", "#caPopDetails"]
+        words = ["#caPopTitle", "#caPopSearch"]
+        words += ["#caPopRemove", "#caPopRemoveAll", "#caPopDetails"]
         options = '.ca-pop-opt[aria-disabled="false"]'
         words += [f"{options} > bdi", f"{options} > span"]
         found = [one for one in page.evaluate(CONTRAST, words) if "nothing matches" not in one]
@@ -585,9 +586,11 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
                     self._taught("CS111"),
                     [("Dr Sami Noor", "primary", 3), ("Dr Hala Omar", "co", None)],
                 )
-                for left in (1, 0):
+                # Away again: one after the other, or both at once.
+                one, both = ("#caPopRemove", 1), ("#caPopRemoveAll", 0)
+                for way, left in [one, ("#caPopRemove", 0)] if language == "en" else [both]:
                     name.first.click()
-                    page.locator("#caPopRemove").click()
+                    page.locator(way).click()
                     expect(name).to_have_count(left)
                 self.assertEqual(self._taught("CS111"), [])
                 expect(row.locator(".ca-nobody")).to_be_visible()

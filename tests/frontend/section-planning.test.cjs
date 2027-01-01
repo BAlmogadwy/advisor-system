@@ -1689,6 +1689,59 @@ test('the plan is filtered by the beginnings of codes, and the files with it', a
   assert.equal(ui.window.document.querySelectorAll('#spTable tr[data-code]:not([hidden])').length, 1, 'the next plan is filtered too');
 });
 
+test('the codes narrow the table of every program as well, and those of the next plan', async t => {
+  const ui = await page(t, { program: 'AI,DS', generate: () => answer(multiPlan()) });
+  const generate = async () => { ui.$('spGenerate').click(); await settle(); };
+  const typed = value => { ui.$('spDeptFilter').value = value; ui.emit(ui.$('spDeptFilter'), 'input'); };
+  /* Of each program: the courses that are seen, and the sentence where there is none. */
+  const programs = () => [...ui.window.document.querySelectorAll('#spMultiPrograms .sp-prog')].map(block => {
+    const none = block.querySelector('.sp-no-match');
+    return [[...block.querySelectorAll('.sp-plan-table tr[data-code]:not([hidden])')].map(tr => tr.dataset.code).join(' '), none.hidden ? '' : text(none)];
+  });
+  await generate();
+  assert.deepEqual(programs(), [['AI491 MATH203', ''], ['DS201 MATH203', '']]);
+  typed('ds');
+  const narrowed = [['', say('No course has this code.', 'لا مقرر بهذا الرمز.')], ['DS201', '']];
+  assert.deepEqual(programs(), narrowed);
+  await generate();
+  assert.deepEqual(programs(), narrowed, 'the next plan too');
+  typed('');
+  assert.deepEqual(programs(), [['AI491 MATH203', ''], ['DS201 MATH203', '']]);
+});
+
+test('both files take the codes while the open tab shows their field, and hold the whole plan otherwise', async t => {
+  const ui = await page(t, { program: 'AI,DS', open: false, generate: () => answer(multiPlan()) });
+  const inSight = id => !ui.$(id).closest('[hidden]');
+  assert.equal(inSight('spDeptFilter'), false, 'there is nothing to narrow before a plan');
+  ui.$('spGenerate').click();
+  await settle();
+  ui.$('spDeptFilter').value = 'ds';
+  ui.emit(ui.$('spDeptFilter'), 'input');
+  await ui.setProgram('');
+  const found = [];
+  for (const tab of tabs(ui)) {
+    tab.click();
+    await settle();
+    const taken = [];
+    for (const [button, url] of [['spExport', EXPORT], ['spExportRosters', ROSTERS]]) {
+      ui.$(button).click();
+      await settle();
+      const { body } = ui.requests.findLast(request => request.url === url);
+      assert.equal(body.program, 'AI,DS', 'the files are of the plan on screen');
+      taken.push(body.dept_filter ?? 'all');
+    }
+    found.push([tab.id, inSight('spDeptFilter'), ...taken]);
+    assert.ok(inSight('spResultsScope'), `${tab.id}: which plan the files hold, now that the fields name another`);
+  }
+  assert.deepEqual(found, [
+    ['spTabCourses', true, 'DS', 'DS'],
+    ['spTabDepartments', false, 'all', 'all'],
+    ['spTabPrograms', true, 'DS', 'DS'],
+    ['spToggleAdv', false, 'all', 'all'],
+    ['spToggleMeet', false, 'all', 'all'],
+  ]);
+});
+
 test('Reset puts every field back as the page opened with it, and takes the plan away', async t => {
   const ui = await page(t, { open: false });
   const fields = ['spSemester', 'spYear', 'spCapLocal4', 'spCapLocalOther', 'spCapExternal'];
@@ -1705,6 +1758,7 @@ test('Reset puts every field back as the page opened with it, and takes the plan
   assert.equal(ui.$('spProgram').value, '');
   assert.deepEqual([ui.$('spResults').classList.contains('d-none'), ui.$('spExport').disabled, ui.$('spExportRosters').disabled], [true, true, true]);
   assert.equal(ui.window.document.querySelectorAll('#spTable tr[data-code]').length, 0);
+  assert.equal(ui.$('spPlanHead').hidden, true);
 });
 
 test('the foot under the limits is there while something waits, and Save keeps its line to a screen reader', async t => {

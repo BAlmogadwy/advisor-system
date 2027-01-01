@@ -80,7 +80,7 @@ html[lang="ar"] .ts-plan { --state: 10rem; }
 .ts-plan .el-elective { padding: 0; }
 .ts-plan .el-board > * { border-block-start: 0; border-block-end: 1px solid var(--line); }
 .ts-plan .el-head { display: grid; grid-template-columns: auto minmax(0, 1fr) var(--state) var(--can) var(--act); align-items: center; gap: 0 12px; box-sizing: border-box; min-block-size: 36px; padding: 3px var(--page-pad); }
-.ts-plan .el-head .el-code { min-inline-size: calc(var(--in) - 8px); }
+.ts-plan .el-head .el-code { min-inline-size: calc(var(--in) - 8px); text-align: -webkit-match-parent; text-align: match-parent; }
 .ts-plan .el-head .ux-meta { font-size: var(--text-xs); }
 .ts-plan .el-head .ux-meta > * { white-space: nowrap; }
 .ts-plan :is(.el-state, .el-need) { font-size: var(--text-sm); }

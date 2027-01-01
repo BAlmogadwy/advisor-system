@@ -168,7 +168,8 @@ html[dir="rtl"] .ca-pop-opt[aria-selected="true"] { box-shadow: inset -2px 0 0 v
 .ca-pop-opt[aria-disabled="true"] { background: none; cursor: default; }
 .ca-pop-opt[aria-disabled="true"] > * { color: var(--off-ink); }
 @media (forced-colors: active) { .ca-pop-opt[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
-.ca-pop-foot { display: flex; align-items: center; justify-content: space-between; padding: 8px 6px; border-block-start: 1px solid var(--line); }
+.ca-pop-foot { display: flex; align-items: center; gap: 4px; padding: 8px 6px; border-block-start: 1px solid var(--line); }
+.ca-pop-foot > :last-child { margin-inline-start: auto; }
 
 /* ── one person's record ── */
 .im-dialog { inline-size: min(640px, calc(100vw - 32px)); }

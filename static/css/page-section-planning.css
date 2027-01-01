@@ -40,13 +40,17 @@
 .sp-works::before { inset-inline-start: 0; }
 
 /* ── the plan ── */
-#spPane[aria-busy="true"] > .sp-view { opacity: .55; }
+#spPane[aria-busy="true"] > :is(#spPlanHead, .sp-view) { opacity: .55; }
+#spPlanHead { flex: none; }
 .sp-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; padding-inline-end: var(--page-pad); border-block-end: 1px solid var(--line); }
 .sp-top > .fig-line { flex: 1 1 auto; margin: 0; border: 0; }
 /* The numbers stand in line, also beside a name of two lines. */
 .sp-top > .fig-line > div { display: flex; flex-direction: column; }
 .sp-top > .fig-line > div > dd { margin-block-start: auto; }
 .sp-find { flex: none; inline-size: 170px; }
+/* Over the programs the field stands alone, as in the line over the limits. */
+[data-view="programs"] .sp-top { min-block-size: 48px; padding: 7px var(--page-pad); box-sizing: border-box; }
+[data-view="programs"] .sp-top > .sp-find { margin-inline: 0; }
 .sp-note { position: relative; margin: 0; padding: 7px var(--page-pad); padding-inline-start: calc(var(--page-pad) + 15px); border-block-end: 1px solid var(--line-soft); color: var(--t1); line-height: 1.5; }
 .sp-note::before { content: ''; position: absolute; inset-block-start: calc(7px + .75em); inset-inline-start: var(--page-pad); box-sizing: border-box; inline-size: 7px; block-size: 7px; margin-block-start: -3.5px; border: 3.5px solid var(--dot-warning); border-radius: 50%; }
 .sp-note > summary { display: flex; align-items: center; gap: 6px; margin-block: -7px; padding-block: 7px; list-style: none; cursor: pointer; }

@@ -565,19 +565,13 @@ test('the instructor of several courses: never the first of several names, and a
   assert.match(words(h.$('caPopWarn')), say(/^1 of them has an instructor now/, /^مقررات لها مدرس الآن: 1/));
 });
 
-test('the instructors of several courses go after a question that names these courses', async t => {
+test('the ticked courses are given to somebody: nothing takes away whom they have', async t => {
   const h = await page(t, { courses: [...COURSES, TWO_TEACHERS[0]] });
-  await h.tick(h.d.querySelector('[data-ca-course="CS101"]'));
-  assert.equal(h.$('caBulkRemove').disabled, true, 'nobody teaches it');
   await h.tick(h.$('caSelectAll'));
-  h.w.confirmAnswer = false;
-  await h.press(h.$('caBulkRemove'));
-  assert.deepEqual([...new h.w.DOMParser().parseFromString(h.confirms[0].body, 'text/html').querySelectorAll('bdi')].map(one => one.textContent), ["X'1", 'CS112']);
-  assert.equal(h.confirms[0].initialFocus, 'cancel');
+  assert.deepEqual([...h.$('caPicked').querySelectorAll('button, a')].map(one => one.id), ['caBulkAssign']);
+  await h.press(h.$('caBulkAssign'));
+  assert.equal(h.$('caPopFoot').hidden, true, 'nor in the search');
   assert.equal(h.posts.length, 0);
-  h.w.confirmAnswer = true;
-  await h.press(h.$('caBulkRemove'));
-  assert.deepEqual(h.posts.map(post => [post.url, post.body.course_code]), [[CLEAR, "X'1"], [CLEAR, 'CS112']]);
 });
 
 // ── The instructors of one course, and how many sections each takes ──
@@ -706,6 +700,20 @@ test('the last instructor who is removed leaves the course without one', async t
   await h.press(h.d.querySelector('[data-ca-who="1"]'));
   await h.press(h.$('caPopRemove'));
   assert.deepEqual(h.posts.map(post => post.url), [CLEAR]);
+});
+
+test('Remove all leaves a course without anybody, at once; one instructor needs no such button', async t => {
+  const h = await livePage(t, liveServer([TWO_TEACHERS[0], { ...TWO_TEACHERS[0], course_code: 'CS113', co_instructors: [] }]));
+  await h.press(h.row('CS113').querySelector('[data-ca-who="1"]'));
+  assert.equal(h.$('caPopRemoveAll').hidden, true);
+  await h.press(h.row('CS112').querySelector('[data-ca-who="2"]'));
+  assert.equal(h.$('caPopRemoveAll').hidden, false);
+  await h.press(h.$('caPopRemoveAll'));
+  await settle();
+  assert.deepEqual(h.posts, [{ url: CLEAR, body: { program: h.$('caProgram').value, course_code: 'CS112', section: 'M' } }]);
+  assert.equal(h.confirms.length, 0);
+  assert.deepEqual(['CS112', 'CS113'].map(code => h.row(code).querySelectorAll('[data-ca-who]').length), [0, 1]);
+  assert.equal(h.d.activeElement, h.row('CS112').querySelector('[data-ca-assign]'), 'the keyboard goes on to who comes next');
 });
 
 test('who may only look sees the instructors, opens them, and can change nothing', async t => {

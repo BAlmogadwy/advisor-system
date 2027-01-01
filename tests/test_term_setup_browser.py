@@ -81,6 +81,13 @@ PAGE = r"""(within) => {
     const at = box(el);
     if (at.left < -1 || at.right > innerWidth + 1) bad.push(`beside the window: ${named(el)}`);
     if (innerWidth <= 500 && el.matches('button:not(.ux-info), select, input[inputmode], input[type="search"], .ts-tick, summary') && at.height < 40) bad.push(`too low for a finger: ${named(el)} ${at.height}`);
+    if (el.matches('.row-code, .row-name, .el-code, .el-name, .ts-c-name')) {
+      // An English name in an Arabic row begins at the row's own side too, beside its code.
+      const words = document.createRange();
+      words.selectNodeContents(el);
+      const off = document.dir === 'rtl' ? at.right - box(words).right : box(words).left - at.left;
+      if (off > parseFloat(getComputedStyle(el).paddingInlineStart) + 2) bad.push(`begins ${Math.round(off)}px from its place: ${named(el)}`);
+    }
   }
   const bar = document.getElementById('tsBar'), over = document.querySelector('.dlg-backdrop');
   const here = () => {
