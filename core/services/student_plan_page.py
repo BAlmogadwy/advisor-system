@@ -28,6 +28,7 @@ from core.services.class_week import (
     minutes_of,
     read_rows,
 )
+from core.services.elective_rows_taken import elective_rows_taken_now
 from core.services.open_sections import OpenSections, fewest_free
 from core.services.student_helpers import (
     get_student_passed_and_studying,
@@ -131,12 +132,14 @@ def _unnamed_electives(
     return unnamed & {normalize_code(code) for code in due or []}
 
 
-def _elective_choices(program: str, academic_year: str, term: str) -> dict[str, set[str]]:
-    """Approved elective -> the slots of the plan it may be taken for this term."""
+def _elective_choices(
+    program: str, side: str, academic_year: str, term: str
+) -> dict[str, set[str]]:
+    """Elective approved for that side -> the slots of the plan it may be taken for this term."""
     from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
 
     try:
-        selection = ElectiveSelection(program, academic_year, term)
+        selection = ElectiveSelection(program, academic_year, term, side=side)
     except ElectiveMappingError:
         return {}
     choices: dict[str, set[str]] = {}
@@ -148,11 +151,12 @@ def _elective_choices(program: str, academic_year: str, term: str) -> dict[str, 
 
 
 def _counted_for(plan: StudentPlan, academic_year: str, term: str) -> dict[str, str]:
-    """Elective row -> the registered course the forecast already counts for it.
+    """Elective row -> the course registered in the plan's own term that the forecast counts for it.
 
     A course taken outside the plan is posted under an open elective row once its grade lands.
-    The recommendation knows nothing of that and offers the row again. An assumption, never a
-    record, so it is only ever a hint; a failure costs the hint and nothing else.
+    The row is not recommended then, and stays in the list for a student who wants it all the
+    same. An assumption, never a record, so it is only ever a hint; a failure costs the hint and
+    nothing else.
     """
     from core.services.student_graduation import registered_elective_rows_filled
 
@@ -181,20 +185,23 @@ def catalogue(plan: StudentPlan, draft: Any, open_to: OpenSections) -> list[dict
 
     year, term = str(draft.academic_year), str(draft.term)
     permitted = (
-        _permitted_course_credits(plan.program, academic_year=year, term=term)
+        _permitted_course_credits(plan.program, side=plan.side, academic_year=year, term=term)
         if plan.program
         else {}
     )
-    choices = _elective_choices(plan.program, year, term) if plan.program else {}
+    choices = _elective_choices(plan.program, plan.side, year, term) if plan.program else {}
     passed, studying = (
         {normalize_code(code) for code in codes}
         for codes in get_student_passed_and_studying(plan.student_id)
     )
     recommended: set[str] = set()
     unnamed: set[str] = set()
+    taken: dict[str, str] = {}
     try:
         recommended = set(recommended_codes(plan.student_id, year, term))
         unnamed = _unnamed_electives(plan, year, term, choices)
+        record = {plan.student_id: (passed, studying)}
+        taken = elective_rows_taken_now(plan.program, record).get(plan.student_id, {})
     except Exception:  # noqa: BLE001 — the list still stands without its order
         logger.exception("recommendation failed for %s", plan.student_id)
 
@@ -204,7 +211,7 @@ def catalogue(plan: StudentPlan, draft: Any, open_to: OpenSections) -> list[dict
     closed = {
         code
         for code, slots in choices.items()
-        if code not in recommended and not (slots - passed - studying)
+        if code not in recommended and not (slots - passed - studying - taken.keys())
     }
     listed = (
         ((set(permitted) | recommended | unnamed) - passed - closed) | asked | set(plan.held)
@@ -219,7 +226,8 @@ def catalogue(plan: StudentPlan, draft: Any, open_to: OpenSections) -> list[dict
         if current_courses_will_be_done(year, term)
         else unpassed
     )
-    counted = _counted_for(plan, year, term)
+    # By a course of the running term, or by one of the plan's own term.
+    counted = taken | _counted_for(plan, year, term)
     hours = {code: course.credits for code, course in plan.held.items()}
     hours |= {code: figure for code, figure in permitted.items() if figure and code not in hours}
     hours |= kept_course_credits(plan.program, listed - set(hours))

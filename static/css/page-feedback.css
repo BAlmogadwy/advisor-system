@@ -13,25 +13,13 @@
 .alert-chip[data-tag="unrouted"] { border-color: var(--edge-warning); background: var(--sev-warning-bg); color: var(--sev-warning); }
 
 /* ── the staff's list ── */
-.fbk-line > .tab-line-end { gap: 8px; }
-@media (max-width: 640px) { .fbk-line > .tab-line-end > .fb-more { margin-inline-end: auto; } }
-.fbk-line .n { margin-inline-start: 2px; color: var(--text-brand); font-weight: 600; font-variant-numeric: tabular-nums; }
 .fbk-work { --side-w: 366px; }
 @media (max-width: 1320px) { .fbk-work { --side-w: 340px; } }
-.fbk-list { inline-size: 100%; }
-.fbk-list tbody tr > * { height: 46px; padding-block: 5px; }
-.fbk-list tbody th { font-weight: 400; text-align: start; }
-.fbk-list tbody tr:hover > th { background: var(--surface); }
-.fbk-list tbody small { display: block; color: var(--t3); font-size: var(--text-xs); line-height: 1.4; }
-.fbk-ref { white-space: nowrap; }
-.fbk-ref > a { color: var(--t2); font-variant-numeric: tabular-nums; text-decoration: none; }
-.fbk-ref > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
 .fbk-open { color: var(--t2); white-space: nowrap; }
 .fbk-list [data-late] { color: var(--sev-warning); font-weight: 600; }
 .fbk-list tbody .fbk-open-too { display: none; }
 .fbk-none { color: var(--t4); }
 .fbk-who { inline-size: 25%; min-inline-size: 150px; }
-.fbk-who > b { color: var(--t0); font-weight: 500; line-height: 1.35; overflow-wrap: break-word; }
 .fbk-what { inline-size: 25%; min-inline-size: 150px; color: var(--t1); line-height: 1.4; }
 .fbk-state > div { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .fbk-state { min-inline-size: 150px; }
@@ -46,19 +34,9 @@
 
 /* Where the table has no room, a case is a block: who and how long, what, and how it stands. */
 @container list-pane (max-width: 640px) {
-  .fbk-list, .fbk-list tbody { display: block; }
-  .fbk-list thead, .fbk-list thead tr { display: block; }
-  .fbk-list thead th:not(.pick) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  .fbk-list thead .pick { display: block; inline-size: auto; padding: 0 var(--page-pad); border: 0; }
-  .fbk-list thead .pick:has(> .tick[hidden]) { display: none; }
-  .fbk-list thead .pick > .tick:not([hidden]) { display: flex; min-block-size: 44px; }
-  .fbk-list thead .pick > .tick > span { position: static; inline-size: auto; block-size: auto; clip-path: none; font-weight: 400; }
   /* The number of the case takes room from its state only, and how long it is open from the name. */
-  .fbk-list tbody tr { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: baseline; gap: 3px 10px; padding: 12px var(--page-pad); border-block-start: 1px solid var(--line); }
-  .fbk-list tbody tr > * { inline-size: auto; block-size: auto; min-inline-size: 0; padding: 0; border: 0; background: none; }
-  .fbk-list > tbody > tr:is(:hover, :focus-within) > :is(td, th) { background: none; }
-  .fbk-list tbody .pick { grid-area: 1 / 1 / span 2 / 2; align-self: start; }
-  .fbk-list tbody .pick > label { position: relative; z-index: 1; inline-size: 44px; block-size: 44px; margin-block: -11px; margin-inline: -13px -11px; }
+  .fbk-list > tbody > tr { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .fbk-list tbody .pick { grid-area: 1 / 1 / span 2 / 2; }
   .fbk-who { grid-area: 1 / 2 / auto / 4; }
   .fbk-open { grid-area: 1 / 4; justify-self: end; }
   .fbk-what { grid-area: 2 / 2 / auto / 5; }
@@ -66,8 +44,6 @@
   .fbk-ref { grid-area: 3 / 3 / auto / 5; justify-self: end; font-size: var(--text-xs); }
   .fbk-list tbody .fbk-what > small { display: inline; margin-inline-start: 4px; }
   .fbk-list:not(:has(.pick)) tbody :is(.fbk-who, .fbk-what, .fbk-state) { grid-column-start: 1; }
-  /* The whole case is the way to it. */
-  .fbk-ref > a::after { content: ''; position: absolute; inset: 0; }
 }
 
 /* What can be done with the ticked ones. */
@@ -172,12 +148,11 @@
 .fbk-limit > b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .fbk-foot { justify-content: flex-end; }
 
-@media (max-width: 640px) { .fbk-line { --tab-gap: 12px; } }
 @media (max-width: 768px) {
   .fbk-cut { display: inline-flex; align-items: center; min-block-size: 44px; font-size: var(--text-sm); }
   .fbk-cut { margin: 0; }
   .fbk-week { border-block-start: 8px solid var(--surface); }
   .fbk-week + .side-sec { border-block-start: 8px solid var(--surface); }
-  html body .fbk-moves .btn.btn-sm, html body .fbk-line .btn.btn-sm { min-height: var(--control-h); }
+  html body .fbk-moves .btn.btn-sm { min-height: var(--control-h); }
   .fbk-bulk-part { flex-basis: 100%; }
 }

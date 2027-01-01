@@ -30,7 +30,9 @@ from core.services import real_sections
 from core.services.caretaker_marks import day_and_time, fresh_backup, last_backup
 from core.services.curriculum_integrity import find_orphan_prerequisites
 from core.services.programme_meeting_patterns import ROW_FIELDS, ineligibility, row_identity
+from core.services.section_limits import limit_in_a_file, write_imported
 from core.services.section_programmes import reconcile_observed_section_programs
+from core.services.student_helpers import normalize_code
 from core.services.student_scenario_rows import delete_rows_of_students
 from core.services.timetable_kept_teachers import keep_due
 from core.services.timetable_meeting_shape import PROGRAMME_NOT_SET
@@ -498,6 +500,8 @@ def preview_delete_program_catalog(program: str) -> dict[str, Any]:
 
 
 def delete_program_catalog(program: str) -> dict[str, Any]:
+    """Delete a programme's study plan. Its section limits stay and say nothing until the
+    plan is back (``section_limits.saved_limits``)."""
     backup = create_backup_snapshot()
 
     keep_due()
@@ -533,12 +537,18 @@ def delete_program_catalog(program: str) -> dict[str, Any]:
 def import_program_plan(
     program: str, csv_text: str, replace_existing: bool = False
 ) -> dict[str, Any]:
+    """Take in a programme's study plan from CSV text.
+
+    The saved section limits stay as they are, also with ``replace_existing``. Only a file with
+    a ``max_capacity`` column writes them, for men and women alike; an empty cell removes one.
+    """
     reader = csv.DictReader(io.StringIO(csv_text))
     required = {"course_code", "programme_term", "credit_hours"}
     if not required.issubset(set(reader.fieldnames or [])):
         raise ValueError("CSV must include headers: course_code, programme_term, credit_hours")
 
-    has_max_capacity = "max_capacity" in (reader.fieldnames or [])
+    has_limits = "max_capacity" in (reader.fieldnames or [])
+    limits: dict[str, int | None] = {}
 
     rows: list[dict[str, Any]] = []
     for row in reader:
@@ -548,17 +558,17 @@ def import_program_plan(
         pterm = int(str(row.get("programme_term", "0")).strip())
         credits = int(str(row.get("credit_hours", "0")).strip())
         ctype = str(row.get("type", "CORE")).strip() or "CORE"
-        entry: dict[str, Any] = {
-            "program": program,
-            "course_code": code,
-            "type": ctype,
-            "programme_term": pterm,
-            "credit_hours": credits,
-        }
-        if has_max_capacity:
-            raw_cap = str(row.get("max_capacity", "")).strip()
-            entry["max_capacity"] = int(raw_cap) if raw_cap else None
-        rows.append(entry)
+        if has_limits:
+            limits[normalize_code(code)] = limit_in_a_file(row.get("max_capacity"), code)
+        rows.append(
+            {
+                "program": program,
+                "course_code": code,
+                "type": ctype,
+                "programme_term": pterm,
+                "credit_hours": credits,
+            }
+        )
 
     if not rows:
         raise ValueError("CSV contains no valid rows")
@@ -593,8 +603,6 @@ def import_program_plan(
                 "programme_term": r["programme_term"],
                 "credit_hours": r["credit_hours"],
             }
-            if "max_capacity" in r:
-                defaults["max_capacity"] = r["max_capacity"]
             name = names.get(r["course_code"])
             ProgrammeRequirement.objects.update_or_create(
                 program=r["program"],
@@ -604,6 +612,7 @@ def import_program_plan(
             )
             inserted += 1
         votes = _restore_votes(held).get(program)
+        changed_limits = write_imported(program, limits)
 
     result: dict[str, Any] = {
         "ok": True,
@@ -615,6 +624,8 @@ def import_program_plan(
     }
     if votes:
         result["meeting_patterns"] = votes
+    if changed_limits:
+        result["limits"] = changed_limits
     return result
 
 
@@ -999,18 +1010,6 @@ def import_elective_catalogue(
         "total": created + updated,
         "backup": backup,
     }
-
-
-def set_elective_term_mapping(
-    academic_year: str,
-    term: int,
-    programme: str,
-    mappings: list[dict],
-) -> dict:
-    """Validate the entire scoped replacement, then commit it atomically."""
-    from core.services.elective_validation import replace_mappings
-
-    return replace_mappings(academic_year, term, programme, mappings)
 
 
 # -- Current section snapshot maintenance ------------------------------------

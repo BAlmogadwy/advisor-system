@@ -1015,9 +1015,10 @@ html body .page-note[tabindex="-1"]:focus-visible { outline: none !important; bo
 .tab-line-end { display: flex; align-items: center; gap: 4px; min-height: 40px; margin-inline-start: auto; min-width: 0; color: var(--t2); }
 /* On a phone what a tab holds stands under its name, and the word about the open one under both. */
 @media (max-width: 640px) {
+  .tab-line .ux-tabs > .ux-tab { min-inline-size: 44px; }
   .tab-line .ux-tabs > .ux-tab:has(> .ux-tab-count:not(:empty)) { flex-direction: column; align-items: flex-start; gap: 0; min-height: 54px; padding-block: 6px 4px; line-height: 1.35; }
   /* Long names take a second line where there is no room for all of them in one. */
-  .tab-line:not(.tabs-inline) .ux-tabs > .ux-tab { flex: 0 1 auto; justify-content: flex-start; min-inline-size: 44px; white-space: normal; text-align: start; }
+  .tab-line:not(.tabs-inline) .ux-tabs > .ux-tab { flex: 0 1 auto; justify-content: flex-start; white-space: normal; text-align: start; }
   /* No narrower than the longest word: then they scroll. */
   .tab-line > .ux-overflow > .ux-tabs > .ux-tab { min-inline-size: min-content; }
   .tab-line > .ux-overflow > .ux-tabs > .ux-tab::after { content: ''; inline-size: 44px; }
@@ -1028,6 +1029,8 @@ html body .page-note[tabindex="-1"]:focus-visible { outline: none !important; bo
 @media (max-width: 640px) {
   .tab-line.tabs-inline > .ux-tabs > .ux-tab:has(> .ux-tab-count:not(:empty)) { flex-direction: row; align-items: center; gap: 6px; min-height: 48px; padding-block: 0; line-height: inherit; }
 }
+/* Five names and more stand closer, so that fewer of them have to be scrolled to. */
+@media (max-width: 640px) { .tab-line:where(:has(> .ux-overflow)) { --tab-gap: 12px; } }
 @media (max-width: 350px) { .tab-line { --tab-gap: 9px; } }
 
 /* ── The work, and a panel beside it ──────────────────────
@@ -1153,6 +1156,10 @@ html body .page-note[tabindex="-1"]:focus-visible { outline: none !important; bo
 .fb-more > summary { list-style: none; }
 .fb-more > summary::-webkit-details-marker { display: none; }
 .fb-more > summary > svg { color: var(--t4); }
+.fb-more > summary > .n { margin-inline-start: 2px; color: var(--text-brand); font-weight: 600; font-variant-numeric: tabular-nums; }
+.tab-line-end:has(> .fb-more) { gap: 8px; }
+@media (max-width: 640px) { .tab-line-end > .fb-more { margin-inline-end: auto; } }
+@media (max-width: 768px) { html body .tab-line-end .btn.btn-sm { min-height: var(--control-h); } }
 .fb-more[open] > summary { background: var(--surface-2); }
 .fb-panel { position: absolute; z-index: calc(var(--z-sticky) + 20); inset-block-start: calc(100% + 6px); inset-inline-end: 0; display: grid; gap: 12px; box-sizing: border-box; inline-size: 300px; max-inline-size: calc(100vw - 2 * var(--page-pad)); padding: 14px; border-radius: var(--radius-md); background: var(--float); box-shadow: var(--shadow-lift); }
 .fb-panel > label:not(.tick) { display: grid; gap: 4px; margin: 0; color: var(--t2); font-size: var(--text-xs); font-weight: 500; }
@@ -3066,6 +3073,37 @@ html[dir="rtl"] .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :fi
 .bleed > .tbl-card :is(thead, tbody) tr > :last-child { padding-inline-end: var(--page-pad); }
 
 .table-compact :is(th, td) { height: 32px !important; padding: 2px 8px !important; }
+
+/* Rows of two lines: `.table.case-list` in a `.list-pane`, where each row is a request, a case or a
+   letter. Under what a cell says stands a `small` of less weight. `.case-ref` is the number of the
+   one, and the way to its page; `.case-who` the person. Where the pane has no room for the columns a
+   row is a block, whose cells the page's own sheet places in a grid, and all of it is the way. */
+.case-list { inline-size: 100%; }
+.case-list tbody tr > * { height: 46px; padding-block: 5px; }
+.case-list tbody th { font-weight: 400; text-align: start; }
+.case-list tbody tr:hover > th { background: var(--surface); }
+.case-list tbody small { display: block; color: var(--t3); font-size: var(--text-xs); line-height: 1.4; }
+.case-ref { white-space: nowrap; }
+.case-ref > a { color: var(--t2); font-variant-numeric: tabular-nums; text-decoration: none; }
+.case-ref > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.case-who > b { color: var(--t0); font-weight: 500; line-height: 1.35; overflow-wrap: break-word; }
+@container list-pane (max-width: 640px) {
+  .case-list, .case-list > :is(thead, tbody), .case-list > thead > tr { display: block; }
+  .list-pane > .bleed > .case-list > thead > tr > th:not(.pick) { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+  .list-pane > .bleed > .case-list > thead > tr > .pick { display: block; inline-size: auto; height: auto; padding: 0 var(--page-pad); }
+  .list-pane > .bleed > .case-list > thead > tr > .pick:not(:has(> .tick:not([hidden]))) { display: none; }
+  .case-list thead .pick > .tick { display: flex; min-block-size: 44px; }
+  .case-list thead .pick > .tick > span { position: static; inline-size: auto; block-size: auto; clip-path: none; font-weight: 400; }
+  .case-list > tbody > tr { position: relative; display: grid; align-items: baseline; gap: 3px 10px; padding: 12px var(--page-pad); }
+  .case-list > tbody > tr + tr { border-block-start: 1px solid var(--line); }
+  .list-pane > .bleed > .case-list > tbody > tr > * { inline-size: auto; height: auto; min-inline-size: 0; padding: 0; border: 0; background: none; }
+  html body .case-list.case-list > tbody > tr.selected > :first-child { box-shadow: none; }
+  .case-list > tbody > tr.selected { box-shadow: inset 2px 0 0 var(--teal); }
+  html[dir="rtl"] .case-list > tbody > tr.selected { box-shadow: inset -2px 0 0 var(--teal); }
+  .case-list tbody .pick { align-self: start; }
+  .case-list tbody .pick > label { position: relative; z-index: 1; inline-size: 44px; block-size: 44px; margin-block: -11px; margin-inline: -13px -11px; }
+  .case-ref > a::after { content: ''; position: absolute; inset: 0; }
+}
 
 /* A figure stands at the end of its column, in figures of one width. */
 :is(.table-wrap, .tbl-card) :is(.num, .text-end) { text-align: end; font-variant-numeric: tabular-nums; }
@@ -6426,11 +6464,11 @@ html[data-theme="dark"] .trace-btn-copy { color: var(--t3) !important; }
        (tokens only, so dark mode follows). Save stays focusable when it
        cannot run (aria-disabled); the status line under it says why. */
     #capBody .cap-input { max-width: 110px; }
-    #capBody tr.cap-draft td { background: color-mix(in srgb, var(--warning) 8%, transparent); }
-    #capBody tr.cap-draft .cap-input { border-color: var(--warning); }
-    #capBody tr.cap-invalid .cap-input { border-color: var(--danger); }
+    #capBody td.cap-draft { background: color-mix(in srgb, var(--warning) 8%, transparent); }
+    #capBody td.cap-draft .cap-input { border-color: var(--warning); }
+    #capBody td.cap-invalid .cap-input { border-color: var(--danger); }
     .cap-state { display: block; font-size: var(--text-micro); font-weight: 700; color: var(--sev-warning); }
-    #capBody tr.cap-invalid .cap-state { color: var(--danger); }
+    #capBody td.cap-invalid .cap-state { color: var(--danger); }
     #capSave[aria-disabled="true"] { opacity: .5; cursor: default; }
 
     /* Current section snapshot: preview-first destructive workflow */
@@ -7279,12 +7317,20 @@ html[data-theme="dark"] .audit-pagination {
     .sp-adv-table tr.sp-adv-invalid .sp-adv-state { color: var(--danger); }
     .sp-adv-all { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--t3); cursor: pointer; white-space: nowrap; }
     .sp-limit-review { margin-top: 8px; }
+    /* The review before a save: as wide as its columns need, so the old and the new number of
+       every row are in view. On a phone it takes the room beside the sign, and words wrap. */
+    .dlg-box:has(.sp-limit-review) { max-width: 680px; }
+    .sp-limit-review .sp-cell-sub { white-space: normal; }
+    @media (max-width: 640px) {
+      .dlg-body:has(.sp-limit-review) { padding-inline: 16px; }
+      .sp-limit-review th, .sp-limit-review td { padding-inline: 4px; white-space: normal; }
+    }
     /* A line under a cell's value (where a limit comes from) */
     .sp-cell-sub { font-size: var(--text-xs); color: var(--t3); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .sp-adv-src bdi { white-space: normal; }
     /* A resolved elective names the slot it fills */
     .sp-slot { font-size: var(--text-xs); color: var(--t3); white-space: nowrap; }
-    .sp-adv-table tr.sp-adv-sub td { font-size: var(--text-xs); padding-inline-start: 24px; color: var(--t2); border-bottom-style: dashed; }
+    .sp-adv-table tr.sp-adv-sub td:first-child { padding-inline-start: 24px; }
 
     /* Multi-program headings */
     .sp-prog-heading { font-size: var(--text-md); font-weight: 700; color: var(--navy); padding: 10px 0 6px; margin-top: 18px; border-bottom: 2px solid var(--teal); display: flex; align-items: baseline; gap: 8px; }

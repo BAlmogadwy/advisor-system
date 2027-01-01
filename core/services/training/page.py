@@ -28,6 +28,7 @@ from core.services.extensions.base import Refused
 from core.services.extensions.dates import as_day, told
 from core.services.extensions.people import in_area, pairs_of_department, place_of
 from core.services.extensions.texts import mixed
+from core.services.readable_names import course_name, person_name
 from core.services.timetable_feedback_copy import bdi
 from core.services.training import paper, rules, service
 from core.services.training.extension import TRAINING
@@ -49,6 +50,12 @@ _TONES: Mapping[str, str] = {
     "WITHDRAWN": "critical",
     "OVER": "",
 }
+#: The same for the conditions of a request, all of them together.
+_CONDITION_TONES: Mapping[str, str] = {
+    rules.MET: "ok",
+    rules.SOON: "info",
+    rules.MISSING: "warning",
+}
 #: States that need nothing more from anybody: they fold away once they were read.
 _PAST = frozenset({"REFUSED", "CANCELLED", "WITHDRAWN", "OVER"})
 
@@ -63,12 +70,13 @@ def summer_said(period: str, language: str) -> SafeString:
 def _course_said(code: str, programme: str, language: str) -> SafeString:
     """Data Mining 1 (DS331)"""
     english, arabic = paper.course_name(code, programme)
-    name = arabic if language == "ar" and arabic else english
+    name = arabic if language == "ar" and arabic else course_name(english)
     return format_html("{} ({})", name, bdi(code)) if name else bdi(code)
 
 
 def conditions_said(standing: rules.Standing, programme: str, language: str) -> dict[str, Any]:
-    """The conditions as short lines, and what they come to."""
+    """The conditions as short lines, and what they come to: in a sentence, and in a word or two
+    with the lines of those that are not met yet, for a row of the list."""
     rows = []
     for one in standing.conditions:
         about = ""
@@ -84,7 +92,14 @@ def conditions_said(standing: rules.Standing, programme: str, language: str) -> 
             text = WORDS.text(key, language, course=_course_said(one.course, programme, language))
         rows.append({"state": one.state, "text": text, "about": about})
     state = rules.MISSING if standing.missing else rules.SOON if standing.soon else rules.MET
-    return {"state": state, "title": WORDS.text(state, language), "rows": rows}
+    return {
+        "state": state,
+        "tone": _CONDITION_TONES[state],
+        "title": WORDS.text(state, language),
+        "short": WORDS.text(f"short_{state}", language),
+        "rows": rows,
+        "unmet": [row["text"] for row in rows if row["state"] != rules.MET],
+    }
 
 
 # ── The state of a request ──────────────────────────────────────
@@ -365,6 +380,14 @@ def english_names(student_ids: Iterable[int]) -> dict[int, str]:
     return {number: " ".join(str(name or "").split()) for number, name in found}
 
 
+def names_said(arabic: str, english: str, language: str) -> dict[str, str]:
+    """A student by the name that the page reads in, and the other one beside it. The letter has
+    both, the English one as the record writes it."""
+    readable = person_name(english)
+    first, second = (arabic, readable) if language == "ar" else (readable, arabic)
+    return {"name": first or second, "other_name": second if first else ""}
+
+
 def staff_rows(cases: Sequence[ServiceRequest], language: str) -> list[dict[str, Any]]:
     """One row for each request. The conditions are the ones it was sent with: the page of the
     request, and the approval, look again."""
@@ -373,13 +396,14 @@ def staff_rows(cases: Sequence[ServiceRequest], language: str) -> list[dict[str,
     for case in cases:
         letter = kept.get(case.pk)
         standing = rules.from_kept(case.facts.get("conditions") or [])
+        arabic = str(case.asked.get("name_ar") or "")
+        english = names.get(case.student_id) or str(case.facts.get("name") or "")
         rows.append(
             {
                 "reference": case.reference,
                 "pick": f"{case.reference}.{case.version}",
                 "url": reverse("training_request", args=[case.reference]),
-                "name_ar": str(case.asked.get("name_ar") or ""),
-                "name_en": names.get(case.student_id) or str(case.facts.get("name") or ""),
+                **names_said(arabic, english, language),
                 "student_id": case.student_id,
                 "programme": case.programme,
                 "to": case.subject,
@@ -489,6 +513,7 @@ def staff_case(case: ServiceRequest, access: Access, language: str) -> dict[str,
             unsigned = WORDS.text("no_signature", language, why=reason)
     stopped = service.stopped(case, place) if may else ""
     name_ar = str(case.asked.get("name_ar") or "")
+    name_en = service.english_name(place.student)
     exception = case.asks == Asks.EXCEPTION
     return {
         "reference": case.reference,
@@ -497,7 +522,8 @@ def staff_case(case: ServiceRequest, access: Access, language: str) -> dict[str,
         "named": case.asked.get("to") == service.NAMED,
         "organisation": str(case.asked.get("organisation") or ""),
         "name_ar": name_ar,
-        "name_en": service.english_name(place.student),
+        "name_en": name_en,
+        **names_said(name_ar, name_en, language),
         "name_known": waiting
         and bool(name_ar)
         and service.known_arabic_name(case.student_id) == name_ar,
@@ -623,6 +649,7 @@ __all__ = [
     "example_typed",
     "home_entry",
     "longest_example",
+    "names_said",
     "no_signature",
     "reasons",
     "settings_url",

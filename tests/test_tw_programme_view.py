@@ -557,7 +557,7 @@ def test_pv7_the_view_adds_five_reads_and_two_per_programme(settings, http, prog
         '"section_placements"',
         '"scenario_section_budgets"',
         '"term_sections"',
-        *['"programme_requirements"', '"elective_term_mappings"'] * count,
+        *['"programme_requirements"', '"term_electives"'] * count,
     ]
 
 

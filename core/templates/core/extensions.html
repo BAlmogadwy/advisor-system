@@ -1,53 +1,63 @@
 {% extends "core/base.html" %}
-{% load static %}
+{% load static icons %}
 
 {% block title %}{{ t.services }}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=1">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=2">{% endblock %}
 {% block page_heading %}{{ t.services }}{% endblock %}
-{% block page_intro %}<p class="mb-0">{{ t.services_intro }}</p>{% endblock %}
 
 {% block content %}
-{# One card for each service, with a line for each department: how it stands, what is missing, and the switch, which asks once. #}
-<div class="ext" id="extServices">
+{# A table for each service, with a row for each department: whether its students see it, what has to be done before they can, and the ways on. The switch asks once. #}
 {% include "core/partials/ext_notice.html" %}
+<div class="work" id="extServices">
 {% for one in services %}
-<section class="ext-card" id="service-{{ one.key }}" aria-labelledby="service-{{ one.key }}-name">
-  <h2 id="service-{{ one.key }}-name">{{ one.name }}</h2>
-  <p>{{ one.about }}</p>
-  <ul class="ext-where" role="list">
-    {% for row in one.rows %}
-    <li id="{{ row.id }}" data-on="{% if row.is_on %}true{% else %}false{% endif %}">
-      <div class="ext-head"><h3>{{ row.department }}</h3><span class="ext-state" data-tone="{% if row.is_on %}ok{% else %}off{% endif %}">{% if row.is_on %}{{ t.is_on }}{% else %}{{ t.is_off }}{% endif %}</span></div>
-      <p class="ext-note">{{ row.who }}</p>
-      {% if row.missing %}
-      <div class="ext-todo"><strong>{{ t.still_missing }}</strong><ol class="ext-steps" role="list">{% for step in row.missing %}<li>{% if step.url %}<a href="{{ step.url }}">{{ step.text }}</a>{% else %}<span>{{ step.text }}</span>{% endif %}</li>{% endfor %}</ol></div>
-      {% endif %}
-      <div class="ext-acts">
-        {% if row.settings_url %}<a class="btn {% if row.missing %} btn-primary {% else %} btn-outline-secondary {% endif %}" href="{{ row.settings_url }}">{{ t.settings }}</a>{% endif %}
-        {% if row.requests_url %}<a class="btn btn-outline-secondary" href="{{ row.requests_url }}">{{ t.requests }}</a>{% endif %}
-        <a class="btn btn-outline-secondary" href="{{ row.example_url }}">{{ t.as_student }}</a>
-        {% if row.may_switch and not row.missing %}
-        <details class="ext-ask">
-          <summary class="btn {% if row.is_on %} btn-outline-secondary {% else %} btn-primary {% endif %}">{% if row.is_on %}{{ t.switch_off }}{% else %}{{ t.switch_on }}{% endif %}</summary>
-          <div>
-            <p>{% if row.is_on %}{{ t.switch_off_asks }}{% else %}{{ row.asks }}{% endif %}</p>
-            <form method="post" action="{% url 'extension_switch' one.key row.code %}">
-              {% csrf_token %}
-              <input type="hidden" name="version" value="{{ row.version }}">
-              <input type="hidden" name="on" value="{% if row.is_on %}0{% else %}1{% endif %}">
-              <button type="submit" class="btn {% if row.is_on %} btn-danger {% else %} btn-primary {% endif %}">{% if row.is_on %}{{ t.switch_off_yes }}{% else %}{{ t.switch_on_yes }}{% endif %}</button>
-            </form>
-          </div>
-        </details>
-        {% endif %}
-      </div>
-    </li>
-    {% endfor %}
-  </ul>
+<section class="list-pane" id="service-{{ one.key }}" aria-labelledby="service-{{ one.key }}-name">
+  {% with about="service-"|add:one.key|add:"-about" %}<h2 class="side-h ext-service"><span id="service-{{ one.key }}-name">{{ one.name }}</span>{% info about %}{{ one.about }}{% endinfo %}</h2>{% endwith %}
+  <div class="table-wrap bleed">
+    {# The roles are written out: as blocks the table is displayed otherwise, and a browser then drops them. #}
+    <table class="table case-list ext-services" role="table" aria-labelledby="service-{{ one.key }}-name">
+      <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">{{ t.col_department }}</th><th role="columnheader" scope="col">{{ t.col_seen }}</th><th role="columnheader" scope="col">{{ t.col_before }}</th><th role="columnheader" scope="col">{{ t.col_waiting }}</th><th role="columnheader" scope="col"><span class="visually-hidden">{{ t.settings }}</span></th></tr></thead>
+      <tbody role="rowgroup">
+        {% for row in one.rows %}
+        <tr role="row" id="{{ row.id }}" data-on="{% if row.is_on %}true{% else %}false{% endif %}">
+          <th role="rowheader" scope="row" class="case-who ext-dept"><b>{{ row.department }}</b><small>{{ row.who }}</small></th>
+          <td role="cell" class="ext-seen">
+            {% if row.may_switch and not row.missing %}
+            <details class="ext-ask">
+              <summary class="ext-switch" data-on="{% if row.is_on %}true{% else %}false{% endif %}"><span class="sw" aria-hidden="true"></span><span>{% if row.is_on %}{{ t.is_on }}{% else %}{{ t.is_off }}{% endif %}</span><span class="visually-hidden">{% if row.is_on %}{{ t.switch_off }}{% else %}{{ t.switch_on }}{% endif %}</span></summary>
+              <form method="post" action="{% url 'extension_switch' one.key row.code %}" class="ext-float">
+                {% csrf_token %}
+                <input type="hidden" name="version" value="{{ row.version }}">
+                <input type="hidden" name="on" value="{% if row.is_on %}0{% else %}1{% endif %}">
+                <p>{% if row.is_on %}{{ t.switch_off_asks }}{% else %}{{ row.asks }}{% endif %}</p>
+                <div class="ext-float-foot"><button type="submit" class="btn {% if row.is_on %} btn-danger {% else %} btn-primary {% endif %}">{% if row.is_on %}{{ t.switch_off_yes }}{% else %}{{ t.switch_on_yes }}{% endif %}</button></div>
+              </form>
+            </details>
+            {% else %}<span class="pill-status"{% if row.is_on %} data-tone="ok"{% endif %}>{% if row.is_on %}{{ t.is_on }}{% else %}{{ t.is_off }}{% endif %}</span>{% endif %}
+          </td>
+          <td role="cell" class="ext-todo">
+            {% if not row.missing %}<span class="pill-status" data-tone="ok">{{ t.ready }}</span>
+            {% else %}
+            <details{% if one.rows|length == 1 or row.missing|length == 1 %} open{% endif %}>
+              <summary><span class="pill-status" data-tone="warning">{{ row.left }}</span>{% icon "chevron-down" 14 "ext-turn" %}</summary>
+              <ul class="ext-steps" role="list" aria-label="{{ t.still_missing }}">{% for step in row.missing %}<li>{% if step.url %}<a href="{{ step.url }}">{{ step.text }}</a>{% else %}{{ step.text }}{% endif %}</li>{% endfor %}</ul>
+            </details>
+            {% endif %}
+          </td>
+          <td role="cell" class="ext-waiting">{% if row.waiting %}<span class="ext-too">{{ t.col_waiting }}: </span><bdi dir="ltr">{{ row.waiting }}</bdi>{% else %}<span class="ext-none">–</span>{% endif %}</td>
+          <td role="cell" class="ext-ways"><div>
+            {% if row.settings_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.settings_url }}">{{ t.settings }}</a>{% endif %}
+            {% if row.requests_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.requests_url }}">{{ t.requests }}</a>{% endif %}
+            <a class="btn btn-sm btn-outline-secondary" href="{{ row.example_url }}">{{ t.as_student }}</a>
+          </div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
-{% empty %}<p class="ext-card">{{ t.services_none }}</p>
+{% empty %}<div class="empty-state">{% icon "layers" 28 %}<p class="empty-title">{{ t.services_none }}</p></div>
 {% endfor %}
 </div>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'js/extensions.js' %}?v=1"></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/extensions.js' %}?v=2" defer></script>{% endblock %}

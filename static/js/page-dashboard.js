@@ -32,6 +32,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     showPrereqFor: (c) => IS_AR ? `عرض متطلبات ${c}` : `Show prerequisites for ${c}`,
     termHeading: (term) => IS_AR ? `الفصل ${term}` : `Term ${term}`,
     pqNoTerm: IS_AR ? 'بلا فصل' : 'No term',
+    pqOnly: { M: IS_AR ? 'للطلاب' : 'men', F: IS_AR ? 'للطالبات' : 'women' },
     pqSum: (courses, hours) => IS_AR
       ? `${pluralAr(courses, { one: 'مقرر واحد', two: 'مقرران', few: '{n} مقررات', many: '{n} مقررًا', other: '{n} مقرر' })}، ${T.hoursText(hours)}`
       : `${courses} course${courses === 1 ? '' : 's'}, ${T.hoursText(hours)}`,
@@ -421,7 +422,8 @@ const IS_AR = document.documentElement.lang === 'ar';
         code, elective: row.elective, term: row.programme_term, hours: Number(row.credit_hours) || 0,
         slot: named.length ? code : '',
         codes: shown.map((one) => one.course_code),
-        names: shown.map((one) => courseDisplayName(one.course_name) || one.course_code),
+        // Men and women can have different ones: then each says whose it is.
+        names: shown.map((one) => (courseDisplayName(one.course_name) || one.course_code) + (one.sides?.length === 1 ? ` (${T.pqOnly[one.sides[0]]})` : '')),
         needs: shown.map((one) => [...new Set([...own, ...(one.prerequisites || [])])]),
       };
     });
@@ -856,6 +858,10 @@ const IS_AR = document.documentElement.lang === 'ar';
 
   function sdDraw(data, recommended) {
     const courses = data.terms.flatMap((t) => t.courses);
+    // An elective that a course of this term is taken for is being studied, as that course.
+    for (const c of courses.filter((one) => one.taken)) {
+      Object.assign(c, { status: 'studying', can_register: false, electives: [{ ...c.taken, course_name: c.taken.course_name || c.course_name }] });
+    }
     sd = { data, courses, recommended, chosen: null, next: new Set(), byCode: new Map(courses.map((c) => [c.course_code, c])), opens: new Map() };
     courses.forEach((c) => c.prerequisites.forEach((code) => sd.opens.set(code, [...(sd.opens.get(code) || []), c.course_code])));
     const count = { all: courses.length, passed: 0, studying: 0, open: 0, locked: 0 };

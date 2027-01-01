@@ -22,7 +22,6 @@ from core.models import (
     Course,
     Department,
     ElectiveCourse,
-    ElectiveTermMapping,
     Prerequisite,
     Programme,
     ProgrammeRequirement,
@@ -35,6 +34,7 @@ from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.readable_names import course_name, person_name
 from tests import test_timetable_request_browser as measured
 from tests import test_timetable_request_demand_browser as sums
+from tests.electives_support import map_elective
 from tests.live_server_idle import live_server_paused
 from tests.test_timetable_request_browser import (
     DESK,
@@ -109,7 +109,7 @@ def a_plan_and_its_students() -> None:
         program="CS", course_code="CS910", prerequisite_course_code="130(HOURS)"
     )
     for code in ("CS463", "CS468"):
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year="1448", term=1, programme="CS", placeholder_code="CS1",
             elective=ElectiveCourse.objects.create(
                 programme="CS", course_code=code, course_name=COURSES[1], credit_hours=4,
@@ -2401,7 +2401,7 @@ class ProgramPlanTests(_OfThePlan):
 
     def test_one_named_course_speaks_for_its_elective(self):
         with live_server_paused(self.server_thread):
-            ElectiveTermMapping.objects.create(
+            map_elective(
                 academic_year="1448", term=1, programme="CS", placeholder_code="CS2",
                 elective=ElectiveCourse.objects.create(
                     programme="CS", course_code="CS470", course_name=COURSES[3], credit_hours=4,
@@ -2433,7 +2433,7 @@ class ProgramPlanTests(_OfThePlan):
 
     def test_an_elective_of_many_courses_is_called_by_the_first(self):
         with live_server_paused(self.server_thread):
-            ElectiveTermMapping.objects.create(
+            map_elective(
                 academic_year="1448", term=1, programme="CS", placeholder_code="CS1",
                 elective=ElectiveCourse.objects.create(
                     programme="CS", course_code="CS499", course_name=COURSES[2], credit_hours=4,
@@ -2451,6 +2451,33 @@ class ProgramPlanTests(_OfThePlan):
         expect(box).to_have_attribute("title", " / ".join(names))
         row = page.locator('#planTable tr:has([data-course="CS1"])')
         expect(row.locator(".pq-name")).to_have_text(" / ".join(names))
+        self.assertEqual(self.trouble, [])
+
+    def test_an_elective_says_whose_it_is_where_men_and_women_have_different_ones(self):
+        with live_server_paused(self.server_thread):
+            for code, name, sides in (("CS470", COURSES[3], "M"), ("CS475", COURSES[2], "F")):
+                map_elective(
+                    academic_year="1448", term=1, programme="CS", placeholder_code="CS2",
+                    sides=sides,
+                    elective=ElectiveCourse.objects.create(
+                        programme="CS", course_code=code, course_name=name, credit_hours=4,
+                        prerequisites_csv="",
+                    ),
+                )  # fmt: skip
+        for language, men, women in (("en", "men", "women"), ("ar", "للطلاب", "للطالبات")):
+            page = self._open(self.PATH, language=language)
+            self._plan(page)
+            said = f"Islamic Studies: Ethics of the Profession ({men}) / Calculus II ({women})"
+            box = page.locator('#planTerms [data-course="CS2"]')
+            expect(box.locator("b")).to_have_text("CS470 +1")
+            expect(box.locator(".pq-name")).to_have_text(f"{said} (CS2)")
+            page.click("#planTabList")
+            row = page.locator('#planTable tr:has([data-course="CS2"])')
+            expect(row.locator(".pq-name")).to_have_text(said)
+            # What both have says nothing of it.
+            row = page.locator('#planTable tr:has([data-course="CS1"])')
+            expect(row.locator(".pq-name")).not_to_contain_text(women)
+            self._close()
         self.assertEqual(self.trouble, [])
 
     def test_a_course_of_the_list_or_a_term_opens_its_place_on_the_map(self):

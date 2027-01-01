@@ -1996,7 +1996,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   width: 100%; padding: 7px 9px; background: var(--tws-field-bg); border: 1px solid var(--control-edge);
   border-radius: 6px; color: var(--ink); font-family: inherit; font-size: var(--text-xs);
 }
-.tws-form-grid .elec-chk { flex: none; width: auto; } /* the room is for its elective's name */
+.tws-form-grid .tws-tick { flex: none; width: auto; } /* the room is for its words */
 .tws-gen-wish { display: flex; align-items: center; gap: 4px; }
 .tws-gen-wish > label { display: flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; }
 .tws-gen-wish > label:has(input:disabled) { opacity: .5; cursor: not-allowed; }
@@ -2246,7 +2246,6 @@ html[dir="rtl"] .tws-rpanel-tab { font-family: inherit; }
 /* The programmes on a small card are cut as in English: the last of them, and only
    at the side (the letters of an Arabic word hang below its line). */
 html[dir="rtl"] .tws-pane .block-grid .cell .plan-badges > span { overflow: clip visible; unicode-bidi: plaintext; }
-html[dir="rtl"] .tws-form-grid .elec-chk ~ span { unicode-bidi: plaintext; }
 /* The mark of a time is put in the middle from the left. */
 html[dir="rtl"] .tws-pane .block-grid .cell .slot-assist-badge { left: 50%; right: auto; }
 html[dir="rtl"] .tws-pane .block-grid .cell.assist-preview::after { content: 'تأكيد'; }

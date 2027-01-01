@@ -18,7 +18,6 @@ from core.models import (
     Course,
     Department,
     ElectiveCourse,
-    ElectiveTermMapping,
     Prerequisite,
     Programme,
     ProgrammeRequirement,
@@ -28,6 +27,7 @@ from core.models import (
 from core.report_views import _eligible_for_a_page
 from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_ADVISOR, ROLE_SUPER_ADMIN, ensure_role_groups
+from tests.electives_support import map_elective
 from tests.request_demand_support import section
 
 pytestmark = pytest.mark.django_db
@@ -49,7 +49,7 @@ def _college():
             credit_hours=3, type=kind,
         )  # fmt: skip
         Course.objects.create(course_code=code, description=name, credit_hours=3)
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448", term=1, programme="CS", placeholder_code="CS1",
         elective=ElectiveCourse.objects.create(
             programme="CS", course_code="CS468", course_name="INTRODUCTION TO BIOINFORMATICS",
@@ -259,9 +259,10 @@ def test_who_misses_a_course_is_named(staff, django_assert_num_queries):
         "missing_this_parity": [{"course_code": "CS1", "score": 0.0, "electives": ["CS468"]}],
         "missing_other": [{"course_code": "CS102", "score": 0.0}],
     }  # fmt: skip
+    # The lists of electives are read once for each side: the others are men as well.
     for n in range(1, 30):
         Student.objects.create(
-            student_id=SID + n, name="", program="CS", section="F", status="ACTIVE"
+            student_id=SID + n, name="", program="CS", section="M", status="ACTIVE"
         )
     with django_assert_num_queries(len(alone)):
         many = asked(staff, "/report/missing-high-priority/", **query)["items"]
@@ -352,7 +353,7 @@ def test_the_students_of_the_debug_report_are_named_and_counted(staff, django_as
 
 
 def test_a_plan_says_which_rows_are_electives_and_what_they_are_this_term(staff):
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448", term=2, programme="CS", placeholder_code="CS1",
         elective=ElectiveCourse.objects.create(
             programme="CS", course_code="CS470", course_name="COMPILERS", credit_hours=3,
@@ -382,11 +383,27 @@ def test_a_plan_says_which_rows_are_electives_and_what_they_are_this_term(staff)
         name, needs = named[code]
         assert found["CS1"][0] is True
         (course,) = found["CS1"][1]
-        assert set(course) == {"course_code", "course_name", "prerequisites"}
+        assert set(course) == {"course_code", "course_name", "prerequisites", "sides"}
         assert (course["course_code"], course["course_name"].upper()) == (code, name)
+        assert course["sides"] == ["M", "F"]
         assert course["prerequisites"] == needs
     # Nobody has named any for that term: the row stays an elective.
     assert rows(year=1449)["CS1"] == (True, [])
+    # Men and women have lists of their own: each course says whose it is.
+    for code, sides in (("CS450", "F"), ("CS480", "M"), ("CS465", "FM")):
+        map_elective(
+            academic_year="1449", term=2, programme="CS", placeholder_code="CS1", sides=sides,
+            elective=ElectiveCourse.objects.create(
+                programme="CS", course_code=code, course_name="ROBOTICS", credit_hours=3,
+                prerequisites_csv="",
+            ),
+        )  # fmt: skip
+    _elective, each = rows(year=1449, term=2)["CS1"]
+    assert [(one["course_code"], one["sides"]) for one in each] == [
+        ("CS450", ["F"]),
+        ("CS465", ["M", "F"]),
+        ("CS480", ["M"]),
+    ]
     for wrong in ({"year": "soon"}, {"term": "x"}):
         answer = staff.get("/report/program-plan/", {"program": "CS", **wrong})
         assert answer.status_code == 400, wrong

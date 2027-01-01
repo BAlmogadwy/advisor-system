@@ -30,7 +30,7 @@
 {% if notice %}
 <div class="page-note" id="ttfsNotice" role="status" tabindex="-1" data-tone="done">{% icon "check" 18 %}<div class="page-note-words"><p dir="auto">{{ notice.said }}</p></div><a class="btn btn-sm btn-outline-secondary" href="{% url 'staff_timetable_feedback_case' notice.reference %}"><span>{{ t.open_case }}</span>{% icon "chevron-forward" 18 %}</a></div>
 {% endif %}
-<div class="tab-line fbk-line">
+<div class="tab-line">
   <div class="ux-overflow"><nav class="ux-tabs" aria-label="{{ t.tabs_label }}">
     {% for tab in tabs %}<a class="ux-tab" href="?{{ tab.query }}"{% if tab.current %} aria-current="page"{% endif %} id="ttfsTab-{{ tab.key }}">{{ tab.label }}<span class="ux-tab-count"><bdi dir="ltr">{{ tab.count }}</bdi></span></a>{% endfor %}
   </nav></div>
@@ -76,7 +76,7 @@
     {% if rows %}
     <div class="table-wrap bleed">
       {# The roles are written out: as blocks the table is displayed otherwise, and a browser then drops them. #}
-      <table class="table fbk-list" id="ttfsQueue" role="table" aria-label="{{ t.queue_title }}" data-beside="timetable-feedback">
+      <table class="table case-list fbk-list" id="ttfsQueue" role="table" aria-label="{{ t.queue_title }}" data-beside="timetable-feedback">
         <thead role="rowgroup">
           <tr role="row">
             {% if staff.may_act %}<th role="columnheader" scope="col" class="pick"><span class="visually-hidden">{{ t.col_select }}</span><label class="tick" id="ttfsQueueTools" hidden><input type="checkbox" id="ttfsSelectAll" data-pick-all autocomplete="off"><span>{{ t.select_all }}</span></label></th>{% endif %}
@@ -92,9 +92,9 @@
           {% for row in rows %}
           <tr role="row" data-ref="{{ row.reference }}">
             {% if staff.may_act %}<td role="cell" class="pick"><label><input type="checkbox" name="pick" value="{{ row.reference }}@{{ row.version }}" aria-label="{{ row.select_label }}" autocomplete="off"></label></td>{% endif %}
-            <th role="rowheader" scope="row" class="fbk-ref"><a href="{% url 'staff_timetable_feedback_case' row.reference %}"><bdi dir="ltr">{{ row.reference }}</bdi></a><small class="fbk-open-too">{% include "core/partials/ttfs_open.html" %}</small></th>
+            <th role="rowheader" scope="row" class="case-ref fbk-ref"><a href="{% url 'staff_timetable_feedback_case' row.reference %}"><bdi dir="ltr">{{ row.reference }}</bdi></a><small class="fbk-open-too">{% include "core/partials/ttfs_open.html" %}</small></th>
             <td role="cell" class="fbk-open">{% include "core/partials/ttfs_open.html" %}</td>
-            <td role="cell" class="fbk-who">{% if row.student_missing %}{{ t.student_unavailable }}{% else %}<b dir="auto">{{ row.student_name|person_name }}</b>{% endif %}<small><bdi dir="ltr">{{ row.student_id }}</bdi>{% if row.programme %} · <bdi dir="ltr">{{ row.programme }}</bdi>{% endif %}</small></td>
+            <td role="cell" class="case-who fbk-who">{% if row.student_missing %}{{ t.student_unavailable }}{% else %}<b dir="auto">{{ row.student_name|person_name }}</b>{% endif %}<small><bdi dir="ltr">{{ row.student_id }}</bdi>{% if row.programme %} · <bdi dir="ltr">{{ row.programme }}</bdi>{% endif %}</small></td>
             <td role="cell" class="fbk-what">{% for point in row.points %}{{ point.reason }}{% if point.about or row.more %}<small>{% if point.about %}<bdi>{{ point.about }}</bdi>{% endif %}{% if row.more %} {{ row.more }}{% endif %}</small>{% endif %}{% endfor %}</td>
             <td role="cell" class="fbk-state"><div><span class="pill-status" data-status="{{ row.status_code }}">{{ row.status }}</span>{% for tag in row.tags %}<span class="alert-chip" data-tag="{{ tag.key }}">{{ tag.label }}</span>{% endfor %}</div>{% if row.handler or row.notes %}<small>{% if row.handler %}<span><span class="visually-hidden">{{ t.col_handler }}: </span><bdi>{{ row.handler }}</bdi></span>{% endif %}{% for note in row.notes %}<span>{{ note }}</span>{% endfor %}</small>{% endif %}</td>
             <td role="cell" class="fbk-last">{{ row.activity|said_day }}</td>

@@ -6,12 +6,12 @@ from pytest import MonkeyPatch
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentCourse,
 )
 from core.services import reporting
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -70,6 +70,7 @@ def test_elective_resolution_applies_mode_to_courses_and_hour_gates() -> None:
     student = Student.objects.create(
         student_id=441000001,
         program="DS",
+        section="M",
         total_earned_credits=60,
         current_registered_credits=30,
     )
@@ -92,14 +93,14 @@ def test_elective_resolution_applies_mode_to_courses_and_hour_gates() -> None:
         course_name="Hour gate elective",
         prerequisites_csv="80(HOURS)",
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="DS",
         placeholder_code="DS2",
         elective=course_prereq_elective,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="DS",

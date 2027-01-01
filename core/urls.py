@@ -63,7 +63,6 @@ from .db_admin_views import (
     elective_catalogue_list_view,
     elective_mapping_list_view,
     elective_mapping_set_view,
-    elective_placeholders_view,
 )
 from .dev_student_advisor_lab_views import dev_student_advisor_v21_lab_view
 from .exam_department_views import exam_department_export_view, exam_department_options_view
@@ -922,7 +921,6 @@ urlpatterns = [
     ),
     path("ops/electives/mapping/", elective_mapping_list_view, name="elective_mapping_list"),
     path("ops/electives/mapping/set/", elective_mapping_set_view, name="elective_mapping_set"),
-    path("ops/electives/placeholders/", elective_placeholders_view, name="elective_placeholders"),
     path("ops/scrape/start/", scrape_start_view, name="scrape_start"),
     path(
         "ops/scrape/source-summary/",

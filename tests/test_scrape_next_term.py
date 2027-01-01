@@ -7,7 +7,6 @@ import pytest
 from core.management.commands import scrape_students
 from core.models import (
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -16,7 +15,9 @@ from core.models import (
 )
 from core.services.academic_settings import save_defaults
 from core.services.real_sections import Term
+from core.services.recommender import recommend_next_courses
 from core.services.student_graduation import _programme_plan_rows, record_by_then
+from tests.electives_support import map_elective
 from tests.test_scrape_student_response_validation import (
     _STUDENT_ID,
     _confirmed_empty_timetable_html,
@@ -370,11 +371,17 @@ def test_an_elective_that_ended_stays_ended_while_the_portal_shows_it(electives)
 
 @pytest.mark.parametrize(("letter", "mark"), [("F", "30"), ("DN", "")])
 def test_a_failed_elective_leaves_its_row_open(electives, letter, mark) -> None:
+    def asked_for() -> list[str]:
+        # By the number of the student on these pages, they came to the university in 1499.
+        return recommend_next_courses(_STUDENT_ID, 1500, 1, strict_passed_only=False)
+
+    assert asked_for() == ["VX103", "VX104"], "GS110 is being taken for VX102"
     _read(_result(electives, 102, letter, mark), _week("2", 101), NEXT)
 
     result = ("failed", letter, float(mark) if mark else None)
     assert (_studied(), _stored(102)) == ({"VX101"}, result)
     assert _done_by_then() == ({"VX101"}, 3)
+    assert asked_for() == ["VX102", "VX103", "VX104"]
 
 
 @pytest.mark.parametrize(
@@ -400,7 +407,7 @@ def test_a_correction_of_an_old_result_does_not_end_an_elective(electives) -> No
 def test_an_elective_the_department_named_ends_with_its_row(electives) -> None:
     """The row itself is marked as studied beside the course, and its hours count once."""
     ProgrammeRequirement.objects.filter(course_code="VX104").update(type="Program Elective")
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="AI",

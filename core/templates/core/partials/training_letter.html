@@ -1,0 +1,24 @@
+{% load icons %}{% comment %}
+  The letter of a request as it is printed, or will be, on a ground that shows it as paper. While it
+  waits, what a student wrote on it can be put right here.
+{% endcomment %}
+<figure class="ext-letter ext-ground">
+  <figcaption>
+    <span>{% if case.file_url %}{{ t.letter_now }}{% else %}{{ t.letter_as }}{% endif %}</span>
+    {% if case.may %}
+    <details class="ext-ask" name="case-do" id="do-correct"{% if open == "correct" %} open{% endif %}>
+      <summary class="btn btn-sm btn-ghost">{% icon "edit" 15 %}{% if case.named %}{{ t.correct }}{% else %}{{ t.correct_name }}{% endif %}</summary>
+      <form method="post" action="{% url 'training_request_action' case.reference %}" class="ext-float">
+        {% csrf_token %}
+        <input type="hidden" name="version" value="{{ case.version }}">
+        <input type="hidden" name="action" value="correct">
+        {% include "core/partials/ext_field.html" with id="correct" name="name_ar" label=t.name_ar value=values.name_ar wrong=wrong.name_ar max=80 dir="rtl" %}
+        {% if case.named %}{% include "core/partials/ext_field.html" with id="correct" name="organisation" label=t.organisation value=values.organisation wrong=wrong.organisation max=120 %}{% endif %}
+        <div class="ext-float-foot"><button type="submit" class="btn btn-primary">{{ t.correct_go }}</button></div>
+      </form>
+    </details>
+    {% endif %}
+    <a class="btn btn-sm btn-ghost" href="{{ case.picture_url }}" target="_blank" rel="noopener">{{ t.letter_larger }}</a>
+  </figcaption>
+  <img src="{{ case.picture_url }}?v={{ case.version }}" alt="{{ t.letter_now_alt }}" width="910" height="1287">
+</figure>

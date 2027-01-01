@@ -5,7 +5,6 @@ import pytest
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -18,6 +17,7 @@ from core.services.elective_resolver import (
     _get_timetable_courses,
     resolve_elective_placeholders,
 )
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -215,7 +215,7 @@ def test_exact_term_mapping_resolves_versioned_programme_placeholder() -> None:
         programme="CS",
         credit_hours=3,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="CS",
@@ -261,6 +261,85 @@ def test_exact_term_mapping_resolves_versioned_programme_placeholder() -> None:
     )
 
 
+def _taking(student_id: int, side: str, course: str) -> None:
+    """A student of CS2 whose CS1 is open, registered in that course this term."""
+    Student.objects.create(
+        student_id=student_id, registration_no=str(student_id), program="CS2", section=side
+    )
+    for code, status in (("CS1", "not_taken"), (course, "studying")):
+        StudentCourse.objects.create(
+            student_id=student_id,
+            course=Course.objects.get_or_create(course_code=code)[0],
+            status=status,
+        )
+    StudentTermSection.objects.create(
+        student_id=student_id,
+        academic_year="1448",
+        term="1",
+        term_section=_section(course, f"{side or 'X'}{student_id % 10}"),
+        source="scraper_timetable",
+    )
+
+
+def _row_of(student_id: int) -> str:
+    return StudentCourse.objects.get(student_id=student_id, course__course_code="CS1").status
+
+
+def test_a_course_stands_for_the_row_it_has_on_the_list_of_the_students_own_side() -> None:
+    """Each side has its own course for CS1. The other side's is a course like any other."""
+    ProgrammeRequirement.objects.create(
+        program="CS2", course_code="CS1", programme_term=7, credit_hours=3
+    )
+    for side, code in (("M", "CS403"), ("F", "CS404")):
+        elective = ElectiveCourse.objects.create(course_code=code, programme="CS", credit_hours=3)
+        map_elective(
+            sides=side,
+            academic_year="1448",
+            term=1,
+            programme="CS",
+            placeholder_code="CS1",
+            elective=elective,
+        )
+    taken = {
+        990_311: ("M", "CS403"),
+        990_312: ("M", "CS404"),
+        990_313: ("F", "CS403"),
+        990_314: ("F", "CS404"),
+        990_315: ("", "CS403"),
+    }
+    for student_id, (side, course) in taken.items():
+        _taking(student_id, side, course)
+
+    resolve_elective_placeholders("CS2")
+
+    marked = {student_id for student_id in taken if _row_of(student_id) == "studying"}
+    assert marked == {990_311, 990_314}
+
+
+@pytest.mark.parametrize("typed", ["F", ""], ids=["only the women's", "neither"])
+def test_a_mark_stays_while_only_the_other_side_has_its_list(typed: str) -> None:
+    """The men's list is still to be typed, so nothing can be said against the mark of a man.
+    Where no side has a list nobody named a course for the row, and the mark goes, as always."""
+    ProgrammeRequirement.objects.create(
+        program="CS2", course_code="CS1", programme_term=7, credit_hours=3
+    )
+    _taking(990_321, "M", "CS403")
+    StudentCourse.objects.filter(course__course_code="CS1").update(status="studying")
+    if typed:
+        map_elective(
+            sides=typed,
+            academic_year="1448",
+            term=1,
+            programme="CS",
+            placeholder_code="CS1",
+            elective=ElectiveCourse.objects.create(course_code="CS404", programme="CS"),
+        )
+
+    resolve_elective_placeholders("CS2")
+
+    assert _row_of(990_321) == ("studying" if typed else "not_taken")
+
+
 def test_a_course_that_is_over_stands_for_no_row() -> None:
     """The next term is planned and the results come: CS1 has one, and CS403 is no longer
     studied, though the portal keeps it in the week."""
@@ -280,7 +359,7 @@ def test_a_course_that_is_over_stands_for_no_row() -> None:
         ProgrammeRequirement.objects.create(
             program="CS2", course_code=row, programme_term=term, credit_hours=3
         )
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year="1448",
             term=1,
             programme="CS",
@@ -340,7 +419,7 @@ def test_without_a_named_snapshot_the_next_term_does_not_undo_what_is_being_stud
         program="CS2", course_code="CS1", programme_term=7, credit_hours=3
     )
     StudentCourse.objects.create(student_id=student_id, course=placeholder, status="studying")
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="CS",

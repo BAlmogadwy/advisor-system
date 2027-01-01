@@ -34,8 +34,9 @@ def export_batch_recommender_xlsx(
         raise RuntimeError("openpyxl is required") from exc
 
     from core.models import Course, Prerequisite, Student, StudentCourse
-    from core.services.mapped_electives import mapped_electives
+    from core.services.mapped_electives import courses_of_lists
     from core.services.student_helpers import normalize_code
+    from core.services.term_electives import sides_of
 
     # ── Styles ───────────────────────────────────────────────────
     hdr_fill = PatternFill(start_color="0A8E6E", end_color="0A8E6E", fill_type="solid")
@@ -121,11 +122,11 @@ def export_batch_recommender_xlsx(
                     if p and p not in prereq_map[cc_n]:
                         prereq_map[cc_n].append(p)
             # A course that stands for an elective has its prerequisites with the elective.
-            for options in mapped_electives(prog, year, semester).values():
-                for option in options:
-                    if option["course_code"] in course_codes:
-                        needed = prereq_map[option["course_code"]]
-                        needed += [p for p in option["prerequisites"] if p not in needed]
+            electives = courses_of_lists(prog, year, semester, sides=sides_of(section))
+            for code, option in electives.items():
+                if code in course_codes:
+                    needed = prereq_map[code]
+                    needed += [p for p in option["prerequisites"] if p not in needed]
 
     # ── Per-course prerequisite studying count ──────────────────
     # For each recommended course, count how many of the students who

@@ -29,7 +29,6 @@ from core.models import (
     TimetableFeedback,
     TimetableFeedbackPoint,
     TimetableRequest,
-    TimetableRequestChange,
 )
 from core.services import advisor_inbox_copy, registration_day, section_moves_copy
 from core.services import timetable_feedback_staff as feedback_staff
@@ -362,11 +361,6 @@ def _names(student_ids: Sequence[int]) -> dict[int, str]:
     return {student_id: person_name(name) for student_id, name in rows}
 
 
-def _sections_of(change: TimetableRequestChange) -> str:
-    """The sections a change goes between, "M1 › M3", or the only one it is about."""
-    return " \u203a ".join(filter(None, (change.from_section, change.to_section)))
-
-
 def _requests_waiting(user: Any, language: str, now: datetime) -> list[Row]:
     staff = request_staff.staff_of(user)
     if staff is None:
@@ -386,10 +380,7 @@ def _requests_waiting(user: Any, language: str, now: datetime) -> list[Row]:
             url=row["url"],
             name=person_name(row["name"]),
             student_id=row["student_id"],
-            changes=[
-                {**shown, "sections": _sections_of(change)}
-                for shown, change in zip(row["changes"], case.changes.all(), strict=True)
-            ],
+            changes=row["changes"],
             check=row["check"],
             tags=row["tags"],
         )

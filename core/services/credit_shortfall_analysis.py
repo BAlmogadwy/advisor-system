@@ -11,7 +11,8 @@ A student's hours are those of the list a timetable is generated from: an electi
 counts through the course the student takes for it, and a slot nothing is published for
 under its own name. A slot that is published but has no course for this student counts
 nothing and is named with the reason. Slots beyond the list are recoverable only through
-a course published for them in the year and term of the report.
+a course published for them in the year and term of the report. An elective row that a course
+of the running term is taken for is being studied: nobody has to add it.
 
 Ported from taibahScraping/utils/analyse_live_shortfall.py to use Django models.
 """
@@ -31,6 +32,7 @@ from core.models import (
     StudentCourse,
 )
 from core.services.credit_policy import REGULATORY_MIN_CREDITS
+from core.services.elective_rows_taken import elective_rows_taken_now
 from core.services.elective_slots import courses_open_to_student
 from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
 from core.services.recommender import recommended_credit_limit
@@ -41,6 +43,8 @@ from core.services.reporting import (
     resolve_elective_recommendations,
 )
 from core.services.student_helpers import is_elective_slot
+from core.services.student_sections import cohort_of_student_section
+from core.services.term_electives import SIDES
 
 logger = logging.getLogger(__name__)
 
@@ -106,12 +110,14 @@ def _get_prerequisites(programs: list[str]) -> dict[str, dict[str, list[str]]]:
     return prerequisites
 
 
-def _published_electives(program: str, year: int, semester: int) -> ElectiveSelection | None:
-    """The programme's elective publications for the term; None while no term is chosen."""
+def _published_electives(program: str, year: int, semester: int) -> dict[str, ElectiveSelection]:
+    """The programme's elective publications for the term, those of each side; none while no
+    term is chosen."""
     try:
-        return ElectiveSelection(program, str(year), semester)
+        first = ElectiveSelection(program, str(year), semester, side=SIDES[0])
     except ElectiveMappingError:
-        return None
+        return {}
+    return {side: first.for_side(side) for side in SIDES}
 
 
 def analyse_student_shortfall(
@@ -132,8 +138,8 @@ def analyse_student_shortfall(
     caller reads everything once for all of them. ``on_the_plan`` is the list with
     each elective under the name of its slot, ``total_credits`` its hours.
     ``plan_types`` and ``prerequisites`` are those of the programme's plan,
-    ``selection`` holds its elective publications for the term
-    (``_published_electives``).
+    ``selection`` holds its elective publications for the term and the student's
+    side (``_published_electives``).
     """
     # All courses in this student's programme plan
     plan_courses = set(plan_types)
@@ -314,6 +320,14 @@ def run_shortfall_analysis(
     student_courses = _get_student_courses(
         [sid for sid, credits in total_credits.items() if credits < min_credits]
     )
+    for prog in programs:
+        of_the_plan = {
+            sid: courses
+            for sid, courses in student_courses.items()
+            if student_program_map[sid] == prog
+        }
+        for sid, rows in elective_rows_taken_now(prog, of_the_plan).items():
+            student_courses[sid][1].update(rows)
 
     # Analyse each student
     shortfall_students: list[dict] = []
@@ -341,7 +355,7 @@ def run_shortfall_analysis(
                 studying=studying,
                 plan_types=plan_types[prog],
                 prerequisites=prerequisites[prog],
-                selection=selections[prog],
+                selection=selections[prog].get(cohort_of_student_section(students[sid].section)),
             )
             shortfall_students.append(result)
             program_counts[prog]["shortfall"] += 1

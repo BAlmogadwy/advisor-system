@@ -629,7 +629,7 @@
     student: null,
     baseline: [],
     recs: [],
-    filledBy: {},      // elective row code -> {course_code, basis}: the registered course it likely counts for
+    filledBy: {},      // elective row code -> {course_code, basis, now}: the registered course it likely counts for
     planCourses: null, // null = not loaded / failed; [] = loaded, nothing
     planState: 'idle', // idle | loading | ready | error
     curTT: { digest: null, drawn: null }, // the registered week the disclosure last drew
@@ -2262,7 +2262,7 @@
   }
   // An elective of the plan that has no course to offer: nothing is mapped to it this term, or
   // the student has or takes every course that is.
-  const noCourseReason = (why) => el('span', 'plb-sc plb-sc--blocked', el('span', 'plb-chip', T.electiveChip), ' ', why);
+  const noCourseReason = (...why) => el('span', 'plb-sc plb-sc--blocked', el('span', 'plb-chip', T.electiveChip), ' ', ...why);
 
   /* ── Courses: the picker (zone 02) ─────────────────────────────────────── */
   const AVAIL_CAP = 40;
@@ -2305,7 +2305,9 @@
       for (const c of state.planCourses || []) {
         if (!free(c.code)) continue;
         if (!(c.status === 'not_taken' || (ignoring && c.status === 'studying'))) continue;
+        const filled = c.noCourse ? filledNow(c.code) : null;
         if (c.canRegister) push(out.avail, fromPlan(c));
+        else if (filled) push(out.blocked, { ...fromPlan(c), reason: noCourseReason(...T.filledBy(filled.course_code)) });
         else push(out.blocked, { ...fromPlan(c), reason: c.noCourse ? noCourseReason(c.noCourse) : blockedReason({ missing_prerequisites: c.missing || [] }) });
       }
     } else if (src === 'eligible') {
@@ -2395,16 +2397,23 @@
   }
   // The context reply's elective rows filled by a registered course (the forecast's policy,
   // elective_row_filling): the map by row code, and each recommendation's own `filled_by`.
+  // `taken_now` marks a course of the running term while the page plans another one.
   function filledRows(data) {
     const out = {};
     const take = (code, filled) => {
-      if (code && isObj(filled) && String(filled.course_code || '').trim()) out[norm(code)] = { course_code: String(filled.course_code).trim(), basis: String(filled.basis || '') };
+      if (code && isObj(filled) && String(filled.course_code || '').trim()) out[norm(code)] = { course_code: String(filled.course_code).trim(), basis: String(filled.basis || ''), now: filled.taken_now === true };
     };
     if (isObj(data.elective_rows_filled)) for (const [code, filled] of Object.entries(data.elective_rows_filled)) take(code, filled);
     for (const rec of Array.isArray(data.recommendations) ? data.recommendations : []) take(rec.course_code, rec.filled_by);
     return out;
   }
   const filledByOf = (code) => state.filledBy[norm(code)] || null;
+  // While that course still stands: a row of Your plan (in either mode: removed, it counts for
+  // nothing), or a course of the running term, which is no row of another term's plan.
+  function filledNow(code) {
+    const filled = filledByOf(code);
+    return filled && (filled.now || planRowCodes().some((key) => shownCode(key) === norm(filled.course_code))) ? filled : null;
+  }
   function tagNode(text, kind, title) {
     const node = el('span', `plb-flag${kind ? ` plb-flag--${kind}` : ''}`, text);
     if (title) node.title = title;
@@ -2472,13 +2481,11 @@
     const canBe = canBeNode(code);
     if (canBe) tags.push(canBe);
     if (entry.plan && entry.plan.slots) tags.push(el('span', 'plb-flag plb-flag--elective', ...T.electiveOf(entry.plan.slots)));
-    // An open elective row a registered course outside the plan likely counts for says so, while
-    // that course is still a row of Your plan (in either mode: removed, it counts for nothing). It
+    // An open elective row a registered course outside the plan likely counts for says so. It
     // stays addable (an assumption; the adviser may know better).
     // A course mapped to electives says so when each of them has its course already.
     const rows = entry.plan && entry.plan.slots ? entry.plan.slots : [code];
-    const filledRow = rows.every(filledByOf) ? filledByOf(rows[0]) : null;
-    const filled = filledRow && planRowCodes().some((key) => shownCode(key) === norm(filledRow.course_code)) ? filledRow : null;
+    const filled = rows.every(filledByOf) ? filledNow(rows[0]) : null;
     if (filled) {
       const tag = el('span', 'plb-flag plb-flag--filled', ...T.filledBy(filled.course_code));
       tag.dataset.filledBy = norm(filled.course_code);

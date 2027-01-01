@@ -18,6 +18,7 @@ from core.services.conflict_matrix import build_conflict_matrix_report, export_c
 from core.services.course_identity import name_in_arabic, programme_course_names
 from core.services.course_priority import program_downstream_importance_scores
 from core.services.debug_reporting import build_recommendation_debug_report
+from core.services.elective_rows_taken import elective_rows_taken_now
 from core.services.eligibility import (
     build_course_eligibility_report,
     hour_gate,
@@ -28,6 +29,7 @@ from core.services.high_priority_missing import (
     run_missing_high_priority_report,
 )
 from core.services.mapped_electives import (
+    courses_of_lists,
     electives_of_plan,
     mapped_electives,
 )
@@ -48,8 +50,12 @@ from core.services.student_helpers import (
     get_student_program,
     normalize_code,
 )
-from core.services.student_sections import arabic_term_section_course_names
+from core.services.student_sections import (
+    arabic_term_section_course_names,
+    cohort_of_student_section,
+)
 from core.services.temp_files import read_and_remove, save_to_temp
+from core.services.term_electives import SIDES, sides_of
 
 #: A workbook, a file name and PostgreSQL each refuse some of them.
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
@@ -186,10 +192,9 @@ def _build_batch_course_rows(
                 strict_passed_only=strict_passed_only,
             )
             prog_codes = [normalize_code(code) for code in prog_aggregate.keys()]
+            electives = courses_of_lists(prog, year, semester, sides=sides_of(section))
             prog_names = {
-                option["course_code"]: option["course_name"]
-                for options in mapped_electives(prog, year, semester).values()
-                for option in options
+                code: option["course_name"] for code, option in electives.items()
             } | programme_course_names(prog, prog_codes)
             for raw_code, count in prog_aggregate.items():
                 code = normalize_code(raw_code)
@@ -269,7 +274,9 @@ def _build_student_plan_payload(
 
     With ``elective_term``, a year and a term, each elective of the plan that is not passed
     has ``electives``: the courses mapped to it in that term that it can still be, with where
-    the student stands in each (``electives_of_plan``).
+    the student stands in each (``electives_of_plan``). An elective row that a course of the
+    running term is taken for has ``taken_as``, that course (``elective_rows_taken_now``), and is
+    counted neither as open nor as locked. Its ``status`` stays what the record says.
     """
     program = get_student_program(student_id)
     if not program:
@@ -311,18 +318,22 @@ def _build_student_plan_payload(
     )
 
     electives: dict[str, dict[str, object]] = {}
+    taken: dict[str, str] = {}
     if elective_term:
-        credits = Student.objects.filter(student_id=student_id).values_list(
-            "total_earned_credits", "current_registered_credits"
-        ).first() or (0, 0)
+        earned, registered, of_section = Student.objects.filter(student_id=student_id).values_list(
+            "total_earned_credits", "current_registered_credits", "section"
+        ).first() or (0, 0, "")
         electives = electives_of_plan(
             program,
             *elective_term,
+            side=cohort_of_student_section(of_section),
             passed=passed,
             studying=studying,
-            credits=(int(credits[0] or 0), int(credits[1] or 0)),
+            credits=(int(earned or 0), int(registered or 0)),
             strict_passed_only=strict_passed_only,
         )
+        record = {student_id: (passed, studying)}
+        taken = elective_rows_taken_now(program, record).get(student_id, {})
 
     terms: dict[int, list[dict[str, object]]] = {t: [] for t in range(1, 11)}
 
@@ -371,6 +382,8 @@ def _build_student_plan_payload(
         }
         if status != "passed":
             item.update(electives.get(code, {}))
+        if code in taken:
+            item["taken_as"] = taken[code]
 
         if 1 <= term <= 10:
             terms[term].append(item)
@@ -380,7 +393,7 @@ def _build_student_plan_payload(
         for c in courses:
             status_val = str(c.get("status", ""))
             can_register_val = bool(c.get("can_register", False))
-            if status_val not in {"not_taken", "failed"} or can_register_val:
+            if status_val not in {"not_taken", "failed"} or can_register_val or "taken_as" in c:
                 continue
 
             missing_raw = c.get("missing_prereqs", [])
@@ -412,6 +425,13 @@ def _build_student_plan_payload(
         ),
     )[:10]
 
+    def count(status: str, *, open_now: bool) -> int:
+        return sum(
+            c["status"] == status and c["can_register"] is open_now and "taken_as" not in c
+            for courses in terms.values()
+            for c in courses
+        )
+
     payload = {
         "student_id": student_id,
         "program": program,
@@ -421,30 +441,10 @@ def _build_student_plan_payload(
             "passed": len(passed),
             "studying": len(studying),
             "failed": len(failed),
-            "not_taken_can_register": sum(
-                1
-                for t in terms.values()
-                for c in t
-                if c["status"] == "not_taken" and c["can_register"]
-            ),
-            "not_taken_locked": sum(
-                1
-                for t in terms.values()
-                for c in t
-                if c["status"] == "not_taken" and not c["can_register"]
-            ),
-            "failed_can_register": sum(
-                1
-                for t in terms.values()
-                for c in t
-                if c["status"] == "failed" and c["can_register"]
-            ),
-            "failed_locked": sum(
-                1
-                for t in terms.values()
-                for c in t
-                if c["status"] == "failed" and not c["can_register"]
-            ),
+            "not_taken_can_register": count("not_taken", open_now=True),
+            "not_taken_locked": count("not_taken", open_now=False),
+            "failed_can_register": count("failed", open_now=True),
+            "failed_locked": count("failed", open_now=False),
         },
         "blocker_hints": blocker_hints,
         "terms": [{"term": t, "courses": terms[t]} for t in range(1, 11)],
@@ -714,6 +714,17 @@ def _named_for_a_page(payload: dict[str, Any], *, arabic: bool) -> None:
     }
     courses = [course for term in payload["terms"] for course in term["courses"]]
     options = [one for course in courses for one in course.get("electives", ())]
+    # The course that is being taken for an elective of the plan has a name too.
+    being_taken = [course for course in courses if "taken_as" in course]
+    names_taken = dict(
+        Course.objects.filter(
+            course_code__in=[course["taken_as"] for course in being_taken]
+        ).values_list("course_code", "description")
+    )
+    for course in being_taken:
+        name = names_taken.get(course["taken_as"]) or ""
+        course["taken"] = {"course_code": course["taken_as"], "course_name": name}
+        options.append(course["taken"])
     names = _names_in_plan(
         payload["program"], [one["course_code"] for one in (*courses, *options)], arabic=arabic
     )
@@ -814,6 +825,8 @@ def export_student_plan_csv_view(request: HttpRequest) -> HttpResponse:
     for term_obj in terms:
         term = term_obj["term"]
         for course in term_obj["courses"]:
+            # As on the dashboard: a row that is being taken is studied, as the course it is.
+            taken_as = course.get("taken_as")
             writer.writerow(
                 [
                     student_id,
@@ -821,10 +834,10 @@ def export_student_plan_csv_view(request: HttpRequest) -> HttpResponse:
                     term,
                     course["course_code"],
                     course["credit_hours"],
-                    course["status"],
-                    course["can_register"],
+                    "studying" if taken_as else course["status"],
+                    course["can_register"] and not taken_as,
                     ",".join(course["prerequisites"]),
-                    ",".join(one["course_code"] for one in course.get("electives", ())),
+                    taken_as or ",".join(one["course_code"] for one in course.get("electives", ())),
                 ]
             )
 
@@ -1674,8 +1687,15 @@ def program_plan_view(request: HttpRequest) -> JsonResponse:
             "type",
         )
     )
-    # An elective is shown as the courses its department named for it in that term.
-    named = mapped_electives(program, year, term)
+    # An elective is shown as the courses its department named for it in that term, each with the
+    # sides it is for: men and women can have different ones.
+    named: dict[str, dict[str, dict[str, Any]]] = {}
+    for side in SIDES:
+        for slot, options in mapped_electives(program, year, term, side=side).items():
+            for option in options:
+                courses = named.setdefault(slot, {})
+                courses.setdefault(option["course_code"], {**option, "sides": []})
+                courses[option["course_code"]]["sides"].append(side)
 
     items = [
         {
@@ -1685,8 +1705,11 @@ def program_plan_view(request: HttpRequest) -> JsonResponse:
             "credit_hours": int(r[3]) if r[3] is not None else None,
             "elective": "elective" in str(r[4] or "").lower(),
             "electives": [
-                {part: one[part] for part in ("course_code", "course_name", "prerequisites")}
-                for one in named.get(normalize_code(r[0]), ())
+                {
+                    part: one[part]
+                    for part in ("course_code", "course_name", "prerequisites", "sides")
+                }
+                for _code, one in sorted(named.get(normalize_code(r[0]), {}).items())
             ],
         }
         for r in pp_rows

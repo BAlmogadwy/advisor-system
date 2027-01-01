@@ -10,6 +10,8 @@ timetabled in the scenario and that they have not already passed:
   placeholders and courses with no section (the graduation project) never do;
 * a course they have passed (an exempt grade or a transfer is stored as passed)
   is not asked of them, so a student ahead of their plan stays regular;
+* nor is an elective row that a course of the running term is taken for
+  (``elective_rows_taken``): no recommender asks for it any more;
 * an extra course from another term does not make anyone irregular.
 
 Courses are compared by their bare code, as the agreed counts were (live
@@ -32,6 +34,8 @@ from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 
 from core.models import ProgrammeRequirement, StudentCourse, TermSection
+from core.services.elective_row_filling import is_elective_row
+from core.services.elective_rows_taken import elective_rows_taken_now
 from core.services.student_helpers import normalize_code
 from core.services.timetable_demand import StudentCourseDemand
 
@@ -70,11 +74,14 @@ def regular_student_ids(
 
     student_programs = {sid: str(programs.get(sid) or "") for sid in own_term}
     plan: dict[tuple[str, int], set[str]] = defaultdict(set)
-    for program, code, term in ProgrammeRequirement.objects.filter(
+    elective_rows: dict[str, set[str]] = defaultdict(set)
+    for program, code, term, kind in ProgrammeRequirement.objects.filter(
         program__in={p for p in student_programs.values() if p},
         programme_term__isnull=False,
-    ).values_list("program", "course_code", "programme_term"):
+    ).values_list("program", "course_code", "programme_term", "type"):
         plan[(program, int(term))].add(_code(code))
+        if is_elective_row(kind):
+            elective_rows[program].add(_code(code))
     if offered is None:
         offered = set(
             TermSection.objects.filter(scenario_id=scenario_id).values_list(
@@ -83,16 +90,31 @@ def regular_student_ids(
         )
     timetabled = {_code(code) for code in offered}
     passed: dict[int, set[str]] = defaultdict(set)
-    for student_id, code in StudentCourse.objects.filter(
-        student_id__in=list(own_term), status=StudentCourse.Status.PASSED
-    ).values_list("student_id", "course__course_code"):
-        passed[int(student_id)].add(_code(code))
+    studying: dict[int, set[str]] = defaultdict(set)
+    record: dict[str, dict[int, set[str]]] = {
+        StudentCourse.Status.PASSED: passed,
+        StudentCourse.Status.STUDYING: studying,
+    }
+    for student_id, code, status in StudentCourse.objects.filter(
+        student_id__in=list(own_term), status__in=list(record)
+    ).values_list("student_id", "course__course_code", "status"):
+        record[status][int(student_id)].add(_code(code))
 
     regular: set[int] = set()
+    only_electives: dict[str, dict[int, set[str]]] = defaultdict(dict)
     for student_id, term in own_term.items():
-        own = plan.get((student_programs[student_id], term))
+        program = student_programs[student_id]
+        own = plan.get((program, term))
         if not own:
             continue
-        if (own & timetabled) - passed[student_id] <= requested[student_id]:
+        missing = (own & timetabled) - passed[student_id] - requested[student_id]
+        if not missing:
             regular.add(student_id)
+        elif missing <= elective_rows[program]:
+            only_electives[program][student_id] = missing
+    for program, students in only_electives.items():
+        taken = elective_rows_taken_now(
+            program, {sid: (passed[sid], studying[sid]) for sid in students}
+        )
+        regular |= {sid for sid, missing in students.items() if missing <= {*taken.get(sid, ())}}
     return regular

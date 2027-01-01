@@ -25,7 +25,7 @@ from collections.abc import Iterable, Mapping
 from datetime import date, datetime
 from typing import Any
 
-from django.db.models import F, Q, QuerySet
+from django.db.models import Count, F, Q, QuerySet
 from django.utils import timezone
 
 from core.models import (
@@ -108,6 +108,13 @@ def waiting_for(access: Access, extension: Extension) -> int:
         )
         .count()
     )
+
+
+def waiting_in(access: Access, extension: Extension) -> dict[int, int]:
+    """How many requests of each department wait for an answer, whoever gives it: one query."""
+    waiting = visible_to(access, extension).filter(status=S.WAITING).order_by()
+    found = waiting.values_list("department_id").annotate(number=Count("pk"))
+    return {department: number for department, number in found if department is not None}
 
 
 def unseen(student_id: int) -> QuerySet[ServiceRequest]:

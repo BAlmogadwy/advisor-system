@@ -21,7 +21,6 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 from core.models import (  # noqa: E402
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     Prerequisite,
     ProgrammeRequirement,
     Student,
@@ -31,6 +30,7 @@ from core.models import (  # noqa: E402
     TermSectionProgram,
 )
 from core.services.academic_settings import save_defaults  # noqa: E402
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -204,7 +204,7 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
             program="ELEC", course_code="E2", course_name="E2", programme_term=2,
             credit_hours=3, type="Program Elective",
         )  # fmt: skip
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year="1448", term=1, programme="ELEC", placeholder_code="E2",
             elective=ElectiveCourse.objects.create(
                 programme="ELEC", course_code="Q7", course_name="Q7", credit_hours=3

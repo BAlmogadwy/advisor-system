@@ -11,11 +11,11 @@ counted.
 
 Seat limits follow one order everywhere (``compute_section_plan``): a what-if
 draft, then the lowest limit a programme in scope declares
-(``lowest_declared_capacities``) or, for a resolved elective, its slot's limit
-when lower (``slot_declared_limits`` + ``fold_slot_limits``), then the
-25/40/50 rules. A limit belongs to the programme, not the section: both
-sections of a programme are sized by the same limits. The timetable builder
-sizes a section's scenario with the same functions.
+(``lowest_declared_capacities``) or, for a resolved elective without a limit of
+its own, its slot's (``slot_declared_limits`` + ``fold_slot_limits``), then the
+25/40/50 rules. A limit belongs to a programme and a section: men and women
+have limits of their own (``section_limits``). The timetable builder sizes a
+section's scenario with the same functions.
 
 Programmes of several departments planned together (``TIMETABLE_DEPARTMENT_SECTIONS``):
 each department opens the sections of its own students, as the builder does
@@ -255,13 +255,17 @@ def size_demand(
         raise ValueError(f"a plan is for one section, not {sorted(sections)}")
     (section,) = sections
     aggregates = _aggregate(s for d in demands for s in d.students)
-    capacities = lowest_declared_capacities(capacity_programs, aggregates.metadata)
+    capacities = lowest_declared_capacities(
+        capacity_programs, aggregates.metadata, sides=(section,)
+    )
     overrides = {normalize_code(k): int(v) for k, v in (rules.course_overrides or {}).items()}
 
     # Where each course's limit comes from; a resolved elective's slot can
     # lower it (the lowest declaration wins, as across programmes). The same
     # two functions size the timetable builder's scenario.
-    slots = slot_declared_limits((p for d in demands for p in d.elective_picks), overrides)
+    slots = slot_declared_limits(
+        (p for d in demands for p in d.elective_picks), overrides, sides=(section,)
+    )
     sources = fold_slot_limits(capacities, aggregates.metadata, slots, overrides)
 
     rows = compute_section_plan(
@@ -370,8 +374,7 @@ def plan_all_programmes(
     """Every student of the section, sized by the lowest limit any programme in scope declares.
 
     The programmes in scope are those with students, whatever their section:
-    the limits panel shows the same lowest declared limit (a limit is the
-    programme's, not the section's).
+    the limits panel shows the same lowest declared limit.
     """
     demand = build_planning_demand(year, semester, None, section=section)
     return size_demand(
