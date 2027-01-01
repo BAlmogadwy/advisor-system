@@ -71,10 +71,11 @@ WIDE_FONT = """(() => {
   else add();
 })()"""
 # How wide ten digits are at 100px in the list's font: 636 in Verdana and
-# DejaVu Sans, 556-572 in Arial, Segoe UI, Liberation Sans or Noto Sans.
+# DejaVu Sans, 556-572 in Arial, Segoe UI, Liberation Sans or Noto Sans. An
+# Arabic page sets every font at the size of its letters: not so the probe.
 DIGITS_WIDTH = """() => {
   const probe = document.createElement('span');
-  probe.style.cssText = 'position:absolute;visibility:hidden;font-size:100px;font-weight:400;white-space:nowrap';
+  probe.style.cssText = 'position:absolute;visibility:hidden;font-size:100px;font-weight:400;white-space:nowrap;font-size-adjust:none';
   probe.textContent = '0123456789';
   document.getElementById('main-content').append(probe);
   const width = probe.getBoundingClientRect().width;
@@ -755,6 +756,10 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
         page.goto(f"{base}&view=room")
         expect(page.locator("#examRostersRooms .et-nav-item").first).to_be_visible()
         expect(page.locator("#examRostersExport")).to_have_attribute("aria-disabled", "false")
+        # The button has taken its colours (a transition of a tenth of a second).
+        page.wait_for_function(
+            "() => !document.getElementById('examRostersExport').getAnimations({ subtree: true }).length"
+        )
         yield "rooms", "main"
         page.locator('#examRostersViews [data-view="course"]').click()
         expect(page.locator("#examRostersCourses .et-nav-item").first).to_be_visible()
@@ -777,6 +782,15 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
         from tests.test_timetable_request_browser import LAYOUT as WORDS
         from tests.test_timetable_request_browser import SMALL_TARGETS
 
+        # Tabs and choices in an `.ux-overflow` scroll sideways by design: a finger drags them and
+        # has no need of their arrows. A field is as tall as the frame it stands in, and the
+        # headings of a list in rows are there for a screen reader alone.
+        strips = ("scrolls sideways: div.ux-seg", "scrolls sideways: div.ux-tabs")
+        unseen = "'.sr-only, .visually-hidden'"
+        self.assertIn(unseen, SMALL_TARGETS)
+        by_finger = SMALL_TARGETS.replace(
+            unseen, "'.sr-only, .visually-hidden, .ux-overflow-btn, .fb-search, thead'"
+        )
         run = build_saved_run(label=LONG_NAME, days=["Sun", "Mon", "Tue", "Wed", "Thu"])
         path = f"/exam-timetable/rosters/?run={run.pk}"
         found: list[str] = []
@@ -790,8 +804,9 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
                         seen = page.evaluate(WORDS, part)
                         where = f"{language}, {'wide' if wide_font else 'own'}, {width}, {state}"
                         self.assertGreater(seen["lines"], 8, where)
-                        small = page.evaluate(SMALL_TARGETS, part) if width in PHONES else []
-                        found += [f"{where}: {problem}" for problem in seen["problems"]]
+                        small = page.evaluate(by_finger, part) if width in PHONES else []
+                        cut = [one for one in seen["problems"] if not one.startswith(strips)]
+                        found += [f"{where}: {problem}" for problem in cut]
                         found += [f"{where}: too small: {control}" for control in small]
         self.assertEqual(found, [], "\n".join(["", *found]))
 

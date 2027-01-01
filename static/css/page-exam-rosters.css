@@ -34,6 +34,7 @@
   border: 0;
 }
 .et-view-tabs > a {
+  min-inline-size: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -218,7 +219,7 @@
 }
 .et-sort:hover,
 th:is([aria-sort="ascending"], [aria-sort="descending"]) > .et-sort { color: var(--t0); }
-.et-sort-mark { font-size: 9px; }
+.et-sort-mark { font-size: var(--text-micro); }
 .et-sort-mark::after { content: '↕'; opacity: .45; }
 .et-sort:is(:hover, :focus-visible) > .et-sort-mark::after { opacity: 1; }
 th[aria-sort="ascending"] .et-sort-mark::after { content: '▲'; opacity: 1; }
@@ -250,7 +251,7 @@ th[aria-sort="descending"] .et-sort-mark::after { content: '▼'; opacity: 1; }
   text-decoration: none;
 }
 a.et-flag:hover { border-color: currentColor; }
-.et-flag--clash { border-color: var(--clash); background: var(--clash-bg); color: var(--clash); }
+.et-flag--clash { border-color: var(--clash); background: var(--clash-bg); color: var(--t0); }
 .et-flag--sameday { border-color: var(--edge-warning); background: var(--sev-warning-bg); color: var(--sev-warning); }
 .et-flag--noseat { border-color: var(--edge-critical); background: var(--sev-critical-bg); color: var(--sev-critical); }
 
@@ -266,7 +267,7 @@ a.et-flag:hover { border-color: currentColor; }
   gap: 8px 16px;
   color: var(--sev-critical);
 }
-.et-roster-status > .et-roster-error { margin: 0; padding: 14px var(--et-pad); }
+.et-roster-status > .et-roster-error { margin: 0; padding: 14px var(--et-pad); border-width: 0 0 1px; border-radius: 0; }
 .et-roster-loading { margin: 0; padding: 10px var(--et-pad) 0; color: var(--t3); }
 .et-roster-skeleton { display: grid; gap: 8px; padding: 12px var(--et-pad); }
 .et-skeleton-bar { display: block; block-size: 24px; }
@@ -756,8 +757,9 @@ html[dir="rtl"] .et-lookup-table th.et-col-period { inline-size: 124px; }
   :is(.et-roster-layout, .et-roster-drawer, .sx-dialog) :is(.form-control-sm, .form-select-sm, .fb-sm) { min-height: var(--control-h); }
   html body .sx-shortcuts .btn.btn-sm { min-height: var(--control-h); }
   .sx-choices .tick, .sx-dates > summary { min-block-size: 44px; }
-  html body .sx-dialog .ux-dialog-head .btn.btn-icon { inline-size: 44px; block-size: 44px; }
+  html body .sx-dialog .ux-dialog-head .btn.btn-icon { flex: none; inline-size: 44px; block-size: 44px; }
   .et-sort { min-block-size: 44px; }
+  .et-section-tab { min-block-size: 44px; min-inline-size: 44px; }
   .et-roster-link { min-block-size: 40px; padding-inline: 6px; }
   /* A finger's place round a flag no taller than its words; two lines of flags stand
      a finger apart, and one line makes no row taller. */
