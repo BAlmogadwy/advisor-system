@@ -734,6 +734,47 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
         self._press(page, "mode:each")
         expect(page.locator("#stpPlan .stp-sec").first).to_be_in_viewport(ratio=1)
 
+    def test_the_sections_of_a_course_are_whole_in_their_list_under_its_row_in_a_low_window(
+        self,
+    ) -> None:
+        """A course in no timetable is named above the work, or a student without a course has the
+        question over the list: it is lower than usual. The sections still end inside it, and the
+        row that says whose they are stays over them."""
+        for n in range(8):
+            sp.add_section("SP211", f"M{n + 11}", (("THU", f"{n + 9:02}:00", f"{n + 9:02}:50"),))
+        row_in_sight = """(row) => {
+          const scrolls = ({ display, overflowY }) => display !== 'contents' && overflowY === 'auto';
+          let list = row;
+          while (!scrolls(getComputedStyle(list))) list = list.parentElement;
+          return row.querySelector('bdi').getBoundingClientRect().top >= list.getBoundingClientRect().top - 1;
+        }"""
+        sp.add_student(4777009)
+        for language, sid in (("en", sp.SID), ("ar", sp.SID), ("ar", 4777009)):
+            self._as(sid)
+            page = self._open(language)
+            self._press(page, "add:SP211", "add:SP212")
+            if sid == sp.SID:
+                self._show(page)
+                self._to_courses(page)
+                expect(page.locator("#stpOutcome")).to_be_visible()
+            self._press(page, "mode:each")
+            row = page.locator('#stpPlan > li:has([data-key="section:SP211"])')
+            for width, height in ((1280, 585), (1093, 614), (1280, 500)):
+                self._at(page, width, height)
+                with self.subTest(language=language, held=sid == sp.SID, height=height):
+                    self._press(page, "section:SP211")
+                    menu = page.locator('[role="menu"]')
+                    self.assertGreater(
+                        menu.evaluate("(e) => e.scrollHeight - e.clientHeight"), 0, "too few"
+                    )
+                    self.assertEqual(page.evaluate(SIGHT)["faults"], [])
+                    self.assertTrue(row.evaluate(row_in_sight), "whose sections are these?")
+                    page.keyboard.press("End")
+                    self.assertEqual(page.evaluate(SIGHT)["faults"], [])
+                    self.assertTrue(row.evaluate(row_in_sight), "gone with the last section")
+                    page.keyboard.press("Escape")
+                    expect(menu).to_have_count(0)
+
     def test_the_week_held_now_is_unfolded_by_a_press_where_it_stands_under_the_courses(
         self,
     ) -> None:

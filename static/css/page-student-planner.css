@@ -526,7 +526,7 @@ body:has(#stpRoot) .back-to-top { display: none; }
   .stp-pick[inert] > * { opacity: .6; }
   .stp-mine { grid-area: mine; }
   .stp-mine, .stp-lists { border-inline-end: 1px solid var(--line); }
-  .stp-lists { grid-area: lists; display: block; contain: size; }
+  .stp-lists { grid-area: lists; display: block; container: stp-rows / size; }
   .stp-lists > :last-child { border: 0; }
   .stp-top { grid-area: top; padding: 7px 20px; }
   .stp-ways2 { flex-wrap: nowrap; gap: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-sm); }
@@ -543,9 +543,10 @@ body:has(#stpRoot) .back-to-top { display: none; }
   .stp-lists[data-tight] .stp-row { min-block-size: 39px; padding-block: 2px; line-height: 1.32; }
   .stp-lists[data-tight] > div + div > .stp-ph { padding-block: 8px 5px; }
   .stp-lists[data-tight] .stp-fold { min-height: 34px; }
-  /* The chooser hangs from its row, inside the column. */
+  /* The chooser hangs from its row, inside the column, and is so much lower than the column
+     (stp-rows) that its row, which says whose sections these are, stays in sight over it. */
   .stp-lists .stp-popw { position: static; }
-  .stp-lists .stp-pop { inset-block-start: calc(100% - 2px); inset-inline: 12px auto; inline-size: min(340 * var(--stp-px), 100% - 24px); max-block-size: min(372 * var(--stp-px), 100cqh - 220 * var(--stp-px)); }
+  .stp-lists .stp-pop { inset-block-start: calc(100% - 2px); inset-inline: 12px auto; inline-size: min(340 * var(--stp-px), 100% - 24px); max-block-size: min(372 * var(--stp-px), 100cqh - 72 * var(--stp-px)); }
 
   #stpRoot[data-step="courses"] :is(#stpPane, .stp-choose) { display: contents; }
   #stpRoot[data-step="courses"] :is(#stpTabs, .stp-wider) { display: none; }
@@ -567,7 +568,7 @@ body:has(#stpRoot) .back-to-top { display: none; }
   #stpRoot:not(:has(#stpWeek)) .stp-top { border-inline-end: 1px solid var(--line); }
   #stpRoot:not(:has(#stpWeek)) .stp-top:has(> #stpAsk[hidden]) { display: none; }
   #stpRoot:not(:has(#stpWeek)) .stp-lists { display: contents; overflow: visible; }
-  #stpRoot:not(:has(#stpWeek)) .stp-lists > div { position: relative; contain: size; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  #stpRoot:not(:has(#stpWeek)) .stp-lists > div { position: relative; container: stp-rows / size; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
   #stpRoot:not(:has(#stpWeek)) .stp-lists > :first-child { border-inline-end: 1px solid var(--line); }
   #stpRoot:not(:has(#stpWeek)) .stp-lists > :last-child { max-inline-size: calc(640 * var(--stp-px)); }
   #stpRoot:not(:has(#stpWeek)) .stp-lists > :last-child > .stp-ph { padding-block-start: 12px; }

@@ -9,7 +9,8 @@ there and something invisible lies over it.
 # is whole and inside the window, no word is broken in the middle, and no two lines lie on each
 # other; that every control is inside it and is what a press at its middle meets. A list may scroll
 # alone, where the keyboard can reach it and as long as it shows more than a line, and what it keeps
-# back is no fault: `scrolls` names each such list and how many pixels of it are out of sight.
+# back is no fault: `scrolls` names each such list and how many pixels of it are out of sight. An
+# open menu is another thing: it was asked for just now, so it stands whole in the list it opens in.
 SIGHT = r"""() => {
   const main = document.querySelector('main'), frame = main.getBoundingClientRect();
   const PRESSED = 'button:not(:disabled), a[href], input:not(:disabled), summary';
@@ -94,6 +95,11 @@ SIGHT = r"""() => {
   });
 
   const menu = main.querySelector('[role="menu"]');
+  for (const list of menu ? above(menu.parentElement).filter(alone) : []) {
+    const box = menu.getBoundingClientRect(), room = list.getBoundingClientRect();
+    const out = Math.round(Math.max(room.top - box.top, box.bottom - room.bottom));
+    if (out > 1) faults.add(`${out}px of the open menu are out of ${list.id || list.className}`);
+  }
   for (const control of main.querySelectorAll(PRESSED)) {
     if (!control.checkVisibility({ visibilityProperty: true }) || unseen(control)) continue;
     const box = control.getBoundingClientRect(), name = control.dataset.key || control.id || control.textContent.trim();
