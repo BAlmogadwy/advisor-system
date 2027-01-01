@@ -909,18 +909,11 @@
 
   // ── Open and close ──────────────────────────────────────────
 
-  function savedAt(iso) {
-    const date = new Date(iso);
-    if (!iso || Number.isNaN(date.getTime())) return '';
-    const pad = n => String(n).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  }
-
   function renderSource(run) {
     const source = $('examStudentExportSource');
     const label = document.createElement('bdi');
     label.textContent = run.label || '';
-    source.replaceChildren(copy('source', { id: ltr(context.runId), label, saved: ltr(savedAt(run.saved_at || run.created_at)) }));
+    source.replaceChildren(copy('source', { id: ltr(context.runId), label, saved: window.ExamRoster.savedAt(run.saved_at || run.created_at) }));
     // Its term as the server says it: in one word with a board, in two with the lists.
     const [year, term] = run.exam_term ? run.exam_term.split('/') : [run.academic_year, run.term];
     if (year && term) source.append(copy('source-term', { year: ltr(year), term: ltr(term) }));

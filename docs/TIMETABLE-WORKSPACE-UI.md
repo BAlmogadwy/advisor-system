@@ -46,9 +46,8 @@ risk review.
 6. **Say it once.** No duplicate board lists, counters or status surfaces.
 7. **Global first.** Built from the shared design system; page CSS holds only
    what is genuinely page-specific.
-8. **Density rule for tool pages.** One glass band (the chrome); panes, cells
-   and cards on solid surfaces; toolbar controls flat with a token ring ≥ 3:1;
-   neumorphic depth only on stand-alone hero surfaces.
+8. **Density rule for tool pages.** One white surface parted by hairlines; controls of 28 to
+   32 px; a shadow only on what floats.
 
 ## 3. Global design-system changes
 

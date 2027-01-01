@@ -169,10 +169,13 @@
     return String(n).padStart(2, '0');
   }
 
+  // "23 September 21:10", with the year where it is another one, as the server says a day.
   function savedAt(iso) {
     const date = new Date(iso);
     if (!iso || Number.isNaN(date.getTime())) return '';
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    const words = { day: 'numeric', month: 'long', ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) };
+    const language = doc.documentElement.lang.startsWith('ar') ? 'ar-u-ca-gregory-nu-latn' : 'en-GB';
+    return `${date.toLocaleDateString(language, words)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
   }
 
   function clock(iso) {
@@ -264,7 +267,7 @@
 
   function sourceLine(run) {
     const label = bdi(run?.label || '', '');
-    return copy().fragment('source-run', { id: ltr(run?.id ?? ''), label, saved: ltr(savedAt(run?.saved_at || run?.created_at)) });
+    return copy().fragment('source-run', { id: ltr(run?.id ?? ''), label, saved: savedAt(run?.saved_at || run?.created_at) });
   }
 
   // The whole run's check: "Lists match…" or "Sections changed since saving: n".

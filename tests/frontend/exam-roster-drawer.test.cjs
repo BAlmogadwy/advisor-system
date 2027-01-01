@@ -186,8 +186,8 @@ test('the link opens the drawer on its heading with the saved run named, then it
   // Which saved timetable it is stands behind the sign beside the heading,
   // before what the flags cover: the same words however often a list is opened.
   const about = say(
-    new RegExp(`^Saved timetable #${RUN} “${fixture.index.run.label}”, saved \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\\. Flags cover exams in this timetable only\\. Rooms are filled in student ID order\\.$`),
-    new RegExp(`^الجدول المحفوظ رقم ${RUN} «${fixture.index.run.label}»، حُفظ في \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\\. تشمل التنبيهات اختبارات هذا الجدول فقط\\. تُملأ القاعات بترتيب الأرقام الجامعية\\.$`));
+    new RegExp(`^Saved timetable #${RUN} “${fixture.index.run.label}”, saved \\d{1,2} [A-Z][a-z]+( \\d{4})? \\d\\d:\\d\\d\\. Flags cover exams in this timetable only\\. Rooms are filled in student ID order\\.$`),
+    new RegExp(`^الجدول المحفوظ رقم ${RUN} «${fixture.index.run.label}»، حُفظ في \\d{1,2} [\u0621-\u064A]+( \\d{4})? \\d\\d:\\d\\d\\. تشمل التنبيهات اختبارات هذا الجدول فقط\\. تُملأ القاعات بترتيب الأرقام الجامعية\\.$`));
   assert.match(ui.text('examRosterDrawerLegend'), about);
   assert.deepEqual(ui.server.bodies('roster'), [{ scope: { kind: 'course', exam: 'MATH101' } }]);
   assert.equal(ui.server.requests('roster')[0].options.method, 'POST');

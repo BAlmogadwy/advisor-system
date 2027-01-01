@@ -396,8 +396,8 @@ test('the dialog opens on its heading with the saved run in its pickers and save
   assert.equal(dialog.getAttribute('aria-labelledby'), 'examStudentExportTitle');
   assert.equal(ui.text('examStudentExportTitle'), say('Export student data to Excel', 'تصدير بيانات الطلاب إلى Excel'));
   assert.equal(ui.text('examStudentExportSource'), say(
-    'Timetable #17 “Final v3” · saved 2026-09-23 21:10 · Term 1, 1448',
-    'الجدول رقم 17 «Final v3» · حُفظ 2026-09-23 21:10 · الفصل 1، 1448'));
+    'Timetable #17 “Final v3” · saved 23 September 2026 21:10 · Term 1, 1448',
+    'الجدول رقم 17 «Final v3» · حُفظ 23 سبتمبر 2026 21:10 · الفصل 1، 1448'));
 
   assert.equal(ui.$('examStudentExportCheck').dataset.state, 'checking');
   assert.equal(ui.text('examStudentExportCheckTitle'), say('Checking student lists…', 'جارٍ مطابقة قوائم الطلاب…'));
@@ -1355,7 +1355,7 @@ test('every sentence comes from the template in the page language, codes stay le
   assert.equal(dialog.querySelectorAll('[dir="auto"]').length, 0);
   assert.equal(document.querySelectorAll('#examStudentExportCopy ~ * [dir="auto"]').length, 0);
   const isolatedTexts = Array.from(dialog.querySelectorAll('bdi[dir="ltr"]'), bdi => bdi.textContent);
-  for (const code of ['17', '2026-09-23 21:10', 'L-3F9A2C1D0B', 'exam_students_all_r17_ar_M_….xlsx', 'CS2', '57']) {
+  for (const code of ['17', 'L-3F9A2C1D0B', 'exam_students_all_r17_ar_M_….xlsx', 'CS2', '57']) {
     assert.ok(isolatedTexts.includes(code), `${code} is isolated left-to-right`);
   }
   // The label is the user's text: isolated, in its own direction.

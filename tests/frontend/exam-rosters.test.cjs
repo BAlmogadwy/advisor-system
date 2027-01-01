@@ -830,7 +830,7 @@ test('Export to Excel opens the phase-1 dialog on its heading, preset to the roo
   // The page says the moment in words, the dialog the same one in figures.
   const time = ui.text('examRostersAbout').match(/\d\d:\d\d/)[0];
   const source = ui.text('examStudentExportSource');
-  const saved = source.match(/\d{4}-\d\d-\d\d \d\d:\d\d/)[0];
+  const saved = source.match(/\d{1,2} [A-Za-z\u0621-\u064A]+( \d{4})? \d\d:\d\d/)[0];
   assert.ok(saved.endsWith(` ${time}`), saved);
   assert.equal(source, say(
     `Timetable #${RUN} “${fixture.index.run.label}” · saved ${saved} · Term 1, 1448`,

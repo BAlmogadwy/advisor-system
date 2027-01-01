@@ -124,8 +124,8 @@ timetables. Entry: `/student/`
 ### 7. Timetable requests
 A student sends a timetable from the planner to their advisor, who registers it in the
 university portal and answers each change. This site registers nothing itself. Student:
-`/student/timetable-requests/`; staff: `/ops/timetable-requests/`, by student or course by
-course. `/ops/timetable-demand/` adds the open requests up for whoever is in charge of
+`/student/requests/`, with everything else they asked for; staff: `/ops/timetable-requests/`, by
+student or course by course. `/ops/timetable-demand/` adds the open requests up for whoever is in charge of
 programmes: a department's courses, sections and advisors, or the whole college. Its main
 numbers open their first page. Switched on with `TIMETABLE_REQUESTS_ENABLED` and
 `TIMETABLE_REQUESTS_ACCEPTING`.
@@ -252,9 +252,10 @@ minutes, and a message when something is wrong ("Backups and messages" in the ru
 
 ## Design system
 
-Glassmorphic + neumorphic cards on a Deep Navy dark theme. CSS variables in
-[static/css/global.css](static/css/global.css). All pages standardised on
-the `advisor-block` card pattern. RTL-aware (Arabic + English).
+Every page is built from one set of parts, in English and Arabic, light and dark: a white working
+surface, thin lines in place of cards, and one green for the main action and what is chosen. Read
+[docs/DESIGN-GUIDE.md](docs/DESIGN-GUIDE.md) before you make or change a page. The parts and the
+names of the colours are in [static/css/global.css](static/css/global.css).
 
 **A student's week is drawn in one place.** `static/js/plan-week.js` draws it and
 `static/css/plan-week.css` says what it looks like, on every page that shows one and in the
