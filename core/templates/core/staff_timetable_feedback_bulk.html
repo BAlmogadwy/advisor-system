@@ -1,44 +1,38 @@
 {% extends "core/base.html" %}
-{% load static %}
+{% load static icons terms %}
 
 {% block title %}{{ t.bulk_result_title }}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=8"><link rel="stylesheet" href="{% static 'css/page-staff-feedback.css' %}?v=6">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-feedback.css' %}?v=1">{% endblock %}
+
+{% block page_back %}<a class="ph-back" href="{% url 'staff_timetable_feedback_queue' %}" id="ttfsNavCases">{% icon "chevron-back" 18 %}<span class="visually-hidden">{{ t.back_to_queue }}</span></a>{% endblock %}
 
 {% block page_heading %}{{ t.bulk_result_title }}{% endblock %}
 
 {% block content %}
 {% comment %}
-  What a bulk action did, case by case: each case was answered or closed on its
-  own, and every one that was skipped is listed with the reason.
+  What a bulk action did, case by case: each was answered or closed on its own, and every one that
+  was skipped says why.
 {% endcomment %}
 {% if error %}
-<div class="ttf-error-summary" id="ttfsErrors" role="alert" tabindex="-1" aria-labelledby="ttfsErrorsTitle">
-  <h2 class="ttf-error-title" id="ttfsErrorsTitle">{{ t.bulk_errors_title }}</h2>
-  <p class="mb-0" dir="auto">{{ error }}</p>
-</div>
+<div class="page-note" id="ttfsErrors" role="alert" tabindex="-1" aria-labelledby="ttfsErrorsTitle" data-tone="critical">{% icon "alert" 18 %}<div class="page-note-words"><h2 class="page-note-title" id="ttfsErrorsTitle">{{ t.bulk_errors_title }}</h2> <p dir="auto">{{ error }}</p></div></div>
 {% else %}
-<div class="ttf-notice" id="ttfsNotice" role="status" tabindex="-1">
-  <p class="mb-0"><span dir="auto">{{ done_count }}</span> · <span dir="auto">{{ skipped_count }}</span></p>
+<div class="page-note" id="ttfsNotice" role="status" tabindex="-1" data-tone="{% if skipped %}warning{% else %}done{% endif %}">{% if skipped %}{% icon "warning" 18 %}{% else %}{% icon "check" 18 %}{% endif %}<div class="page-note-words"><p>{{ done_count }}</p>{% if skipped %} <p>{{ skipped_count }}</p>{% endif %}</div></div>
+<div class="fbk-result">
+  {% if skipped %}
+  <section class="side-sec" aria-labelledby="ttfsSkippedTitle">
+    <h2 class="side-h" id="ttfsSkippedTitle">{{ skipped_count }}</h2>
+    <ul class="rows" id="ttfsSkipped" role="list">{% for item in skipped %}<li><div class="row-in"><a class="row-code" href="{% url 'staff_timetable_feedback_case' item.reference %}"><bdi dir="ltr">{{ item.reference }}</bdi></a><span class="row-name" dir="auto">{{ item.why }}</span></div></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+  {% if done %}
+  <section class="side-sec" aria-labelledby="ttfsDoneTitle">
+    <h2 class="side-h" id="ttfsDoneTitle">{{ done_count }}</h2>
+    <ul class="rows" id="ttfsDone" role="list">{% for reference in done %}<li><div class="row-in"><a class="row-code" href="{% url 'staff_timetable_feedback_case' reference %}"><bdi dir="ltr">{{ reference }}</bdi></a></div></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
 </div>
-{% if done %}
-<section class="card p-3 mb-3" aria-labelledby="ttfsDoneTitle">
-  <h2 class="ttfs-section-title" id="ttfsDoneTitle">{{ done_count }}</h2>
-  <ul class="ttfs-bulk-list" id="ttfsDone">
-    {% for reference in done %}<li><a href="{% url 'staff_timetable_feedback_case' reference %}"><bdi dir="ltr">{{ reference }}</bdi></a></li>{% endfor %}
-  </ul>
-</section>
 {% endif %}
-{% if skipped %}
-<section class="card p-3 mb-3" aria-labelledby="ttfsSkippedTitle">
-  <h2 class="ttfs-section-title" id="ttfsSkippedTitle">{{ skipped_count }}</h2>
-  <ul class="ttfs-bulk-list" id="ttfsSkipped">
-    {% for item in skipped %}<li><bdi dir="ltr">{{ item.reference }}</bdi> — <span dir="auto">{{ item.why }}</span></li>{% endfor %}
-  </ul>
-</section>
-{% endif %}
-{% endif %}
-<p><a class="btn btn-outline-secondary" href="{% url 'staff_timetable_feedback_queue' %}">{{ t.back_to_queue }}</a></p>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'js/page-staff-feedback.js' %}?v=3" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/page-feedback.js' %}?v=1" defer></script>{% endblock %}

@@ -946,9 +946,17 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
   :root { --page-pad: 16px; --page-head-h: 54px; }
   .page-header-module { font-size: var(--text-lg); }
   .page-header-left { flex-wrap: wrap; align-items: center; }
+  /* What takes a second line stands under the title, not under the way back. */
+  .page-header-left:has(> .ph-back) { position: relative; padding-inline-start: 32px; }
+  .page-header-left > .ph-back { position: absolute; inset-block: 0; inset-inline-start: -12px; margin: auto 0; }
   /* A page with words in its actions gives them a row of their own. */
   .page-header:has(> .page-header-right:not(:empty)) { flex-wrap: wrap; padding-block: 5px; }
   .page-header-right:not(:empty) { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; }
+  /* `.ph-sign`: an action whose sign says enough beside the title; its words are in a span. */
+  html body .page-header-right > .btn.ph-sign { inline-size: 44px; padding: 0; justify-content: center; border-color: transparent !important; background: none !important; box-shadow: none; }
+  .ph-sign > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ph-sign > svg { inline-size: 20px; block-size: 20px; margin: 0; }
+  .page-header-right:not(:has(> :not(.ph-sign))) { flex: none; margin-inline-end: -12px; }
   /* An action that a phone has in its own bar, at the thumb. */
   .page-header-right > .ph-desk,
   .page-header-right:not(:has(> :not(.ph-desk))) { display: none; }
@@ -969,9 +977,13 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
 .page-note-title { display: inline; margin: 0; margin-inline-end: .5em; color: var(--t0); font-size: var(--text-sm); font-weight: 600; line-height: inherit; }
 .page-note p { display: inline; margin: 0; }
 .page-note > .btn { flex: none; }
+/* A page that opens with it puts the focus there, for a screen reader: its ground says where that is. */
+html body .page-note[tabindex="-1"]:focus-visible { outline: none !important; box-shadow: none !important; }
 .page-note > .btn > svg { display: none; }
 .page-note[data-tone="info"] { border-color: var(--edge-info); background: var(--sev-info-bg); color: var(--t1); }
 .page-note[data-tone="info"] > svg { color: var(--sev-info); }
+.page-note[data-tone="done"] { border-color: var(--edge-ok); background: var(--sev-ok-bg); color: var(--t1); }
+.page-note[data-tone="done"] > svg { color: var(--text-brand); }
 .page-note[data-tone="warning"] { border-color: var(--edge-warning); background: var(--sev-warning-bg); color: var(--t1); }
 .page-note[data-tone="warning"] > svg { color: var(--sev-warning); }
 .page-note[data-tone="critical"] { border-color: var(--edge-critical); background: var(--sev-critical-bg); color: var(--t1); }
@@ -979,28 +991,35 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
 @media (max-width: 768px) {
   .page-note { gap: 12px; min-height: 60px; padding-block: 10px; }
   .page-note-title, .page-note p { display: block; }
-  /* The whole line is the way to it. */
-  .page-note > .btn:only-of-type { justify-content: flex-end; min-width: var(--control-h); min-height: var(--control-h); margin-inline-start: -12px; padding: 0 !important; border-color: transparent !important; background: none !important; }
+  /* The whole line is the way to it, and a chevron at its end says so: no box of a button (whose
+     shared rules are written to win). */
+  html body .page-note > .btn:only-of-type { justify-content: flex-end; min-width: var(--control-h); min-height: var(--control-h); margin-inline-start: -12px; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none; }
   .page-note > .btn:only-of-type::after { content: ''; position: absolute; inset: 0; }
   .page-note > .btn:only-of-type > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .page-note > .btn:only-of-type > svg { display: block; margin: 0; color: var(--t4); }
 }
 
-/* ── A line of tabs, and at its end a word about the open one ── */
+/* ── A line of tabs, and at its end a word about the open one ──
+   More tabs than a phone has room for stand in an `.ux-overflow`, which lets them scroll. */
 .tab-line {
   display: flex; flex-wrap: wrap; align-items: stretch; gap: 0 20px; min-height: 44px;
   margin-inline: calc(-1 * var(--page-pad)); padding-inline: var(--page-pad);
   border-block-end: 1px solid var(--line);
 }
-.tab-line > .ux-tabs { flex: none; max-width: 100%; margin-block-end: -1px; border-block-end: 0; }
-.tab-line > .ux-tabs > .ux-tab { min-height: 44px; margin-bottom: 0; }
+.tab-line > :is(.ux-tabs, .ux-overflow) { flex: none; max-width: 100%; margin-block-end: -1px; }
+.tab-line .ux-tabs { border-block-end: 0; }
+.tab-line .ux-tabs > .ux-tab { min-height: 44px; margin-bottom: 0; }
 .tab-line-end { display: flex; align-items: center; gap: 4px; min-height: 40px; margin-inline-start: auto; min-width: 0; color: var(--t2); }
 /* On a phone what a tab holds stands under its name, and the word about the open one under both. */
 @media (max-width: 640px) {
-  .tab-line > .ux-tabs > .ux-tab:has(> .ux-tab-count:not(:empty)) { flex-direction: column; align-items: flex-start; gap: 0; min-height: 54px; padding-block: 6px 4px; line-height: 1.35; }
+  .tab-line .ux-tabs > .ux-tab:has(> .ux-tab-count:not(:empty)) { flex-direction: column; align-items: flex-start; gap: 0; min-height: 54px; padding-block: 6px 4px; line-height: 1.35; }
   /* Long names take a second line where there is no room for all of them in one. */
-  .tab-line:not(.tabs-inline) > .ux-tabs > .ux-tab { flex: 0 1 auto; justify-content: flex-start; min-inline-size: 44px; white-space: normal; text-align: start; }
+  .tab-line:not(.tabs-inline) .ux-tabs > .ux-tab { flex: 0 1 auto; justify-content: flex-start; min-inline-size: 44px; white-space: normal; text-align: start; }
+  /* No narrower than the longest word: then they scroll. */
+  .tab-line > .ux-overflow > .ux-tabs > .ux-tab { min-inline-size: min-content; }
+  .tab-line > .ux-overflow > .ux-tabs > .ux-tab::after { content: ''; inline-size: 44px; }
   .tab-line-end { inline-size: 100%; min-height: 44px; justify-content: space-between; margin: 0; }
+  .tab-line-end:has(.btn) { padding-block: 6px; }
 }
 /* Short names with a figure each, which a phone has room for in one line. */
 @media (max-width: 640px) {
@@ -1078,9 +1097,14 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
 .beside-part > .side-sec { flex: none; }
 /* Whom or what it is about, clear of the button that closes it. */
 .beside-name { margin: 0; padding-inline-end: 32px; color: var(--t0); font-size: var(--text-md); font-weight: 600; line-height: 1.4; overflow-wrap: break-word; }
-/* What can be done with it stays at the foot of the panel. */
-.beside-foot { position: sticky; z-index: 1; inset-block-end: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-block-start: auto; padding: 12px var(--page-pad); border-block-start: 1px solid var(--line); background: var(--card); }
-.beside-foot > :only-child { margin-inline-start: auto; }
+/* What can be done with it stays at the foot of the panel; `.pane-foot` is the same at the foot of the
+   work itself, whose pane is then a column. */
+:is(.beside-foot, .pane-foot) { position: sticky; z-index: 1; inset-block-end: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-block-start: auto; padding: 12px var(--page-pad); border-block-start: 1px solid var(--line); background: var(--card); }
+:is(.beside-foot, .pane-foot) > :only-child { margin-inline-start: auto; }
+.work > :has(> .pane-foot) { display: flex; flex-direction: column; }
+/* A field that takes the focus comes to rest above it. */
+.beside, .work > :has(> .pane-foot), html:has(.pane-foot) { scroll-padding-block-end: 84px; }
+.work > :has(> .pane-foot) > * { flex: none; }
 @media (min-width: 1025px) { [data-beside] [data-ref] { cursor: pointer; } }
 @media (max-width: 1024px) {
   .beside { display: none; }
@@ -1124,6 +1148,7 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
 @media (forced-colors: active) { .fb-panel { border: 1px solid CanvasText; } }
 @media (max-width: 768px) {
   .tick { min-block-size: 44px; font-size: var(--text-sm); }
+  .fb-panel > .tick + .tick { margin-block-start: -12px; }
   .list-chips > li { min-block-size: 46px; }
   .list-chips a { inline-size: 44px; }
   .list-foot .pg-btn { min-inline-size: 44px; block-size: 44px; }
@@ -1132,6 +1157,41 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
   .fb-more { position: static; }
   .fb-panel { inset-inline: 0; inline-size: auto; max-inline-size: none; border-radius: 0 0 var(--radius-md) var(--radius-md); }
 }
+
+/* ── Figures in one line ──────────────────────────────────
+   `dl.fig-line` under the bar: a `div` for each, with what it is (`dt`), the number (`dd`) and, where
+   it is made of something, a second `dd` of small words. `data-tone` colours the number. */
+.fig-line { display: flex; flex-wrap: wrap; gap: 12px calc(2 * var(--page-pad) + 1px); overflow-x: clip; margin: 0 calc(-1 * var(--page-pad)); padding: 13px var(--page-pad); border-block-end: 1px solid var(--line); }
+/* The line before the first one of a row falls outside the edge, where nothing is drawn. */
+.fig-line > * { min-width: 0; margin: 0; margin-inline-start: calc(-1 * var(--page-pad) - 1px); padding-inline-start: var(--page-pad); border-inline-start: 1px solid var(--line); }
+.fig-line dt { display: flex; align-items: center; color: var(--t3); font-size: var(--text-xs); font-weight: 400; line-height: 1.35; }
+.fig-line dt > .ux-info { margin-block: -8px; }
+.fig-line dd { margin: 0; color: var(--t0); font-size: var(--text-xl); font-weight: 600; line-height: 1.3; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.fig-line dd > small { color: var(--t3); font-size: var(--text-sm); font-weight: 400; letter-spacing: 0; }
+.fig-line dd + dd { display: grid; color: var(--t3); font-size: var(--text-xs); font-weight: 400; line-height: 1.45; letter-spacing: 0; }
+.fig-line > [data-tone="warning"] dt + dd { color: var(--sev-warning); }
+.fig-line > [data-tone="critical"] dt + dd { color: var(--sev-critical); }
+@media (max-width: 640px) {
+  .fig-line { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; }
+  .fig-line > * { margin: 0; padding: 0; border: 0; }
+}
+/* `svg.bar-of` (partials/bar_of.html): how much of the largest, beside its number. */
+.bar-of { display: block; inline-size: 100%; block-size: 6px; border-radius: var(--radius-pill); background: var(--surface-2); fill: var(--dot-info); }
+html[dir="rtl"] .bar-of { transform: scaleX(-1); }
+
+/* ── What was said ────────────────────────────────────────
+   `ol.talk`: messages, the oldest first. One of them: `.talk-one` with an `.avatar` (the first letter
+   of who wrote, hidden from a screen reader), `.talk-by` (who in `<b>`, in which part, and when) and
+   `.talk-words`. What only staff read says `data-for="staff"`: it stands on a ground of its own. */
+.talk { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.talk-one { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 10px; }
+.talk-one > .avatar { grid-row: 1 / span 9; }
+.talk-one > :not(.avatar) { grid-column: 2; }
+.talk-by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 0; color: var(--t3); font-size: var(--text-xs); line-height: 1.6; }
+.talk-by > b { color: var(--t0); font-size: var(--text-sm); font-weight: 600; }
+.talk-words { color: var(--t1); line-height: 1.55; overflow-wrap: break-word; }
+.talk-one[data-for="staff"] > .avatar { background: var(--surface-2); color: var(--t2); }
+.talk-one[data-for="staff"] > .talk-words { margin-block-start: 3px; padding: 7px 10px; border-radius: var(--radius-sm); background: var(--surface-2); }
 
 /* ── Rows of courses: the code, the name, a few words at the end ── */
 .rows { margin: 0; padding: 0; list-style: none; }
@@ -2947,7 +3007,8 @@ html body .ux-dialog-head .btn.btn-icon.btn-neutral:not(:hover) { border-color: 
   vertical-align: middle;
 }
 .table-wrap tbody tr:last-child > * { border-bottom: 0; }
-.table-wrap tbody tr:hover > td { background: var(--surface); }
+/* A finger has no hover: what it touched last would keep the ground. */
+@media (hover: hover) { .table-wrap tbody tr:hover > td { background: var(--surface); } }
 .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > td { background: var(--sel); }
 .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :first-child { box-shadow: inset 2px 0 0 var(--teal); }
 html[dir="rtl"] .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :first-child { box-shadow: inset -2px 0 0 var(--teal); }
@@ -3434,6 +3495,15 @@ html[dir="rtl"] .fb-search select { background-position: left center; }
   .fb-fit .fb-actions > .btn { flex: 1 1 auto; }
 }
 
+/* A bar of a few selects, each with its name: on a phone two in a row, the name over the choice. */
+@media (max-width: 768px) {
+  .fb-fit.fb-pairs { display: grid; grid-template-columns: 1fr 1fr; }
+  .fb-fit.fb-pairs > .fb-search { flex-direction: column; align-items: stretch; justify-content: center; gap: 0; min-block-size: 52px; }
+  .fb-fit.fb-pairs > .fb-search > .fb-lbl { font-size: var(--text-xs); line-height: 1.35; }
+  .fb-fit.fb-pairs > .fb-search > select { flex: none; inline-size: 100%; }
+  .fb-fit.fb-pairs > .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
 /* ── Compact capsule: .fb-search.fb-sm ─────────────────────
    The 28px field for a dense toolbar, the same height as .btn-sm beside it. */
 .fb-search.fb-sm { min-height: var(--control-h-sm); padding: 0 8px; gap: 6px; }
@@ -3612,7 +3682,7 @@ pre {
   .row.g-2 > [class*="col-md-3"] { flex: 0 0 50%; max-width: 50%; }
   .hp-advanced .row > * { flex: 0 0 100%; max-width: 100%; }
   #studentPlanActions { flex-wrap: wrap; overflow-x: visible; }
-  .table-wrap:not(.work-main) { max-height: 60vh !important; overflow-y: auto; }
+  .table-wrap:not(.work-main):not(:where(.list-pane > *)):not(:has(> .mobile-cards)) { max-height: 60vh !important; overflow-y: auto; }
   html body .btn { padding-inline: var(--control-px-sm) !important; }
 }
 
@@ -3658,6 +3728,10 @@ pre {
   .mobile-cards tbody tr td.mc-primary { grid-column: 1 / -1; order: -1; color: var(--t0); font-size: var(--text-base); font-weight: 600; }
   .mobile-cards tbody tr td.mc-actions { grid-column: 1 / -1; flex-flow: row wrap; gap: 8px; padding-top: 4px !important; }
   .mobile-cards tbody tr td.mc-hide { display: none; }
+  .mobile-cards tbody tr td:is(.num, .text-end) { text-align: start; }
+  .mobile-cards tbody tr td > :is(bdi, b) { align-self: flex-start; }
+  /* a row that is named by its heading */
+  .mobile-cards tbody tr > th { grid-column: 1 / -1; order: -1; display: block; height: auto; padding: 0 !important; border: 0 !important; background: none; }
   /* a value that names itself, and a message across the table */
   .mobile-cards tbody tr td:not([data-label])::before { content: none; }
   .mobile-cards tbody tr td[colspan] { grid-column: 1 / -1; }
@@ -4039,6 +4113,9 @@ kbd {
 .back-to-top.visible { opacity: 1; visibility: visible; transform: translateY(0); pointer-events: auto; }
 .back-to-top:hover { background: var(--surface-2); color: var(--t0); }
 .back-to-top:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+/* Never over what a page ends with, nor over the buttons at the foot of its work. */
+@media (max-width: 1024px) { .content-wrap { padding-block-end: 64px; } }
+body:has(.pane-foot:not([hidden])) .back-to-top { display: none; }
 .back-to-top svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 768px) { .has-tabbar .back-to-top { inset-block-end: calc(var(--tabbar-h, 60px) + 12px + env(safe-area-inset-bottom, 0px)); } }
 

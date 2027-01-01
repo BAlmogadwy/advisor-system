@@ -66,52 +66,56 @@ const IS_AR = document.documentElement.lang === 'ar';
     termSummary: (courses, credits) => IS_AR ? `المقررات: ${courses} | الساعات: ${credits}` : `Courses: ${courses} | Credits: ${credits}`,
     planLoaded: IS_AR ? 'تم تحميل خطة البرنامج' : 'Program plan loaded',
 
-    // ── Student Plan Matrix ──
-    courseInspector: IS_AR ? 'فاحص المقررات' : 'Course Inspector',
-    live: IS_AR ? 'مباشر' : 'LIVE',
-    inspectorHint: IS_AR ? 'اضغط على أي صف مقرر لعرض سبب القفل والمتطلبات الناقصة وأثر الفتح.' : 'Click any course row to inspect lock reason, missing prereqs, and unlock impact.',
-    passedAlready: IS_AR ? 'اجتاز المقرر مسبقاً' : 'Passed already',
-    currentlyStudying: IS_AR ? 'يدرس المقرر حالياً' : 'Currently studying',
-    canRegister: IS_AR ? 'مؤهل للتسجيل الآن' : 'Eligible to register now',
-    lockedPrereqs: IS_AR ? 'مقفل (متطلبات غير مستوفاة)' : 'Locked (prerequisites not satisfied)',
-    passed: IS_AR ? 'اجتاز' : 'Passed',
-    studying: IS_AR ? 'يدرس' : 'Studying',
-    canRegisterShort: IS_AR ? 'مؤهل' : 'Can register',
-    locked: IS_AR ? 'مقفل' : 'Locked',
+    // ── One student ──
+    sdStates: {
+      passed: IS_AR ? 'مجتاز' : 'Passed',
+      studying: IS_AR ? 'قيد الدراسة' : 'Studying',
+      open: IS_AR ? 'متاح للتسجيل' : 'Can register',
+      locked: IS_AR ? 'غير متاح' : 'Locked',
+    },
+    sdNoneIn: {
+      open: IS_AR ? 'لا يوجد مقرر متاح للتسجيل.' : 'No course can be registered.',
+      studying: IS_AR ? 'لا توجد مقررات قيد الدراسة.' : 'No course is being studied.',
+      locked: IS_AR ? 'لا يوجد مقرر غير متاح.' : 'No course is locked.',
+      passed: IS_AR ? 'لا توجد مقررات مجتازة.' : 'No course is passed.',
+      all: IS_AR ? 'لا توجد مقررات في الخطة.' : 'The plan has no courses.',
+    },
+    sdNoMatch: IS_AR ? 'لا يوجد مقرر مطابق.' : 'No course matches.',
+    sdChip: (code, state) => `${code}${IS_AR ? '، ' : ', '}${state}`,
+    sdNextTerm: IS_AR ? 'أول فصل فيه مقرر متاح للتسجيل' : 'The first term with a course to register',
+    sdInNext: IS_AR ? 'ضمن الفصل القادم' : 'In the next term',
+    sdFailed: IS_AR ? 'لم يُجتز سابقًا' : 'Failed before',
+    sdClear: IS_AR ? '(إلغاء التصفية)' : '(clear)',
+    sdMet: IS_AR ? 'مستوفى' : 'Met',
+    sdNotMet: IS_AR ? 'غير مستوفى' : 'Not met',
+    sdEarnedHours: (n) => IS_AR ? `الساعات المكتسبة ${n}` : `${n} earned hours`,
+    sdElective: (slot) => IS_AR ? `مقرر اختياري (${slot})` : `Elective (${slot})`,
+    sdElectives: IS_AR ? 'أحد هذه المقررات' : 'One of these courses',
+    sdWeight: (n) => IS_AR ? `الأهمية ${n}` : `Importance ${n}`,
+    sdNeedsTitle: IS_AR ? 'المتطلبات' : 'Needs',
+    sdNeedsNothing: IS_AR ? 'لا يتطلب أي مقرر.' : 'It needs no other course.',
+    sdOpensTitle: IS_AR ? 'يفتح' : 'Opens',
+    sdNeedsFirst: IS_AR ? 'ينقصه' : 'Needs first',
+    sdHours: IS_AR ? 'الساعات' : 'Hours',
+    sdPlanTerm: IS_AR ? 'فصل الخطة' : 'Plan term',
+    sdNoneRecommended: IS_AR ? 'لا توجد مقررات موصى بها لهذا الفصل.' : 'No courses are recommended for this term.',
+    sdRecommendFailed: IS_AR ? 'تعذّر تحميل المقررات الموصى بها.' : 'The recommended courses could not be loaded.',
+    sdNoneToTake: IS_AR ? 'لا يوجد مقرر متاح للتسجيل.' : 'No course can be registered.',
+    sdFewToTake: (n) => IS_AR
+      ? (n ? `المقررات المتاحة للتسجيل: ${n} فقط` : 'لا يوجد مقرر متاح للتسجيل')
+      : (n ? `Only ${n} course${n === 1 ? '' : 's'} can be registered` : 'No course can be registered'),
+    sdManyLocked: (n) => IS_AR ? `المقررات غير المتاحة: ${n}` : `${n} courses are locked`,
+    sdHoldsBack: (name, n) => IS_AR ? `المقررات التي تنتظر ${name}\u200F: ${n}` : `${n} courses wait for ${name}`,
+    hoursText: (n) => IS_AR
+      ? pluralAr(n, { one: 'ساعة واحدة', two: 'ساعتان', few: '{n} ساعات', many: '{n} ساعة', other: '{n} ساعة' })
+      : `${n} hour${n === 1 ? '' : 's'}`,
+    hoursShort: (n) => IS_AR ? `${n} س` : `${n} h`,
     none: IS_AR ? 'لا يوجد' : 'None',
-    prerequisites: IS_AR ? 'المتطلبات' : 'Prerequisites',
-    missing: IS_AR ? 'ناقصة' : 'Missing',
-    unlocks: IS_AR ? 'يفتح' : 'Unlocks',
     electiveUnnamed: IS_AR ? 'لم يحدد القسم المقرر بعد' : 'not named by the department yet',
     electiveUsed: IS_AR ? 'مقرراته مجتازة أو قيد الدراسة' : 'its courses are all passed or being taken',
-    noDownstream: IS_AR ? 'لا توجد مقررات لاحقة تعتمد عليه.' : 'No direct downstream courses found.',
-    topImportance: IS_AR ? 'الأعلى أهمية' : 'TOP IMPORTANCE',
-    actionPlan: IS_AR ? 'خطة العمل' : 'Action Plan',
-    balanced: IS_AR ? 'متوازن' : 'Balanced',
-    maxImp: IS_AR ? 'أقصى أهمية' : 'Max Imp',
-    noCoursesThisTerm: IS_AR ? 'لا توجد مقررات في هذا الفصل للفلتر الحالي.' : 'No courses in this term for current filter.',
-    termSection: (term) => IS_AR ? `الفصل ${term}` : `Term ${term}`,
-    course: IS_AR ? 'المقرر' : 'Course',
-    ch: IS_AR ? 'س.م' : 'CH',
-    status: IS_AR ? 'الحالة' : 'Status',
-    imp: IS_AR ? 'الأهمية' : 'Imp.',
-    enterStudentFirst: IS_AR ? 'أدخل رقم الطالب أولاً.' : 'Please enter student ID first.',
-    loadingPlanMatrix: IS_AR ? 'جارٍ تحميل مصفوفة الخطة...' : 'Loading plan matrix...',
+    noDownstream: IS_AR ? 'لا يفتح أي مقرر آخر.' : 'It opens no other course.',
     failedLoadPlan: IS_AR ? 'تعذّر تحميل خطة الطالب.' : 'Failed to load student plan.',
-    failedRenderPlan: IS_AR ? 'تعذّر عرض مصفوفة خطة الطالب.' : 'Unable to render student plan matrix.',
-    loadPlanBtn: IS_AR ? 'تحميل الخطة' : 'Load plan',
-    importance: IS_AR ? 'الأهمية' : 'Importance',
-    statusSort: IS_AR ? 'الحالة' : 'Status',
-    code: IS_AR ? 'الرمز' : 'Code',
-    compact: IS_AR ? 'مختصر' : 'Compact',
-    studentMeta: (sid, prog) => IS_AR ? `الطالب ${sid} • البرنامج ${prog}` : `Student ${sid} • Program ${prog}`,
-    highRiskAlert: (n) => IS_AR ? `خطر عالي: ${n} مقرر متاح فقط للتسجيل` : `High risk: only ${n} can-register courses available`,
-    lowFlexAlert: (n) => IS_AR ? `تنبيه: مرونة محدودة (${n} مقرر متاح للتسجيل)` : `Warning: low flexibility (${n} can-register courses)`,
-    heavyLockAlert: (n) => IS_AR ? `حمل قفل كبير: ${n} مقرر مقفل` : `Heavy lock load: ${n} locked courses`,
-    criticalBlocker: (code, blocks) => IS_AR ? `عائق حرج: ${code} يحجب ${blocks} مقرر` : `Critical blocker: ${code} blocks ${blocks} courses`,
-    riskAlerts: IS_AR ? 'تنبيهات المخاطر' : 'RISK ALERTS',
-    passFirst: IS_AR ? 'الأولوية للاجتياز' : 'PASS FIRST',
-    clickToFilter: IS_AR ? '(اضغط للتصفية)' : '(click to filter)',
+    passFirst: IS_AR ? 'الأولوية للاجتياز' : 'Pass first',
 
     // ── Scrape ──
     idle: IS_AR ? 'خامل' : 'Idle',
@@ -127,7 +131,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     startScrapeTitle: IS_AR ? 'بدء جلب البيانات؟' : 'Start batch scraping?',
     startScrapeBody: IS_AR ? 'سيتم تشغيل أداة الجلب في الخلفية.' : 'This will run the scraper in the background.',
     concurrencyLabel: IS_AR ? 'التزامن:' : 'Concurrency:',
-    csvLabel: IS_AR ? 'ملف CSV:' : 'CSV:',
     csvDefault: IS_AR ? 'الافتراضي data/students_list.csv' : 'default data/students_list.csv',
     startScraping: IS_AR ? 'بدء الجلب' : 'Start scraping',
     failedStartScrape: (err) => IS_AR ? `تعذّر بدء الجلب: ${err}` : `Failed to start scrape: ${err}`,
@@ -156,14 +159,12 @@ const IS_AR = document.documentElement.lang === 'ar';
     failedLoadDebug: IS_AR ? 'تعذّر تحميل تقرير التشخيص.' : 'Failed to load debug report.',
     debugCopied: IS_AR ? 'تم نسخ ملخص التشخيص' : 'Debug summary copied',
     debugLoaded: IS_AR ? 'تم تحميل تقرير التشخيص' : 'Debug report loaded',
-    debugMeta: (count, section, program, join) => IS_AR ? `تم تحميل ${count} طالب • الفلاتر: الشعبة=${section} البرنامج=${program} سنة الالتحاق=${join}.` : `Loaded ${count} students • filters: section=${section} program=${program} join=${join}.`,
 
     // ── Conflict Matrix ──
     conflictMatrix: IS_AR ? 'مصفوفة التعارض' : 'Conflict Matrix',
     conflictMatrixLoaded: IS_AR ? 'تم تحميل مصفوفة التعارض' : 'Conflict matrix loaded',
     conflictMatrixFailed: IS_AR ? 'فشل تحميل مصفوفة التعارض' : 'Conflict matrix failed',
     networkErrorConflict: IS_AR ? 'خطأ في الاتصال أثناء تحميل مصفوفة التعارض.' : 'Network error while loading conflict matrix.',
-    conflictMeta: (students, courses, conflicts) => IS_AR ? `${students} طالب • ${courses} مقرر • ${conflicts} تعارض` : `${students} students \u2022 ${courses} courses \u2022 ${conflicts} conflicts`,
 
     // ── Eligibility ──
     eligibility: IS_AR ? 'الأهلية' : 'Eligibility',
@@ -263,12 +264,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     networkRetriesFailed: IS_AR ? 'تعذّر الاتصال بالشبكة بعد عدة محاولات' : 'Network request failed after retries',
     missingRequired: (label, fields) => IS_AR ? `${label}: حقول مطلوبة غير مكتملة (${fields})` : `${label}: missing required fields (${fields})`,
     unknownTerm: IS_AR ? 'غير معروف' : 'Unknown',
-    clear: IS_AR ? 'مسح' : 'Clear',
-    creditsLbl: IS_AR ? 'الساعات' : 'Credits',
-    termWord: IS_AR ? 'الفصل' : 'Term',
-    impShort: IS_AR ? 'الأهمية' : 'Imp',
-    termShort: IS_AR ? 'الفصل ' : 'T',
-    blockerFilter: (code) => IS_AR ? ` • تصفية حسب العائق: ${code}` : ` • blocker filter: ${code}`,
     loadingPrereqsFor: (c) => IS_AR ? `جارٍ تحميل المتطلبات السابقة للمقرر ${c}...` : `Loading prerequisites for ${c}...`,
     failedPrereqsFor: (c) => IS_AR ? `تعذّر تحميل المتطلبات السابقة للمقرر ${c}.` : `Failed to load prerequisites for ${c}.`,
     failedLoadPrereqs: IS_AR ? 'تعذّر تحميل المتطلبات السابقة' : 'Failed to load prerequisites',
@@ -351,16 +346,22 @@ const IS_AR = document.documentElement.lang === 'ar';
     const name = link?.querySelector('.nav-t')?.textContent.trim() || panel?.dataset.name;
     if (name) q('currentModule').textContent = name;
     if (panel?.dataset.fill) main.dataset.fill = panel.dataset.fill; else delete main.dataset.fill;
+    document.querySelectorAll('.db-acts').forEach((one) => { one.hidden = one.dataset.for !== target; });
     main.scrollTop = 0;
     if (!panel || target === 'overview') return;
-    requestAnimationFrame(() => {
+    const starting = document.readyState !== 'complete';
+    const begin = () => {
       const field = q(PANEL_FOCUS[target]);
-      if (field) { field.focus({ preventScroll: true }); return; }
+      if (starting && field?.value && target === 'student') return; // the address named the student
+      if (field) { field.focus({ preventScroll: true }); if (field.value) field.select?.(); return; }
       const heading = panel.querySelector('h2, h3, h4');
       if (!heading) return;
       if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
       heading.focus({ preventScroll: true });
-    });
+    };
+    /* A page that opens at #panel loses its focus once more when it has loaded. */
+    if (starting) window.addEventListener('load', () => setTimeout(begin), { once: true });
+    else requestAnimationFrame(begin);
   }
 
   links.forEach(link => link.addEventListener('click', async (e) => {
@@ -889,22 +890,36 @@ const IS_AR = document.documentElement.lang === 'ar';
     btn.textContent = T.loadPlan;
   };
 
-  let studentPlanData = null;
-  let studentPlanFilterMode = 'all';
-  let studentPlanFocusedTerm = null;
-  let studentPlanSortMode = 'term';
-  let studentPlanCompact = false;
-  let studentPlanBlockedBy = null;
-  let studentPlanExpandAll = false;
-  let studentPlanSelectedCourse = null;
+  // ── One student ───────────────────────────────────────────────
+  /* The plan as a map, its courses by state, what to take next, and the course that is chosen.
+     `sd` is what the server said about the student; `sdSeen` is what the list shows of it. */
+  let sd = null;
+  const sdSeen = { state: 'open', term: null, waits: null };
+  const SD_PILLS = { passed: 'pill-g', studying: 'pill-b', open: 'pill-g is-ring', locked: 'pill-muted' };
+  const SD_KEYS = { passed: 'is-passed', studying: 'is-studying', open: 'is-open', locked: 'is-locked' };
+  const SD_RANK = { passed: 0, studying: 1, open: 2, locked: 3 };
 
-  function detectNextSuggestedTerm(terms) {
-    for (const t of terms) {
-      const hasCanRegister = (t.courses || []).some((c) => c.status === 'not_taken' && c.can_register);
-      if (hasCanRegister) return t.term;
-    }
-    return null;
+  /* A course that was failed is one to register again, or a locked one. */
+  const sdState = (c) => (c.status === 'passed' || c.status === 'studying' ? c.status : c.can_register ? 'open' : 'locked');
+  const sdPill = (state) => safeHtml`<span class="pill-status ${SD_PILLS[state]}">${T.sdStates[state]}</span>`;
+  const sdMode = () => document.querySelector('input[name="mode"]:checked')?.value || 'strict';
+
+  /* A course of the plan as a page writes it. An elective of the plan is the courses that are
+     mapped to it this term; where none is, a note says why. */
+  function sdLabel(c) {
+    if (!c.electives?.length) return c.course_code;
+    return c.electives.map((one) => one.course_code).join(' / ');
   }
+  const sdName = (c) => (c.electives?.length ? c.electives.map((one) => one.course_name).join(' / ') : c.course_name);
+  const sdNote = (c) => (!c.electives || c.electives.length ? '' : c.electives_used ? T.electiveUsed : T.electiveUnnamed);
+  /* "146(HOURS)" is a number of earned hours; anything else is a course. */
+  function sdNeed(code) {
+    const hours = /^(\d+)\(HOURS\)$/.exec(code);
+    return hours ? { hours: Number(hours[1]), name: T.sdEarnedHours(hours[1]) } : { code, name: code };
+  }
+  const sdNeeds = (codes) => codes.map((code) => sdNeed(code).name).join(T.listSep);
+
+  const detectNextSuggestedTerm = (terms) => terms.find((t) => t.courses.some((c) => c.can_register))?.term ?? null;
 
   function selectTargetPlanCourses(pool, targetCredits, strategy) {
     const candidates = pool
@@ -951,421 +966,271 @@ const IS_AR = document.documentElement.lang === 'ar';
     return best;
   }
 
-  /* A course of the plan; an elective of it is named by the courses mapped to it this term. */
-  function planCode(c) {
-    if (!c.electives) return c.course_code;
-    const codes = c.electives.map((e) => e.course_code).join(' / ');
-    return codes ? `${codes} (${c.course_code})` : `${c.course_code}: ${c.electives_used ? T.electiveUsed : T.electiveUnnamed}`;
-  }
+  const sdByImportance = (a, b) => Number(b.importance_score || 0) - Number(a.importance_score || 0);
 
-  function renderCourseDrawer() {
-    const drawer = q('studentCourseDrawer');
-    if (!drawer) return;
-    if (!studentPlanSelectedCourse) {
-      drawer.innerHTML = `<div class="cp-h"><span class="i i-faint"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span><div class="cp-t">${T.courseInspector}</div><span class="cp-live">${T.live}</span></div><div class="cp-b"><div class="empty-note">${T.inspectorHint}</div></div>`;
-      return;
-    }
-
-    const c = studentPlanSelectedCourse;
-    const statusText = c.status === 'passed'
-      ? T.passedAlready
-      : c.status === 'studying'
-      ? T.currentlyStudying
-      : c.can_register
-      ? T.canRegister
-      : T.lockedPrereqs;
-    const statusPill = c.status === 'passed'
-      ? `<span class="pill-status pill-g"><span class="pill-dot"></span>${T.passed}</span>`
-      : c.status === 'studying'
-      ? `<span class="pill-status pill-b"><span class="pill-dot"></span>${T.studying}</span>`
-      : c.can_register
-      ? `<span class="pill-status pill-g"><span class="pill-dot"></span>${T.canRegisterShort}</span>`
-      : `<span class="pill-status pill-r"><span class="pill-dot"></span>${T.locked}</span>`;
-    const missing = (c.missing_prereqs || []).length ? (c.missing_prereqs || []).join(', ') : T.none;
-    const prereqs = (c.prerequisites || []).length ? (c.prerequisites || []).join(', ') : T.none;
-
-    const downstream = [];
-    const allTerms = studentPlanData?.terms || [];
-    allTerms.forEach((t) => {
-      (t.courses || []).forEach((x) => {
-        if (Array.isArray(x.prerequisites) && x.prerequisites.includes(c.course_code)) downstream.push(String(x.course_code));
+  /* What to take next: the recommendations for the chosen term, or as many hours as asked for. */
+  function sdPicks() {
+    const way = q('spTargetStrategy').value;
+    if (way === 'recommended') {
+      return (sd.recommended || []).map((code) => {
+        const slot = sd.courses.find((c) => c.course_code === code || c.electives?.some((one) => one.course_code === code));
+        const option = slot?.electives?.find((one) => one.course_code === code);
+        return { code, slot: slot?.course_code, name: (option || slot)?.course_name || '', hours: (option || slot)?.credit_hours ?? null };
       });
-    });
-
-    drawer.innerHTML = `
-      <div class="cp-h">
-        <span class="i i-faint"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
-        <div class="cp-t">${esc(planCode(c))}</div>
-        ${statusPill}
-      </div>
-      <div class="cp-b">
-        <div class="rec" style="cursor:default;margin-bottom:12px">
-          <div>
-            <div class="rec-code">${esc(planCode(c))}</div>
-            <div class="rec-pre">${T.creditsLbl}: ${c.credit_hours ?? '-'} &middot; ${T.termWord} ${c.programme_term ?? '-'} &middot; ${T.importance} ${Number(c.importance_score || 0).toFixed(2)}</div>
-          </div>
-        </div>
-        <div class="kv" style="margin-bottom:6px"><strong class="text-t3 fs-11 text-caps" style="letter-spacing:0.05em">${T.prerequisites}</strong><div style="margin-top:2px;font-size:13px">${prereqs}</div></div>
-        <div class="kv text-danger" style="margin-bottom:6px"><strong class="text-danger fs-11 text-caps" style="letter-spacing:0.05em">${T.missing}</strong><div style="margin-top:2px;font-size:13px">${missing}</div></div>
-        <div style="border-top:var(--border-subtle);margin:10px 0;"></div>
-        <div class="kv"><strong class="text-t3 fs-11 text-caps" style="letter-spacing:0.05em">${T.unlocks}</strong><div style="margin-top:4px">${downstream.length ? downstream.map(d => `<span class="pill">${d}</span>`).join(' ') : `<span class="empty-note">${T.noDownstream}</span>`}</div></div>
-      </div>`;
-  }
-
-  function bindCourseRowClicks() {
-    document.querySelectorAll('.course-row').forEach((row) => {
-      row.addEventListener('click', () => {
-        const payload = row.getAttribute('data-course-json');
-        if (!payload) return;
-        try {
-          studentPlanSelectedCourse = JSON.parse(decodeURIComponent(payload));
-        } catch {
-          return;
-        }
-        document.querySelectorAll('.course-row').forEach((r) => r.classList.remove('active'));
-        row.classList.add('active');
-        renderCourseDrawer();
-        /* On narrow viewports where sticky won't help, scroll drawer into view */
-        const drawer = q('studentCourseDrawer');
-        if (drawer && window.innerWidth < 992) {
-          drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }
-      });
-    });
-  }
-
-  function renderStudentPlanTerms() {
-    const container = q('studentPlanTerms');
-    const topImportant = q('studentPlanTopImportant');
-    const actionPlan = q('studentPlanActionPlan');
-    if (!container || !topImportant || !actionPlan || !studentPlanData) return;
-
-    let terms = studentPlanData.terms || [];
-    if (studentPlanFocusedTerm !== null) {
-      terms = terms.filter((t) => t.term === studentPlanFocusedTerm);
     }
+    const pool = sd.courses.filter((c) => c.can_register).sort(sdByImportance);
+    return selectTargetPlanCourses(pool, sdTarget(), way).picks
+      .map((c) => ({ code: sdLabel(c), slot: c.course_code, name: sdName(c), hours: c.credit_hours }));
+  }
+  const sdTarget = () => Number(q('spTargetCredits').querySelector('[aria-pressed="true"]')?.value || 18);
 
-    const meta = q('studentPlanMeta');
-    if (meta && studentPlanData) {
-      const blockerNote = studentPlanBlockedBy ? T.blockerFilter(studentPlanBlockedBy) : '';
-      meta.textContent = T.studentMeta(studentPlanData.student_id, studentPlanData.program) + blockerNote;
-    }
-
-    const allCourses = terms.flatMap((t) => Array.isArray(t.courses) ? t.courses : []);
-    const topImportantCourses = allCourses
-      .slice()
-      .sort((a, b) => Number(b.importance_score || 0) - Number(a.importance_score || 0))
-      .slice(0, 5);
-    topImportant.innerHTML = topImportantCourses.length
-      ? `<div class="fs-11 fw-semibold text-t3 font-mono" style="margin-bottom:6px; letter-spacing:0.04em">${T.topImportance}</div><div class="d-flex flex-wrap" style="gap:6px">${topImportantCourses.map((c, i) => `<span class="pill-status ${i === 0 ? 'pill-g' : 'pill-b'} font-mono fs-11"><span class="pill-dot"></span>${esc(planCode(c))} <span style="opacity:0.6">${Number(c.importance_score || 0).toFixed(1)}</span></span>`).join('')}</div>`
-      : '';
-
-    const targetCredits = Number(q('spTargetCredits')?.value || 18);
-    const strategy = String(q('spTargetStrategy')?.value || 'max');
-    const canRegisterPool = allCourses
-      .filter((c) => c.status === 'not_taken' && c.can_register)
-      .sort((a, b) => Number(b.importance_score || 0) - Number(a.importance_score || 0));
-
-    const planResult = selectTargetPlanCourses(canRegisterPool, targetCredits, strategy);
-    const selected = planResult.picks || [];
-    const usedCredits = planResult.usedCredits || 0;
-
-    actionPlan.innerHTML = selected.length
-      ? `<div class="cpanel mb-0"><div class="cp-h"><span class="cp-t">${T.actionPlan}</span><span class="pill-status pill-g fs-10"><span class="pill-dot"></span>${strategy === 'balanced' ? T.balanced : T.maxImp} • ${usedCredits}/${targetCredits} ${T.ch}</span></div><div class="cp-b" style="padding:8px 12px">${selected.map((c, i) => `<div class="plan-item"><div><div class="title">${esc(planCode(c))}</div><div class="sub">${T.impShort} ${Number(c.importance_score || 0).toFixed(1)} • ${T.termShort}${c.programme_term ?? '-'} • ${c.credit_hours ?? '-'} ${T.ch}</div></div><span class="pill-status pill-g fs-10"><span class="pill-dot"></span>#${i + 1}</span></div>`).join('')}</div></div>`
-      : '';
-
-    container.innerHTML = terms.map((termObj) => {
-      let rows = Array.isArray(termObj.courses) ? termObj.courses : [];
-      if (studentPlanFilterMode === 'can-only') {
-        rows = rows.filter((c) => c.status === 'not_taken' && c.can_register);
-      } else if (studentPlanFilterMode === 'locked-only') {
-        rows = rows.filter((c) => c.status === 'not_taken' && !c.can_register);
-      }
-      if (studentPlanBlockedBy) {
-        rows = rows.filter((c) => Array.isArray(c.missing_prereqs) && c.missing_prereqs.includes(studentPlanBlockedBy));
-      }
-      if (studentPlanSortMode === 'importance') {
-        rows = rows.slice().sort((a, b) => Number(b.importance_score || 0) - Number(a.importance_score || 0));
-      } else if (studentPlanSortMode === 'status') {
-        const rank = { passed: 0, studying: 1, not_taken: 2 };
-        rows = rows.slice().sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9));
-      } else if (studentPlanSortMode === 'code') {
-        rows = rows.slice().sort((a, b) => String(a.course_code).localeCompare(String(b.course_code)));
-      }
-
-      const total = rows.length;
-      const passedN = rows.filter((c) => c.status === 'passed').length;
-      const studyingN = rows.filter((c) => c.status === 'studying').length;
-      const canN = rows.filter((c) => c.status === 'not_taken' && c.can_register).length;
-      const lockedN = rows.filter((c) => c.status === 'not_taken' && !c.can_register).length;
-
-      const tbody = rows.length
-        ? rows.map((c) => {
-            let cls = '';
-            if (c.status === 'passed') cls = 'status-passed';
-            else if (c.status === 'studying') cls = 'status-studying';
-            else if (c.status === 'not_taken' && c.can_register) cls = 'status-can-register';
-            const prereqText = (c.prerequisites || []).join(', ') || '-';
-            const missingText = (c.missing_prereqs || []).join(', ');
-            const statusBadge = c.status === 'passed'
-              ? `<span class="pill-status pill-g"><span class="pill-dot"></span>${T.passed}</span>`
-              : c.status === 'studying'
-              ? `<span class="pill-status pill-b"><span class="pill-dot"></span>${T.studying}</span>`
-              : c.can_register
-              ? `<span class="pill-status pill-g can-register-pill"><span class="pill-dot"></span>${T.canRegisterShort}</span>`
-              : `<span class="pill-status pill-r"><span class="pill-dot"></span>${T.locked}</span>`;
-            const importanceNum = Number(c.importance_score || 0);
-            const importance = importanceNum.toFixed(2);
-            const impClass = importanceNum >= 2 ? 'importance-high' : importanceNum >= 1 ? 'importance-mid' : 'importance-low';
-            const prereqCell = missingText ? `${prereqText}<div class="missing-prereq mt-1">${T.missing}: ${missingText}</div>` : prereqText;
-            const rowPayload = encodeURIComponent(JSON.stringify({
-              course_code: c.course_code,
-              electives: c.electives,
-              credit_hours: c.credit_hours,
-              programme_term: c.programme_term,
-              status: c.status,
-              can_register: c.can_register,
-              prerequisites: c.prerequisites || [],
-              missing_prereqs: c.missing_prereqs || [],
-              importance_score: c.importance_score || 0,
-            }));
-            return `<tr class="cr-row ${cls} course-row" data-course-json="${rowPayload}"><td><span class="cr-id">${esc(planCode(c))}</span></td><td class="font-mono" style="font-size:12px">${c.credit_hours ?? '-'}</td><td>${statusBadge}</td><td class="fs-11">${prereqCell}</td><td class="${impClass}">${importance}</td></tr>`;
-          }).join('')
-        : `<tr><td colspan="5" class="empty-note">${T.noCoursesThisTerm}</td></tr>`;
-
-      const compactClass = studentPlanCompact ? 'table-compact' : '';
-      return `<details class="term-details" ${studentPlanExpandAll ? 'open' : ''}><summary class="term-summary"><div class="term-header-sticky"><h4>${T.termSection(termObj.term)}</h4><div class="d-flex" style="gap:5px; margin-inline-start:auto">${passedN ? `<span class="pill-status pill-g fs-10"><span class="pill-dot"></span>${passedN}</span>` : ''}${studyingN ? `<span class="pill-status pill-b fs-10"><span class="pill-dot"></span>${studyingN}</span>` : ''}${canN ? `<span class="pill-status pill-g fs-10" style="background:rgba(0,174,218,0.08); color:var(--sky); border-color:rgba(0,174,218,0.16)"><span class="pill-dot"></span>${canN}</span>` : ''}${lockedN ? `<span class="pill-status pill-r fs-10"><span class="pill-dot"></span>${lockedN}</span>` : ''}</div></div></summary><div style="padding:0 12px 12px"><table class="tbl-card mb-0 ${compactClass}" style="border-spacing:0 4px"><thead><tr><th scope="col">${T.course}</th><th scope="col">${T.ch}</th><th scope="col">${T.status}</th><th scope="col">${T.prerequisites}</th><th scope="col">${T.imp}</th></tr></thead><tbody>${tbody}</tbody></table></div></details>`;
-    }).join('');
-
-    bindCourseRowClicks();
-    renderCourseDrawer();
+  function sdDrawNext() {
+    const picks = sdPicks();
+    const recommended = q('spTargetStrategy').value === 'recommended';
+    const hours = picks.reduce((sum, one) => sum + Number(one.hours || 0), 0);
+    sd.next = new Set(picks.map((one) => one.slot));
+    q('spTargetCredits').hidden = recommended;
+    q('sdNextHours').textContent = picks.length ? T.hoursText(hours) : '';
+    q('sdMeter').toggleAttribute('hidden', recommended || !picks.length);
+    q('sdMeter').firstElementChild.setAttribute('width', String(Math.min(100, (100 * hours) / sdTarget())));
+    q('sdNext').innerHTML = picks.length
+      ? safeHtml`${picks.map((one) => safeHtml`<li><button type="button" class="row-in" data-course="${one.slot || ''}"><bdi dir="ltr" class="row-code">${one.code}</bdi><span class="row-name" dir="auto">${one.name}</span><span class="row-end">${one.hours ?? ''}</span></button></li>`)}`
+      : safeHtml`<li class="db-none">${recommended ? (sd.recommended ? T.sdNoneRecommended : T.sdRecommendFailed) : T.sdNoneToTake}</li>`;
   }
 
-  function updateFilterPressed(activeId) {
-    ['spShowAll', 'spShowCanOnly', 'spShowLockedOnly'].forEach(id => {
-      const el = q(id);
-      if (el) el.setAttribute('aria-pressed', id === activeId ? 'true' : 'false');
+  /* The plan at a glance. A press on a course chooses it; the same courses stand in the list, so
+     the keyboard need not stop at each of them here. */
+  function sdDrawMap() {
+    const next = detectNextSuggestedTerm(sd.data.terms);
+    q('sdMap').innerHTML = safeHtml`${sd.data.terms.filter((t) => t.courses.length).map((t) => safeHtml`<li>
+      <button type="button" class="sd-term${t.term === next ? ' is-next' : ''}" data-term="${t.term}" aria-pressed="${String(sdSeen.term === t.term)}" title="${t.term === next ? T.sdNextTerm : ''}"><b>${T.termHeading(t.term)}</b><span>${T.hoursShort(t.courses.reduce((sum, c) => sum + Number(c.credit_hours || 0), 0))}</span></button>
+      <div class="sd-chips">${t.courses.map((c) => safeHtml`<button type="button" tabindex="-1" class="sd-chip ${SD_KEYS[sdState(c)]}${c.electives?.length > 1 ? ' is-many' : ''}${c.course_code === sd.chosen ? ' is-on' : ''}" data-course="${c.course_code}" title="${sdName(c)}" aria-label="${T.sdChip(sdLabel(c), T.sdStates[sdState(c)])}"><bdi dir="ltr">${c.electives?.length ? c.electives[0].course_code + (c.electives.length > 1 ? ' +' + (c.electives.length - 1) : '') : c.course_code}</bdi></button>`)}</div>
+    </li>`)}`;
+  }
+
+  function sdRows() {
+    const find = foldSearch(q('sdFind').value);
+    const sort = q('sdSort').value;
+    const rows = sd.courses.filter((c) => (sdSeen.state === 'all' || sdState(c) === sdSeen.state)
+      && (sdSeen.term === null || c.programme_term === sdSeen.term)
+      && (!sdSeen.waits || c.missing_prereqs.includes(sdSeen.waits))
+      && (!find || foldSearch(`${c.course_code} ${sdLabel(c)} ${sdName(c)}`).includes(find)));
+    if (sort === 'importance') rows.sort(sdByImportance);
+    else if (sort === 'status') rows.sort((a, b) => SD_RANK[sdState(a)] - SD_RANK[sdState(b)]);
+    else if (sort === 'code') rows.sort((a, b) => String(a.course_code).localeCompare(String(b.course_code)));
+    return rows;
+  }
+
+  function sdDrawList() {
+    const rows = sdRows();
+    q('sdList').dataset.show = sdSeen.state;
+    q('sdList').setAttribute('aria-labelledby', `sdTab-${sdSeen.state}`);
+    q('sdRows').innerHTML = safeHtml`${rows.map((c) => {
+      const state = sdState(c), opens = sd.opens.get(c.course_code) || [];
+      return safeHtml`<tr role="row" class="sd-row${c.course_code === sd.chosen ? ' selected' : ''}" data-course="${c.course_code}">
+        <td role="cell" class="sd-mark">${sd.next.has(c.course_code) ? safeHtml`<span class="visually-hidden">${T.sdInNext}</span>` : ''}</td>
+        <th role="rowheader" scope="row" class="sd-code is-main"><button type="button" class="row-code" aria-current="${String(c.course_code === sd.chosen)}"><bdi dir="ltr">${sdLabel(c)}</bdi>${c.electives?.length ? safeHtml` <small><bdi dir="ltr">${c.course_code}</bdi></small>` : ''}</button></th>
+        <td role="cell" class="sd-name is-main"><div class="sd-named"><span dir="auto">${sdName(c)}</span>${c.status === 'failed' ? safeHtml` <span class="pill-status pill-r">${T.sdFailed}</span>` : ''}${sdNote(c) ? safeHtml` <small>${sdNote(c)}</small>` : ''}</div></td>
+        <td role="cell" class="sd-state">${sdPill(state)}</td>
+        <td role="cell" class="num sd-hours" data-label="${T.sdHours}">${c.credit_hours ?? '–'}</td>
+        <td role="cell" class="num sd-in" data-label="${T.sdPlanTerm}">${c.programme_term || '–'}</td>
+        <td role="cell" class="num sd-weight">${Number(c.importance_score || 0).toFixed(1)}</td>
+        <td role="cell" class="sd-lacks" data-label="${T.sdNeedsFirst}">${state === 'locked' ? sdNeeds(c.missing_prereqs) : ''}</td>
+        <td role="cell" class="sd-opens${opens.length ? '' : ' is-none'}" data-label="${T.sdOpensTitle}">${opens.length ? safeHtml`<b>${opens.length}</b> <bdi dir="ltr">${opens.join(', ')}</bdi>` : safeHtml`<span class="db-no">–</span>`}</td>
+      </tr>`;
+    })}`;
+    const filtered = sdSeen.term !== null || sdSeen.waits || q('sdFind').value.trim();
+    q('sdNone').hidden = rows.length > 0;
+    q('sdNone').textContent = rows.length ? '' : filtered ? T.sdNoMatch : T.sdNoneIn[sdSeen.state];
+    q('sdList').querySelector('table').hidden = !rows.length;
+    sdDrawOnly();
+  }
+
+  /* What narrows the list: one term, or the courses that wait for one other. The courses that hold
+     the most back stand ready to be pressed beside the locked ones. */
+  function sdDrawOnly() {
+    const only = q('sdOnly');
+    const hints = sdSeen.state === 'locked' ? sd.data.blocker_hints || [] : [];
+    only.hidden = !hints.length && sdSeen.term === null;
+    only.innerHTML = safeHtml`${hints.length ? safeHtml`<span class="sd-first">${T.passFirst}</span>${hints.map((h) => safeHtml`<button type="button" class="chip-toggle" data-waits="${h.course_code}" aria-pressed="${String(sdSeen.waits === h.course_code)}"><bdi>${sdNeed(h.course_code).name}</bdi> <span class="n">${h.blocks}</span></button>`)}` : ''}${sdSeen.term === null ? '' : safeHtml`<button type="button" class="chip-toggle" data-clear="term" aria-pressed="true">${T.termHeading(sdSeen.term)}<span class="visually-hidden"> ${T.sdClear}</span></button>`}`;
+  }
+
+  function sdDrawCourse() {
+    const box = q('sdCourse');
+    const c = sd.byCode.get(sd.chosen);
+    box.hidden = !c;
+    if (!c) return;
+    const opens = sd.opens.get(c.course_code) || [];
+    const needs = c.prerequisites.map((code) => {
+      const need = sdNeed(code), other = sd.byCode.get(code);
+      const met = !c.missing_prereqs.includes(code);
+      return safeHtml`<li><span class="row-in">${need.code ? safeHtml`<bdi dir="ltr" class="row-code">${code}</bdi>` : ''}<span class="row-name" dir="auto">${need.code ? other?.course_name || '' : need.name}</span><span class="row-end">${other ? sdPill(sdState(other)) : safeHtml`<span class="pill-status ${met ? 'pill-g' : 'pill-muted'}">${met ? T.sdMet : T.sdNotMet}</span>`}</span></span></li>`;
     });
+    box.innerHTML = safeHtml`
+      <h2 class="side-h sd-title"><bdi dir="ltr">${sdLabel(c)}</bdi> <span dir="auto">${c.electives?.length > 1 ? T.sdElective(c.course_code) : sdName(c)}</span><span class="n sd-end">${c.credit_hours === null ? '' : T.hoursText(c.credit_hours)}</span></h2>
+      ${sdNote(c) ? safeHtml`<p class="db-quiet">${sdNote(c)}</p>` : ''}
+      <p class="sd-about">${sdPill(sdState(c))}<span>${T.termHeading(c.programme_term)}</span><span>${T.sdWeight(Number(c.importance_score || 0).toFixed(1))}</span></p>
+      ${c.electives?.length > 1 ? safeHtml`<h3>${T.sdElectives}</h3><ul class="rows">${c.electives.map((one) => safeHtml`<li><span class="row-in"><bdi dir="ltr" class="row-code">${one.course_code}</bdi><span class="row-name" dir="auto">${one.course_name}</span><span class="row-end">${sdPill(sdState(one))}</span></span></li>`)}</ul>` : ''}
+      <h3>${T.sdNeedsTitle}</h3>${needs.length ? safeHtml`<ul class="rows">${needs}</ul>` : safeHtml`<p class="db-quiet">${T.sdNeedsNothing}</p>`}
+      <h3>${T.sdOpensTitle}</h3>${opens.length ? safeHtml`<p class="sd-tags">${opens.map((code) => safeHtml`<button type="button" class="pill" data-course="${code}"><bdi dir="ltr">${code}</bdi></button>`)}</p>` : safeHtml`<p class="db-quiet">${T.noDownstream}</p>`}`;
   }
-  q('spShowAll').onclick = () => {
-    studentPlanFilterMode = 'all';
-    studentPlanFocusedTerm = null;
-    studentPlanBlockedBy = null;
-    updateFilterPressed('spShowAll');
-    renderStudentPlanTerms();
-  };
-  q('spShowCanOnly').onclick = () => {
-    studentPlanFilterMode = 'can-only';
-    studentPlanFocusedTerm = null;
-    studentPlanBlockedBy = null;
-    updateFilterPressed('spShowCanOnly');
-    renderStudentPlanTerms();
-  };
-  q('spShowLockedOnly').onclick = () => {
-    studentPlanFilterMode = 'locked-only';
-    studentPlanFocusedTerm = null;
-    studentPlanBlockedBy = null;
-    updateFilterPressed('spShowLockedOnly');
-    renderStudentPlanTerms();
-  };
-  q('spFocusNext').onclick = () => {
-    if (!studentPlanData) return;
-    studentPlanFilterMode = 'all';
-    studentPlanBlockedBy = null;
-    studentPlanFocusedTerm = detectNextSuggestedTerm(studentPlanData.terms || []);
-    renderStudentPlanTerms();
-  };
-  q('spSortImportance').onclick = () => {
-    studentPlanSortMode = studentPlanSortMode === 'importance' ? 'term' : 'importance';
-    q('spSortImportance').textContent = studentPlanSortMode === 'importance' ? T.importance + ' ✓' : T.importance;
-    renderStudentPlanTerms();
-  };
-  q('spSortStatus').onclick = () => {
-    studentPlanSortMode = studentPlanSortMode === 'status' ? 'term' : 'status';
-    q('spSortStatus').textContent = studentPlanSortMode === 'status' ? T.statusSort + ' ✓' : T.statusSort;
-    renderStudentPlanTerms();
-  };
-  q('spSortCode').onclick = () => {
-    studentPlanSortMode = studentPlanSortMode === 'code' ? 'term' : 'code';
-    q('spSortCode').textContent = studentPlanSortMode === 'code' ? T.code + ' ✓' : T.code;
-    renderStudentPlanTerms();
-  };
-  q('spCompact').onclick = () => {
-    studentPlanCompact = !studentPlanCompact;
-    q('spCompact').textContent = studentPlanCompact ? T.compact + ' ✓' : T.compact;
-    renderStudentPlanTerms();
-  };
-  q('spBuildTargetPlan').onclick = () => {
-    if (!studentPlanData) return;
-    renderStudentPlanTerms();
-  };
-  q('spTargetCredits').onchange = () => {
-    if (!studentPlanData) return;
-    renderStudentPlanTerms();
-  };
-  q('spTargetStrategy').onchange = () => {
-    if (!studentPlanData) return;
-    renderStudentPlanTerms();
-  };
-  q('spExpandAll').onclick = () => {
-    studentPlanExpandAll = true;
-    renderStudentPlanTerms();
-  };
-  q('spCollapseAll').onclick = () => {
-    studentPlanExpandAll = false;
-    renderStudentPlanTerms();
-  };
-  q('spPrintPdf').onclick = () => window.print();
 
-  q('loadStudentPlan').onclick = async () => {
-    const studentId = q('studentIdInput').value;
-    const container = q('studentPlanTerms');
-    const meta = q('studentPlanMeta');
-    if (!container || !meta) return;
-    if (!studentId) {
-      meta.textContent = T.enterStudentFirst;
-      return;
-    }
+  function sdChoose(code, show = true) {
+    if (!sd?.byCode.has(code)) return;
+    sd.chosen = code;
+    q('sdMap').querySelectorAll('.sd-chip').forEach((one) => one.classList.toggle('is-on', one.dataset.course === code));
+    q('sdRows').querySelectorAll('tr').forEach((row) => {
+      row.classList.toggle('selected', row.dataset.course === code);
+      row.querySelector('button').setAttribute('aria-current', String(row.dataset.course === code));
+    });
+    sdDrawCourse();
+    /* Where the panel stands under the list, it comes into view. */
+    if (show && window.matchMedia('(max-width: 1024px)').matches) q('sdCourse').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 
-      showSkeleton('planTable', 4);
-    q('loadStudentPlan').disabled = true;
-    q('loadStudentPlan').innerHTML = `<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>${T.loading}`;
-    container.innerHTML = `<div class="empty-note">${T.loadingPlanMatrix}</div>`;
+  function sdShow(state) {
+    sdSeen.state = state;
+    sdSeen.waits = null;
+    q('sdTabs').querySelectorAll('.ux-tab').forEach((tab) => tab.classList.toggle('active', tab.dataset.show === state));
+  }
 
-    let res, data;
+  function sdDraw(data, recommended) {
+    const courses = data.terms.flatMap((t) => t.courses);
+    sd = { data, courses, recommended, chosen: null, next: new Set(), byCode: new Map(courses.map((c) => [c.course_code, c])), opens: new Map() };
+    courses.forEach((c) => c.prerequisites.forEach((code) => sd.opens.set(code, [...(sd.opens.get(code) || []), c.course_code])));
+    const count = { all: courses.length, passed: 0, studying: 0, open: 0, locked: 0 };
+    courses.forEach((c) => { count[sdState(c)] += 1; });
+
+    const who = data.student;
+    q('sdNumber').textContent = data.student_id;
+    q('sdProgram').textContent = data.program;
+    q('sdStanding').textContent = who.standing;
+    q('sdStanding').hidden = !who.standing;
+    q('sdName').textContent = who.name;
+    q('sdGpa').textContent = who.gpa ?? '–';
+    q('sdEarned').textContent = who.earned;
+    q('sdHours').textContent = courses.reduce((sum, c) => sum + Number(c.credit_hours || 0), 0);
+    q('sdRegistered').textContent = who.registered;
+    q('sdPassed').textContent = count.passed;
+    q('sdCourses').textContent = count.all;
+    q('sdTabs').querySelectorAll('.ux-tab').forEach((tab) => { tab.querySelector('.ux-tab-count').textContent = count[tab.dataset.show]; });
+
+    const alerts = [];
+    if (count.open <= 2) alerts.push(['pill-r', T.sdFewToTake(count.open)]);
+    else if (count.open <= 4) alerts.push(['pill-a', T.sdFewToTake(count.open)]);
+    if (count.locked >= 10) alerts.push(['pill-a', T.sdManyLocked(count.locked)]);
+    (data.blocker_hints || []).filter((h) => Number(h.blocks || 0) >= 3).slice(0, 3)
+      .forEach((h) => alerts.push(['pill-r', T.sdHoldsBack(sdNeed(h.course_code).name, h.blocks)]));
+    q('sdAlerts').hidden = !alerts.length;
+    q('sdAlerts').innerHTML = safeHtml`${alerts.map(([tone, words]) => safeHtml`<li class="pill-status ${tone}">${words}</li>`)}`;
+
+    sdSeen.term = null;
+    q('sdFind').value = '';
+    sdShow('open');
+    sdDrawNext();
+    sd.chosen = (sdRows()[0] || courses[0])?.course_code ?? null;
+    sdDrawMap();
+    sdDrawList();
+    sdDrawCourse();
+  }
+
+  function sdLinks(number) {
+    const asked = `student_id=${encodeURIComponent(number)}&year=${encodeURIComponent(q('sdYear').value)}&semester=${encodeURIComponent(q('sdTerm').value)}&mode=${sdMode()}`;
+    q('studentCsvLink').href = `/export/student.csv?${asked}`;
+    q('spCsvExport').href = `/export/student-plan.csv?student_id=${encodeURIComponent(number)}&eligibility_mode=${sdMode()}`;
+    q('studentCtxFullProfile').href = `/planner/?student=${encodeURIComponent(number)}`;
+    history.replaceState(null, '', `/?${asked}#student`);
+    syncExportCenterLinks();
+  }
+
+  /* What is on the page: nothing yet, a plan, or what went wrong. */
+  function sdPage(error) {
+    const loaded = Boolean(sd) && !error;
+    q('sdError').hidden = !error;
+    q('sdError').firstElementChild.textContent = error || '';
+    ['sdFigures', 'sdWork'].forEach((id) => { q(id).hidden = !loaded; });
+    document.querySelectorAll('.sd-loaded').forEach((one) => { one.hidden = !loaded; });
+    q('sdEmpty').hidden = loaded || Boolean(error);
+    if (!loaded) q('sdAlerts').hidden = true;
+  }
+
+  let sdAsked = 0;
+  async function sdLoad(recommended) {
+    const number = q('studentIdInput').value.trim();
+    if (!number) return;
+    const mine = ++sdAsked;
+    const look = q('loadStudentPlan');
+    look.setAttribute('aria-busy', 'true');
+    q('sdWork').setAttribute('aria-busy', 'true');
+    let res, data, next = recommended, error = '';
     try {
-      res = await fetch(`/report/student-plan/?student_id=${encodeURIComponent(studentId)}`);
-      data = await res.json();
+      const asked = `year=${encodeURIComponent(q('sdYear').value)}&semester=${encodeURIComponent(q('sdTerm').value)}&mode=${sdMode()}`;
+      const [plan, said] = await Promise.all([
+        fetchJsonWithRetry(`/report/student-plan/?student_id=${encodeURIComponent(number)}&eligibility_mode=${sdMode()}`),
+        recommended ? null : fetchJsonWithRetry(`/recommend/${encodeURIComponent(number)}/?${asked}`).catch(() => null),
+      ]);
+      ({ res, data } = plan);
+      if (said) next = said.res.ok ? said.data.recommendations : null;
+      if (!res.ok || !Array.isArray(data?.terms)) error = preciseError(res, data, T.failedLoadPlan);
     } catch (err) {
-      meta.textContent = T.failedLoadPlan;
-      container.innerHTML = `<div class="empty-note">${T.failedRenderPlan}</div>`;
-      q('studentPlanRiskAlerts').innerHTML = '';
-      q('studentPlanTopImportant').innerHTML = '';
-      q('studentPlanHints').innerHTML = '';
-      q('studentPlanActionPlan').innerHTML = '';
-      studentPlanSelectedCourse = null;
-      renderCourseDrawer();
-      q('studentPlanMetrics').classList.add('d-none');
-      q('studentPlanActions').classList.add('d-none');
-      q('studentPlanLegend').classList.add('d-none');
-      q('studentEmptyState').style.display = '';
-      q('loadStudentPlan').disabled = false;
-      q('loadStudentPlan').innerHTML = `<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>${T.loadPlanBtn}`;
-      notify.error(T.failedLoadPlan, err.message || String(err));
-      return;
+      error = T.failedLoadPlan;
     }
+    if (mine !== sdAsked) return;
+    look.removeAttribute('aria-busy');
+    q('sdWork').removeAttribute('aria-busy');
+    if (error) sd = null;
+    else { sdDraw(data, next ?? null); sdLinks(number); }
+    sdPage(error);
+  }
 
-    if (!res.ok || !Array.isArray(data.terms)) {
-      meta.textContent = preciseError(res, data, T.failedLoadPlan);
-      container.innerHTML = `<div class="empty-note">${preciseError(res, data, T.failedRenderPlan)}</div>`;
-      q('studentPlanRiskAlerts').innerHTML = '';
-      q('studentPlanTopImportant').innerHTML = '';
-      q('studentPlanHints').innerHTML = '';
-      q('studentPlanActionPlan').innerHTML = '';
-      studentPlanSelectedCourse = null;
-      renderCourseDrawer();
-      q('studentPlanMetrics').classList.add('d-none');
-      q('studentPlanActions').classList.add('d-none');
-      q('studentPlanLegend').classList.add('d-none');
-      q('studentEmptyState').style.display = '';
-      q('loadStudentPlan').disabled = false;
-      q('loadStudentPlan').innerHTML = `<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>${T.loadPlanBtn}`;
-      return;
+  q('sdForm').addEventListener('submit', (e) => { e.preventDefault(); sdLoad(); });
+  q('sdMode').addEventListener('change', () => sdLoad());
+  ['sdTerm', 'sdYear'].forEach((id) => q(id).addEventListener('change', () => { if (sd && q(id).checkValidity()) sdLoad(); }));
+  q('spPrintPdf').onclick = () => window.print();
+  q('copyStudentCsv').onclick = () => copyLinkFrom('studentCsvLink', T.studentCsvLink);
+  q('sdTabs').addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-show]');
+    if (!tab || !sd) return;
+    sdShow(tab.dataset.show);
+    sdDrawList();
+  });
+  q('sdSort').onchange = () => sdDrawList();
+  q('sdFind').oninput = () => sdDrawList();
+  q('sdMap').addEventListener('click', (e) => {
+    const term = e.target.closest('[data-term]');
+    if (!term) return;
+    const number = Number(term.dataset.term);
+    sdSeen.term = sdSeen.term === number ? null : number;
+    sdShow('all');
+    q('sdMap').querySelectorAll('.sd-term').forEach((one) => one.setAttribute('aria-pressed', String(Number(one.dataset.term) === sdSeen.term)));
+    sdDrawList();
+  });
+  q('sdOnly').addEventListener('click', (e) => {
+    const chip = e.target.closest('button');
+    if (!chip) return;
+    if (chip.dataset.clear) {
+      sdSeen.term = null;
+      q('sdMap').querySelectorAll('.sd-term').forEach((one) => one.setAttribute('aria-pressed', 'false'));
+    } else {
+      sdSeen.waits = sdSeen.waits === chip.dataset.waits ? null : chip.dataset.waits;
     }
-
-    studentPlanData = data;
-    studentPlanFilterMode = 'all';
-    studentPlanFocusedTerm = null;
-    studentPlanSortMode = 'term';
-    studentPlanCompact = false;
-    studentPlanExpandAll = false;
-    studentPlanSelectedCourse = null;
-    q('spSortImportance').textContent = T.importance;
-    q('spSortStatus').textContent = T.statusSort;
-    q('spSortCode').textContent = T.code;
-    q('spCompact').textContent = T.compact;
-    q('spTargetCredits').value = '18';
-    q('spTargetStrategy').value = 'max';
-
-    meta.textContent = T.studentMeta(data.student_id, data.program);
-    const passed = data.summary?.passed ?? 0;
-    const studying = data.summary?.studying ?? 0;
-    const canReg = data.summary?.not_taken_can_register ?? 0;
-    const locked = data.summary?.not_taken_locked ?? 0;
-    const total = passed + studying + canReg + locked || 1;
-    q('spPassed').textContent = String(passed);
-    q('spStudying').textContent = String(studying);
-    q('spCan').textContent = String(canReg);
-    q('spLocked').textContent = String(locked);
-
-    /* Generate sparklines from term distribution */
-    function fillSpark(id, values) {
-      const el = q(id); if (!el) return;
-      const mx = Math.max(...values, 1);
-      el.innerHTML = values.map(v => `<div class="b" style="height:${Math.round((v/mx)*100)}%"></div>`).join('');
-    }
-    const termStats = (data.terms || []).map(t => {
-      const cs = t.courses || [];
-      return { p: cs.filter(c=>c.status==='passed').length, s: cs.filter(c=>c.status==='studying').length, cr: cs.filter(c=>c.status==='not_taken'&&c.can_register).length, l: cs.filter(c=>c.status==='not_taken'&&!c.can_register).length };
-    });
-    fillSpark('spSparkPassed', termStats.map(t=>t.p));
-    fillSpark('spSparkStudying', termStats.map(t=>t.s));
-    fillSpark('spSparkCan', termStats.map(t=>t.cr));
-    fillSpark('spSparkLocked', termStats.map(t=>t.l));
-
-    q('studentEmptyState').style.display = 'none';
-    q('studentPlanMetrics').classList.remove('d-none');
-    q('studentPlanActions').classList.remove('d-none');
-    q('studentPlanLegend').classList.remove('d-none');
-    q('spCsvExport').href = `/export/student-plan.csv?student_id=${encodeURIComponent(studentId)}`;
-
-    const canCount = Number(data.summary?.not_taken_can_register ?? 0);
-    const lockedCount = Number(data.summary?.not_taken_locked ?? 0);
-    const hints = Array.isArray(data.blocker_hints) ? data.blocker_hints : [];
-    const riskChips = [];
-    if (canCount <= 2) {
-      riskChips.push(`<span class="alert-chip danger">${T.highRiskAlert(canCount)}</span>`);
-    } else if (canCount <= 4) {
-      riskChips.push(`<span class="alert-chip warn">${T.lowFlexAlert(canCount)}</span>`);
-    }
-    if (lockedCount >= 10) {
-      riskChips.push(`<span class="alert-chip warn">${T.heavyLockAlert(lockedCount)}</span>`);
-    }
-    const critical = hints.filter((h) => Number(h.blocks || 0) >= 3).slice(0, 3);
-    critical.forEach((h) => {
-      riskChips.push(`<span class="alert-chip danger">${T.criticalBlocker(h.course_code, h.blocks)}</span>`);
-    });
-    q('studentPlanRiskAlerts').innerHTML = riskChips.length
-      ? `<div class="fs-11 fw-semibold text-t3 font-mono" style="margin-bottom:6px; letter-spacing:0.04em">${T.riskAlerts}</div><div class="d-flex flex-wrap" style="gap:6px">${riskChips.join('')}</div>`
-      : '';
-
-
-    q('studentPlanHints').innerHTML = hints.length
-      ? `<div class="fs-11 fw-semibold text-t3 font-mono" style="margin-bottom:6px; letter-spacing:0.04em">${T.passFirst} <span style="opacity:0.5">${T.clickToFilter}</span></div><div class="d-flex flex-wrap align-items-center" style="gap:6px">${hints.map((h) => `<button type="button" class="hint-chip hint-filter" data-blocker="${h.course_code}"><svg width="10" height="10" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>${h.course_code} → ${h.blocks}</button>`).join('')}<button type="button" id="clearBlockerFilter" class="fb-dd fs-11" style="padding:4px 12px">${T.clear}</button></div>`
-      : '';
-
-    document.querySelectorAll('.hint-filter').forEach((el) => {
-      el.addEventListener('click', () => {
-        const blocker = el.getAttribute('data-blocker');
-        studentPlanBlockedBy = blocker || null;
-        studentPlanFilterMode = 'locked-only';
-        studentPlanFocusedTerm = null;
-        renderStudentPlanTerms();
-      });
-    });
-    const clearBtn = document.getElementById('clearBlockerFilter');
-    if (clearBtn) {
-      clearBtn.addEventListener('click', () => {
-        studentPlanBlockedBy = null;
-        renderStudentPlanTerms();
-      });
-    }
-
-    renderStudentPlanTerms();
-
-    q('loadStudentPlan').disabled = false;
-    q('loadStudentPlan').innerHTML = `<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>${T.loadPlanBtn}`;
-  };
+    sdDrawList();
+    (q('sdOnly').querySelector(`[data-waits="${chip.dataset.waits}"]`) || q('sdTabs').querySelector('.active')).focus();
+  });
+  q('student').addEventListener('click', (e) => {
+    const one = e.target.closest('[data-course]');
+    if (one && !String(window.getSelection())) sdChoose(one.dataset.course);
+  });
+  q('spTargetStrategy').onchange = () => { sdDrawNext(); sdDrawList(); };
+  q('spTargetCredits').addEventListener('click', (e) => {
+    const one = e.target.closest('button');
+    if (!one) return;
+    q('spTargetCredits').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === one)));
+    sdDrawNext();
+    sdDrawList();
+  });
+  /* The plan stands open where there is room for it beside its list. */
+  q('sdPlan').open = !window.matchMedia('(max-width: 768px)').matches;
 
   const scrapePanel = q('scrape');
   let scrapeAutoTimer = null;
@@ -2512,16 +2377,11 @@ const IS_AR = document.documentElement.lang === 'ar';
     toast(T.labelCopied(label), true);
   }
 
-  const copyStudentBtn = q('copyStudentCsv');
-  if (copyStudentBtn) {
-    copyStudentBtn.onclick = async () => copyLinkFrom('studentCsvLink', T.studentCsvLink);
-  }
-
   function syncExportCenterLinks() {
     const sid = q('studentIdInput')?.value || '';
     const year = q('batchYear')?.value || q('dbgYear')?.value || '';
     const sem = q('batchSemester')?.value || q('dbgSemester')?.value || '';
-    q('exStudentCsv').href = sid && year !== '' && sem !== '' ? `/export/student.csv?student_id=${encodeURIComponent(sid)}&year=${encodeURIComponent(year)}&semester=${encodeURIComponent(sem)}&mode=${encodeURIComponent(q('studentRecommendationMode')?.value || 'strict')}` : '#';
+    q('exStudentCsv').href = sid && year !== '' && sem !== '' ? `/export/student.csv?student_id=${encodeURIComponent(sid)}&year=${encodeURIComponent(year)}&semester=${encodeURIComponent(sem)}&mode=${sdMode()}` : '#';
     q('exAggregateCsv').href = `/export/aggregate.csv?year=${encodeURIComponent(q('batchYear')?.value || '')}&semester=${encodeURIComponent(q('batchSemester')?.value || '')}&program=${encodeURIComponent(q('batchProgram')?.value || '')}&section=${encodeURIComponent(q('batchSection')?.value || '')}&mode=${encodeURIComponent(q('batchMode')?.value || 'strict')}`;
     q('exPlanCsv').href = sid ? `/export/student-plan.csv?student_id=${encodeURIComponent(sid)}` : '#';
     q('exDebugCsv').href = `/export/recommendation-debug.csv?year=${encodeURIComponent(q('dbgYear')?.value || '')}&semester=${encodeURIComponent(q('dbgSemester')?.value || '')}&section=${encodeURIComponent(q('dbgSection')?.value || '')}&program=${encodeURIComponent(q('dbgProgram')?.value || '')}&join_years=${encodeURIComponent(q('dbgJoin')?.value || '')}&limit=${encodeURIComponent(q('dbgLimit')?.value || '')}`;
@@ -2790,6 +2650,12 @@ const IS_AR = document.documentElement.lang === 'ar';
     activatePanel('overview');
   }
 
+  /* The student the address names: the server has answered what to recommend already. */
+  if (q('studentIdInput').value && q('sdError').hidden) {
+    const said = q('student').dataset.recommended;
+    sdLoad(said === undefined ? undefined : said.split(' ').filter(Boolean));
+  } else if (!q('sdError').hidden) sdPage(q('sdError').textContent.trim());
+
   window.addEventListener('hashchange', () => {
     const raw = (window.location.hash || '').replace('#', '');
     if (standaloneRedirects[raw]) { window.location.href = standaloneRedirects[raw]; return; }
@@ -2808,54 +2674,6 @@ const IS_AR = document.documentElement.lang === 'ar';
   /* ═══════════════════════════════════════════════════════════════
      ENHANCEMENT JS — Student Context, Issues 14/15/20/28
      ═══════════════════════════════════════════════════════════════ */
-
-  /* ── Student Context Sidebar: populate when student plan loads ── */
-  (() => {
-    const sidebar = q('studentCtxSidebar');
-    if (!sidebar) return;
-
-    function updateStudentCtx() {
-      if (!studentPlanData) {
-        sidebar.classList.add('hidden');
-        return;
-      }
-      sidebar.classList.remove('hidden');
-
-      const d = studentPlanData;
-      const s = d.summary || {};
-      q('studentCtxId').textContent = d.student_id || '--';
-      q('studentCtxProgram').textContent = d.program || '--';
-      q('studentCtxGpa').textContent = d.gpa != null ? String(Number(d.gpa).toFixed(2)) : '--';
-
-      const passed = Number(s.passed || 0);
-      const studying = Number(s.studying || 0);
-      const canReg = Number(s.not_taken_can_register || 0);
-      const locked = Number(s.not_taken_locked || 0);
-      const total = passed + studying + canReg + locked;
-
-      /* Credits: derive from courses if available */
-      const allCourses = (d.terms || []).flatMap(t => t.courses || []);
-      const earnedCredits = allCourses.filter(c => c.status === 'passed').reduce((a, c) => a + (Number(c.credit_hours) || 0), 0);
-      const totalCredits = allCourses.reduce((a, c) => a + (Number(c.credit_hours) || 0), 0);
-
-      q('studentCtxEarned').textContent = String(earnedCredits) + ' ' + T.ch;
-      q('studentCtxRemaining').textContent = String(totalCredits - earnedCredits) + ' ' + T.ch;
-      q('studentCtxPrereqMet').textContent = String(passed);
-      q('studentCtxPrereqPending').textContent = String(locked);
-
-      const profileLink = q('studentCtxFullProfile');
-      if (profileLink && d.student_id) {
-        profileLink.href = `/planner/?student=${d.student_id}`;
-        profileLink.classList.remove('d-none');
-      }
-    }
-
-    /* Watch the student plan meta for changes to know when data loaded */
-    const meta = q('studentPlanMeta');
-    if (meta) {
-      new MutationObserver(updateStudentCtx).observe(meta, { childList: true, characterData: true, subtree: true });
-    }
-  })();
 
   /* Issue #14 double-click wrapper removed — dlg.confirm() already provides
      a proper confirmation dialog before starting the scrape. */
