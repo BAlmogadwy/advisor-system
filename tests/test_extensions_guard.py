@@ -16,6 +16,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from core.models import OfficialLetter, ServiceRequest
+from core.services.academic_settings import load_defaults
 from core.services.extensions import signatures, switches
 from core.services.training import service, setup
 from core.services.training.extension import TRAINING
@@ -104,6 +105,8 @@ def test_the_whole_life_of_a_letter_writes_to_its_own_tables_alone(settings):
     head = kit.head()
     member = kit.actor(kit.member())
     who, where = kit.actor(head), kit.department()
+    # The first reader of the college's settings makes their row, where no migration has made it.
+    load_defaults()
 
     def act(what, **more):
         case.refresh_from_db()
