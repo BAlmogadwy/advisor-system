@@ -107,7 +107,7 @@ padding-aware for `p-0`.
 - `.ux-tabs` / `.ux-tab` (+ `.ux-tab-count`).
 - `.ux-stat-strip` / `.ux-stat-group` / `.ux-stat` (`data-tone`), one `<dl
   aria-labelledby>` per scope.
-- `.ux-meta` (· separated, empty parts vanish), `.ux-legend`.
+- `.ux-legend`. (`.ux-meta`, facts with a dot between them, is gone: `.line-of` stands them apart by a gap.)
 - `.ux-disclosure-toggle` (+ `-label`, which takes the free width, and
   `-chevron`): a button that opens and closes the region it controls, from one
   delegated listener in `ux-controls.js`; with `data-ux-disclosure="key"` the
@@ -218,32 +218,59 @@ padding-aware for `p-0`.
 
 ## 4. The workspace
 
+*The look is that of January 2027 (`DESIGN-GUIDE.md`): a white surface, hairlines, one
+green. Sections 2, 3 and 7 were written for the page before it. What they say about
+behaviour, contracts and tests holds; where they name a place, a size or a class, this
+section holds.*
+
 ```
-┌ header  Timetable Workspace │ [Year][Sem] [Scenario ▾ ……][Draft] [New ▾][⋯]      [Optimise ▾][Export ▾][Publish · 4 blockers] ┐
-├ boards  [Term 2  ⊘1 · 3 left][Term 4][Term 6]…[New board] │ [Filter / programme… 12/44] [↶][↷]        [Open ▾] [◧][◨]         ┤
-├ stats   WHOLE SCENARIO: At-risk · Required · Flexible unseated · Students with a clash · Meetings without a room ║ INSTRUCTORS (n counted): With a teacher · Days · Idle ┤
-├ ◧ Required sections │ Grid — per-table sticky headers, group jump list  │ Inspector: Issues · Selection · Capacity · Demand ┤
-└ footer (one line) ─────────────────────────────────────────── floating job card (only while a job runs / just ended) ┘
+┌ bar      Name of the timetable ▾  (Draft)  Term 2, 1448     ↶ ↷  [New ▾][Optimise|▾][Export|▾][⋯]  [Publish · 4 blockers] ┐
+├ boards   Term 2 ⊘1 · 3 left │ Term 4 │ Term 6 │ +            (Groups|Programme|Sections)  [Filter /]  [◧][◨]              ┤
+├ figures  Not seated: At risk · Required · Flexible [Best seating] │ Students with a clash · Without a suitable room │ Instructors … ┤
+├ Required sections │ (group chips)  a week per group: days across, times down, its courses beside it │ Issues · Selection · Capacity · Demand ┤
+└ job card, floating, only while a job runs or has just ended                                                              ┘
 ```
 
-**Header (scenario scope and scenario actions).** `#twGenBar` is the scope:
-Year and Sem (they scope the scenario list only). Then the scenario picker
-(capped, ellipsised, full name in its title), its status pill, **New ▾**
-(Generate timetable…, Blank scenario…) and **⋯** (Copy of this scenario…, Edit
-time slots…, Elective courses…). At the end: Optimise ▾ and Export ▾ (neutral
-split buttons — they act on the whole scenario) and Publish.
+**One page, two states.** Without `?scenario=` the page is the list of the saved
+timetables; with it, the open one. `main[data-tw]` says which (`list` or `open`), and
+`.tw-if-list` and `.tw-if-open` stand only in theirs. "All timetables", the first choice
+of the picker, leads back. An address whose timetable does not open says so, with
+"Try again" and the way to the list.
 
-**Generate** opens a dialog with its own Year and Sem (defaulting to the scope),
-programme chips from the known programmes, M or F, and the engine choice; Generate is
-primary only there and in the empty state. Portfolio (a one-option select the server
-ignores) is removed. There is no "Both": men and women have elective lists of their own
-(ADR-035), so one timetable for both would have to choose between them.
+**The list** (`core/services/timetable_list.py`, `partials/tw_list.html`). By term, the
+newest first; in a term the one changed last comes first. Each row: name, programmes, men
+or women and how many, sections placed of those required, meetings without a room, who made
+it, state, when a class or the timetable itself was last changed. Tabs narrow it to drafts
+or published ones, a picker to one term, the search to words of the name, a programme or
+the person. All of it is counted from what is saved: no timetable is opened or checked for
+the list, so it shows no clash and no check result. It holds only what the person may open;
+one of several departments they may see in part leads to their own part of it. Under 1000 px
+of room the list leaves out who made it and the hour; on a phone each timetable is a block.
+
+**The bar** is the open timetable: its picker where a page has its name, its state, its
+term (the list's own term picker scopes the list, so Year and Sem are gone from here).
+Undo and Redo, then **New ▾** (Generate timetable…, Blank timetable…), Optimise and Export
+(split buttons: they act on the whole timetable), **⋯** (Copy of this timetable…, Edit time
+slots…, Block slots, Elective courses…, Split view, Graph twin: real links that keep the
+timetable and the board) and Publish.
+
+**Words.** A person reads "timetable" and «الجدول» everywhere; "scenario" is the name in
+the code, in addresses and in what the server says in English (`timetable-said.js` gives
+its Arabic). Facts of one row stand apart by a gap (`.line-of`, or `.tw-gap` inside a
+sentence, which keeps the dot for a screen reader), never by a dot that can hang at the
+end of a line.
+
+**Generate** opens a window with its own year and term (from the list's term or the open
+timetable), the programmes, men or women, the class times, "Avoid late classes" (off
+unless ticked) and the method. Generate is primary only there. There is no "Both": men and
+women have elective lists of their own (ADR-035), so one timetable for both would have to
+choose between them.
 
 *Elective courses (2027-01-01, ADR-035).* One window on both workspace pages
 (`timetable-electives.js` and `.css`, `partials/timetable_electives.html`): the courses
 of each elective of one programme, for the men and for the women, in the term of the
-open timetable. When none is open, the workspace takes the term of Year and Sem; the split
-view has no term then, and its button waits for a timetable. Rules:
+open timetable. When none is open, the workspace takes the term its list is narrowed to, or the
+page's own; the split view has no term then, and its button waits for a timetable. Rules:
 
 - it shows one programme and one side at a time and keeps what was changed in the others;
   the line beside Save names every list that is not saved yet;
@@ -282,18 +309,17 @@ blockers" opening the blocker list (bilingual, structured, each linked to its
 board). Ready: the filled primary; it confirms, lists warnings, and says the
 scenario becomes read-only. A refused publish shows the server's blockers.
 
-**Board bar.** Board buttons (segmented, not tabs) show the label, blocking
-issues with the critical icon, and sections left to place; student counts go
-to the tooltip and accessible name; overflow scrolls sideways. Then
-the filter (also the programme lens — its placeholder says so), Undo/Redo,
-**Open ▾** (Graph, Split view — real links that keep scenario and
-board) and the two pane toggles.
+**Boards line.** A tab for each board: its label, blocking issues with the critical icon,
+and sections left to place; student counts go to the tooltip and the accessible name; the
+strip scrolls sideways. Then how the board is grouped (the student groups first; programme
+lanes; section numbers: display only), the filter (also the programme lens: its tooltip
+says so; `/` leads to it) and the two pane toggles (`[` and `]`).
 
-**Stat strip.** Two scopes, each a labelled `<dl>`, on one line at 1366 and
-wider:
-- *Whole scenario*: At-risk students unseated (students with a failed course
-  on record, or retaking one, left without a seat in a major or foundation
-  course) · Required requests unseated (T1 + T2 over tolerance) · Flexible
+**Figures.** One line of plain figures in three parts with a hairline between them (none at
+the start of a wrapped line), each part a labelled `<dl>`:
+- *Not seated*, and the clashes and rooms beside it: At-risk students unseated
+  (students with a failed course on record, or retaking one, left without a seat in
+  a major or foundation course) · Required requests unseated (T1 + T2 over tolerance) · Flexible
   requests unseated (gen-ed, electives, foundations within tolerance) ·
   Students with a clash (unique students, not pairs) · Meetings without a
   suitable room. With tiering off: one "Unseated".
@@ -349,21 +375,34 @@ list's count and its rail, publish blockers on the Publish button. (A first
 version had a third "Board" group; at 1440 it wrapped the strip onto three
 rows and only repeated those.)
 
-Values are neutral; tone is a start-edge bar plus an icon; the full meaning,
-scope and direction are in each stat's tooltip. The scenario quality is cached
+Values are ink; a figure that needs work takes the colour of its tone; the full meaning,
+scope and direction are in each figure's tooltip. The scenario quality is cached
 per scenario and edit — board switches no longer recompute it.
 
-**Panes.** Left (Required sections) 248 px, collapsing to a 44 px rail with the
-count of sections left; collapsed by default below 1600 px. Inspector 296 px
-(320 px ≥ 1440, 352 px ≥ 1600). Below 1600 px the page title gives its row to
-the controls (it stays the page's `<h1>` for assistive technology). Both remembered per user; `[` and `]` toggle them. At the
-defaults a lecture slot is ≥ 96 px at 1366 and 1440. Columns are
-`56px repeat(N, minmax(0,1fr))`; card lines ellipsise; the 650 px minimum goes.
-Each table has its own sticky header; wrappers use `overflow: clip`.
+**The board.** One week per group (or lane, or section label): the days are its columns and
+the times its rows, so a class is as tall as it is long and five days always fit; the
+courses of the group, their sections and the students that need them stand beside it where
+there is room, and under it where there is not. A blocked day or period is hatched; the
+pointer finds the switch for it in the heading of a day and of a time. A card is the colour
+of its course; pink is kept for a clash. The rows of a week walk with the arrows over cells
+that stand over several rows (`UXControls`, `aria-rowspan`).
 
-**Inspector.** Issues · Selection · Capacity · Demand (the full course-demand
-table, moved from the bottom panel). Lock/Remove and every row use the
-global neutral buttons.
+**Panes.** Required sections (left) and the inspector (right) each open or folded to a rail
+with its count, remembered on the device; `[` and `]` toggle them. With no choice yet the
+list begins open where the page has 1200 px of room, the inspector always. Each pane
+scrolls by itself. Up to 1024 px wide they stand under the board and the page scrolls.
+
+**Inspector.** Issues · Selection · Capacity · Demand. Selection names the class, what can be
+done with it (Move, Room, Time, Lock, Remove), what is wrong with its section, and every
+meeting of it.
+
+**Windows.** One shape: what it is about in the title, one line under it, the choices as rows
+(`.tw-pick`: a round mark, the verdict, at most three reasons), one primary button at the
+foot with the chosen row in words beside it. What a run came to begins with the verdict, the
+figures after it (`.tw-result`).
+
+**Paper.** Printing gives the open board: its name, its groups one under another, no panes,
+no controls.
 
 **Job card.** Floats at the window's bottom end edge, so nothing in the page
 moves. Shown while a job runs and after it ends, until closed; hidden when
@@ -374,14 +413,6 @@ run had failed) is not offered — Optimise ▾ Full rebuild is the rebuild here
 Where a page does offer it, it asks first through the shared dialog. `#twGenStatus` is a live region that
 takes no room while empty and is where focus lands when a menu choice starts a
 job and disables its own trigger.
-
-**Stage 1 coherence.** Cards get theme-aware ink and a dark tint; groups get
-their real section label in natural order.
-
-Stage 2: see §7 — the plan as revised after its audit and critiques, and the
-decisions it rests on.
-
-Stage 3 (to evaluate): a time-proportional week grid.
 
 ## 5. Contracts
 
@@ -4679,7 +4710,7 @@ The weak escapers move out of A1. `page-planner.js:47` goes to A3. `shared-timet
 ##### C2: Layout primitives and overflow
 **Scope** (GCSS and UXC)
 - `.ux-dialog-head > :first-child{flex:1 1 auto;min-width:0}` (N-4).
-- The `.ux-meta` separator never starts a line.
+- The separator between two facts never starts a line (since January 2027 there is none to see: `.line-of`).
 - Inset ring on `.ux-dialog-body:focus-visible`, with the status line outside the scroller.
 - `.fb-w-3ch` at least 28 px.
 - **An explicit `line-height` on toolbar controls (`.btn-sm`, inputs, labels).** `.ux-toolbar` keeps `flex-wrap` and gets at most `min-block-size`: never a fixed `block-size` and never clipping.
@@ -4688,7 +4719,7 @@ The weak escapers move out of A1. `page-planner.js:47` goes to A3. `shared-timet
 
 **Acceptance**
 - [CI] Every template `.ux-dialog` close button sits within 24 px of the end edge, en and ar (slot dialog today: 236 px).
-- [CI] 0 wrapped `.ux-meta` lines start with "·".
+- [CI] The facts of a row stand apart by a gap, and a wrapped line starts at its edge.
 - [CI] Chrome at most 170 px at 1440×790 in en and ar (172 today).
 - [CI] With the WCAG 1.4.12 text-spacing overrides, nothing in the chrome is clipped or overlapped; the bands may grow (header 32 → 70 px measured).
 - [CI] `#twTerm` at least 24 px in ar.
