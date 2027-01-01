@@ -225,7 +225,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "clear_mark": ("Press again to take the answer off", "الضغط مرة أخرى يزيل الرد"),
     "ask": ("Ask the student first", "سؤال الطالب أولًا"),
     "finish": ("Finish and tell the student", "إنهاء وإبلاغ الطالب"),
-    "forward_title": ("Pass it to the department", "إحالة الطلب إلى القسم"),
     "forward_help": (
         "For what only the department can do, such as opening a full section. The department"
         " then answers the student or gives the request back to you.",
@@ -237,7 +236,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "ما المطلوب من القسم؟ (للموظفين فقط)",
     ),
     "forward": ("Pass to the department", "إحالة إلى القسم"),
-    "give_back_title": ("Give it back to the advisor", "إعادة الطلب إلى المرشد"),
     "give_back_label": (
         "What was done, or decided? (staff only)",
         "ما الذي تم أو تقرر؟ (للموظفين فقط)",

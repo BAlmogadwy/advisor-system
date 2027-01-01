@@ -56,6 +56,7 @@ from tests.browser_isolation import GOOGLE_FONTS_CSS_HOST
 from tests.live_server_idle import live_server_paused, wait_for_live_server
 from tests.test_design_contrast_browser import MEASURE
 from tests.test_student_planner_browser import PHONES, SETTLED, WIDE_FONTS, WIDTHS
+from tests.week_support import WEEK_FAULTS
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 expect = playwright_api.expect
@@ -68,6 +69,8 @@ Reason = TimetableRequestChange.Reason
 LINK = "https://portal.example/" + "registration" * 9
 LIST_URL = "/ops/timetable-requests/"
 STUDENT_PAGES = "/student/timetable-requests/"
+#: Everything a student asked for, with the one that is open beside it.
+STUDENT_LIST = "/student/requests/"
 
 STILL = (
     "*:not(#_), *:not(#_)::before, *:not(#_)::after"
@@ -88,12 +91,15 @@ LAYOUT = r"""(part) => {
     + (typeof el.className === 'string' && el.className.trim()
       ? `.${el.className.trim().split(/\s+/).join('.')}` : '');
   // What stays in front while the page scrolls by behind it: the head of a page, a bar at its
-  // foot. Only where its ground hides what is behind: words that show through are on each other.
+  // foot, and an open box that is lifted over it. Only where its ground hides what is behind: words
+  // that show through are on each other.
   const solid = (ground) => ground.startsWith('rgb(') || (ground.startsWith('color(') && !ground.includes('/'));
+  const over = (style) => ['sticky', 'fixed'].includes(style.position)
+    || (style.position === 'absolute' && style.boxShadow !== 'none');
   const front = (el) => {
     for (let up = el; up; up = up.parentElement) {
       const style = getComputedStyle(up);
-      if (['sticky', 'fixed'].includes(style.position) && solid(style.backgroundColor)) return up;
+      if (over(style) && solid(style.backgroundColor)) return up;
     }
     return null;
   };
@@ -104,6 +110,8 @@ LAYOUT = r"""(part) => {
     const node = walker.currentNode, parent = node.parentElement;
     const words = node.textContent.trim().slice(0, 40);
     if (!words || parent.closest('.sr-only, .visually-hidden, option, script')) continue;
+    // What a class of the week has no room for is a question for WEEK_FAULTS (tests/week_support.py).
+    if (parent.closest('.wk-b') && !parent.closest('.wk-cd, .wk-sc, .wk-b--on > .wk-b3')) continue;
     if (!parent.checkVisibility({ checkVisibilityCSS: true })) continue;
     // A table's heading row that is there for a screen reader alone.
     let unseen = false;
@@ -388,13 +396,10 @@ class _Browsers(StaticLiveServerTestCase):
 
     def _answers(self, page) -> dict[str, str]:
         """What the student's page says of each change: done, no or wait."""
-        rows = page.locator("#ttrAsked tbody tr")
-        return {
-            rows.nth(i).locator(".plb-cd").inner_text(): rows.nth(i)
-            .locator(".stp-res")
-            .get_attribute("data-r")
-            for i in range(rows.count())
-        }
+        return page.locator("#asked").evaluate(
+            """(asked) => Object.fromEntries([...asked.querySelectorAll('[data-change]')]
+              .map((row) => [row.dataset.change, row.dataset.answer]))"""
+        )
 
     def _misfits(self, page, where: str, part: str = "main", widths=WIDTHS) -> list[str]:
         found = []
@@ -408,8 +413,10 @@ class _Browsers(StaticLiveServerTestCase):
                 seen = page.evaluate(LAYOUT, part)
                 self.assertGreater(seen["lines"], 1, f"{where}: there was nothing to measure")
                 small = page.evaluate(SMALL_TARGETS, part) if width <= max(PHONES) else []
+                week = page.evaluate(WEEK_FAULTS, part)["faults"]
                 found += [f"{where}, {fonts}, {width}: {p}" for p in seen["problems"]]
                 found += [f"{where}, {fonts}, {width}: too small: {p}" for p in small]
+                found += [f"{where}, {fonts}, {width}: the week: {p}" for p in week]
         return found
 
 
@@ -466,7 +473,7 @@ class TheWholeRoundTests(_Browsers):
         ar, en = copy.strings("ar"), scopy.strings("en")
         student = self._page(sp.SID, "ar", viewport=PHONE)
         advisor = self._page(self.people.advisor, "en")
-        heading = student.locator("h1")
+        heading = student.locator("#ttrTitle")
         planner_link = reverse("student_timetable_start")
 
         # The student builds a timetable and sends it with a note.
@@ -553,7 +560,7 @@ class TheWholeRoundTests(_Browsers):
         self._go(student, f"{STUDENT_PAGES}{reference}/")
         expect(heading).to_have_text("يعمل مرشدك على طلبك")
         self.assertEqual(set(self._answers(student).values()), {"wait"})
-        expect(self._sidebar_count(student, STUDENT_PAGES)).to_have_count(0)
+        expect(self._sidebar_count(student, STUDENT_LIST)).to_have_count(0)
         expect(student.locator("main")).not_to_contain_text(ar["week_after"])
         # The home page says where it stands, without calling.
         self._go(student, reverse("student_home"))
@@ -574,19 +581,18 @@ class TheWholeRoundTests(_Browsers):
         expect(banner).to_have_attribute("data-kind", "question")
         expect(banner).to_contain_text(ar["banner_question_title"])
         expect(banner).to_contain_text(reference)
-        expect(self._sidebar_count(student, STUDENT_PAGES)).to_have_text("1")
+        expect(self._sidebar_count(student, STUDENT_LIST)).to_have_text("1")
         # On a phone it is at the foot, beside the page's own place there.
-        at_the_foot = student.locator(f'#tabBar a[href="{STUDENT_PAGES}"] .nav-badge')
+        at_the_foot = student.locator(f'#tabBar a[href="{STUDENT_LIST}"] .nav-badge')
         expect(at_the_foot).to_have_text("1")
         expect(at_the_foot).to_be_in_viewport(ratio=1)
         student.reload()
         banner.get_by_role("link", name=ar["see_request"]).click()
         student.wait_for_url(f"**{STUDENT_PAGES}{reference}/")
         # Opening it reads it: this very page's sidebar no longer counts it.
-        expect(self._sidebar_count(student, STUDENT_PAGES)).to_have_count(0)
+        expect(self._sidebar_count(student, STUDENT_LIST)).to_have_count(0)
         expect(student.locator("#ttrMessages")).to_contain_text("Would an evening section do?")
-        first_card = student.locator("#ttrRoot .ttr-main > section").first
-        expect(first_card).to_have_id("ttrMessages")
+        expect(student.locator("#asked .work-main > section").first).to_have_id("ttrMessages")
         self.assertEqual(set(self._answers(student).values()), {"wait"})
         student.locator("#ttrReply").fill("نعم، تناسبني.")
         student.get_by_role("button", name=ar["reply_send"]).click()
@@ -619,20 +625,25 @@ class TheWholeRoundTests(_Browsers):
         # The student reads the answer, and says there is still a problem.
         self._go(student, reverse("student_home"))
         expect(banner).to_have_attribute("data-kind", "answer")
-        expect(self._sidebar_count(student, STUDENT_PAGES)).to_have_text("1")
+        expect(self._sidebar_count(student, STUDENT_LIST)).to_have_text("1")
         banner.get_by_role("link").click()
         expect(heading).to_have_text(copy.OUTCOME["SOME"][1][1].format(done=3, all=4))
         self.assertEqual(
             self._answers(student),
             {"SP211": "done", "SP212": "no", "SP202": "done", "SP203": "done"},
         )
-        expect(student.locator("#ttrAsked")).to_contain_text(copy.REASON[Reason.FULL][1])
-        expect(student.locator("#ttrWeekTitle")).to_have_text(ar["week_after"])
+        expect(student.locator("#ttrNotChanged")).to_contain_text(copy.REASON[Reason.FULL][1])
+        expect(student.locator("#ttrWeekTitle")).to_contain_text(ar["week_after"])
         self._go(student, reverse("student_home"))
         expect(banner).to_have_count(0)
         self._go(student, f"{STUDENT_PAGES}{reference}/")
-        student.locator("#ttrProblem").fill("لم يظهر المقرر في البوابة.")
+        # The place to say it opens with a press, and then the page no longer asks for the other.
+        expect(student.locator("#ttrProblem")).to_be_hidden()
         student.get_by_role("button", name=ar["check_no"]).click()
+        expect(student.locator("#ttrProblem")).to_be_focused()
+        expect(student.get_by_role("button", name=ar["check_yes"])).to_have_count(0)
+        student.locator("#ttrProblem").fill("لم يظهر المقرر في البوابة.")
+        student.get_by_role("button", name=ar["check_send"]).click()
         expect(student.locator("#ttfNotice")).to_have_text("سيراجع مرشدك الطلب من جديد.")
 
         # It comes back to the advisor, who corrects an answer and finishes again.
@@ -867,7 +878,7 @@ class TheLayoutTests(_Browsers):
             ("student, nothing possible", *student(cases["none"])),
             ("student, withdraw?", *student(cases["sent"], "withdraw/")),
             ("student, late", *student(cases["late"])),
-            ("student, all of theirs", cases["late"].student_id, STUDENT_PAGES),
+            ("student, all of theirs", cases["late"].student_id, STUDENT_LIST),
             ("the last day", self.people.admin, reverse("registration_day")),
             ("list, department", self.people.department, f"{LIST_URL}?tab=all"),
             ("list, finished", advisor, f"{LIST_URL}?tab=finished"),
@@ -887,6 +898,7 @@ class TheLayoutTests(_Browsers):
         with live_server_paused(self.server_thread):
             pages = self._pages(self._states())
         wrong: list[str] = []
+        written = 0
         for language in ("en", "ar"):
             browsers: dict = {}
             for name, who, path in pages:
@@ -897,6 +909,13 @@ class TheLayoutTests(_Browsers):
                 self._go(page, path)
                 page.add_style_tag(content=STILL)
                 wrong += self._misfits(page, f"{language}: {name}")
+                # And with the student's place to write open, which stands behind a button.
+                opener = page.locator("#asked .fbk-foot > [aria-controls]")
+                if opener.count() and opener.is_visible():
+                    opener.click()
+                    wrong += self._misfits(page, f"{language}: {name}, writing")
+                    written += 1
+        self.assertGreater(written, 5, "the places to write were not there to measure")
         self.assertEqual(self.trouble, [])
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
 
@@ -1045,12 +1064,12 @@ class TheLayoutTests(_Browsers):
         pages = self._stand()
         page = self._open_state(pages, "student, finished", "ar", 360, wide=True)
         spilled = page.evaluate(
-            """() => [...document.querySelectorAll('#ttrAsked td .wk-nb')].filter((node) => {
-              const inner = node.getBoundingClientRect(), outer = node.closest('td').getBoundingClientRect();
+            """() => [...document.querySelectorAll('#asked .rq-of .wk-nb')].filter((node) => {
+              const inner = node.getBoundingClientRect(), outer = node.closest('li').getBoundingClientRect();
               return inner.left < outer.left - 1 || inner.right > outer.right + 1; })
               .map((node) => node.textContent)"""
         )
-        self.assertGreater(page.locator("#ttrAsked td .wk-nb").count(), 0)
+        self.assertGreater(page.locator("#asked .rq-of .wk-nb").count(), 0)
         self.assertEqual(spilled, [])
 
     def test_a_day_goes_to_the_next_line_together_with_its_time(self):
@@ -1062,11 +1081,11 @@ class TheLayoutTests(_Browsers):
         path = f"{STUDENT_PAGES}{case.reference}/"
         page = self._open_state({"three": (sid, path)}, "three", "en", 390)
         parted = page.evaluate(
-            """() => [...document.querySelectorAll('#ttrAsked td .wk-nb')].filter((node) => {
+            """() => [...document.querySelectorAll('#ttrAsked .rq-of .wk-nb')].filter((node) => {
               const line = parseFloat(getComputedStyle(node).lineHeight);
               return node.getBoundingClientRect().height > line * 1.5; }).map((node) => node.textContent)"""
         )
-        self.assertEqual(page.locator("#ttrAsked td .wk-nb").count(), 3)
+        self.assertEqual(page.locator("#ttrAsked .rq-of .wk-nb").count(), 3)
         self.assertEqual(parted, [])
 
     def test_every_control_has_a_fingers_size_on_a_phone(self):
@@ -1123,6 +1142,15 @@ class TheKeyboardTests(_Browsers):
                 return
         self.fail(f"{wanted} cannot be reached with Tab")
 
+    def _tab_to_button(self, page, name: str) -> None:
+        button = page.get_by_role("button", name=name, exact=True)
+        for _ in range(90):
+            page.keyboard.press("Tab")
+            if button.evaluate("node => node === document.activeElement"):
+                self._at(page)
+                return
+        self.fail(f"the button {name} cannot be reached with Tab")
+
     def test_a_student_sends_replies_confirms_and_withdraws_with_the_keyboard_alone(self):
         student = self._page(sp.SID, "en")
         keys = student.keyboard
@@ -1178,20 +1206,23 @@ class TheKeyboardTests(_Browsers):
         student.add_style_tag(content=STILL)
         self._tab_to(student, id="ttrReply")
         keys.type("The first.")
-        keys.press("Tab")
-        self.assertEqual(self._at(student)["id"], "")
+        self._tab_to_button(student, copy.strings("en")["reply_send"])
         keys.press("Enter")
         expect(student.locator("#ttfNotice")).to_contain_text(copy.NOTICE["REPLY_SENT"][0])
 
         self._db(lambda: rq.finish(case, self.people.advisor, SP211="DONE"))
         self._go(student, path)
         student.add_style_tag(content=STILL)
-        confirm = student.get_by_role("button", name=copy.strings("en")["check_yes"])
-        for _ in range(60):
-            keys.press("Tab")
-            if confirm.evaluate("node => node === document.activeElement"):
-                break
-        self._at(student)
+        # The place for a problem opens under the keyboard, and shut again leaves it where it was.
+        self._tab_to_button(student, copy.strings("en")["check_no"])
+        keys.press("Enter")
+        self.assertEqual(self._at(student)["id"], "ttrProblem")
+        self._tab_to_button(student, copy.strings("en")["cancel"])
+        keys.press("Enter")
+        expect(student.locator("#ttrProblem")).to_be_hidden()
+        again = student.get_by_role("button", name=copy.strings("en")["check_no"])
+        expect(again).to_be_focused()
+        self._tab_to_button(student, copy.strings("en")["check_yes"])
         keys.press("Enter")
         expect(student.locator("#ttfNotice")).to_contain_text(copy.NOTICE["CONFIRMED"][0])
         self.assertEqual(self._db(lambda: TimetableRequest.objects.get().status), Status.CLOSED)
@@ -1331,7 +1362,7 @@ class WithoutJavaScriptTests(_Browsers):
         expect(advisor.locator("#ttfNotice")).to_contain_text(scopy.NOTICE["FINISHED"][1])
 
         self._go(student, path)
-        student.locator("#ttrConfirmForm button").click()
+        student.locator("#ttrCheck button").click()
         expect(student.locator("#ttfNotice")).to_contain_text(copy.NOTICE["CONFIRMED"][0])
         self.assertEqual(self._db(lambda: TimetableRequest.objects.get().status), Status.CLOSED)
         refused = [line for line in self.trouble if not re.fullmatch(r"4\d\d: .*/action/", line)]
@@ -1348,7 +1379,7 @@ class WithoutJavaScriptTests(_Browsers):
         self.assertEqual(self._db(lambda: TimetableRequest.objects.get().status), Status.SUBMITTED)
         student.get_by_role("button", name=t["confirm_yes"]).click()
         expect(student.locator("#ttfNotice")).to_have_text(copy.NOTICE["WITHDRAWN"][1])
-        expect(student.locator("#ttrProgress")).to_have_count(0)
-        expect(student.locator("#ttrAsked .stp-res")).to_have_count(0)
+        expect(student.locator("#ttrTitle")).to_have_text(copy.STATUS[Status.WITHDRAWN][1])
+        expect(student.locator("#asked .pill-status, #ttrFacts")).to_have_count(0)
         self.assertEqual(self._db(lambda: TimetableRequest.objects.get().status), Status.WITHDRAWN)
         self.assertEqual(self.trouble, [])

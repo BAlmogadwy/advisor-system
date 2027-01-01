@@ -7,6 +7,7 @@ SP202 M1, which the student holds."""
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 
 import pytest
@@ -26,7 +27,7 @@ from core.models import (
     TimetableRequestEvent,
     TimetableRequestMessage,
 )
-from core.services import course_sections, registration_day
+from core.services import course_sections, days_said, registration_day
 from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as copy
@@ -151,7 +152,9 @@ def test_the_seats_are_told_with_their_day_and_a_full_section_comes_last(world, 
     # It can still be asked for: that is how the department learns of it.
     assert found["M1"]["button"] == words("build_with", language, section="M1")
     assert part.select_one('.cs-line[data-full="true"] .cs-label').get_text(strip=True) == "M1"
-    assert words("seats_on", language, date=day.isoformat()) in behind(part, "cdSeatsAbout")
+    assert words("seats_on", language, date=days_said.day(day, language)) in behind(
+        part, "cdSeatsAbout"
+    )
 
 
 @LANGUAGES
@@ -349,12 +352,32 @@ def test_a_course_nobody_named_for_this_plan_stays_unknown(world):
 
 
 def today(page: BeautifulSoup) -> dict[str, str]:
-    """What the table of changes says of a section today, by course."""
+    """What the row of a change says of the section that was asked for, as it is today."""
     return {
-        read(row.select_one("th bdi")): read(row.select_one(".ttr-now"))
-        for row in page.select("#ttrAsked tbody tr")
-        if row.select_one(".ttr-now")
+        row["data-change"]: read(row.select_one(".rq-seats"))
+        for row in page.select("#asked [data-change]")
+        if row.select_one(".rq-seats")
     }
+
+
+def best(part: Tag) -> dict[str, str] | None:
+    """The section that could be taken instead, which is told by itself."""
+    one = part.select_one(".rq-fits")
+    if one is None:
+        return None
+    times = read(one.select_one("p > span"))
+    return {
+        "label": one["data-section"],
+        "said": read(one.select_one("p")).removesuffix(times).strip(),
+        "when": times,
+        "button": read(one.select_one("button")),
+    }
+
+
+def is_open(part: Tag) -> bool:
+    """Whether the other sections are listed without a press."""
+    (rest,) = part.select("details.rq-rest")
+    return rest.has_attr("open")
 
 
 @pytest.fixture
@@ -373,41 +396,62 @@ def section_id(code: str, label: str) -> int:
     return TermSection.objects.get(course_key=code, section=label).pk
 
 
+#: What a row says of today: the seats of the section asked for, and the other sections.
+TODAYS = ".rq-others, .rq-seats"
+
+
 @LANGUAGES
-def test_a_request_for_a_full_section_opens_the_others(world, case, language):
+def test_a_request_for_a_full_section_tells_one_that_can_be_taken_first(world, case, language):
     day = sp.upload_seats()
     sp.seats(world.sections["SP211", "M1"], 25, 25)
+    # At the time of SP201, which is in the timetable they asked for.
+    sp.add_section("SP211", "M3", (("SUN", "09:30", "10:20"),))
 
     page = request_of(case, language)
 
     assert today(page) == {"SP211": words("full", language)}
-    assert page.select_one("#ttrAsked .ttr-now")["data-wanting"] == "true"
+    assert page.select_one("#ttrAsked .rq-seats").has_attr("data-wanting")
     part = page.select_one("#ttrOthers-SP211")
-    assert part.has_attr("open")
-    assert read(part.select_one("summary")) == words("others_title", language, course="SP211")
-    # The one they asked for is not one of the others.
-    assert lines(part) == {
-        "M2": {
-            "when": said(copy.times_html(sp_meetings(sp.MON_WED_1030), language)),
-            "beside": words("fits", language),
-            "seats": course_sections.free_text(13, language),
-            "button": words("write_that", language, section="M2"),
-        }
+    free = course_sections.free_text(13, language)
+    assert best(part) == {
+        "label": "M2",
+        "said": words("best_with_week", language, section="M2", free=free),
+        "when": said(copy.times_html(sp_meetings(sp.MON_WED_1030), language)),
+        "button": words("write_that", language, section="M2"),
+    }
+    # The others wait behind a line. The one they asked for is not one of them.
+    assert not is_open(part)
+    assert read(part.select_one("summary")) == words("others", language, n=1)
+    assert {label: line["beside"] for label, line in lines(part).items()} == {
+        "M3": words("clash", language, courses="SP201")
     }
     assert read(page.select_one("#ttrSectionsNote")) == " ".join(
         [
             words("beside_asked", language),
-            words("seats_on", language, date=day.isoformat()),
+            words("seats_on", language, date=days_said.day(day, language)),
         ]
     )
+
+
+def test_where_nothing_could_be_taken_instead_the_others_are_listed_at_once(world, case):
+    sp.upload_seats()
+    sp.seats(world.sections["SP211", "M1"], 25, 25)
+    sp.seats(world.sections["SP211", "M2"], 25, 25)
+    part = request_of(case).select_one("#ttrOthers-SP211")
+    assert best(part) is None and is_open(part)
+    assert lines(part)["M2"]["seats"] == words("full")
+    # Nobody could register it, so there is nothing to write.
+    assert lines(part)["M2"]["button"] == ""
 
 
 def test_a_section_with_seats_says_how_many_and_the_others_stay_closed(world, case):
     sp.upload_seats()
     page = request_of(case)
     assert today(page) == {"SP211": "13 free seats"}
-    assert not page.select_one("#ttrAsked .ttr-now").has_attr("data-wanting")
-    assert not page.select_one("#ttrOthers-SP211").has_attr("open")
+    assert not page.select_one("#ttrAsked .rq-seats").has_attr("data-wanting")
+    part = page.select_one("#ttrOthers-SP211")
+    assert best(part) is None and not is_open(part)
+    assert lines(part)["M2"]["button"] == words("write_that", section="M2")
 
 
 def test_a_course_in_two_sections_has_the_seats_of_the_fuller_one_if_both_are_known(world, case):
@@ -423,7 +467,8 @@ def test_where_the_seats_are_not_known_the_page_says_who_knows(case):
     page = request_of(case)
     assert today(page) == {}
     assert words("seats_unknown") in read(page.select_one("#ttrSectionsNote"))
-    assert not page.select_one("#ttrOthers-SP211").has_attr("open")
+    part = page.select_one("#ttrOthers-SP211")
+    assert best(part) is None and not is_open(part)
 
 
 @pytest.mark.parametrize("change", [{"closed": True}, {"section": "M8"}, {"section": "F8"}])
@@ -431,13 +476,29 @@ def test_a_section_that_is_no_longer_theirs_to_take_says_so(world, case, change)
     TermSection.objects.filter(pk=section_id("SP211", "M1")).update(**change)
     page = request_of(case)
     assert today(page) == {"SP211": "No longer open to you"}
-    assert page.select_one("#ttrOthers-SP211").has_attr("open")
+    # How many seats it has is not known here, and so not told.
+    assert best(page.select_one("#ttrOthers-SP211"))["said"] == "M2 fits your week"
+
+
+def test_the_classes_of_the_one_that_can_be_taken_are_dashed_in_the_week(world, case):
+    def dashed(page: BeautifulSoup) -> set[tuple[str, str, str]]:
+        drawn = json.loads(page.find(id="ttrWeek").get_text())
+        return {(c["code"], c["section"], c["day"]) for c in drawn if c["kind"] == "alt"}
+
+    page = request_of(case)
+    assert not dashed(page) and not page.select_one("#asked .wk-lg").has_attr("data-marks")
+    sp.upload_seats()
+    sp.seats(world.sections["SP211", "M1"], 25, 25)
+    page = request_of(case)
+    assert dashed(page) == {("SP211", "M2", "MON"), ("SP211", "M2", "WED")}
+    # And the key beside the week's name says what a dashed class is.
+    assert json.loads(page.select_one("#asked .wk-lg")["data-marks"]) == {"alt": "another section"}
 
 
 def test_a_course_without_another_section_says_so(world, case):
     world.sections["SP211", "M2"].delete()
     part = request_of(case).select_one("#ttrOthers-SP211")
-    assert words("none_other") in read(part) and not part.select(".cs-line")
+    assert read(part) == words("none_other", course="SP211")
 
 
 def test_another_section_is_compared_with_the_week_that_was_asked_for(world, people):
@@ -455,15 +516,19 @@ def test_another_section_is_compared_with_the_week_that_was_asked_for(world, peo
     # Nobody could register it in that week, so there is nothing to write.
     assert clashing["button"] == ""
     # The section they have now is not another one to choose.
-    assert words("none_other") in read(page.select_one("#ttrOthers-SP202"))
+    assert read(page.select_one("#ttrOthers-SP202")) == words("none_other", course="SP202")
 
 
+@pytest.mark.parametrize("full", [True, False], ids=["told first", "listed"])
 @LANGUAGES
-def test_the_button_writes_a_sentence_and_sends_nothing(world, case, language):
+def test_the_button_writes_a_sentence_and_sends_nothing(world, case, language, full):
+    sp.upload_seats()
+    sp.seats(world.sections["SP211", "M1"], 25, 25 if full else 12)
     client = sp.student_client(headers={"accept-language": language})
     address = reverse("student_timetable_request", args=[case.reference])
     page = soup(client.get(address))
     button = page.select_one("#ttrOthers-SP211 button")
+    assert (button.find_parent(class_="rq-fits") is not None) == full
     form = page.find(id=button["form"])
     field = page.find(id=button["formaction"].partition("#")[2])
     assert field.find_parent("form") is form and button["name"] == "section"
@@ -541,8 +606,7 @@ def test_after_a_refusal_for_want_of_a_seat_another_section_starts_a_new_plan(
     page = soup(client.get(address))
 
     part = page.select_one("#ttrOthers-SP211")
-    assert part.has_attr("open")
-    assert lines(part)["M2"]["button"] == words("build_with", language, section="M2")
+    assert best(part)["button"] == words("start_with", language, section="M2")
     assert words("beside_answered", language) in read(page.select_one("#ttrSectionsNote"))
     form = part.select_one("form")
     posted = {field["name"]: field.get("value", "") for field in form.select("input")}
@@ -554,27 +618,41 @@ def test_after_a_refusal_for_want_of_a_seat_another_section_starts_a_new_plan(
 
 def test_after_another_refusal_the_others_stay_closed(case, people):
     tr.finish(case, people.advisor, SP211="NOT_POSSIBLE:LATER")
-    assert not request_of(case).select_one("#ttrOthers-SP211").has_attr("open")
+    part = request_of(case).select_one("#ttrOthers-SP211")
+    assert best(part) is None and not is_open(part)
+
+
+def test_another_timetable_is_offered_where_no_section_is(world, case, people):
+    """Below what was not made. With a section to build one with, its button does the same."""
+
+    def offered() -> list[str]:
+        page = request_of(case)
+        return [read(one) for one in page.select("#ttrNotChanged .rq-build > a.btn-primary")]
+
+    tr.finish(case, people.advisor, SP211="NOT_POSSIBLE:FULL")
+    assert offered() == []
+    world.sections["SP211", "M2"].delete()
+    assert offered() == ["Build another timetable"]
 
 
 def test_a_change_that_was_made_or_only_drops_a_course_needs_no_other_section(world, people):
     page, body = tr.plan("SP211", drop=["SP203"])
     case = tr.send(page, body, tr.option_with(body, SP211=""))
-    assert [one["id"] for one in request_of(case).select(".ttr-others")] == ["ttrOthers-SP211"]
+    assert [one["id"] for one in request_of(case).select(".rq-others")] == ["ttrOthers-SP211"]
     tr.finish(case, people.advisor, SP211="DONE", SP203="NOT_POSSIBLE:LATER")
     page = request_of(case)
-    assert not page.select(".ttr-others, .ttr-now, #ttrSectionsNote")
+    assert not page.select(f"{TODAYS}, #ttrSectionsNote")
 
 
 def test_a_change_the_registration_shows_already_needs_no_other_section(world, case):
     sp.hold(world.sections["SP211", "M1"])
     page = request_of(case)
-    assert not page.select(".ttr-others, .ttr-now, #ttrSectionsNote")
+    assert not page.select(f"{TODAYS}, #ttrSectionsNote")
 
 
 def test_only_the_request_that_counts_shows_the_sections_of_today(case, people):
     def shown(one: TimetableRequest) -> bool:
-        return bool(request_of(one).select(".ttr-others, .ttr-now, #ttrSectionsNote"))
+        return bool(request_of(one).select(f"{TODAYS}, #ttrSectionsNote"))
 
     tr.finish(case, people.advisor, SP211="NOT_POSSIBLE:FULL")
     assert shown(case)
@@ -588,9 +666,9 @@ def test_only_the_request_that_counts_shows_the_sections_of_today(case, people):
 def test_after_the_last_day_nothing_can_be_chosen_any_more(case):
     today_ = timezone.localdate()
     registration_day.set_day(planning_term(), today_)
-    assert request_of(case).select(".ttr-others")
+    assert request_of(case).select(".rq-others")
     registration_day.set_day(planning_term(), today_ - timedelta(days=1))
-    assert not request_of(case).select(".ttr-others, .ttr-now, #ttrSectionsNote")
+    assert not request_of(case).select(f"{TODAYS}, #ttrSectionsNote")
 
 
 def test_more_changes_ask_no_more_questions(world, people):
@@ -682,7 +760,7 @@ def test_seats_named_to_staff_are_told_with_their_day(world, case, people, langu
     TermSection.objects.filter(pk=section_id("SP211", "M1")).update(closed=True)
     assert course_sections.free_text(13, language) in instead(case, people, language)[0]
     assert note() == said(sums_copy.text("seats_undated", language))
-    day = copy.date_html(sp.upload_seats(days_ago=40).isoformat())
+    day = days_said.day(sp.upload_seats(days_ago=40), language)
     assert note() == said(sums_copy.text("seats_on", language, date=day))
     # Without a number there is no day to tell.
     TermSection.objects.filter(pk=section_id("SP211", "M2")).update(registered_count=None)

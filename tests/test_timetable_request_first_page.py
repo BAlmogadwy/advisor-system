@@ -418,7 +418,7 @@ def test_the_seats_line_says_from_which_day_the_numbers_are(sent):
     uploaded("M", "2026-12-20T08:00:00+00:00")
     uploaded("F", "2026-12-20T09:00:00+00:00")
     said = says(band(head()), "dccAsksSeats")
-    assert said.startswith("Seats: the college page uploaded on ") and "2026" in said
+    assert said.startswith("Seats: the college page uploaded on 20 December.")
     # And the page of sums says the same of them.
     assert said in read_page(head(), SUMS).root.words
     # There is nothing to upload then, also for whoever could.

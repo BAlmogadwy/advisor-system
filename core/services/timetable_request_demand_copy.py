@@ -25,7 +25,6 @@ Kind = TimetableRequestChange.Kind
 Status = TimetableRequest.Status
 
 bdi = shared.bdi
-date_html = shared.date_html
 person = staff_copy.person
 listed = staff_copy.listed
 ago_text = staff_copy.ago_text

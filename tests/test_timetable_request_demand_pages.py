@@ -1356,7 +1356,7 @@ def test_the_day_of_the_seats_is_told(sent):
     assert line(both) == line(women) == undated
     uploaded("M", "2026-12-20T22:30:00+00:00")
     # Midnight in Madinah comes three hours before midnight of the clock of the log.
-    assert line(both) == "Seats: the college page uploaded on 2026-12-21 (men)."
+    assert line(both) == "Seats: the college page uploaded on 21 December (men)."
     assert line(women) == undated
     # The men's page says nothing of the women's sections.
     TermSection.objects.filter(section="F1").update(registered_count=None)
@@ -1366,11 +1366,11 @@ def test_the_day_of_the_seats_is_told(sent):
     TermSection.objects.filter(section="F1").update(registered_count=20)
     uploaded("F", "2026-12-24T09:00:00+00:00")
     assert line(both) == (
-        "Seats: the college pages uploaded on 2026-12-21 (men) and 2026-12-24 (women)."
+        "Seats: the college pages uploaded on 21 December (men) and 24 December (women)."
     )
-    assert line(women) == "Seats: the college page uploaded on 2026-12-24."
+    assert line(women) == "Seats: the college page uploaded on 24 December."
     uploaded("M", "2026-12-24T10:00:00+00:00")
-    assert line(both) == line(vice_dean()) == "Seats: the college page uploaded on 2026-12-24."
+    assert line(both) == line(vice_dean()) == "Seats: the college page uploaded on 24 December."
     # And beside one course, whose own side it is.
     assert line(both) in part_of(both, "CS323").root.words
 

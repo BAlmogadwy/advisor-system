@@ -47,10 +47,12 @@ from core.models import (
 from core.services import course_sections, rate_limit, student_asks
 from core.services import timetable_request as requests
 from core.services import timetable_request_copy as copy
+from core.services import timetable_request_page as drawing
 from core.services import timetable_request_staff as staff_service
 from core.services import timetable_request_staff_copy as scopy
 from core.services import timetable_request_where as where
 from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR
+from core.services.readable_names import course_name
 from tests import student_planner_support as sp
 from tests import timetable_request_support as support
 
@@ -168,11 +170,41 @@ class Screen:
 
     @property
     def content(self) -> list[Node]:
-        """The page without its frame: the heading, the lines under it and the content."""
-        lines = [*self.root.all(class_="page-header"), *self.root.all(class_="page-intro")]
-        body = self.id("ttrRoot") or self.id("stpRoot") or self.id("main-content")
-        assert lines and body is not None
-        return [*lines, body]
+        """The page without its frame: its bar and what is below it. Of the page of one request
+        its name and what stands beside the list (`test_my_requests` reads the list)."""
+        opened = self.opened
+        bar = self.root.all("h1") if opened else self.root.all(class_="page-header")
+        body = opened or self.id("stpRoot") or self.id("main-content")
+        assert bar and body is not None
+        return [*bar, body]
+
+    @property
+    def opened(self) -> Node | None:
+        """What stands beside the list of everything the student asked for, if something does."""
+        beside = self.id("asked")
+        return None if beside is None or "hidden" in beside.attrs else beside
+
+    @property
+    def heading(self) -> str:
+        """Where the request stands, in the words its page opens with."""
+        return self.said("ttrTitle")
+
+    @property
+    def case_status(self) -> str:
+        """The same as the service's code."""
+        (head,) = self.opened.all("header") if self.opened else []
+        return str(head.attrs["data-status"])
+
+    @property
+    def changes(self) -> dict[str, Node]:
+        """The rows of what was asked for, by their course."""
+        rows = self.opened.all("li") if self.opened else []
+        return {str(row.attrs["data-change"]): row for row in rows if "data-change" in row.attrs}
+
+    @property
+    def answers(self) -> dict[str, str]:
+        """What came of each change, as its row says it: "wait", "done" or "no"."""
+        return {code: str(row.attrs["data-answer"]) for code, row in self.changes.items()}
 
     @property
     def language(self) -> str:
@@ -186,10 +218,11 @@ class Screen:
         return badges[0].text() if badges else ""
 
     def fact(self, key: str) -> str:
-        """What the page says of one of its three facts, '' where it does not tell it."""
+        """What the page says of one of its facts, without the lines under it; '' where it does
+        not tell it."""
         facts = self.id("ttrFacts")
         found = facts.all("div", **{"data-fact": key}) if facts else []
-        return found[0].all("dd")[0].text().strip() if found else ""
+        return found[0].all("dd")[0].text(lambda node: node.tag == "small").strip() if found else ""
 
 
 def plain(sentence: object) -> str:
@@ -239,7 +272,7 @@ def press(
 
 def offered(screen: Screen, case: TimetableRequest) -> set[str]:
     """The actions the page has a form for, or, for the withdrawal, a link to its question."""
-    root = screen.id("ttrRoot")
+    root = screen.opened
     assert root is not None
     forms = {form.attrs["action"] for form in root.all("form", method="post")}
     links = {link.attrs["href"] for link in root.all("a")}
@@ -365,34 +398,35 @@ class State:
 
     reach: Callable[[TimetableRequest, SimpleNamespace], None]
     offers: frozenset[str]
-    #: The words of the one filled button, by their key; None for a page without one.
-    primary: str | None
-    #: How many steps are done, and which one is the current one.
-    steps: tuple[int, int | None]
-    #: What stands beside each change; '' for no column of answers.
-    answers: str
+    #: The words of the filled buttons, by their keys. Of two one is the button of a form that the
+    #: script keeps behind another press (data-at="foot"), so a person sees one at a time.
+    filled: tuple[str, ...]
+    #: What came of each change: "wait" too where no answer is shown.
+    answers: str = "wait"
 
 
-def _state(reach, offers, primary, steps, answers="wait") -> State:
-    return State(reach, frozenset(offers.split()), primary, steps, answers)
+def _state(reach, offers, filled="", answers="wait") -> State:
+    return State(reach, frozenset(offers.split()), tuple(filled.split()), answers)
 
 
 STATES = {
-    "sent": _state(lambda case, people: None, "follow_up withdraw", None, (1, 1)),
-    "reviewed": _state(_reviewed, "follow_up", None, (1, 1)),
-    "asked": _state(_asked, "reply withdraw", "reply_send", (1, 1)),
-    "asked after a change": _state(_asked_after_a_change, "reply", "reply_send", (1, 1)),
-    "forwarded": _state(_forwarded, "follow_up", None, (1, 1)),
-    "five messages": _state(_five_messages, "withdraw", None, (1, 1)),
-    "all made": _state(_all_made, "confirm reopen", "check_yes", (3, 3), "done"),
-    "none made": _state(_none_made, "confirm reopen", "build_another", (3, 3), "no"),
-    "out of time": _state(_out_of_time, "confirm", "check_yes", (3, 3), "done"),
-    "sent back": _state(_sent_back, "follow_up", None, (1, 1), "done"),
-    "being corrected": _state(_being_corrected, "follow_up", None, (1, 1), "done"),
-    "confirmed": _state(_confirmed, "", "build_another", (4, None), "no"),
-    "replaced": _state(_replaced, "", None, (3, None), "done"),
-    "withdrawn": _state(_withdrawn, "", "build_another", (0, None), ""),
+    "sent": _state(lambda case, people: None, "follow_up withdraw", "message_send"),
+    "reviewed": _state(_reviewed, "follow_up", "message_send"),
+    "asked": _state(_asked, "reply withdraw", "reply_send"),
+    "asked after a change": _state(_asked_after_a_change, "reply", "reply_send"),
+    "forwarded": _state(_forwarded, "follow_up", "message_send"),
+    "five messages": _state(_five_messages, "withdraw"),
+    "all made": _state(_all_made, "confirm reopen", "check_send check_yes", "done"),
+    "none made": _state(_none_made, "confirm reopen", "build_another check_send", "no"),
+    "out of time": _state(_out_of_time, "confirm", "check_yes", "done"),
+    "sent back": _state(_sent_back, "follow_up", "message_send", "done"),
+    "being corrected": _state(_being_corrected, "follow_up", "message_send", "done"),
+    "confirmed": _state(_confirmed, "", "build_another", "no"),
+    "replaced": _state(_replaced, "", "", "done"),
+    "withdrawn": _state(_withdrawn, "", "build_another"),
 }
+#: Where staff have the request: who has it, what comes next and when it is late are told.
+WITH_STAFF = ("sent", "reviewed", "forwarded", "five messages", "sent back", "being corrected")
 #: Done already, so a second press is answered as the first was, though no page offers it.
 AGAIN = {("withdrawn", "withdraw"), ("confirmed", "confirm")}
 KINDS = ("registered", "expected", "nothing", "both")
@@ -426,44 +460,46 @@ def request_in(state: str, kind: str = "registered") -> tuple[TimetableRequest, 
         *((state, kind) for kind in KINDS[1:] for state in ONE_OF_EACH_STATUS),
     ],
 )
-def test_a_page_offers_exactly_what_would_be_taken_with_one_filled_button(state, kind):
+def test_a_page_offers_exactly_what_would_be_taken(state, kind):
     case, _people = request_in(state, kind)
     expected = STATES[state]
     for language in LANGUAGES:
         screen = see(url(case), language)
         words = copy.strings(language)
-        root = screen.id("ttrRoot")
-        assert screen.status == 200 and root.attrs["data-status"] == case.status
+        root = screen.opened
+        assert (screen.status, screen.case_status) == (200, case.status)
         assert offered(screen, case) == expected.offers
-        filled = [node.text().strip() for node in screen.root.all(class_="btn-primary")]
-        assert filled == ([words[expected.primary]] if expected.primary else [])
-        # Every form can be posted without a script.
-        assert all(form.all("input", name="csrfmiddlewaretoken") for form in root.all("form"))
+        filled = [node.text().strip() for node in root.all(class_="btn-primary")]
+        assert filled == [words[key] for key in expected.filled]
+        # Every form can be posted without a script: it has its token and a button of its own, which
+        # may stand outside of it.
+        buttons = root.all("button", type="submit")
+        for form in root.all("form"):
+            assert form.all("input", name="csrfmiddlewaretoken")
+            name = form.attrs.get("id")
+            assert form.all("button", type="submit") or [
+                one for one in buttons if name and one.attrs.get("form") == name
+            ]
 
         changes = list(case.changes.all())
         stand = where.stand_of(case)
         assert stand.department == (state == "forwarded")
-        assert screen.root.all("h1")[0].text().strip() == copy.headline(
-            case, changes, language, stand=stand
-        )
+        assert screen.heading == copy.headline(case, changes, language, stand=stand)
         explained = copy.explained(case, language, can_send=True)
-        assert explained in screen.said("ttrExplained")
-        # What is over is explained in a sentence, and of anything else the three facts are told.
+        assert explained == screen.said("ttrExplained")
+        # What is over is explained in a sentence; the facts are told of one that staff have, and
+        # the student is asked about one that is answered.
         assert bool(explained) == (state in {"confirmed", "replaced", "withdrawn"})
         told = [node.attrs["data-fact"] for node in root.all("div") if "data-fact" in node.attrs]
-        # Once the days are over in which it can be sent back there is no date to tell.
-        dates = [] if state == "out of time" else ["dates"]
-        assert told == ([] if explained else ["who", "next", *dates])
+        assert told == (["who", "next", "late_from"] if state in WITH_STAFF else [])
+        assert bool(screen.said("ttrQuestion")) == ("confirm" in expected.offers)
 
-        steps = root.all("li", class_="ttf-step")
-        done, current = expected.steps
-        assert [n for n, s in enumerate(steps) if "is-done" in s.attrs["class"]] == [*range(done)]
-        marked = [n for n, s in enumerate(steps) if s.attrs.get("aria-current") == "step"]
-        assert marked == ([] if current is None else [current])
-        assert len(steps) == (len(copy.STEPS) if done else 0)
-
-        answers = [node.attrs["data-r"] for node in screen.id("ttrAsked").all(class_="stp-res")]
-        assert answers == ([expected.answers] * len(changes) if expected.answers else [])
+        assert screen.answers == {change.course_code: expected.answers for change in changes}
+        # Each row says what came of it, in the words the staff read before they finish.
+        said = {row["code"]: row["said"] for row in drawing.told_rows(changes, language)}
+        for code, row in screen.changes.items():
+            read = [node.text() for node in row.all(class_="pill-status")]
+            assert read == ([] if expected.answers == "wait" else [said[code]])
 
     for action in ACTIONS:
         assert (requests.student_refusal(case, action) is None) == (action in expected.offers)
@@ -479,7 +515,13 @@ def _is_isolated(node: Node) -> bool:
 
 
 def _is_a_name(node: Node) -> bool:
-    return node.tag == "small" and node.attrs.get("dir") == "auto"
+    """The name of a course, which may have an English one alone, and the letter of a student."""
+    return (node.attrs.get("class") or "") in {"rq-name", "avatar"}
+
+
+def _is_a_day(node: Node) -> bool:
+    """A day or a moment, whose figures stand between Arabic words or after them."""
+    return node.tag == "time" and not re.search(r"[A-Za-z]", node.text())
 
 
 def _spoken(node: Node) -> str:
@@ -504,18 +546,28 @@ def test_a_page_is_whole_in_its_language_and_isolates_codes_and_times(state, kin
             assert not re.search(r"[\u0600-\u06ff]", part.text(_is_a_name) + _spoken(part))
         for part in arabic.content:
             # Whatever Latin letter or time of day is left stands in the middle of Arabic.
-            left = part.text(lambda node: _is_isolated(node) or _is_a_name(node)) + _spoken(part)
+            left = _spoken(part) + part.text(
+                lambda node: _is_isolated(node) or _is_a_name(node) or _is_a_day(node)
+            )
             for typed in ("Which one?", "And this", "Not there"):
                 left = left.replace(typed, "")
             assert not re.search(r"[A-Za-z]|\d:\d|\d-\d", left), left
 
 
-@pytest.mark.parametrize("state", ["sent", "asked", "all made"])
-def test_the_numbers_of_a_hint_are_isolated_on_an_arabic_page(state):
+@pytest.mark.parametrize(
+    ("state", "field"), [("sent", "ttrMessage"), ("asked", "ttrReply"), ("all made", "ttrProblem")]
+)
+def test_the_numbers_of_a_hint_are_isolated_on_an_arabic_page(state, field):
     case, _people = request_in(state)
-    (hint,) = see(url(case), "ar").root.all(class_="ttf-hint")
-    assert re.search(r"\d", hint.text())
-    assert not re.search(r"\d", hint.text(_is_isolated)), hint.text()
+    screen = see(url(case), "ar")
+    described = [screen.id(name) for name in screen.id(field).attrs["aria-describedby"].split()]
+    assert str(requests.STUDENT_TEXT_MAX_CHARS) in " ".join(hint.text() for hint in described)
+    for hint in described:
+        assert not re.search(r"\d", hint.text(_is_isolated)), hint.text()
+
+
+#: What a row says that is not the request's own: the seats and the other sections, as of today.
+TODAYS = ("rq-seats", "rq-others")
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
@@ -528,24 +580,28 @@ def test_what_was_asked_is_drawn_from_the_request_and_not_from_todays_sections(k
     StudentTermSection.objects.all().delete()
     TermSection.objects.all().delete()
     screen = see(url(case), language)
-    asked = screen.id("ttrAsked")
-    # What is known of a section today stands apart, below what was asked.
-    today = asked.all("small", class_="ttr-now")
-    read = asked.text(lambda node: node in today)
-    assert read.split() == first.id("ttrAsked").text().split()
+
+    def without_today(page: Screen) -> list[str]:
+        """What was asked for, without what is known of a section today."""
+        return [
+            " ".join(row.text(lambda node: node.attrs.get("class") in TODAYS).split())
+            for row in page.changes.values()
+        ]
+
+    assert without_today(screen) == without_today(first)
     wanted = [change for change in case.changes.all() if change.kind != "DROP"]
     gone = plain(course_sections.text("gone", language))
+    today = screen.id("ttrAsked").all(class_="rq-seats")
     assert [node.text() for node in today] == [gone] * len(wanted)
 
     words = copy.strings(language)
     expected = {c["code"] for c in case.held["courses"] if not c["registered"]}
     changes = list(case.changes.all())
-    rows = [row for row in asked.all("tr") if row.all("td")]
-    assert len(rows) == len(changes)
-    for row, change in zip(rows, changes, strict=True):
+    assert list(screen.changes) == [change.course_code for change in changes]
+    for row, change in zip(screen.changes.values(), changes, strict=True):
         read = row.text()
         name = change.course_name_ar if language == "ar" else change.course_name
-        assert name and name in read
+        assert name and course_name(name) in read
         assert change.course_code in read
         assert copy.kind_label(change.kind, language) in read
         assert change.to_section in read and change.from_section in read
@@ -557,12 +613,12 @@ def test_what_was_asked_is_drawn_from_the_request_and_not_from_todays_sections(k
                 copy.text("from_to", language, old=change.from_section, new=change.to_section)
             ) in (hidden)
     changed = {change.course_code for change in changes}
-    stays = "".join(node.text() for node in screen.root.all(class_="stp-same"))
+    stays = screen.said("ttrStays")
     for course in case.asked["courses"]:
         assert (course["code"] in stays) == (course["code"] not in changed)
     drawn = json.loads("".join(map(str, screen.id("ttrWeek").children)))
     assert {item["code"] for item in drawn} == {m["code"] for m in case.asked["meetings"]}
-    assert screen.said("ttrWeekTitle") == words["week_asked"]
+    assert screen.said("ttrWeekTitle").startswith(words["week_asked"])
 
 
 def test_the_week_after_the_answers_leaves_out_what_was_not_possible_and_so_does_graduation():
@@ -577,7 +633,7 @@ def test_the_week_after_the_answers_leaves_out_what_was_not_possible_and_so_does
         SP203="DONE",
     )
     screen = see(url(case))
-    assert screen.said("ttrWeekTitle") == copy.strings("en")["week_after"]
+    assert screen.said("ttrWeekTitle").startswith(copy.strings("en")["week_after"])
     lines = {line.all("bdi")[0].text() for line in screen.id("ttrWeekLines").all("li")}
     assert lines == {"SP201 M1", "SP202 M1"}
     # The forecast was for the timetable asked for, which is not the one they got.
@@ -591,14 +647,18 @@ def test_a_withdrawn_request_shows_no_answers_in_its_week():
     _asked(case, people)
     _withdrawn(case, people)
     screen = see(url(case))
-    assert not screen.root.all(class_="stp-res")
-    assert screen.said("ttrWeekTitle") == copy.strings("en")["week_asked"]
+    assert set(screen.answers.values()) == {"wait"}
+    assert not screen.opened.all(class_="pill-status")
+    assert screen.said("ttrWeekTitle").startswith(copy.strings("en")["week_asked"])
 
 
-@pytest.mark.parametrize(("state", "first"), [("asked", "ttrMessages"), ("sent", "ttrAsked")])
-def test_a_question_comes_before_what_was_asked_and_a_message_after_it(state, first):
+@pytest.mark.parametrize(("state", "comes_first"), [("asked", True), ("sent back", False)])
+def test_a_question_comes_before_what_was_asked_and_a_message_after_it(state, comes_first):
+    """With the place to answer it, or to write in."""
     html = see(url(request_in(state)[0])).html
-    assert min(("ttrMessages", "ttrAsked"), key=lambda name: html.index(f'id="{name}"')) == first
+    asked = html.index("data-change=")
+    for name in ("ttrMessages", "ttrActions"):
+        assert (html.index(f'id="{name}"') < asked) == comes_first, name
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
@@ -615,20 +675,52 @@ def test_where_a_form_is_withheld_the_page_says_why(state, code, place, language
     assert screen.said(place) == plain(copy.refusal(code, language, can_send=True))
     # A day that is gone is not named as the last one.
     if case.finished_at:
-        gone = timezone.localdate(requests.reopen_until(case)).isoformat()
-        assert gone not in screen.fact("dates")
+        changes = list(case.changes.all())
+        assert screen.said("ttrQuestion") == plain(copy.check_question(changes, language))
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
-@pytest.mark.parametrize(("state", "key"), [("all made", "check"), ("none made", "none")])
-def test_a_finished_request_says_until_when_a_problem_can_be_said(state, key, language):
+@pytest.mark.parametrize(
+    ("state", "asked", "key"),
+    [
+        (
+            "all made",
+            ("Does the portal show these changes?", "هل ظهرت هذه التغييرات في بوابة الجامعة؟"),
+            "check_yes",
+        ),
+        ("none made", ("Is the answer clear?", "هل الرد واضح؟"), "none_yes"),
+    ],
+)
+def test_a_finished_request_says_until_when_a_problem_can_be_said(state, asked, key, language):
     case, _people = request_in(state)
     until = copy.day_html(timezone.localdate(case.finished_at + timedelta(days=14)), language)
     screen = see(url(case), language)
-    assert plain(copy.text("by_report", language, day=until)) in screen.fact("dates")
-    check = screen.id("ttrCheck").text()
-    assert copy.strings(language)[f"{key}_title"] in check
-    assert copy.strings(language)[f"{key}_yes"] in check
+    question = asked[LANGUAGES.index(language)]
+    said = plain(copy.text("check_until", language, day=until))
+    assert screen.said("ttrQuestion") == f"{question} {said}"
+    (yes,) = screen.id("ttrCheck").all("button")
+    assert yes.text() == copy.strings(language)[key]
+    # Whoever hears the page knows what "Yes" answers.
+    assert yes.attrs["aria-describedby"] == "ttrQuestion"
+
+
+@pytest.mark.parametrize(
+    ("made", "asked"),
+    [
+        ({"SP212": "DONE"}, "Does the portal show SP212 M1?"),
+        ({"SP202": "DONE"}, "Does the portal show SP202 M2?"),
+        ({"SP203": "DONE"}, "Does the portal show this change?"),
+        ({"SP212": "DONE", "SP203": "DONE"}, "Does the portal show these changes?"),
+        ({}, "Is the answer clear?"),
+    ],
+)
+def test_the_student_is_asked_about_what_was_made_by_its_name_where_it_is_one(made, asked):
+    """A course that was dropped has no section to look for."""
+    people = begin()
+    case = sent()
+    marks = dict.fromkeys(("SP212", "SP202", "SP203"), "NOT_POSSIBLE:FULL") | made
+    support.finish(case, people.advisor, **marks)
+    assert see(url(case)).said("ttrQuestion").startswith(asked)
 
 
 def test_a_request_of_another_term_says_so_and_offers_no_other_while_one_is_open():
@@ -641,9 +733,11 @@ def test_a_request_of_another_term_says_so_and_offers_no_other_while_one_is_open
 
     assert see(url(new)).id("ttrOtherTerm") is None
     screen = see(url(old))
-    assert words["other_term"] in screen.said("ttrOtherTerm")
+    (term,) = screen.opened.all(class_="asked-term")
+    assert term.text().startswith(f"Term {sp.TERM}, 1447")
+    assert screen.said("ttrOtherTerm") == words["other_term"]
     # Another one is open, so building one to send is not offered.
-    assert words["build_another"] not in screen.id("ttrRoot").text()
+    assert words["build_another"] not in screen.opened.text()
 
 
 def test_a_request_open_for_another_term_does_not_stand_in_the_way():
@@ -765,8 +859,7 @@ def test_answers_that_changed_under_an_open_page_are_shown_before_anything_is_sa
     screen = press(case, action, "It is not there", language, version=shown)
     assert screen.status == 409
     assert plain(copy.refusal("ANSWERS_CHANGED", language)) in screen.said("ttfErrors")
-    answers = [node.attrs["data-r"] for node in screen.id("ttrAsked").all(class_="stp-res")]
-    assert answers == ["no"] * 3
+    assert list(screen.answers.values()) == ["no"] * 3
     if action == "reopen":
         assert screen.said("ttrProblem") == "It is not there"
     before[0][0]["student_seen_at"] = case.last_student_visible_at
@@ -818,7 +911,7 @@ def test_a_refusal_draws_the_request_as_it_is_now_and_moves_the_words_to_the_fie
     screen = press(case, "follow_up", "Is it done?")
     assert screen.status == 409
     assert plain(copy.refusal("NOT_ALLOWED", "en")) in screen.said("ttfErrors")
-    assert screen.id("ttrRoot").attrs["data-status"] == "FINISHED"
+    assert screen.case_status == "FINISHED"
     assert screen.said("ttrProblem") == "Is it done?"
     assert "aria-invalid" not in screen.id("ttrProblem").attrs
     # The answers are on this page, so it was seen.
@@ -834,7 +927,7 @@ def test_the_words_typed_are_kept_where_the_page_has_no_field_for_them_now(state
     case, _people = request_in(state)
     screen = press(case, action, "Words that took <b>a while</b>\nto write")
     assert screen.status == 409
-    (kept,) = screen.id("ttrUnsent").all(class_="ttf-text")
+    (kept,) = screen.id("ttrUnsent").all(class_="rq-words")
     assert kept.text() == "Words that took <b>a while</b>\n\nto write".replace("\n\n", "\n")
     assert not screen.root.all("textarea")
 
@@ -882,12 +975,13 @@ def test_too_many_writes_say_how_long_to_wait_and_keep_the_words(monkeypatch):
 )
 def test_whoever_asked_a_question_is_not_said_to_have_not_started(state, key, language):
     case, _people = request_in(state)
-    (part,) = see(url(case), language).root.all(
-        "section", **{"aria-labelledby": "ttrWithdrawTitle"}
-    )
+    screen = see(url(case), language)
     words = copy.strings(language)
     sentence = copy.text(key, language, **copy.who(False, language))
-    assert part.all("p")[0].text() == f"{plain(sentence)} {words['withdraw_then']}"
+    assert screen.said("ttrWithdrawAbout") == f"{plain(sentence)} {words['withdraw_then']}"
+    # It stands beside the link it is about.
+    link, about = screen.id("ttrWithdraw"), screen.id("ttrWithdrawAbout")
+    assert link.parent is about.parent and link.attrs["href"] == url(case, "withdraw")
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
@@ -896,7 +990,7 @@ def test_a_withdrawal_asks_first_on_a_page_of_its_own(language):
     before = stored()
     words = copy.strings(language)
     screen = see(url(case, "withdraw"), language)
-    root = screen.id("ttrRoot")
+    root = screen.opened
     assert screen.status == 200 and stored() == before
     asked = copy.text("confirm_body", language, **copy.who(False, language))
     assert screen.said("ttrConfirmBody") == plain(asked)
@@ -1263,14 +1357,17 @@ def test_with_sending_closed_what_was_sent_goes_on(switch, settings):
 
 #: Where a request is over, or can be taken back, the page says what the student can do then.
 SPEAKS_OF_ANOTHER = ("sent", "withdrawn", "confirmed", "none made", "out of time")
+#: In the words of the deck, where it is not that another can be sent.
+IN_THESE = {"sent": "withdraw_then", "none made": "build_another"}
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
 @pytest.mark.parametrize("state", SPEAKS_OF_ANOTHER)
 def test_another_timetable_is_spoken_of_only_where_it_could_be_sent(state, language, settings):
     case, _people = request_in(state)
-    then = copy.strings(language)["withdraw_then"]
-    another = then if state == "sent" else copy.SEND_ANOTHER[LANGUAGES.index(language)]
+    words = copy.strings(language)
+    other = copy.SEND_ANOTHER[LANGUAGES.index(language)]
+    another = words[IN_THESE[state]] if state in IN_THESE else other
 
     def speaks_of_it() -> bool:
         return any(another in part.text() for part in see(url(case), language).content)
@@ -1385,7 +1482,7 @@ def test_a_student_with_an_advisor_reads_of_them_until_the_department_has_the_re
     # The department takes up what waited, with the first answer it marks.
     mark(case, people.department, "DONE")
     screen = see(url(case), language)
-    assert screen.root.all("h1")[0].text().strip() == ON_IT[True][language]
+    assert screen.heading == ON_IT[True][language]
     assert _named_in(screen.fact("who"), language) == (False, True)
     # Pressed on a page from before that.
     refused = press(case, "withdraw", language=language)
@@ -1670,10 +1767,9 @@ def test_no_student_address_names_staff_or_shows_a_staff_note_or_a_mark_not_told
         assert not found, (address, found)
 
     screen = see(url(case))
-    states = [node.attrs["data-r"] for node in screen.id("ttrAsked").all(class_="stp-res")]
-    assert states == ["done", "done", "no"]
-    assert copy.reason_label("FULL", "en") in screen.said("ttrAsked")
-    thread = [node.text() for node in screen.root.all(class_="ttf-text")]
+    assert screen.answers == {"SP212": "done", "SP202": "done", "SP203": "no"}
+    assert copy.reason_label("FULL", "en") in screen.changes["SP203"].text()
+    thread = [node.text() for node in screen.id("ttrThread").all(class_="talk-words")]
     assert thread == [
         "My own words",
         "A question for you",
@@ -1682,7 +1778,7 @@ def test_no_student_address_names_staff_or_shows_a_staff_note_or_a_mark_not_told
         "From the department",
     ]
     # Whoever wrote is the advisor, the department or the student, and nothing closer.
-    authors = {node.all("span")[0].text() for node in screen.root.all(class_="ttf-message-meta")}
+    authors = {node.all("b")[0].text() for node in screen.id("ttrThread").all(class_="talk-by")}
     assert authors == {copy.author_label(k, "en") for k in ("STUDENT", "ADVISOR", "DEPARTMENT")}
 
 
@@ -1727,12 +1823,13 @@ def test_names_labels_and_messages_are_shown_as_text(language):
     refused = press(case, "reply", NASTY + "x" * 1000, language)
     for screen in (see(url(case), language), refused):
         assert "<script>alert" not in screen.html
-        assert not screen.root.all("b")
-        asked = screen.id("ttrAsked")
-        (name,) = [node for node in asked.all("small") if _is_a_name(node)]
-        assert name.text() == NASTY
-        assert label in [node.text() for node in asked.all("bdi", dir="ltr")]
-        written = screen.root.all(class_="ttf-text")
+        # A label can hold the mark that makes words bold, and nothing here is bold by it.
+        assert "M<b>" not in screen.html
+        row = screen.changes["SP211"]
+        (name,) = row.all(class_="rq-name")
+        assert name.text() == NASTY and name.attrs["dir"] == "auto"
+        assert f"SP211 {label}" in [node.text() for node in row.all("bdi", dir="ltr")]
+        written = screen.id("ttrThread").all(class_="talk-words")
         assert [node.text() for node in written] == [f"{NASTY}\n\nlast line", f"{NASTY}\nand this"]
         assert {node.attrs["dir"] for node in written} == {"auto"}
         drawn = json.loads("".join(map(str, screen.id("ttrWeek").children)))

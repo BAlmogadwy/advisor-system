@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -28,7 +29,7 @@ from core.models import (
     TimetableRequestChange,
     TimetableRequestEvent,
 )
-from core.services import course_sections, student_otp
+from core.services import course_sections, days_said, student_otp
 from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as copy
@@ -536,7 +537,7 @@ def test_a_full_section_is_told_with_the_day_of_the_numbers(people, case, world,
     uploaded("M", "2026-12-21T09:00:00+00:00", term=(case.academic_year, case.term))
     page = read(people.advisor, case, language)
     assert words(page.select_one("#ttrChecksSeats")) == same_words(
-        demand_copy.text("seats_on", language, date=copy.date_html("2026-12-21"))
+        demand_copy.text("seats_on", language, date=days_said.day(date(2026, 12, 21), language))
     )
 
 
@@ -590,7 +591,12 @@ def test_two_classes_at_one_time_are_said_first_with_what_would_undo_it(
 
 
 @LANGUAGES
-def test_the_words_before_finishing_are_those_the_student_reads_after_it(people, case, language):
+@pytest.mark.parametrize("together", [False, True], ids=["apart", "two at one time"])
+def test_the_words_before_finishing_are_those_the_student_reads_after_it(
+    people, world, case, language, together
+):
+    if together:
+        _at_one_time(world, case)
     answers = {**dict.fromkeys(ALL, "DONE"), "SP203": "NOT_POSSIBLE:PORTAL_REFUSED"}
     taken(people.advisor, case, "save", **marked(case, **answers))
     before = read(people.advisor, case, language).select_one("#ttrRead")
@@ -598,16 +604,18 @@ def test_the_words_before_finishing_are_those_the_student_reads_after_it(people,
     address = reverse("student_timetable_request", args=[case.reference])
     assert words(before.b) not in words(soup_of(student.get(address)).main)
     taken(people.advisor, case, "finish", **marked(case, **answers))
-    read_by_them = words(soup_of(student.get(address)).main)
-    assert words(before.b) in read_by_them
-    told = before.select("li .pill-status")
+    page = soup_of(student.get(address))
+    assert words(page.select_one("#ttrTitle")) == words(before.b)
+    told = dict(words(line).split(": ", 1) for line in before.select("li .pill-status"))
     assert len(told) == len(ALL)
-    for line in told:
-        section, answer = words(line).split(": ", 1)
-        assert section.split()[0] in read_by_them
-        # The answer, and after a full stop why.
-        for said in answer.split(". ", 1):
-            assert said in read_by_them, (section, said)
+    assert {section.split()[0]: said for section, said in told.items()} == {
+        row["data-change"]: words(row.select_one(".pill-status"))
+        for row in page.select("#asked [data-change]")
+    }
+    # That two classes meet at one time is said on both sides, or on neither.
+    at_one_time = [words(line) for line in before.select(".rq-same")]
+    assert len(at_one_time) == together
+    assert [words(line) for line in page.select("#asked .rq-same")] == at_one_time
 
 
 # ── a refused press ──────────────────────────────────────────────

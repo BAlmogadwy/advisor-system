@@ -31,6 +31,7 @@ from tests.access_kit import college as whole
 from tests.access_kit import department as of
 from tests.access_kit import keep_superuser, person, role
 from tests.test_timetable_request_student_views import (
+    IN_THESE,
     LANGUAGES,
     LIST,
     SPEAKS_OF_ANOTHER,
@@ -245,10 +246,11 @@ def test_what_is_no_day_is_refused_and_stays_in_the_field(admin, typed):
 
 def test_a_day_too_far_away_is_refused_and_stays_in_the_field(admin):
     first, last = today() - timedelta(days=60), today() + timedelta(days=150)
+    between = " and ".join(days_said.day(day, "en") for day in (first, last))
     for day in (first - timedelta(days=1), last + timedelta(days=1)):
         page = write(admin, day)
         assert page.status == 400
-        assert page.said("rgdError") == f"The day must be between {first} and {last}."
+        assert page.said("rgdError") == f"The day must be between {between}."
         field = page.id("rgdDay").attrs
         assert field["value"] == day.isoformat() and field["aria-invalid"] == "true"
         assert field["aria-describedby"] == "rgdError rgdAfter" and "autofocus" in field
@@ -382,7 +384,7 @@ def test_what_was_sent_before_the_day_goes_on_after_it():
 @pytest.mark.parametrize("state", SPEAKS_OF_ANOTHER)
 def test_after_the_day_no_page_invites_a_student_to_send_another_timetable(state):
     case, _people = request_in(state)
-    another = copy.strings("en")["withdraw_then"] if state == "sent" else copy.SEND_ANOTHER[0]
+    another = copy.strings("en")[IN_THESE[state]] if state in IN_THESE else copy.SEND_ANOTHER[0]
 
     def invited() -> bool:
         return any(another in part.text() for part in see(url(case)).content)

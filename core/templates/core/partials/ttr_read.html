@@ -1,4 +1,4 @@
 {% load icons %}{% comment %}
   The words the student will read once the request is finished with these answers: the same heading,
-  answers and reasons as on their own page (student_timetable_request.html). Takes: read.
-{% endcomment %}{% if read %}<ul class="rq-words-out" role="list"><li><b>{{ read.headline }}</b></li>{% for row in read.rows %}<li><span class="pill-status {% if row.state == "done" %} pill-g {% else %} pill-r {% endif %}"><span><bdi dir="ltr">{{ row.code }} {{ row.section }}</bdi>: {{ row.answer }}{% if row.reason %}. {{ row.reason }}{% endif %}</span></span></li>{% endfor %}</ul>{% for line in read.same_time %}<p class="rq-same">{% icon "alert" 15 %}<span>{{ line }}</span></p>{% endfor %}{% endif %}
+  and the same of each change, as on their own page (student_timetable_request.html). Takes: read.
+{% endcomment %}{% if read %}<ul class="rq-words-out" role="list"><li><b>{{ read.headline }}</b></li>{% for row in read.rows %}<li><span class="pill-status {% if row.state == "done" %} pill-g {% else %} pill-r {% endif %}"><span><bdi dir="ltr">{{ row.code }} {{ row.section }}</bdi>: {{ row.said }}</span></span></li>{% endfor %}</ul>{% for line in read.same_time %}<p class="rq-same">{% icon "alert" 15 %}<span>{{ line }}</span></p>{% endfor %}{% endif %}

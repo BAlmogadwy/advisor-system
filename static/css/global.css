@@ -1230,6 +1230,7 @@ html[dir="rtl"] .bar-of { transform: scaleX(-1); }
 .history p, .side-sec .history p { margin: 0; color: var(--t1); line-height: 1.45; }
 .history small { color: var(--t3); font-size: var(--text-xs); }
 @media (max-width: 768px) {
+  .facts dt > .ux-info { margin-block: -12px; }
   .whom { grid-template-columns: 34px minmax(0, 1fr); align-items: start; }
   .whom > .btn { grid-column: 2; justify-self: start; }
   html body .whom > .btn.btn-sm { min-height: var(--control-h); }

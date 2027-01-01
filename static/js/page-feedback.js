@@ -71,7 +71,10 @@
       if (hand) hand.hidden = Boolean(form) && !saying;
       back.hidden = !form || saying;
       if (saying) last = form;
-      if (focus) form.querySelector('textarea, select, input:not([type="hidden"])').focus();
+      if (!focus) return;
+      form.querySelector('textarea, select, input:not([type="hidden"])').focus();
+      // All of it over the foot, which stands in front of the page.
+      form.scrollIntoView?.({ block: 'nearest' });
     };
 
     const list = make('div', 'ux-tabs');
@@ -100,7 +103,9 @@
       const opener = makeButton(`btn ${inFoot ? '' : 'btn-sm '}btn-outline-secondary`, form.dataset.name, () => show(form, true));
       opener.setAttribute('aria-controls', form.id);
       openers.set(form, opener);
-      (inFoot ? foot : hand).append(opener);
+      // A button of the foot's own, which says that all is well, stays the last.
+      if (inFoot) foot.insertBefore(opener, foot.querySelector(':scope > .btn'));
+      else hand.append(opener);
     }
     foot.append(back, ...sends.values());
     foot.hidden = false;

@@ -32,7 +32,7 @@ from django.utils.html import conditional_escape, format_html
 from django.utils.safestring import SafeString
 
 from core.models import Department, Student, TimetableRequest, TimetableRequestChange
-from core.services import real_sections
+from core.services import days_said, real_sections
 from core.services import timetable_request_demand as counts
 from core.services import timetable_request_demand_copy as copy
 from core.services import timetable_request_staff as service
@@ -526,7 +526,7 @@ def _seats_line(demand: Demand, sides: Collection[str], language: str) -> SafeSt
 def seats_of_day(term: Term, sides: Collection[str], language: str) -> SafeString:
     """From which day the seat numbers on file are, for a page that shows some."""
     days = {
-        side: copy.date_html(day.isoformat())
+        side: days_said.day(day, language)
         for side, day in seats_uploaded(term).items()
         if side in sides
     }

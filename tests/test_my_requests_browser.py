@@ -17,11 +17,14 @@ from django.utils import timezone
 
 from core.models import (
     AdvisorEscalation,
+    Student,
     TimetableFeedback,
     TimetableFeedbackMessage,
     TimetableRequest,
 )
 from core.services import timetable_feedback_copy as copy
+from core.services import timetable_request as requests
+from core.services import timetable_request_copy as request_copy
 from tests import student_planner_support as sp
 from tests import timetable_request_support as rq
 from tests.test_my_requests import about, feedback, question
@@ -36,9 +39,10 @@ from tests.test_timetable_request_browser import (
 
 LIST = "/student/requests/"
 NEW = "/student/timetable-feedback/new/"
-#: A student who never asked for anything, one who asked for every kind of thing, and one whose
-#: timetable is expected and not registered yet.
-NOTHING, EVERYTHING, EXPECTING = sp.OTHER_SID, sp.SID, 4777009
+SENT = "/student/timetable-requests/"
+#: A student who never asked for anything, one who asked for every kind of thing, one whose
+#: timetable is expected and not registered yet, and one whose request for a timetable is answered.
+NOTHING, EVERYTHING, EXPECTING, ANSWERED = sp.OTHER_SID, sp.SID, 4777009, 4777010
 #: Where a part stands on the screen: its edges, and those of the screen.
 EDGES = """(el) => { const b = el.getBoundingClientRect();
   return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, height: innerHeight, width: innerWidth }; }"""
@@ -78,6 +82,20 @@ class MyRequestsTests(_Browsers):
             author_kind="ADVISOR",
             body="Section M2 meets in the afternoon.",
         )
+
+    def _answer(self) -> TimetableRequest:
+        """A timetable that was sent: one change was made, and for another the section was full."""
+        sp.add_student(ANSWERED)
+        Student.objects.filter(student_id=ANSWERED).update(advisor_id=rq.ADVISOR)
+        for code, label in sp.HELD:
+            sp.hold(self.world.sections[code, label], sid=ANSWERED)
+            sp.record(code, "studying", sid=ANSWERED)
+        # Another section of the course that was refused, at a time that is free.
+        sp.add_section("SP212", "M2", (("THU", "08:00", "09:40"),))
+        pins = {"SP212": self.world.id_of("SP212", "M1")}
+        case = rq.sent_request("SP212", sid=ANSWERED, any_section=["SP202"], pins=pins)
+        rq.finish(case, self.people.advisor, SP212="NOT_POSSIBLE:FULL", SP202="DONE")
+        return case
 
     def _desk(self, language: str = "en", **more):
         with_all = self._page(EVERYTHING, language, viewport=DESK, **more)
@@ -135,6 +153,23 @@ class MyRequestsTests(_Browsers):
         )
         self.assertEqual(self._unread(page), [])
         self.assertEqual(self._db(lambda: TimetableFeedback.objects.get().status), "SUBMITTED")
+        self.assertEqual(self.trouble, [])
+
+    def test_a_timetable_that_was_answered_is_confirmed_from_beside_the_list(self):
+        case = self._db(self._answer)
+        page = self._page(ANSWERED, viewport=DESK)
+        self._go(page, LIST)
+        beside = page.locator("#asked")
+        expect(beside.locator("#ttrTitle")).to_have_text("1 of 2 changes was made")
+        # Its week is drawn there too, with the section that could be taken instead.
+        expect(beside.locator("[data-week=ttrWeek] .wk-grid")).to_be_visible()
+        expect(beside.locator('.wk-b[data-code="SP212"][data-kind="alt"]')).to_have_count(1)
+        now = self._db(lambda: TimetableRequest.objects.get(pk=case.pk))
+        self.assertTrue(self._db(lambda: requests.has_unread(now)), "nobody opened it")
+        beside.get_by_role("button", name=request_copy.STRINGS["check_yes"][0]).click()
+        page.wait_for_url(f"**{SENT}{case.reference}/")
+        expect(page.locator("#ttfNotice")).to_be_focused()
+        self.assertEqual(self._db(lambda: TimetableRequest.objects.get().status), "CLOSED")
         self.assertEqual(self.trouble, [])
 
     def test_the_list_stays_beside_each_request_that_is_opened(self):
@@ -303,10 +338,13 @@ class MyRequestsTests(_Browsers):
         self._expect()
         reference = self.said.reference
         case = f"/student/timetable-feedback/{reference}/"
+        answered = self._answer().reference
         waits = feedback(about("SP202"), status="NEEDS_INFORMATION", academic_year="1447", term="2")
         return [
             ("the list", EVERYTHING, LIST, "#asksRows"),
             ("nothing yet", NOTHING, LIST, "#asksNone"),
+            ("a timetable", EVERYTHING, f"{SENT}{self.sent.reference}/", "#ttrFacts"),
+            ("what came of it", ANSWERED, f"{SENT}{answered}/", "#ttrCheck"),
             ("a question", EVERYTHING, f"{LIST}{self.asked.reference}/", "#askedTalk"),
             ("an answer", EVERYTHING, case, "#ttfAnswer"),
             (

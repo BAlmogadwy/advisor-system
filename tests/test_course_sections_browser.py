@@ -22,7 +22,8 @@ import pytest
 from django.urls import reverse
 
 from core.models import PlannerDraft, TermSection, TimetableRequest
-from core.services import course_sections
+from core.services import course_sections, days_said
+from core.services import timetable_request_copy as copy
 from tests import student_planner_support as sp
 from tests import timetable_request_support as rq
 from tests.live_server_idle import live_server_paused
@@ -130,6 +131,8 @@ class TheSectionsOfACourseTests(_Browsers):
                 page = self._page(sp.SID, viewport=PHONE, script=script)
                 self._go(page, f"{STUDENT_PAGES}{case.reference}/")
                 field = page.locator("#ttrMessage")
+                if script:
+                    page.get_by_role("button", name=copy.strings("en")["message_label"]).click()
                 field.fill("I can come any day.")
                 page.get_by_role("button", name=said("write_that", section=other)).click()
                 expect(field).to_be_focused()
@@ -148,12 +151,12 @@ class TheSectionsOfACourseTests(_Browsers):
         with live_server_paused(self.server_thread):
             for key, section in self.world.sections.items():
                 sp.seats(section, 25, 25 if key == ("SP212", "M1") else 20)
-            day = sp.upload_seats().isoformat()
+            day = sp.upload_seats()
         wrong: list[str] = []
         page = self._page(sp.SID)
         self._go(page, reverse("student_course_detail_page", args=["SP212"]))
         sections = page.locator("#cdSections")
-        expect(sections).to_contain_text(day)
+        expect(sections).to_contain_text(f"on {days_said.day(day, 'en')}.")
         expect(sections.locator(".cs-line")).to_contain_text(said("full"))
 
         # The section goes into the plan with the course, so it is chosen, full or not.
@@ -173,15 +176,15 @@ class TheSectionsOfACourseTests(_Browsers):
         expect(page.locator("#stpShow")).to_have_attribute("aria-busy", "false")
         page.locator('#stpRoot [data-key="send"]').click()
         box = page.locator("#stpSend")
-        expect(box).to_contain_text(f"SP212 M1 was full on {day}. You can still ask for it.")
+        expect(box).to_contain_text(f"SP212 M1 was full on {day}. You can still ask for it")
         wrong += self._misfits(page, "en: the send box", "#stpSend")
         page.set_viewport_size(DESK)
         page.locator("#stpSendGo").click()
         page.wait_for_url(f"**{STUDENT_PAGES}TTR-*/")
-        answer = page.locator("#ttrAsked tbody tr", has_text="SP212")
-        expect(answer.locator(".ttr-now")).to_have_text(said("full"))
+        answer = page.locator('#ttrAsked [data-change="SP212"]')
+        expect(answer.locator(".rq-seats")).to_have_text(said("full"))
         # There is no other section of it.
-        expect(page.locator("#ttrOthers-SP212")).to_contain_text(said("none_other"))
+        expect(page.locator("#ttrOthers-SP212")).to_have_text(said("none_other", course="SP212"))
         self.assertEqual(self._db(TimetableRequest.objects.count), 1)
         self.assertEqual(self.trouble, [])
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))

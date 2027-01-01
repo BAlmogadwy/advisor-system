@@ -126,15 +126,15 @@ STATE: Mapping[str, str] = {Answer.DONE: "done", Answer.NOT_POSSIBLE: "no"}
 
 
 def told_rows(changes: Sequence[TimetableRequestChange], language: str) -> list[dict[str, str]]:
-    """What the student reads of each change: its course and section, the answer, and the reason
-    of one that was not possible."""
+    """What the student reads of each change: its course and section and, in words, what came of
+    it: what was made, or why it was not."""
     return [
         {
             "code": change.course_code,
             "section": change.to_section or change.from_section,
             "state": STATE.get(change.told_answer, "wait"),
-            "answer": copy.answer_label(change, language),
-            "reason": copy.reason_label(change.told_reason, language),
+            "said": copy.reason_label(change.told_reason, language)
+            or copy.answer_label(change, language),
         }
         for change in changes
     ]
@@ -319,12 +319,8 @@ def week_view(
             }
             for course in courses
         ],
-        "facts": copy.text(
-            "week_facts",
-            language,
-            hours=copy.credits_text(hours, language),
-            days=copy.campus_days_text(int(facts["days_on_campus"]), language),
-        ),
+        "hours": copy.credits_text(hours, language),
+        "days": copy.campus_days_text(int(facts["days_on_campus"]), language),
         "untimed": copy.text(
             "week_untimed",
             language,

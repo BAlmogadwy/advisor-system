@@ -101,7 +101,6 @@ EVERY_PAIR = _each(STUDENT_PAIRS + STAFF_PAIRS + SECTION_PAIRS + NEED_PAIRS)
 #: Punctuation and placeholders in both languages.
 NOT_WORDS = {
     "STRINGS.list_separator",
-    "STRINGS.week_facts",
     "EVENT.ANSWERED",
 }
 
@@ -171,7 +170,6 @@ def world():
         # While staff have it the heading says who, and an answered one what came of it.
         (copy.STATUS, set(S.values) - WITH_STAFF - {S.FINISHED}),
         (copy.EXPLAINED_CLOSED, TimetableRequestCloseReason.values),
-        (copy.STEPS_DONE, set(S.values) - {S.WITHDRAWN}),
         (copy.OUTCOME, ("ALL", "SOME", "NONE")),
         (copy.KIND, TimetableRequestChangeKind.values),
         (copy.DONE, TimetableRequestChangeKind.values),
@@ -186,7 +184,6 @@ def world():
     ids=[
         "student-status",
         "student-closed",
-        "student-steps",
         "student-outcome",
         "student-kind",
         "student-done",
@@ -391,8 +388,6 @@ def test_every_page_string_is_filled_and_what_fills_it_is_escaped(deck):
 
 
 def test_plain_text_is_filled_without_markup():
-    assert copy.plain("kicker", "en", reference="TTR-2026-00012") == "Request TTR-2026-00012"
-    assert copy.plain("kicker", "ar", reference="TTR-2026-00012") == "الطلب TTR-2026-00012"
     assert scopy.plain("queue", "en", n=7, all=18) == "7 of 18"
     assert scopy.raw("count_some", "en").startswith("{n} of {all}")
 
@@ -599,15 +594,6 @@ def test_an_unfinished_or_closed_request_is_headed_by_its_status_and_who_is_on_i
                 case, changes = TimetableRequest(status=status), _told(*answers)
                 stand = _stand(department=department, begun=begun)
                 assert copy.headline(case, changes, language, stand=stand) == words[n]
-
-
-def test_the_step_a_request_waits_in_names_whoever_has_it():
-    read = [
-        copy.step_label(1, language, department=department)
-        for department in (False, True)
-        for language in LANGUAGES
-    ]
-    assert read == ["With your advisor", "لدى مرشدك", "With the department", "لدى القسم"]
 
 
 @pytest.mark.parametrize(

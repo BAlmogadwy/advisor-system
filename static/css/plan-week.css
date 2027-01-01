@@ -108,6 +108,8 @@
 [dir="rtl"] .wk-rm { margin-right: 0; margin-left: 14px; }
 .wk-b3 { grid-area: 2 / 1 / auto / 3; block-size: 12px; overflow: hidden; margin-inline-end: -4px; font-variant-numeric: tabular-nums; font-size: var(--wk-fs-s); line-height: 12px; color: var(--t2); }
 .wk-b1 > svg { grid-area: 2 / 3; align-self: center; color: var(--t2); }
+/* Only half a day breaks a code, and a break is taken even where nothing else may wrap. */
+.wk-b:not([data-half]) .wk-cd wbr { display: none; }
 /* On the run itself: in Arabic, letter spacing and the size of the letters are set on every element. */
 .wk-grid .wk-b .wk-cd > bdi { letter-spacing: var(--wk-ls-code, 0); font-size-adjust: none; }
 :is(.wk-tm, .wk-b3) > bdi { letter-spacing: -.01em; }
