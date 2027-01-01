@@ -340,7 +340,7 @@ def test_i16_link_edits_deactivation_and_renames_write_nothing(flags) -> None:
 
 
 @pytest.mark.django_db
-def test_i16_a_published_scenarios_rows_are_untouched(flags) -> None:
+def test_i16_a_published_scenario_keeps_its_teachers(flags) -> None:
     from core.services.course_instructor_assignment import set_course_instructors
 
     sc, *_rest, b = _persisted_pair()
@@ -350,7 +350,9 @@ def test_i16_a_published_scenarios_rows_are_untouched(flags) -> None:
 
     set_course_instructors("AI", "AI301", "M", [b.id])
 
-    assert (_rows(sc), _names(sc)) == (rows, names)
+    # The same rows, no longer the engine's to change (test_timetable_kept_teachers.py).
+    assert _rows(sc) == [(*row[:-1], "kept") for row in rows]
+    assert _names(sc) == names
 
 
 @pytest.mark.django_db

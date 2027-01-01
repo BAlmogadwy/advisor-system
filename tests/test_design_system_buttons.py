@@ -180,6 +180,9 @@ NEUTRAL_TEMPLATE_SITES = {
     # and Try again.
     ("core/templates/core/partials/timetable_own_time.html", "data-dialog-close"),
     ("static/js/timetable-own-time.js", "data-own-time-retry"),
+    # Change teacher: its × and Cancel, and Try again.
+    ("core/templates/core/partials/timetable_teacher_change.html", "data-dialog-close"),
+    ("static/js/timetable-teacher-change.js", "data-teacher-change-retry"),
     # Move: Selection's Move…, and the dialog's Check again and Try again (its
     # × and Cancel are the template's data-dialog-close).
     ("static/js/page-timetable-workspace.js", "move"),
@@ -270,7 +273,7 @@ def _identify(path: pathlib.Path, tag: str) -> tuple[str, str]:
         r"(data-dialog-close)",
         r'class="[^"]*\b(tw-readiness-go)\b',
         r'data-focus-key="([^"]+)"',
-        r"(data-im-(?:edit|active|rules)|data-sl-remove|data-own-time-retry)",
+        r"(data-im-(?:edit|active|rules)|data-sl-remove|data-(?:own-time|teacher-change)-retry)",
         r'data-pl-action="([^"]+)"',
     ):
         found = re.search(probe, tag)

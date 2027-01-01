@@ -212,7 +212,7 @@ def _scenario_id(
         if payload_scope == "scenario" and payload.get("scenario_id") is not None:
             return int(payload["scenario_id"])
         if payload_scope == "section" and payload.get("term_section_id") is not None:
-            # The section's owner: the scenario the cap is written to.
+            # The section's owner: the scenario the cap or the teacher is written to.
             value = (
                 TermSection.objects.filter(pk=int(payload["term_section_id"]))
                 .values_list("scenario_id", flat=True)
@@ -242,7 +242,7 @@ def guard_manual_scenario_write(view: Callable[..., HttpResponse]) -> Callable[.
         "scenario"
         if view.__name__ == "tw_board_create_view"
         else "section"
-        if view.__name__ == "tw_section_capacity_view"
+        if view.__name__ in ("tw_section_capacity_view", "tw_section_teacher_view")
         else "board"
     )
 

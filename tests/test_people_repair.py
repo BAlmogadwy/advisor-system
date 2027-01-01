@@ -180,6 +180,8 @@ def test_no_table_with_an_advisors_or_a_teachers_number_is_forgotten():
         ("core.TimetableFeedbackEvent", "actor_advisor_id"),  # what was, stays
         ("core.TermSectionMeeting", "instructor"),  # a name: _timetables_show
         ("core.AdvisorEscalation", "adviser_notes"),  # words
+        ("core.TimetableScenario", "teachers_kept_at"),  # a time
+        ("core.TimetableScenario", "teachers_kept_courses"),  # courses
         ("scheduler.SchedulerPlan", "instructor_days"),  # these three count
         ("scheduler.SchedulerPlan", "instructor_days_floor"),
         ("scheduler.SchedulerPlan", "instructor_idle_minutes"),

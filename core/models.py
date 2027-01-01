@@ -597,6 +597,8 @@ class SectionInstructor(models.Model):
       a pin: never overwritten, counted as the teacher's load and toward D10.
     - ``copied_frozen`` — a scenario copy's pin for a section the source did
       not own, so the copy keeps the source's teacher.
+    - ``kept`` — the engine's pick, kept with a timetable that no longer follows the
+      teachers' list (``core/services/timetable_kept_teachers.py``): a pin.
 
     A teacher still to be decided is never stored: it is the absence of a row
     the read path cannot fill.  Another scenario's rows, and global rows, are
@@ -1292,6 +1294,13 @@ class TimetableScenario(models.Model):
     # The tick "Avoid late classes" of the Generate window. Its runs read it
     # (``core.services.timetable_late_classes``); a copy keeps it.
     avoid_late_classes = models.BooleanField(default=False, db_default=False)
+    #: Since when the timetable keeps its teachers (``timetable_kept_teachers``): its own
+    #: rows say who teaches, and naming teachers no longer changes it. Empty: its teachers
+    #: follow the Instructors screen.
+    teachers_kept_at = models.DateTimeField(null=True, blank=True)
+    #: With it: the courses (``course_key``) that had somebody to choose from then. A section
+    #: of theirs without a teacher is still to be decided; one of any other just has none.
+    teachers_kept_courses = models.JSONField(null=True, blank=True)
     created_by = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

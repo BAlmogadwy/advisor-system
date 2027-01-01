@@ -331,6 +331,8 @@ from .timetable_workspace_views import (
     tw_section_capacity_view,
     tw_section_group_view,
     tw_section_lane_view,
+    tw_section_teacher_view,
+    tw_section_teachers_view,
     tw_slot_template_create_view,
     tw_slot_template_delete_view,
     tw_slot_template_update_view,
@@ -1574,6 +1576,17 @@ urlpatterns = [
         "ops/tw/section-capacity/",
         tw_section_capacity_view,
         name="tw_section_capacity",
+    ),
+    # Who teaches one section, in a timetable that keeps its teachers.
+    path(
+        "ops/tw/placements/<int:placement_id>/teachers/",
+        tw_section_teachers_view,
+        name="tw_section_teachers",
+    ),
+    path(
+        "ops/tw/section-teacher/",
+        tw_section_teacher_view,
+        name="tw_section_teacher",
     ),
     path(
         "ops/tw/section-group/",

@@ -441,6 +441,32 @@ sudo docker compose exec -T advisor-web python manage.py access convert
   it would change; with `--apply` it does. With the number that the account has already, it
   gives back a missing role Advisor.
 
+### Timetables that keep their teachers
+
+A timetable that is published, or of a term before the planning term that runs or is
+over, keeps the teachers it has (ADR-034). Timetables from before migration 0109 get
+that from one command, in the web container of the new release. Without `--apply` it
+only says what it would do:
+
+```sh
+sudo docker compose exec -T advisor-web python manage.py keep_timetable_teachers
+```
+
+- **Once after migration 0109**, and **again when an older release ran in between**:
+  older code publishes, copies and names teachers without it. A further run says
+  `Nothing to do.`
+- **Look at the sections it lists.** The list of teachers may have changed since such a
+  timetable was finished, and it followed that list until now. What was stored for it
+  then stays. A section is listed when its teacher is not the one the pages show now, or
+  when its classes say somebody else: `CS101::NAME S1: Dr A (the pages showed Dr B)`. Where
+  the other one is right, change that section after `--apply`, in the timetable itself.
+- **Its output names staff.** Send it to a file that only you can read, and delete it
+  afterwards.
+- **Right after the release**, before anybody changes something on the Instructors page or
+  the terms: then it happens by itself, and without a list.
+- **After `import_release_seed`** there is nothing to do: that import leaves no
+  timetables behind.
+
 ### The list of people
 
 Every advisor and every teacher has one person on the list, with the account that is
@@ -510,6 +536,9 @@ PUBLIC_SITE_URL=https://<the public address>
   Before it, end every *Training committee* role on the page of accounts: the older release does not
   know this role, and its list of accounts fails as soon as it shows somebody who holds it. The own
   page of an account that ever held it still fails there, until the site goes forward again.
+  Only a release without #509 is like that. A later one copes with a role it does not know: the
+  role gives nothing there, the pages of the accounts show the name it is stored by, and it stays
+  on the account whatever is changed beside it.
 - **A letter that was only a test** is withdrawn on its page, never deleted.
 - **`import_release_seed` refuses a database that holds anything of these services**: a letter, a
   request, a signature, a paper or the settings of a department. Publish with the student delta.

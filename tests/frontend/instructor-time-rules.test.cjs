@@ -74,6 +74,7 @@ function renderTemplate(arabic) {
   let html = template.replace(/<script[\s\S]*?<\/script>/g, '');
   html = html.replace(/{% if "[A-Z0-9]+" in programs %}([\s\S]*?){% endif %}/g, '$1');
   html = html.replace(/{% if LANGUAGE_CODE == 'ar' %}([\s\S]*?){% else %}([\s\S]*?){% endif %}/g, (_, ar, en) => (arabic ? ar : en));
+  html = html.replace(/{% if timetables_keep_teachers %}([\s\S]*?){% endif %}/g, '$1');
   assert.doesNotMatch(html, /{% (if|else|endif)/, 'every language branch is chosen');
   return html.replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
 }

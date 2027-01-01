@@ -57,6 +57,13 @@ shares with another scenario's board, is teacher-frozen
 owner's row, else its meeting name, and counts as fixed load. A time lock does
 NOT fix the teacher.
 
+**A timetable that keeps its teachers** (``TimetableScenario.teachers_kept_at``,
+``timetable_kept_teachers``) is published, or its term is over or running. Its own rows
+say who teaches, whatever the links, the limits and the weekly hours say now: every one
+is a pin, the engine's picks too (``source="kept"``), and nobody is chosen for a section
+without one. Such a section is still to be decided when its course had somebody to
+choose from (``TimetableScenario.teachers_kept_courses``); else it has no links.
+
 **Storage.** The engine's picks are primary rows with ``source="engine"``, one
 per assigned section. TBD is never stored (``instructor`` is a non-null FK):
 the read path re-derives it. Every map the engine persists is closure-complete
@@ -143,6 +150,9 @@ SOURCE_DEPARTMENT = "department"
 SOURCE_REGISTRAR = "registrar"
 #: A frozen section's teacher carried into a scenario copy as a pin.
 SOURCE_COPIED_FROZEN = "copied_frozen"
+#: The engine's pick in a timetable that keeps its teachers
+#: (``timetable_kept_teachers``): a pin that nobody typed.
+SOURCE_KEPT = "kept"
 ROLE_PRIMARY = "primary"
 
 STATUS_ENGINE = "engine"
@@ -172,6 +182,9 @@ AVAILABILITY_REASON = "availability"
 #: at one time with one supposed teacher. Only with the same-time rule on, and like
 #: ``AVAILABILITY_REASON`` counted only where it occurs.
 SAME_TIME_REASON = "same_time"
+#: The timetable keeps its teachers, and the section had none when it began to.
+#: Counted only where it occurs.
+KEPT_REASON = "kept"
 _LAYOUT_REASONS = frozenset({"clash", "daily_cap", "bound", AVAILABILITY_REASON, SAME_TIME_REASON})
 _STAGES = ("L1", "L2", "L3", "L4", "L5", "L6", "L7")
 
@@ -295,6 +308,9 @@ class Slot:
     twice: bool = False
     hours: int = 0
     teacher_hours: tuple[tuple[int, int], ...] = ()
+    #: In a timetable that keeps its teachers, where nobody is ``eligible``: this
+    #: section has none, and its course had somebody to choose from.
+    still_open: bool = False
 
     def hours_limit(self, teacher: int) -> int | None:
         """The most credit hours a week ``teacher`` may hold (None: no limit)."""
@@ -466,7 +482,7 @@ def section_facts(assignment: TeacherAssignment) -> list[SectionFacts]:
                 helpers=frozenset(slot.helpers),
                 unknown=slot.twice
                 or (not people and status in (STATUS_FROZEN_UNKNOWN, STATUS_UNKNOWN)),
-                typed=bool(people) and status != STATUS_ENGINE,
+                typed=bool(people) and status != STATUS_ENGINE and slot.source != SOURCE_KEPT,
                 meetings=slot.meetings,
             )
         )
@@ -924,6 +940,9 @@ class _Static:
     by_normalised: dict[str, int]
     # The teachers with a weekly limit of their own, in credit hours.
     weekly_hours: dict[int, int] = field(default_factory=dict)
+    # Of a timetable that keeps its teachers: the courses that had somebody to
+    # choose from. None: its teachers follow the Instructors screen.
+    kept_courses: frozenset[str] | None = None
     plan_credits: dict[str, int] | None = None
     # The same for every instructor, active or not (an active one first): who a name
     # in a class IS, never whom to choose.
@@ -1226,6 +1245,21 @@ def _credits_by_course() -> dict[str, int]:
     return out
 
 
+def _nobody(_course_key: object, _display_code: object) -> set[int]:
+    return set()
+
+
+def _as_kept(rows: Iterable[tuple], scenario_id: int) -> list[tuple]:
+    """The rows as a timetable that keeps its teachers reads them: its own engine rows,
+    which an undo or a run may bring back, are kept ones too."""
+    return [
+        (*row[:6], SOURCE_KEPT, *row[7:])
+        if row[1] == scenario_id and row[6] == SOURCE_ENGINE
+        else row
+        for row in rows
+    ]
+
+
 def _load_static(scenario_id: int) -> _Static | None:
     from core.models import Instructor, ScenarioSectionBudget, TimetableScenario
     from core.services.timetable_pr4_instructor import section_resolvers
@@ -1254,7 +1288,14 @@ def _load_static(scenario_id: int) -> _Static | None:
         if is_active:
             active.add(pk)
             by_normalised[normalised] = pk
-    resolve, limit = section_resolvers(programmes, gender)
+    kept_courses = None
+    if scenario.teachers_kept_at is None:
+        resolve, limit = section_resolvers(programmes, gender)
+    else:
+        # Its own rows say who teaches: nobody is chosen, so nobody is eligible and no
+        # limit counts. Sections of another timetable stay their owner's.
+        resolve, limit, weekly_hours = _nobody, None, {}
+        kept_courses = frozenset(scenario.teachers_kept_courses or ())
     return _Static(
         scenario_id=scenario_id,
         gender=gender,
@@ -1268,6 +1309,7 @@ def _load_static(scenario_id: int) -> _Static | None:
         names=names,
         by_normalised=by_normalised,
         weekly_hours=weekly_hours,
+        kept_courses=kept_courses,
         anybody={**anybody, **by_normalised},
         grids=(
             list(scenario.slot_config or []),
@@ -1516,6 +1558,8 @@ def _collect(
     owners = frozenset(row[1] for row in frozen_rows if row[1] is not None)
     real = frozenset((*row[6:], _norm(row[2] or row[3])) for row in frozen_rows if row[1] is None)
     rows = _section_instructor_rows(scenario_id, owners, real)
+    if static.kept_courses is not None:
+        rows = _as_kept(rows, scenario_id)
     info["rows"] = [row[:7] for row in rows if row[1] == scenario_id]
 
     own_primary: dict[tuple[str, str], tuple[int, str]] = {}
@@ -1610,7 +1654,9 @@ def _collect(
             if not placed and reserve and budget is not None:
                 options = static.options(course_key, budget)
             cap_c: int | None = D10_MAX_SECTIONS if n_course > D10_APPLIES_ABOVE else None
-            if policy is not None:
+            if static.kept_courses is not None:
+                cap_c = None
+            elif policy is not None:
                 cap_c = (
                     min(cap_c, len(policy.patterns)) if cap_c is not None else len(policy.patterns)
                 )
@@ -1705,6 +1751,9 @@ def _collect(
                     teacher_hours=tuple(
                         (t, static.weekly_hours[t]) for t in eligible if t in static.weekly_hours
                     ),
+                    still_open=fixed_kind is None
+                    and static.kept_courses is not None
+                    and row_key[0] in static.kept_courses,
                 )
             )
     for row_key, (_teacher, source) in sorted(own_primary.items()):
@@ -1712,7 +1761,7 @@ def _collect(
             continue
         if source == SOURCE_ENGINE:
             info["stale_row_keys"].append(list(row_key))
-        else:
+        elif source != SOURCE_KEPT:
             info["pins_orphaned"].append({"course_key": row_key[0], "label": row_key[1]})
     if rules_enabled():
         universe = {t for s in slots for t in s.eligible} | {
@@ -2749,7 +2798,8 @@ def _who(
         elif slot.fixed_kind == STATUS_UNKNOWN:
             teacher[slot.key], status[slot.key] = None, STATUS_UNKNOWN
         elif not slot.eligible:
-            teacher[slot.key], status[slot.key] = None, STATUS_NO_LINKS
+            teacher[slot.key] = None
+            status[slot.key] = STATUS_TBD if slot.still_open else STATUS_NO_LINKS
         else:
             chosen = picks.get(slot.key)
             chosen = chosen if chosen in slot.eligible else None
@@ -2778,6 +2828,9 @@ def _assemble(
     blockers: dict[str, dict[str, str | None]] = {}
     for slot in slots:
         if status[slot.key] != STATUS_TBD:
+            continue
+        if slot.still_open:
+            reasons[slot.key] = KEPT_REASON
             continue
         per = {str(i): ledger.blocker(slot, i, bounds) for i in slot.eligible}
         found = [b for b in per.values()]
@@ -3102,9 +3155,13 @@ def coverage_of(a: TeacherAssignment) -> dict[str, Any]:
         tbd_reasons[AVAILABILITY_REASON] = reasons.get(AVAILABILITY_REASON, 0)
     if is_same_time_teachers_active():
         tbd_reasons[SAME_TIME_REASON] = reasons.get(SAME_TIME_REASON, 0)
+    if reasons[KEPT_REASON]:
+        tbd_reasons[KEPT_REASON] = reasons[KEPT_REASON]
     return {
         "sections_total": len(a.slots),
-        "sections_with_links": sum(1 for s in a.slots if s.eligible or s.fixed is not None),
+        "sections_with_links": sum(
+            1 for s in a.slots if s.eligible or s.fixed is not None or s.still_open
+        ),
         "assigned": sum(counts[s] for s in CHARGED),
         "assigned_engine": counts[STATUS_ENGINE],
         "pinned": counts[STATUS_PINNED],
@@ -3939,13 +3996,15 @@ def _persist(
 
 
 def _scenario_rows(scenario_id: int) -> list[tuple]:
-    from core.models import SectionInstructor
+    from core.models import SectionInstructor, TimetableScenario
 
-    return list(
+    rows = list(
         SectionInstructor.objects.filter(scenario_id=scenario_id).values_list(
             "pk", "scenario_id", "course_key", "section", "instructor_id", "role", "source"
         )
     )
+    kept = TimetableScenario.objects.filter(pk=scenario_id, teachers_kept_at__isnull=False)
+    return _as_kept(rows, scenario_id) if kept.exists() else rows
 
 
 def delete_engine_rows(scenario_id: int) -> int:

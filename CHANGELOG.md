@@ -7,6 +7,31 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+### The timetable workspace
+
+- **A finished timetable keeps its teachers** (#510). Naming the teachers of the next term used to
+  change the teachers in the timetables of this term, the published ones too. Now a timetable that is
+  published, or of this term or an earlier one while a later term is planned, stays as it is (ADR-034).
+  Migration `0109` adds two columns.
+- **"Change teacher"** (#510) gives one section of such a timetable another teacher, after it is
+  published too. The list has this course's own teachers first and can be searched by any part of a
+  name. It points out who has another class at that time or does not teach then; the choice is the
+  person's. It shows when somebody else has changed the teacher meanwhile.
+
+### After a way back to an older release
+
+- **The pages of the accounts go on working** (#509). A release may bring a new role. Until now,
+  after a way back to an older one, the list of accounts and the page of whoever held that role
+  failed. From this release on, a role that the release does not know gives nothing there, is shown
+  by the name it is stored by, and stays on the account.
+
+## 1 January 2027
+
+An advisor keeps their students since release **B0101** (1 January 2027, commit `c07ff345`, no
+migration), all the rest is online since **A0101** (the same day, commit `9b0c6f6e`, migrations
+`0106` to `0108`). The tick "Avoid late classes" can be used at once. The training letters are
+online too but switched off: nobody sees anything of them until the owner says so.
+
 ### Accounts and roles
 
 - **An advisor keeps their students, whatever roles they are given or lose** (#506). Who advises whom
@@ -18,12 +43,6 @@ and how each change was checked. How a change gets online is in
   CSV rows or one by one. Nobody had used either. Creating an advisor and Seed Advisors stay.
 - **`manage.py access link`** (#506) corrects, on the server, an account that was given the wrong
   advisor.
-
-## 1 January 2027
-
-Online since release **A0101** (1 January 2027, commit `9b0c6f6e`, migrations `0106` to `0108`). The
-tick "Avoid late classes" can be used at once. The training letters are online too but switched off:
-nobody sees anything of them until the owner says so.
 
 ### The timetable workspace
 

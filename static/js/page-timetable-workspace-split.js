@@ -609,9 +609,11 @@ function teacherCoverageText(coverage) {
   const number = value => Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
   const assigned = number(coverage.assigned);
   const needing = number((coverage.assigned || 0) + (coverage.tbd || 0));
+  // How many the limit of sections explains, when it explains any.
+  const limit = coverage.tbd_d10_floor ? ` (D10: ${number(coverage.tbd_d10_floor)})` : '';
   return IS_AR
-    ? `شعب لها مدرس: ${assigned} / ${needing} · لم يُحدَّد بعد: ${number(coverage.tbd)} (D10: ${number(coverage.tbd_d10_floor)})`
-    : `Sections with a teacher: ${assigned} / ${needing} · to be decided: ${number(coverage.tbd)} (D10: ${number(coverage.tbd_d10_floor)})`;
+    ? `شعب لها مدرس: ${assigned} / ${needing} · لم يُحدَّد بعد: ${number(coverage.tbd)}${limit}`
+    : `Sections with a teacher: ${assigned} / ${needing} · to be decided: ${number(coverage.tbd)}${limit}`;
 }
 
 function renderInstructorOutcome(result) {

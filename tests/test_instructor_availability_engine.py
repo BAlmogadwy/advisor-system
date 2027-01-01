@@ -4532,12 +4532,16 @@ def test_the_workspace_and_the_repair_ask_only_in_their_semi_automatic_writers()
 #: Who may open the doors that are not a stage's ask (identity:F8): the switch,
 #: the evaluator's no-load read and the loaders. The helper module and the
 #: rules module itself are left out.
+#: ``teacher_choices`` lists everybody a person may choose for one section, also those
+#: the timetable has nowhere, so no door of a scenario's own teachers answers it. It
+#: says whose hours forbid the time, and writes nothing.
 DOOR_CALLERS = {
     "rules_enabled": {
         "core/instructor_views.py::_time_rules_enforced",
         "core/services/section_teacher_assignment.py::_collect",
         "core/services/timetable_autoplace.py::_auto_place_board",
         "core/services/timetable_repair.py::_move_set_rule_checker",
+        "core/services/timetable_teacher_change.py::teacher_choices",
     },
     "bound_availability": {
         "core/services/timetable_candidate_eval.py::evaluate_generated_timetable_candidate",
@@ -4549,7 +4553,10 @@ DOOR_CALLERS = {
     # the package may open either door: the solver and the checkers read only the
     # snapshot.
     "rules_in_force": {"scheduler/intake.py::build_snapshot"},
-    "load_instructor_availability": {"scheduler/intake.py::build_snapshot"},
+    "load_instructor_availability": {
+        "scheduler/intake.py::build_snapshot",
+        "core/services/timetable_teacher_change.py::teacher_choices",
+    },
     "load_time_rules": {"core/instructor_views.py::_time_rule_summaries"},  # the rules editor
 }
 

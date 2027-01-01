@@ -762,6 +762,9 @@ html[dir="rtl"] .tw-sel-title { direction: ltr; unicode-bidi: isolate; text-alig
    the scrolling body (so it is in view wherever the list is scrolled), level
    with the head and the body. */
 .tw-dialog-status { padding: 0 20px; }
+/* What narrows a long list stays in view above it, level with the head and the body. */
+.tw-dialog-find { flex: none; display: grid; gap: 12px; padding: 10px 20px 12px; }
+.tw-dialog-find + .ux-dialog-body { padding-top: 4px; }
 /* ── Place dialog (design record §7.3, 5f) ── the course's term when it is
    not the board's: context, set apart by a warning edge and its icon. */
 .tw-place-note {
@@ -783,6 +786,7 @@ html[dir="rtl"] .tw-sel-title { direction: ltr; unicode-bidi: isolate; text-alig
    level with them. */
 .tw-sel-inline { margin-inline-start: 6px; }
 .tw-sel-field:has(.tw-sel-inline) { align-items: center; }
+.tw-sel-field dt .ux-info { vertical-align: middle; }
 
 @media (prefers-reduced-motion: reduce) {
   .tw-card, .tw-cell { transition: none; }
