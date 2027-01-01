@@ -22,9 +22,8 @@ VIEWS = {
     "matrix": ("#examMatrixTab", "#matrixGrid table"),
     "setup": ("#examSetupTab", "#courseList .et-course-option"),
 }
-#: Cut short on purpose, and whole in its title: a day's line. Made to scroll by themselves: a
-#: phone's figures and its days, the matrix.
-SHORTENED = re.compile(r"et-week-day-facts|examHealthStrip|et-agenda-days|etMatrixViewport")
+#: Made to scroll by themselves: a phone's figures and its days, the matrix.
+SCROLLED = re.compile(r"examHealthStrip|et-agenda-days|etMatrixViewport")
 #: A figure that has no room left in its line drops under it, out of sight: no word of the page.
 FIGURES = """() => { const line = document.getElementById('examHealthStrip'), end = line.getBoundingClientRect().bottom - 1;
   for (const figure of line.children) figure.style.visibility = figure.getBoundingClientRect().top >= end ? 'hidden' : ''; }"""
@@ -37,7 +36,7 @@ class _Measured(ExamPageBrowserCase):
         page.evaluate(FADED)
         page.evaluate(FIGURES)
         facts = page.evaluate(LAYOUT, "main")
-        problems = [one for one in facts["problems"] if not SHORTENED.search(one)]
+        problems = [one for one in facts["problems"] if not SCROLLED.search(one)]
         self.assertEqual(problems, [], where)
         self.assertGreater(facts["lines"], 15, where)
         self.assertLessEqual(page.evaluate(SIDEWAYS), 0, f"{where}: the page scrolls sideways")

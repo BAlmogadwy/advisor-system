@@ -81,9 +81,9 @@ Of the owner (2026-12-05), and still so:
 - The app's shared buttons everywhere on the exam screens.
 - Weeks only for a run of more than five days whose labels are all week days. Any other run
   keeps a row for each day.
-- **No invigilators on this screen.** Their counts are in no head, figure or help text. The
-  build still balances them, the job card still names that step, and the report of Optimize
-  still has its line on the busiest day.
+- The invigilators of the latest check are on the screen: the run's total in the line of
+  figures, each day's in its head. The other times of an exam are not ranked by them
+  (2026-11-16).
 
 Of stage 9:
 
@@ -145,8 +145,10 @@ in requests).
 in Arabic), periods down. Any other run has a row for each day and its periods across.
 `examBoardWeeks()` decides; `#schedGrid.et-board-weeks` marks the weeks.
 
-- A week's first line: "Week N", then each day with its number of exams and its seats, the
-  seats only where there is room. Its full line is the head's title.
+- A week's first line: "Week N", then each day with its number of exams, its seats and, beside
+  the sign of a person, its invigilators at the latest check. No word of it is cut. In narrow
+  columns the invigilators leave all the days together (`updateExamGridGeometry()`), then the
+  seats. The head's title has the whole line. A row of a day has them under the day's name.
 - A weekday outside the run is a quiet empty column without `data-day`, so it takes no drop.
 - The weeks share the window's height. Where that is not enough the board scrolls by itself and
   the days of the week on show stay at its top. In a window too narrow or too low for that, the
@@ -207,23 +209,25 @@ and `exam-review.test.cjs` (jsdom), and the `_browser.py` suite of each in Chrom
 ## 9. The figures and the periods
 
 **The figures** (`#examHealthStrip`) stand in the line of the views: courses, clashes, students
-over the daily limit, students with two or more exams a day, seats used and room problems, all of
-the latest check.
+over the daily limit, students with two or more exams a day, seats used, invigilators and room
+problems, all of the latest check.
 
 - A figure with cases behind it is a button. It opens them between the notes and the board
   (`#kpiDrill`); closing them gives the keyboard back to what opened them.
 - A change since the saved run stands after the number: "−2" in the colour of better, "+7" in
-  the colour of worse, seats in grey. In words for a screen reader.
-- Where the line is too narrow, courses go first, then seats. Room problems, while there are any,
-  are the last to go, and the status is never cut short. On a tablet and a phone the figures have
-  a line that a finger moves sideways.
+  the colour of worse, seats and invigilators in grey. In words for a screen reader.
+- Where the line is too narrow, whole figures leave it (`fitHealthStrip()`): courses first, then
+  invigilators, then seats. Room problems, while there are any, never leave, and the status is
+  never cut short. On a tablet and a phone the figures have a line that a finger moves sideways.
 - While changes wait for a check, the figures are quiet and read "Last checked, changes
   pending".
 - What a saved run never measured is a dash, read as "Not calculated". A run built without rooms
-  has no seats and no room problems.
+  has no seats and no room problems to count, and no invigilators anywhere.
 
 **All figures** (`#examSummaryDetails`) is behind the timetable's status at the line's end: the
-status with its flags, every figure of the check, and the overview of the periods.
+status with its flags, every figure of the check, and the overview of the periods. Here are the
+seats behind the percentage, the invigilators of the men's and of the women's rooms, and the most
+that one day needs.
 
 **The overview** (`#examPeriodOverview`) shows how full every period is. A day is a button with a
 bar for each of its periods, in the order of the board.
@@ -399,7 +403,7 @@ jsdom has no `matchMedia`, so its suites see the board unless a test provides on
 - **The days**: a strip of tabs that stays at the window's top while the day scrolls. A tab gives
   the weekday, the day's number through the run and a bar for each period, shaded as in the
   overview. A line parts the weeks. A dot marks a day that holds a search match.
-- **The day**: its name, its number and its week, its lock, its exams and seats.
+- **The day**: its name, its number and its week, its lock, its exams, seats and invigilators.
 - **Each period**: its time, its exams and seats, its lock, then its exams one a line, with their
   names.
 - **Exams without a time** follow the day. The line that counts them stays at the window's foot
