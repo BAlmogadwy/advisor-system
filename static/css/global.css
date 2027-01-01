@@ -10610,8 +10610,6 @@ html[dir="rtl"] body:not(.tws-root) :is(input, textarea)::placeholder { font-wei
    Arabic headers and its Arabic dates take the Arabic one. */
 html[dir="rtl"] .audit-table thead,
 html[dir="rtl"] .audit-table .audit-ts { --text-xs: max(13px, 0.8125rem); }
-/* The exam rosters' lookup: its fixed period column must hold "08:00-10:00". */
-html[dir="rtl"] main.exam-rosters-page .et-lookup-table th.et-col-period { width: 128px; }
 @media (max-width: 760px) {
   /* Group availability: three equal tabs that may wrap, not a strip that cut
      its third ("اليوم الكامل (10 د)") */

@@ -32,10 +32,8 @@ _EXPORT_WORDS = re.compile(r"\b(?:CSV|XLSX|Excel|Export|Download|Copy)\b|تصد�
 
 #: Export-worded controls that are deliberately NOT `btn-export`, and why.
 EXEMPT = {
-    # Each is its screen's or dialog's single main action, drawn as the one
-    # filled button: the Student lists page's Export to Excel and the Download
-    # of the student-data and department-files dialogs.
-    ("core/templates/core/exam_rosters.html", "examRostersExport"),
+    # Each is its dialog's single main action, drawn as the one filled button:
+    # the Download of the student-data and department-files dialogs.
     ("core/templates/core/partials/exam_student_export.html", "examStudentExportDownload"),
     ("core/templates/core/partials/exam_department_export.html", "downloadExamDepartments"),
     # Starts a scrape job that produces a CSV; it is the panel's Run, not a download.

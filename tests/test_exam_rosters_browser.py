@@ -10,6 +10,9 @@ to the room on screen and the file it downloads, and the Arabic page and
 drawer at phone width. The lists, the lookup and the drawer are laid out at
 every width in the design's font and in a wide one (Verdana, DejaVu Sans), so
 a layout that only fits the fonts of the machine running it fails anywhere.
+Every state of the page, and the Export dialog, is also measured word by word:
+nothing cut or printed over other words, every text readable in light and
+dark, every control on a phone big enough for a finger.
 Nothing leaves the machine (tests/browser_isolation.py).
 """
 
@@ -47,6 +50,10 @@ expect = playwright_api.expect
 sync_playwright = playwright_api.sync_playwright
 
 LOOKUP_ID = 4402003
+# Every width the page is measured at, and those of them that are a phone's.
+WIDTHS = (1440, 1100, 820, 390, 360, 320)
+PHONES = (390, 360, 320)
+LONG_NAME = "Final examinations of the second term, as agreed with the departments"
 # The drawer has finished sliding in (its 180 ms transition).
 SETTLED = "() => document.getElementById('examRosterDrawer').getAnimations().length === 0"
 # A wide font over the whole page, as a browser without the design's fonts
@@ -76,7 +83,8 @@ DIGITS_WIDTH = """() => {
 }"""
 # The list or lookup inside a container (the Student lists pane or the
 # drawer's body): every box under it that pokes out of its content box (into
-# its padding or beyond); every box in its table that spills out of its own
+# its padding or beyond), but for what a row of tabs or choices that scrolls
+# sideways has scrolled away; every box in its table that spills out of its own
 # cell (over a neighbour, where nothing leaves the pane); every code, ID or
 # time in its table broken over two lines; the form the table takes (full,
 # compact, table or rows), and the name column's share of it; and how far the
@@ -90,7 +98,11 @@ LAYOUT = """(id) => {
   const right = box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
   const main = document.getElementById('main-content');
   const shown = node => { const r = node.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
-  const outside = [...element.querySelectorAll('*')].filter(shown)
+  const scrolled = node => {
+    const row = node.parentElement.closest('.ux-overflow > :is(.ux-seg, .ux-tabs)');
+    return Boolean(row) && element.contains(row) && row.scrollWidth > row.clientWidth + 1;
+  };
+  const outside = [...element.querySelectorAll('*')].filter(node => shown(node) && !scrolled(node))
     .filter(node => { const r = node.getBoundingClientRect(); return r.left < left - 1 || r.right > right + 1; })
     .map(node => node.id || node.className || node.tagName);
   // Boxes and runs of text alike: a word too long for a box that keeps its
@@ -215,6 +227,8 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
         viewport: dict[str, int] | None = None,
         touch: bool = False,
         wide_font: bool = False,
+        theme: str = "light",
+        script: bool = True,
     ):
         # One page at a time: the last one's requests are answered before
         # this one's user and session are written.
@@ -233,6 +247,8 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
             viewport=viewport or {"width": 1280, "height": 900},
             accept_downloads=True,
             has_touch=touch,
+            color_scheme=theme,
+            java_script_enabled=script,
         )
         self._contexts.append(context)
         context.add_cookies(
@@ -251,6 +267,9 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
         )
         if wide_font:
             context.add_init_script(WIDE_FONT)
+        context.add_init_script(
+            f"try {{ localStorage.setItem('theme', '{theme}'); }} catch (e) {{}}"
+        )
         page = context.new_page()
         errors: list[str] = []
         page.on("pageerror", lambda error: errors.append(str(error)))
@@ -321,7 +340,7 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
         expect(page.locator('input[name="examStudentScope"][value="room"]')).to_be_checked()
         expect(page.locator("#examStudentRoom")).to_have_value("F-A")
         expect(page.locator("#examStudentExportCheck")).to_have_attribute("data-state", "matches")
-        page.locator(".et-segmented label", has_text="English").click()
+        page.locator(".sx-seg label", has_text="English").click()
         page.locator("#examStudentOneFile").uncheck()
         expect(page.locator("#examStudentExportDownload")).to_have_attribute(
             "aria-disabled", "false"
@@ -430,6 +449,11 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
         expect(page.locator("#examRostersNav")).to_be_hidden()
         expect(page.locator("#examRostersPaneTitle")).to_have_text("القاعة M-B")
         expect(page.locator("#examRostersPaneTitle")).to_be_focused()
+        # The way back stands under the page's bar, however many lines the bar has.
+        bar, back = (
+            page.locator(part).bounding_box() for part in (".page-header", "#examRostersScreenBack")
+        )
+        self.assertGreaterEqual(back["y"], bar["y"] + bar["height"] - 1)
         # The narrow pane shows list rows, not a table header row.
         header = page.evaluate(
             "document.querySelector('#examRostersRoster thead').getBoundingClientRect().height"
@@ -532,27 +556,29 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
         base = f"{self.live_server_url}/exam-timetable/rosters/?run={self.run.pk}"
         math = sum(1 for s in self.sittings if s.exam.code == "MATH101")
         font = "wide font" if wide_font else "design font"
-        # The pane's width at each: 933px (full), 873px (compact: the full form
-        # starts at 900px), 614px (compact), 441px (rows), and 621px once the
+        # The pane's width at each, beside the narrow menu: 1214, 1154 and 894px
+        # (full: from 760px), 668px (compact), 464px (rows), and 644px once the
         # navigator and the pane take turns (compact).
-        forms = {1600: "full", 1540: "compact", 1280: "compact", 1024: "rows", 700: "compact"}
+        forms = {1600: "full", 1540: "full", 1280: "full"}
+        forms |= {1024: "compact", 820: "rows", 700: "compact"}
+        heights = {1024: 768}
         for language in ("en", "ar"):
             page = self._page(
                 language, f"/exam-timetable/rosters/?run={self.run.pk}", wide_font=wide_font
             )
             self._assert_font(page, wide_font, f"{language} {font}")
-            for width, height in ((1600, 900), (1540, 900), (1280, 900), (1024, 768), (700, 900)):
+            for width, form in forms.items():
                 what = f"{language} {font} {width}px"
-                page.set_viewport_size({"width": width, "height": height})
+                page.set_viewport_size({"width": width, "height": heights.get(width, 900)})
                 page.goto(f"{base}&view=room&slot=0&room=M-B")
                 expect(page.locator("#examRostersRoster tr.et-roster-row")).to_have_count(
                     len(self._room_rows("M-B"))
                 )
-                self._assert_fits(page, "examRostersPane", forms[width], f"{what} room")
+                self._assert_fits(page, "examRostersPane", form, f"{what} room")
                 page.goto(f"{base}&view=course&course=MATH101")
                 expect(page.locator("#examRostersRoster tr.et-roster-row")).to_have_count(math)
-                self._assert_fits(page, "examRostersPane", forms[width], f"{what} course")
-                if forms[width] == "compact":
+                self._assert_fits(page, "examRostersPane", form, f"{what} course")
+                if form == "compact":
                     # Program moves under the name: its column is empty, 0px
                     # wide and hidden (from screen readers too).
                     cells = page.evaluate(
@@ -566,9 +592,9 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
                     )
                     self.assertEqual(cells, {"program": [0, "hidden"], "sub": "block"}, what)
                 self._find_student(page)
-                # A table while the pane has room for one; else a card per exam
+                # A table while the pane has room for one (900px); else a card per exam
                 # whose line under the course says when, section and room once.
-                table = width == 1600
+                table = width >= 1540
                 shown = page.evaluate(
                     """() => {
                       const row = document.querySelector('#examRostersLookup tbody tr');
@@ -599,8 +625,8 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
 
     def test_the_drawer_list_stays_inside_the_drawer_in_either_font(self) -> None:
         math = sum(1 for s in self.sittings if s.exam.code == "MATH101")
-        # The drawer's body at each: 752px and 652px (compact), 343px (rows).
-        forms = {1280: "compact", 700: "compact", 375: "rows"}
+        # The drawer's body at each: 800px (full), 652px (compact), 375px (rows).
+        forms = {1280: "full", 700: "compact", 375: "rows"}
         for language in ("en", "ar"):
             for wide_font in (False, True):
                 font = "wide font" if wide_font else "design font"
@@ -694,12 +720,12 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
         expect(page.locator('#examRostersRooms .et-nav-item[data-room="F-A"]')).to_be_focused()
 
     def test_navigator_headings_and_dates_read_as_written(self) -> None:
-        for language, slot in (("en", "Sun 08:00-10:00 · 2"), ("ar", "Sun 08:00-10:00 · 2")):
+        for language, slot in (("en", "Sun 08:00-10:00 · 2"), ("ar", "الأحد 08:00-10:00 · 2")):
             page = self._rosters(language)
             page.locator('#examRostersViews [data-view="course"]').click()
             heading = page.locator("#examRostersCourses .et-nav-heading").first
             # Spaces and separators survive: the words are one inline run.
-            self.assertEqual(heading.inner_text().strip(), slot)
+            self.assertEqual(heading.inner_text().replace("\xa0", " ").strip(), slot)
             flush = page.evaluate(
                 """() => {
                   const heading = document.querySelector('#examRostersCourses .et-nav-heading').getBoundingClientRect();
@@ -708,9 +734,86 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
                 }"""
             )
             self.assertEqual(flush, [0, 0, 0], language)
-            # A saved date and time never break inside themselves.
+            # The time of an exam never breaks inside itself.
+            page.locator('#examRostersCourses .et-nav-item[data-course="MATH101"]').click()
+            expect(page.locator("#examRostersPaneMeta bdi[dir=ltr]").first).to_be_visible()
             broken = page.evaluate(
-                """() => [...document.querySelectorAll('.et-provenance bdi[dir=ltr]')]
+                """() => [...document.querySelectorAll('#examRostersPaneMeta bdi[dir=ltr]')]
                     .filter(node => getComputedStyle(node).whiteSpace !== 'nowrap').length"""
             )
             self.assertEqual(broken, 0, language)
+
+    # ── Every state of the page, word by word ──────────────────
+
+    # Imported where they are used: those modules take WIDE_FONT from this one.
+
+    def _states(self, page, run):
+        """The page in each of its states, one after the other: (name, the part to measure)."""
+        base = f"{self.live_server_url}/exam-timetable/rosters/?run={run.pk}"
+        rows = page.locator("#examRostersRoster tr.et-roster-row").first
+        # The page opens in the view it was left in, unless the address names one.
+        page.goto(f"{base}&view=room")
+        expect(page.locator("#examRostersRooms .et-nav-item").first).to_be_visible()
+        expect(page.locator("#examRostersExport")).to_have_attribute("aria-disabled", "false")
+        yield "rooms", "main"
+        page.locator('#examRostersViews [data-view="course"]').click()
+        expect(page.locator("#examRostersCourses .et-nav-item").first).to_be_visible()
+        yield "courses", "main"
+        page.goto(f"{base}&view=room&slot=0&room=M-B")
+        expect(rows).to_be_visible()
+        yield "a room", "main"
+        page.goto(f"{base}&view=course&course=MATH101")
+        expect(rows).to_be_visible()
+        yield "a course", "main"
+        self._find_student(page)
+        yield "a student", "main"
+        page.locator("#examRostersExport").click()
+        expect(page.locator("#examStudentExportCheck")).to_have_attribute("data-state", "matches")
+        expect(page.locator('[data-scope-count="all"]')).not_to_be_empty()
+        yield "the export", "#examStudentExportDialog"
+
+    def test_no_word_is_cut_and_a_finger_can_press_every_control(self) -> None:
+        from tests.test_student_planner_browser import SETTLED as AT_WIDTH
+        from tests.test_timetable_request_browser import LAYOUT as WORDS
+        from tests.test_timetable_request_browser import SMALL_TARGETS
+
+        run = build_saved_run(label=LONG_NAME, days=["Sun", "Mon", "Tue", "Wed", "Thu"])
+        path = f"/exam-timetable/rosters/?run={run.pk}"
+        found: list[str] = []
+        for language in ("en", "ar"):
+            for wide_font in (False, True):
+                page = self._page(language, path, wide_font=wide_font)
+                for width in WIDTHS:
+                    page.set_viewport_size({"width": width, "height": 800})
+                    page.wait_for_function(AT_WIDTH, arg=width)
+                    for state, part in self._states(page, run):
+                        seen = page.evaluate(WORDS, part)
+                        where = f"{language}, {'wide' if wide_font else 'own'}, {width}, {state}"
+                        self.assertGreater(seen["lines"], 8, where)
+                        small = page.evaluate(SMALL_TARGETS, part) if width in PHONES else []
+                        found += [f"{where}: {problem}" for problem in seen["problems"]]
+                        found += [f"{where}: too small: {control}" for control in small]
+        self.assertEqual(found, [], "\n".join(["", *found]))
+
+    def test_every_text_can_be_read_in_light_and_dark(self) -> None:
+        from tests.test_timetable_request_browser import UNREADABLE
+
+        for theme in ("light", "dark"):
+            page = self._page("en", f"/exam-timetable/rosters/?run={self.run.pk}", theme=theme)
+            self.assertEqual(page.evaluate("document.documentElement.dataset.theme"), theme)
+            for state, _part in self._states(page, self.run):
+                seen = page.evaluate(UNREADABLE)
+                self.assertGreater(seen["checked"], 20, (theme, state))
+                self.assertEqual(seen["weak"], [], (theme, state))
+
+    def test_without_scripts_the_page_says_what_it_needs(self) -> None:
+        for language, words in (
+            ("en", "This page needs JavaScript."),
+            ("ar", "تحتاج هذه الصفحة إلى تفعيل JavaScript."),
+        ):
+            page = self._page(language, f"/exam-timetable/rosters/?run={self.run.pk}", script=False)
+            said = page.locator("noscript .page-note")
+            expect(said).to_be_visible()
+            expect(said).to_have_text(words)
+            expect(page.locator("#examRostersLayout")).to_be_hidden()
+            expect(page.locator("#examRostersExport")).to_be_hidden()
