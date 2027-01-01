@@ -1,0 +1,168 @@
+/* page-my-requests.css: "My requests" (my_requests.html): the list of everything a student asked for
+   and, beside it, the one that is open.
+
+   The frame of the open one (`.work`, `.side-sec`, `.talk`, `.pane-foot`), the menu and the notes are
+   the shared ones (global.css); the drawn week is plan-week.css. What a page of feedback adds is in
+   page-feedback.css. */
+
+.asks { display: grid; grid-template-columns: minmax(0, 1fr); margin-inline: calc(-1 * var(--page-pad)); }
+.asks > * { min-width: 0; }
+.asks > .asked { margin-inline: 0; }
+.asked .page-note { margin-inline: 0; }
+
+/* ── the list ── */
+.asks-last-day { margin: 0; padding: 10px var(--page-pad); border-block-end: 1px solid var(--line); color: var(--t2); font-size: var(--text-sm); line-height: 1.5; }
+.asks-rows { margin: 0; padding: 0; list-style: none; }
+.asks-row {
+  position: relative; display: grid; gap: 2px;
+  padding: 11px var(--page-pad); border-block-end: 1px solid var(--line);
+  color: var(--t2); line-height: 1.5; text-decoration: none;
+}
+@media (hover: hover) { .asks-row:hover { background: var(--surface); } }
+.asks-row.selected { background: var(--sel); }
+.asks-row.selected::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: 2px; background: var(--text-brand); }
+.asks-line { display: flex; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.asks-what { min-inline-size: 0; color: var(--t0); font-weight: 600; overflow-wrap: anywhere; }
+.asks-row[data-unread] .asks-what::before { content: ''; display: inline-block; inline-size: 8px; block-size: 8px; margin-inline-end: 7px; border-radius: var(--radius-full); background: var(--text-brand); }
+/* A question reads in the direction it was written in. */
+.asks-row[data-kind="question"] .asks-what { text-align: left; unicode-bidi: plaintext; }
+html[dir="rtl"] .asks-row[data-kind="question"] .asks-what { text-align: right; }
+.asks-when { flex: none; color: var(--t3); font-size: var(--text-xs); white-space: nowrap; }
+.asks-more { display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--t3); font-size: var(--text-xs); }
+.asks-none { min-block-size: 300px; }
+.asks-none > .asks-new { margin-block-start: 14px; }
+
+/* Courses whose section was full. */
+.asks-needs { border-block-start: 8px solid var(--surface); }
+.asks-needs > ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.asks-needs h3 { margin: 0; font-size: var(--text-sm); font-weight: 400; line-height: 1.5; }
+.asks-needs h3 > a { color: var(--t2); text-decoration: none; }
+.asks-needs h3 > a > bdi:first-child { color: var(--t0); font-weight: 600; }
+/* A course without a section has an English name alone: beside the code it would read as one phrase
+   with it, from the wrong end. */
+html[dir="rtl"] .asks-needs h3 > a > bdi + bdi { display: block; }
+.asks-needs h3 > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.asks-needs li > p { margin: 0; color: var(--t3); font-size: var(--text-xs); }
+.asks-needs li > .asks-now { color: var(--text-brand); font-size: var(--text-sm); font-weight: 600; }
+.asks-needs > .asks-seats { margin-block-start: 10px; color: var(--t3); font-size: var(--text-xs); }
+
+/* ── "New request" ── */
+.asks-new > .btn > svg:first-child { display: none; }
+.asks-new > .ux-menu { min-inline-size: 290px; }
+.asks-new .ux-menu-item { min-height: 50px; padding-block: 7px; }
+.asks-new .ux-menu-title { color: var(--t0); font-weight: 600; }
+.asks-new .ux-menu-item[aria-disabled="true"] .ux-menu-title { color: var(--t3); font-weight: 400; }
+.asks-new-title { display: none; }
+/* Without the scripts the same kinds stand under the list. */
+@media (scripting: none) { .asks-new { display: none; } }
+.asks-without { display: grid; gap: 8px; margin: 0; padding: 14px var(--page-pad); list-style: none; }
+.asks-without span { color: var(--t3); }
+
+/* ── the one that is open ── */
+.asked { --side-w: 400px; }
+.asked-head { padding: 16px var(--page-pad) 14px; }
+.asked-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; }
+.asked-title > h2 { margin: 0; color: var(--t0); font-size: var(--text-xl); font-weight: 600; letter-spacing: -.018em; line-height: 1.4; }
+html[dir="rtl"] .asked-title > h2 { font-weight: 700; letter-spacing: 0; }
+.asked-title > h2 > bdi { white-space: nowrap; }
+.asked-title > bdi { color: var(--t3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.asked-of { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 1px 0 0; color: var(--t2); line-height: 1.5; }
+.asked-leave { margin: 12px 0 0; }
+.asked-head > p:not(.asked-of) { margin: 4px 0 0; color: var(--t2); line-height: 1.55; }
+.asks-on-phone { display: none; }
+.asks-gone { padding-block: 20px; color: var(--t1); line-height: 1.6; }
+.asks-gone > p { margin: 0; }
+.asks-gone > p + p { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 16px; }
+
+/* ── a form ── */
+.asked-step { color: var(--t3); font-size: var(--text-sm); }
+.asked p > .ux-info { margin-block: -6px; vertical-align: middle; }
+.asked-form { display: grid; gap: 20px; padding: 4px var(--page-pad) 20px; }
+.asked-form fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.asked-form legend { float: none; inline-size: auto; padding: 0; }
+.asked-form .ux-field-hint { margin: 0 0 6px; }
+.ux-choice-grid + .ux-field-hint { margin-block-start: 8px; }
+.asked-name { color: var(--t2); font-weight: 400; }
+.asked-clash { display: flex; align-items: center; gap: 6px; color: var(--sev-critical); font-size: var(--text-xs); }
+.asked-helpful { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.asked-helpful > legend { float: inline-start; inline-size: auto; margin: 0; padding: 0; color: var(--t1); font-size: inherit; }
+/* The question the two buttons at the end of the foot answer. */
+.asked-question { flex: 1 1 0; min-inline-size: 170px; margin: 0; color: var(--t3); line-height: 1.45; }
+.asked-question > b { display: block; color: var(--t0); font-weight: 600; }
+/* A list that only an issue uses is hidden by the script; without it, it says when it is used. */
+@media (scripting: enabled) { .asked-without { display: none; } }
+
+/* At a desk the two stand side by side, each scrolling by itself; until the script has put the newest
+   one there its place stays free, so that the list does not move. */
+@media (min-width: 1025px) {
+  .asks-back { display: none; }
+  .asks:not([data-none]):is([data-opened], :has(> .asked:not([hidden]))) { grid-template-columns: 312px minmax(0, 1fr); }
+  html[dir="rtl"] .asks:not([data-none]):is([data-opened], :has(> .asked:not([hidden]))) { grid-template-columns: 318px minmax(0, 1fr); }
+  .asks > .asks-list + .asked { border-inline-start: 1px solid var(--line); }
+  .asks[data-none] > .asks-list:has(+ .asked:not([hidden])) { display: none; }
+}
+@media (min-width: 1025px) and (scripting: enabled) {
+  .asks:not([data-none]):has([data-shown-here]) { grid-template-columns: 312px minmax(0, 1fr); }
+  html[dir="rtl"] .asks:not([data-none]):has([data-shown-here]) { grid-template-columns: 318px minmax(0, 1fr); }
+}
+@media (min-width: 1025px) and (min-height: 640px) {
+  .asks { grid-template-rows: minmax(0, 1fr); }
+  .asks > .asks-list { overflow-y: auto; scrollbar-width: thin; }
+}
+/* No room for three: the week stands under the request it is about. */
+@media (min-width: 1025px) and (max-width: 1279px) {
+  html[lang] .asks:not([data-none]):is([data-opened], :has(> .asked:not([hidden])), :has([data-shown-here])) { grid-template-columns: 272px minmax(0, 1fr); }
+  .asked { display: block; overflow-y: auto; scrollbar-width: thin; }
+  main[data-fill="viewport"] .asked.work > * { overflow: visible; }
+  .asked > .work-side { border-inline-start: 0; border-block-start: 8px solid var(--surface); }
+}
+@media (min-width: 1280px) and (max-width: 1399px) { .asked { --side-w: 348px; } }
+@media (max-width: 1024px) {
+  .asks-at-desk { display: none; }
+  .asks-on-phone { display: inline; }
+  .asks[data-opened] > .asks-list { display: none; }
+  /* One column at least as tall as the screen, and what to press at its very foot: under the week
+     too, which comes after it in the page. */
+  .asks[data-opened] > .asked { display: flex; flex-direction: column; min-block-size: calc(100dvh - var(--page-head-h)); }
+  .asked > .work-main { display: contents; }
+  .asked > .work-main > *, .asked > .work-side { flex: none; }
+  .asked > .work-main > .pane-foot { order: 1; }
+}
+@media (max-width: 768px) {
+  /* Above the places at the thumb. */
+  .asks[data-opened] > .asked { min-block-size: calc(100dvh - var(--page-head-h) - 61px - env(safe-area-inset-bottom)); }
+  .asks-row { min-block-size: 72px; align-content: center; gap: 3px; padding-block: 12px; }
+  .asks-row[data-unread] { background: var(--sel); }
+  .asks-when, .asks-more { font-size: var(--text-sm); }
+  .asks-needs h3 > a { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-block-size: 44px; }
+  .asks-without a { display: inline-flex; align-items: center; min-block-size: 44px; }
+  html body #asked .btn.btn-sm { min-height: var(--control-h); }
+  /* A link in a sentence is as easy to hit as a button. */
+  .asked .ux-field-hint a { position: relative; }
+  .asked .ux-field-hint a::after { content: ''; position: absolute; inset: -15px 0; }
+  .asked-title > bdi { display: none; }
+  .asked-head { padding-block: 14px 12px; }
+  /* What to press is as wide as the screen, and the question stands over its answers. */
+  .asked .pane-foot > .btn { flex: 1; }
+  .asked .pane-foot > .asked-question { flex: 1 0 100%; text-align: center; }
+}
+
+/* On a phone the kinds rise from the foot of the screen, over everything else: the bar they belong to
+   goes above the places at the thumb, and what is behind them is dimmed. */
+@media (max-width: 640px) {
+  .asks-new > .btn > svg:first-child { display: block; }
+  .asks-new > .btn > svg:last-child { display: none; }
+  .content-wrap:has(.asks-new [aria-expanded="true"]) { isolation: auto; }
+  .page-header:has(.asks-new [aria-expanded="true"]), .asks-none:has(.asks-new [aria-expanded="true"]) { z-index: var(--z-modal); }
+  .asks-new:has([aria-expanded="true"])::before { content: ''; position: fixed; inset: 0; z-index: calc(var(--z-modal) - 1); background: var(--scrim); }
+  .asks-new > .ux-menu {
+    position: fixed; inset: auto 0 0 0; z-index: var(--z-modal);
+    inline-size: 100%; max-inline-size: none; max-block-size: 80vh; margin: 0;
+    padding: 14px 0 calc(14px + env(safe-area-inset-bottom)); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+  .asks-new-title { display: block; margin: 0; padding: 4px var(--page-pad) 8px; color: var(--t0); font-size: var(--text-lg); font-weight: 600; }
+  .asks-new .ux-menu-item { min-height: 64px; padding-inline: var(--page-pad); border-radius: 0; font-size: var(--text-base); }
+  .asks-new .ux-menu-title svg { inline-size: 20px; block-size: 20px; }
+  .asks-new .ux-menu-title:has(> svg) + .ux-menu-desc { padding-inline-start: 29px; font-size: var(--text-sm); }
+  .asks-new .ux-menu-item + .ux-menu-item { border-block-start: 1px solid var(--line-soft); }
+}

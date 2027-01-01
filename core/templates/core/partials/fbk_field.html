@@ -2,12 +2,13 @@
   A place to write, with its name over it, and under it how much may be written once that is near.
   What was wrong with it is said here as well as at the top of the page, and the field names both
   through aria-describedby. Takes: field_id, label, value, error, text_max, rows; about, a line under
-  the name; and optional, where nothing has to be written.
+  the name; optional, where nothing has to be written; and field_name, where it is sent as another
+  one than "body".
 {% endcomment %}
 <div class="ux-field fbk-field">
   <label class="ux-field-label" for="{{ field_id }}">{{ label }}</label>
   {% if about %}<p class="ux-field-hint" id="{{ field_id }}About">{{ about }}</p>{% endif %}
-  <textarea class="form-control" id="{{ field_id }}" name="body" rows="{{ rows }}" maxlength="{{ text_max }}" dir="auto"{% if not optional %} aria-required="true"{% endif %} aria-describedby="{% if about %}{{ field_id }}About {% endif %}{{ field_id }}Hint{% if error %} {{ error.id }}-field{% endif %}"{% if error %} aria-invalid="true"{% endif %}>{{ value|default:"" }}</textarea>
+  <textarea class="form-control" id="{{ field_id }}" name="{{ field_name|default:"body" }}" rows="{{ rows }}" maxlength="{{ text_max }}" dir="auto"{% if not optional %} aria-required="true"{% endif %} aria-describedby="{% if about %}{{ field_id }}About {% endif %}{{ field_id }}Hint{% if error %} {{ error.id }}-field{% endif %}"{% if error %} aria-invalid="true"{% endif %}>{{ value|default:"" }}</textarea>
   <p class="ux-field-hint fbk-limit" id="{{ field_id }}Hint" data-max="{{ text_max }}"><span>{{ hint }}</span></p>
   {% if error %}<p class="ux-field-error" id="{{ error.id }}-field" dir="auto">{{ error.html }}</p>{% endif %}
 </div>

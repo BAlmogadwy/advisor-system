@@ -19,8 +19,6 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from django.contrib.auth.models import User
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from core.models import AcademicAdvisor, Department, Programme, Student, TimetableRequest
@@ -33,7 +31,6 @@ from core.services.timetable_request_where import State
 from tests import student_planner_support as sp
 from tests import timetable_request_support as support
 from tests.test_timetable_request_student_views import (
-    LIST,
     Node,
     Screen,
     by_staff,
@@ -178,9 +175,14 @@ DEPARTMENT_TOO = (
     "The department of Made-up Studies can answer it too.",
     "ويمكن أن يرد عليه قسم الدراسات الافتراضية أيضًا.",
 )
+#: The year is said of a day in another one than today's.
 LAST = (
-    "The last day to change registration is Thursday 2027-01-14.",
-    "آخر يوم للحذف والإضافة هو الخميس 2027-01-14.",
+    "The last day to change registration is Thursday 14 January 2027.",
+    "آخر يوم للحذف والإضافة هو الخميس 14 يناير 2027.",
+)
+LAST_THIS_YEAR = (
+    "The last day to change registration is Thursday 14 January.",
+    "آخر يوم للحذف والإضافة هو الخميس 14 يناير.",
 )
 UNKNOWN = (
     "The last day to change registration is not on this site yet. The university announces it.",
@@ -205,14 +207,14 @@ def due(english: str, arabic: str, *, department: bool = True) -> tuple[str, str
 
 
 #: What came on Monday is late from Thursday, on Tuesday from Sunday, on Wednesday from Monday.
-THURSDAY = due("Thursday 2026-12-31", "الخميس 2026-12-31")
-THURSDAY_THEMSELVES = due("Thursday 2026-12-31", "الخميس 2026-12-31", department=False)
-SUNDAY = due("Sunday 2027-01-03", "الأحد 2027-01-03")
-MONDAY = due("Monday 2027-01-04", "الاثنين 2027-01-04")
-NEXT_SUNDAY_THEMSELVES = due("Sunday 2027-01-10", "الأحد 2027-01-10", department=False)
+THURSDAY = due("Thursday 31 December", "الخميس 31 ديسمبر")
+THURSDAY_THEMSELVES = due("Thursday 31 December", "الخميس 31 ديسمبر", department=False)
+SUNDAY = due("Sunday 3 January", "الأحد 3 يناير")
+MONDAY = due("Monday 4 January 2027", "الاثنين 4 يناير 2027")
+NEXT_SUNDAY_THEMSELVES = due("Sunday 10 January", "الأحد 10 يناير", department=False)
 UNTIL = (
-    "A problem can be reported until Tuesday 2027-01-12.",
-    "يمكن الإبلاغ عن أي خطأ حتى يوم الثلاثاء 2027-01-12.",
+    "A problem can be reported until Tuesday 12 January 2027.",
+    "يمكن الإبلاغ عن أي خطأ حتى يوم الثلاثاء 12 يناير 2027.",
 )
 
 
@@ -234,7 +236,7 @@ SCENES = {
     ),
     "opened": Scene(
         ((MON, _sent), (TUE, _opened), (WED, _opened)),
-        who=(ADVISOR, ("Opened on Tuesday 2026-12-29.", "فُتح يوم الثلاثاء 2026-12-29.")),
+        who=(ADVISOR, ("Opened on Tuesday 29 December.", "فُتح يوم الثلاثاء 29 ديسمبر.")),
         next=(CHECKED, NOT_YET),
         dates=(THURSDAY, LAST),
     ),
@@ -243,8 +245,8 @@ SCENES = {
         who=(
             ADVISOR,
             (
-                "Working on it since Tuesday 2026-12-29.",
-                "العمل عليه جارٍ منذ يوم الثلاثاء 2026-12-29.",
+                "Working on it since Tuesday 29 December.",
+                "العمل عليه جارٍ منذ يوم الثلاثاء 29 ديسمبر.",
             ),
         ),
         next=(TOGETHER,),
@@ -256,8 +258,8 @@ SCENES = {
         next=(CHECKED, NOT_YET, DEPARTMENT_TOO),
         dates=(
             (
-                "It has been listed as late since Thursday 2026-12-31.",
-                "الطلب مدرج ضمن الطلبات المتأخرة منذ يوم الخميس 2026-12-31.",
+                "It has been listed as late since Thursday 31 December.",
+                "الطلب مدرج ضمن الطلبات المتأخرة منذ يوم الخميس 31 ديسمبر.",
             ),
             ("You can write a message below.", "يمكنك كتابة رسالة أدناه."),
             LAST,
@@ -267,13 +269,16 @@ SCENES = {
         ((TUE, _sent), (FRI, _nothing)),
         who=(ADVISOR, UNOPENED),
         next=(CHECKED, NOT_YET),
-        dates=(SUNDAY, LAST),
+        dates=(SUNDAY, LAST_THIS_YEAR),
     ),
     "asked": Scene(
         ((MON, _sent), (TUE, _asked), ("2027-01-05", _nothing)),
         who=(
             YOU,
-            ("A question was asked on Tuesday 2026-12-29.", "وصلك سؤال يوم الثلاثاء 2026-12-29."),
+            (
+                "A question was asked on Tuesday 29 December 2026.",
+                "وصلك سؤال يوم الثلاثاء 29 ديسمبر 2026.",
+            ),
         ),
         next=(
             (
@@ -281,13 +286,13 @@ SCENES = {
                 "يُرجى الرد عليه أدناه، ثم يتابع مرشدك العمل على الطلب.",
             ),
         ),
-        dates=(LAST,),
+        dates=(LAST_THIS_YEAR,),
     ),
     "asked again": Scene(
         ((MON, _sent), (TUE, _asked), (WED, _replied), (THU, _asked)),
         who=(
             YOU,
-            ("A question was asked on Thursday 2026-12-31.", "وصلك سؤال يوم الخميس 2026-12-31."),
+            ("A question was asked on Thursday 31 December.", "وصلك سؤال يوم الخميس 31 ديسمبر."),
         ),
         next=(
             (
@@ -302,8 +307,8 @@ SCENES = {
         who=(
             ADVISOR,
             (
-                "You answered the question on Wednesday 2026-12-30.",
-                "وصل ردك على السؤال يوم الأربعاء 2026-12-30.",
+                "You answered the question on Wednesday 30 December.",
+                "وصل ردك على السؤال يوم الأربعاء 30 ديسمبر.",
             ),
             UNOPENED_SINCE,
         ),
@@ -315,8 +320,8 @@ SCENES = {
         who=(
             DEPARTMENT,
             (
-                "Your advisor passed it to them on Tuesday 2026-12-29.",
-                "أحاله مرشدك إلى القسم يوم الثلاثاء 2026-12-29.",
+                "Your advisor passed it to them on Tuesday 29 December.",
+                "أحاله مرشدك إلى القسم يوم الثلاثاء 29 ديسمبر.",
             ),
         ),
         next=(
@@ -333,8 +338,8 @@ SCENES = {
         who=(
             DEPARTMENT,
             (
-                "Your advisor passed it to them on Tuesday 2027-01-05.",
-                "أحاله مرشدك إلى القسم يوم الثلاثاء 2027-01-05.",
+                "Your advisor passed it to them on Tuesday 5 January.",
+                "أحاله مرشدك إلى القسم يوم الثلاثاء 5 يناير.",
             ),
         ),
         next=(
@@ -345,15 +350,15 @@ SCENES = {
             ),
         ),
         # Until then it waited for the student, and nobody was late.
-        dates=(NEXT_SUNDAY_THEMSELVES, LAST),
+        dates=(NEXT_SUNDAY_THEMSELVES, LAST_THIS_YEAR),
     ),
     "the department works on what it was passed": Scene(
         ((MON, _sent), (TUE, _passed_on), (WED, _marked_by_the_department)),
         who=(
             DEPARTMENT,
             (
-                "Working on it since Wednesday 2026-12-30.",
-                "العمل عليه جارٍ منذ يوم الأربعاء 2026-12-30.",
+                "Working on it since Wednesday 30 December.",
+                "العمل عليه جارٍ منذ يوم الأربعاء 30 ديسمبر.",
             ),
         ),
         next=(TOGETHER,),
@@ -364,8 +369,8 @@ SCENES = {
         who=(
             DEPARTMENT,
             (
-                "Working on it since Tuesday 2026-12-29.",
-                "العمل عليه جارٍ منذ يوم الثلاثاء 2026-12-29.",
+                "Working on it since Tuesday 29 December.",
+                "العمل عليه جارٍ منذ يوم الثلاثاء 29 ديسمبر.",
             ),
         ),
         next=(TOGETHER,),
@@ -376,8 +381,8 @@ SCENES = {
         who=(
             ADVISOR,
             (
-                "The department gave it back to your advisor on Wednesday 2026-12-30.",
-                "أعاده القسم إلى مرشدك يوم الأربعاء 2026-12-30.",
+                "The department gave it back to your advisor on Wednesday 30 December.",
+                "أعاده القسم إلى مرشدك يوم الأربعاء 30 ديسمبر.",
             ),
             UNOPENED_SINCE,
         ),
@@ -390,12 +395,12 @@ SCENES = {
         who=(
             ADVISOR,
             (
-                "The department gave it back to your advisor on Tuesday 2026-12-29.",
-                "أعاده القسم إلى مرشدك يوم الثلاثاء 2026-12-29.",
+                "The department gave it back to your advisor on Tuesday 29 December.",
+                "أعاده القسم إلى مرشدك يوم الثلاثاء 29 ديسمبر.",
             ),
             (
-                "Opened since then, on Wednesday 2026-12-30.",
-                "وفُتح بعد ذلك يوم الأربعاء 2026-12-30.",
+                "Opened since then, on Wednesday 30 December.",
+                "وفُتح بعد ذلك يوم الأربعاء 30 ديسمبر.",
             ),
         ),
         next=(GOES_ON,),
@@ -403,7 +408,7 @@ SCENES = {
     ),
     "answered": Scene(
         ((MON, _sent), (TUE, _made)),
-        who=(YOU, ("The answer came on Tuesday 2026-12-29.", "وصل الرد يوم الثلاثاء 2026-12-29.")),
+        who=(YOU, ("The answer came on Tuesday 29 December.", "وصل الرد يوم الثلاثاء 29 ديسمبر.")),
         next=(
             (
                 "Please check your timetable in the university portal, then say below whether it is"
@@ -415,7 +420,7 @@ SCENES = {
     ),
     "nothing was possible": Scene(
         ((MON, _sent), (TUE, _none_made)),
-        who=(YOU, ("The answer came on Tuesday 2026-12-29.", "وصل الرد يوم الثلاثاء 2026-12-29.")),
+        who=(YOU, ("The answer came on Tuesday 29 December.", "وصل الرد يوم الثلاثاء 29 ديسمبر.")),
         next=(
             ("The reason is beside each change.", "السبب موضح بجانب كل تغيير."),
             (
@@ -430,7 +435,10 @@ SCENES = {
         ((MON, _sent), (TUE, _made), ("2027-01-13", _nothing)),
         who=(
             ("Nobody", "انتهى العمل عليه"),
-            ("It was answered on Tuesday 2026-12-29.", "وصل الرد يوم الثلاثاء 2026-12-29."),
+            (
+                "It was answered on Tuesday 29 December 2026.",
+                "وصل الرد يوم الثلاثاء 29 ديسمبر 2026.",
+            ),
         ),
         next=(
             (
@@ -438,15 +446,15 @@ SCENES = {
                 "إذا كان جدولك في بوابة الجامعة صحيحًا فيُرجى تأكيد ذلك أدناه.",
             ),
         ),
-        dates=(LAST,),
+        dates=(LAST_THIS_YEAR,),
     ),
     "sent back": Scene(
         ((MON, _sent), (TUE, _made), (WED, _sent_back)),
         who=(
             ADVISOR,
             (
-                "You said on Wednesday 2026-12-30 that something is not right.",
-                "أُعيد للمراجعة بطلب منك يوم الأربعاء 2026-12-30.",
+                "You said on Wednesday 30 December that something is not right.",
+                "أُعيد للمراجعة بطلب منك يوم الأربعاء 30 ديسمبر.",
             ),
             UNOPENED_SINCE,
         ),
@@ -464,8 +472,8 @@ SCENES = {
         who=(
             ADVISOR,
             (
-                "The answers were opened again on Wednesday 2026-12-30 to correct them.",
-                "يجري تصحيح الردود منذ يوم الأربعاء 2026-12-30.",
+                "The answers were opened again on Wednesday 30 December to correct them.",
+                "يجري تصحيح الردود منذ يوم الأربعاء 30 ديسمبر.",
             ),
         ),
         next=(EARLIER,),
@@ -534,7 +542,7 @@ def test_what_a_head_of_department_opens_was_not_opened_by_the_advisor(place):
     play(place, (TUE, _passed_on), (WED, lambda p: opens(p.case, p.department)))
     assert who(place.case) == [
         DEPARTMENT[0],
-        "Your advisor passed it to them on Tuesday 2026-12-29.",
+        "Your advisor passed it to them on Tuesday 29 December.",
     ]
 
 
@@ -549,14 +557,14 @@ def test_what_an_earlier_advisor_did_is_not_told_of_the_one_they_have_now(place,
     not_yet = [NOT_YET[0]] if step is _opened else []
     assert facts["next"] == [CHECKED[0], *not_yet, DEPARTMENT_TOO[0]]
     opens(place.case, place.other)
-    assert who(place.case) == ["Your academic advisor", "Opened on Tuesday 2026-12-29."]
+    assert who(place.case) == ["Your academic advisor", "Opened on Tuesday 29 December."]
 
 
 def test_what_an_earlier_advisor_passed_on_was_not_passed_on_by_the_one_they_have_now(place):
     play(place, (MON, _sent), (TUE, _passed_on))
     Student.objects.filter(student_id=sp.SID).update(advisor_id=support.OTHER_ADVISOR)
-    assert who(place.case) == [DEPARTMENT[0], "It was passed to them on Tuesday 2026-12-29."]
-    assert who(place.case, "ar") == [DEPARTMENT[1], "أُحيل إلى القسم يوم الثلاثاء 2026-12-29."]
+    assert who(place.case) == [DEPARTMENT[0], "It was passed to them on Tuesday 29 December."]
+    assert who(place.case, "ar") == [DEPARTMENT[1], "أُحيل إلى القسم يوم الثلاثاء 29 ديسمبر."]
 
 
 def test_an_advisor_who_was_replaced_is_named_nowhere(place):
@@ -649,14 +657,14 @@ def test_a_day_that_is_not_on_file_is_said_only_to_whoever_waits(place):
     assert dates(place.case) == ["The work waits for your answer."]
     _replied(place)
     _made(place)
-    assert dates(place.case) == ["A problem can be reported until Monday 2027-01-11."]
+    assert dates(place.case) == ["A problem can be reported until Monday 11 January 2027."]
 
 
 def test_once_the_day_is_over_the_page_says_so_and_the_work_goes_on(place):
     play(place, (MON, _sent), (WED, _asked), ("2027-01-14", _nothing))
-    assert dates(place.case) == [LAST[0]], "the day itself is still a day"
+    assert dates(place.case) == [LAST_THIS_YEAR[0]], "the day itself is still a day"
     place.clock.set("2027-01-15", 0)
-    over = "The last day to change registration was Thursday 2027-01-14."
+    over = "The last day to change registration was Thursday 14 January."
     assert dates(place.case) == [over]
     _replied(place)
     assert dates(place.case)[-1] == over
@@ -680,27 +688,3 @@ def test_a_message_is_offered_only_while_one_is_taken(place):
     for n in range(requests.MAX_FOLLOW_UPS):
         requests.follow_up(student_id=sp.SID, reference=place.case.reference, body=f"Please {n}")
     assert offer not in dates(place.case) and dates(place.case)[0].startswith("It has been listed")
-
-
-# ── what it costs ────────────────────────────────────────────────
-
-
-def test_it_costs_the_same_for_one_request_and_for_several(place):
-    play(place, (MON, _sent))
-    client = sp.student_client()
-
-    def asked() -> int:
-        see(LIST, client=client)
-        with CaptureQueriesContext(connection) as queries:
-            assert see(LIST, client=client).status == 200
-        return len(queries)
-
-    one = asked()
-    for year in ("1440", "1441", "1442", "1443"):
-        TimetableRequest.objects.filter(academic_year=sp.YEAR).update(academic_year=year)
-        place.case = support.sent_request("SP211")
-        opens(place.case, place.advisor)
-        if year > "1441":
-            _marked(place)
-    assert len(see(LIST, client=client).id("ttrRequests").all("li")) == 5
-    assert asked() == one

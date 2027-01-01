@@ -159,7 +159,7 @@ def student_card(
         lines.append(WORDS.text("ended_on", language, day=told(letter.valid_until, language)))
     elif key == "WITHDRAWN" and letter:
         lines.append(WORDS.text("withdrawn_on", language, day=told(letter.withdrawn_at, language)))
-    unread = case.told_at is not None and (case.seen_at is None or case.seen_at < case.told_at)
+    unread = _unread(case)
     return {
         "reference": case.reference,
         "version": case.version,
@@ -308,6 +308,35 @@ def home_entry(student_id: int, language: str) -> dict[str, Any] | None:
         "url": reverse("student_training"),
         "link": WORDS.text("home_open", language),
     }
+
+
+#: The colours of the states in the list of all a student asked for.
+_ROW_TONES: Mapping[str, str] = {"act": "warning", "ok": "ok", "no": "critical"}
+
+
+def _unread(case: ServiceRequest) -> bool:
+    return case.told_at is not None and (case.seen_at is None or case.seen_at < case.told_at)
+
+
+def asked_rows(student_id: int, language: str) -> list[dict[str, Any]]:
+    """A row for each letter a student asked for, among all they asked for."""
+    cases = list(requests.own(student_id, KEY))
+    kept = _letters_of(cases)
+    rows = []
+    for case in cases:
+        state = state_said(state_of(case, kept.get(case.pk)), language)
+        rows.append(
+            {
+                "reference": case.reference,
+                "url": reverse("student_training"),
+                "title": mixed(case.subject),
+                "state": str(state["text"]),
+                "tone": _ROW_TONES.get(state["tone"], ""),
+                "sent": case.created_at,
+                "unread": _unread(case),
+            }
+        )
+    return rows
 
 
 # ── The department's list ───────────────────────────────────────

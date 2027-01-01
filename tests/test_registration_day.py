@@ -18,7 +18,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import AcademicSettings, AuditLog, TimetableRequest
-from core.services import real_sections, registration_day
+from core.services import days_said, real_sections, registration_day
 from core.services import timetable_request as requests
 from core.services import timetable_request_copy as copy
 from core.services import timetable_request_staff as staff_service
@@ -198,7 +198,8 @@ def test_the_page_shows_what_students_read_before_and_after_a_change(admin, lang
     page = after(admin, write(admin, day, language), language)
     said = {"en": "The day was saved.", "ar": "حُفظ اليوم."}[language]
     assert page.said("ttfNotice") == said
-    assert day.isoformat() in page.said("rgdRead") and page.said("rgdRead") != NOT_SET[language]
+    assert days_said.weekday(day, language) in page.said("rgdRead")
+    assert page.said("rgdRead") != NOT_SET[language]
     assert page.id("rgdDay").attrs["value"] == day.isoformat()
     buttons = [button.attrs["value"] for button in page.id("rgdForm").all("button")]
     assert buttons == ["save", "take_away"]
@@ -262,7 +263,8 @@ def test_a_page_that_was_drawn_for_another_term_writes_nothing(admin):
     assert registration_day.on_file() == (Term("1448", "1"), day)
     # The page says that the day on file is another term's, and has nothing to take away.
     page = see(PAGE, client=admin)
-    assert "1448/1" in page.said("rgdOlder") and day.isoformat() in page.said("rgdOlder")
+    assert "1448/1" in page.said("rgdOlder")
+    assert days_said.weekday(day, "en") in page.said("rgdOlder")
     assert page.said("rgdRead") == NOT_SET["en"] and page.id("rgdDay").attrs["value"] == ""
     assert len(page.id("rgdForm").all("button")) == 1
     after(admin, write(admin, day))
@@ -297,7 +299,8 @@ def test_the_panel_of_the_terms_says_it_and_leads_to_it(admin, language):
     day = today() + timedelta(days=9)
     registration_day.set_day(planned(), day)
     panel = see(reverse("db_admin_page"), language, client=admin).id("dLastDay")
-    assert day.isoformat() in panel.text() and NOT_SET[language] not in panel.text()
+    assert days_said.weekday(day, language) in panel.text()
+    assert NOT_SET[language] not in panel.text()
 
 
 def test_whoever_can_write_it_is_told_where_it_is_missing_and_the_others_read_it(settings, admin):
@@ -317,7 +320,7 @@ def test_whoever_can_write_it_is_told_where_it_is_missing_and_the_others_read_it
     for client in (admin, head):
         assert see("/", client=client).id("dccAsksLastDay") is None
         told = see(sums, client=client).id("rqdLastDay")
-        assert day.isoformat() in told.text() and not told.all("a")
+        assert days_said.weekday(day, "en") in told.text() and not told.all("a")
 
 
 # ── what follows from it ─────────────────────────────────────────
@@ -331,7 +334,7 @@ def test_after_the_day_no_timetable_can_be_sent_and_the_pages_say_why(language):
     registration_day.set_day(planned(), today())
     on = see(planner, language)
     assert on.id("stpSend") is not None and on.id("stpOver") is None
-    assert today().isoformat() in on.said("stpLastDay")
+    assert days_said.weekday(today(), language) in on.said("stpLastDay")
 
     close_registration()
     over = plain(copy.refusal("REGISTRATION_OVER", language))
@@ -370,5 +373,5 @@ def test_after_the_day_no_page_invites_a_student_to_send_another_timetable(state
     assert invited()
     close_registration()
     assert not invited()
-    listed = see(LIST).id("ttrMine")
-    assert not [link for link in listed.all("a") if "btn" in (link.attrs.get("class") or "")]
+    (new,) = see(LIST).id("newRequestMenu").all(**{"data-kind": "timetable"})
+    assert new.attrs["aria-disabled"] == "true" and "href" not in new.attrs

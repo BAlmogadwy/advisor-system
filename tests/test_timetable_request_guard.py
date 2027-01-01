@@ -34,10 +34,14 @@ READERS = {
     "core/migrations/0092_timetable_requests.py",
     # Its name alone: the migration after it.
     "core/migrations/0093_user_types.py",
+    # What waits today, on the first page of whoever is in charge. It only reads.
+    "core/dashboard_today.py",
     # The panel of the terms shows the last day to change registration, in the students' words, and
     # the page that sets it does too.
     "core/db_admin_views.py",
     "core/models.py",
+    # A student's list of everything they asked for, and the page of a question. They only read.
+    "core/my_requests_views.py",
     "core/planner_draft_views.py",
     "core/registration_day_views.py",
     # Who was told that the section is full needs the course still, and the sums give a free seat to
@@ -57,6 +61,7 @@ READERS = {
     "core/services/section_moves.py",
     "core/services/section_moves_copy.py",
     "core/services/section_moves_page.py",
+    "core/services/student_asks.py",
     # The list of a student's courses says a class time in the same words, and reads no request.
     "core/services/student_course_list.py",
     "core/services/timetable_request.py",
@@ -77,6 +82,8 @@ READERS = {
     # A training letter names its course by the same two sources, and reads no request.
     "core/services/training/paper.py",
     "core/sidebar_context.py",
+    # The pages about the expected timetable name a student in the same words, and read no request.
+    "core/staff_timetable_feedback_views.py",
     "core/staff_timetable_request_views.py",
     "core/student_auth_views.py",
     "core/student_timetable_request_views.py",

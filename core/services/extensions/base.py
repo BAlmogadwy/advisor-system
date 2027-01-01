@@ -40,6 +40,8 @@ class Extension:
     #: The series its requests are numbered in: TRN-2027-00012.
     prefix: str
     name: Words
+    #: One of what it gives, as a student asks for it.
+    single: Words
     about: Words
     #: The path of its icon in the menus, drawn in a box of 24 by 24.
     icon: str
@@ -63,3 +65,6 @@ class Extension:
     #: The line on a student's home page, by their number and the language: the newest answer
     #: that was not read yet, as title, body, url and link.
     home: Callable[[int, str], dict[str, Any] | None]
+    #: What one student asked for, by their number and the language, a row each for the list of all
+    #: they asked for: reference, url, title, state, tone, sent and unread (`student_asks.Asked`).
+    asked: Callable[[int, str], list[dict[str, Any]]]

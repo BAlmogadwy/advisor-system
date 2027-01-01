@@ -201,7 +201,7 @@ def _most(language: str) -> dict[str, object]:
         "courses": arabic_count(n, _COURSES) if language == "ar" else f"{n} courses",
         "my_requests": format_html(
             '<a href="{}#{}">{}</a>',
-            reverse("student_timetable_request_list"),
+            reverse("student_requests"),
             AMONG_REQUESTS,
             copy.strings(language)["my_requests"],
         ),
@@ -443,9 +443,7 @@ def home_entry(student_id: int, language: str) -> dict[str, Any] | None:
         "kind": kind,
         "title": text(f"home_{kind}", language, courses=copy.listed(codes, language)),
         "body": _joined(*said),
-        "url": _course_url(alone)
-        if alone
-        else f"{reverse('student_timetable_request_list')}#{AMONG_REQUESTS}",
+        "url": _course_url(alone) if alone else f"{reverse('student_requests')}#{AMONG_REQUESTS}",
         "link": text("see_course" if alone else "see_courses", language),
     }
 

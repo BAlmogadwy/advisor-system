@@ -952,11 +952,13 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
   /* A page with words in its actions gives them a row of their own. */
   .page-header:has(> .page-header-right:not(:empty)) { flex-wrap: wrap; padding-block: 5px; }
   .page-header-right:not(:empty) { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; }
-  /* `.ph-sign`: an action whose sign says enough beside the title; its words are in a span. */
-  html body .page-header-right > .btn.ph-sign { inline-size: 44px; padding: 0; justify-content: center; border-color: transparent !important; background: none !important; box-shadow: none; }
-  .ph-sign > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .ph-sign > svg { inline-size: 20px; block-size: 20px; margin: 0; }
-  .page-header-right:not(:has(> :not(.ph-sign))) { flex: none; margin-inline-end: -12px; }
+  /* `.ph-sign`: an action whose sign says enough beside the title; its words are in a span. One that
+     opens a menu stands in its anchor, a `.ph-sign-menu`. */
+  html body .page-header-right .btn.ph-sign { inline-size: 44px; padding: 0; justify-content: center; border-color: transparent !important; background: none !important; box-shadow: none; }
+  html body .page-header-right .btn-primary.ph-sign { color: var(--text-brand) !important; }
+  .page-header-right .ph-sign > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .page-header-right .ph-sign > svg { inline-size: 20px; block-size: 20px; margin: 0; }
+  .page-header-right:not(:has(> :not(.ph-sign, .ph-sign-menu))) { flex: none; margin-inline-end: -12px; }
   /* An action that a phone has in its own bar, at the thumb. */
   .page-header-right > .ph-desk,
   .page-header-right:not(:has(> :not(.ph-desk))) { display: none; }
@@ -2320,7 +2322,7 @@ html body .btn-split > .btn:focus-visible { position: relative; z-index: 1; }
 /* ── Menu ───────────────────────────────────────────────────
    A menu is `[role=menu].ux-menu` holding `[role=menuitem]` buttons or links.
    Its open state is its inline `display` (`style="display:none"` closed), owned
-   by static/js/ux-menu.js — so this rule never sets `display`. The script places
+   by static/js/ux-controls.js — so this rule never sets `display`. The script places
    it at its preferred edge of the control that opened it; on a phone it becomes a
    sheet across its toolbar. */
 .ux-menu {
@@ -2414,6 +2416,8 @@ label.ux-seg-item { position: relative; }
 /* Inside the frame, which would cut a ring drawn outside. */
 .ux-seg-item:has(:focus-visible),
 .ux-seg-item:focus-visible { outline: 2px solid var(--teal) !important; outline-offset: -2px !important; box-shadow: none !important; }
+/* Under a finger each part is a place of its own, however short its word. */
+@media (max-width: 768px) { .ux-seg-item { min-height: var(--control-h); min-inline-size: var(--control-h); } }
 .ux-seg-meta { color: var(--t3); font-size: var(--text-2xs); font-weight: 500; font-variant-numeric: tabular-nums; }
 .ux-seg-flag {
   display: inline-flex; align-items: center; gap: 3px;
@@ -3335,6 +3339,11 @@ a.mc:hover .mc-lbl { color: var(--text-brand); }
 .pill-b { --state: var(--dot-info); }
 .pill-r { --state: var(--dot-critical); color: var(--sev-critical); }
 .pill-muted { color: var(--t3); }
+/* The same by the name of the tone, where the server says which. */
+.pill-status[data-tone="ok"] { --state: var(--dot-ok); }
+.pill-status[data-tone="warning"] { --state: var(--dot-warning); }
+.pill-status[data-tone="info"] { --state: var(--dot-info); }
+.pill-status[data-tone="critical"] { --state: var(--dot-critical); color: var(--sev-critical); }
 
 /* ============================================================
    TAGS: a short word in a thin frame
@@ -4116,7 +4125,9 @@ kbd {
 .back-to-top:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
 /* Never over what a page ends with, nor over the buttons at the foot of its work. */
 @media (max-width: 1024px) { .content-wrap { padding-block-end: 64px; } }
+/* A page whose foot holds what to press has neither the button nor the room left for it. */
 body:has(.pane-foot:not([hidden])) .back-to-top { display: none; }
+body:has(.pane-foot:not([hidden])) .content-wrap { padding-block-end: 0; }
 .back-to-top svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 768px) { .has-tabbar .back-to-top { inset-block-end: calc(var(--tabbar-h, 60px) + 12px + env(safe-area-inset-bottom, 0px)); } }
 

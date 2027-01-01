@@ -172,6 +172,8 @@
 }
 
 /* ── the place to write ── */
+/* With the scripts a form opens from the foot: until one does there is nothing here to part off. */
+.fbk-write:not(:has(> :not([hidden]))) { display: none; }
 .fbk-write { display: grid; gap: 12px; }
 .fbk-hand { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-block-size: var(--control-h-sm); }
 .fbk-hand b { color: var(--t0); font-weight: 600; }
@@ -181,6 +183,7 @@
 .fbk-form { display: grid; gap: 10px; }
 .fbk-form > .side-h { margin: 0; }
 .fbk-form + .fbk-form { padding-block-start: 14px; border-block-start: 1px solid var(--line); }
+.fbk-form[hidden] + .fbk-form { padding-block-start: 0; border: 0; }
 .fbk-write > .ux-tabs { margin: -4px 0 0; }
 .fbk-write > .ux-tabs ~ .fbk-form { padding-block-start: 0; border: 0; }
 .fbk-label { display: flex; align-items: center; }

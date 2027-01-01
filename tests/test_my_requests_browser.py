@@ -1,0 +1,338 @@
+"""The list of everything a student asked for, in a real browser: what stands beside it at a desk,
+how a phone goes from it to one request and back, and what "New request" offers."""
+
+from __future__ import annotations
+
+import os
+
+# Playwright's sync API runs a greenlet loop that Django would otherwise take for
+# an async context and refuse ORM calls in.
+os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
+
+from datetime import timedelta
+
+import pytest
+from django.test import override_settings
+from django.utils import timezone
+
+from core.models import (
+    AdvisorEscalation,
+    TimetableFeedback,
+    TimetableFeedbackMessage,
+    TimetableRequest,
+)
+from core.services import timetable_feedback_copy as copy
+from tests import student_planner_support as sp
+from tests import timetable_request_support as rq
+from tests.test_my_requests import about, feedback, question
+from tests.test_timetable_request_browser import (
+    DESK,
+    PHONE,
+    STILL,
+    UNREADABLE,
+    _Browsers,
+    expect,
+)
+
+LIST = "/student/requests/"
+NEW = "/student/timetable-feedback/new/"
+#: A student who never asked for anything, one who asked for every kind of thing, and one whose
+#: timetable is expected and not registered yet.
+NOTHING, EVERYTHING, EXPECTING = sp.OTHER_SID, sp.SID, 4777009
+#: Where a part stands on the screen: its edges, and those of the screen.
+EDGES = """(el) => { const b = el.getBoundingClientRect();
+  return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, height: innerHeight, width: innerWidth }; }"""
+
+
+@pytest.mark.django_db
+@override_settings(
+    TIMETABLE_REQUESTS_ENABLED=True,
+    TIMETABLE_REQUESTS_ACCEPTING=True,
+    TIMETABLE_REQUESTS_PROGRAMMES=(),
+    TIMETABLE_FEEDBACK_ENABLED=True,
+    TIMETABLE_FEEDBACK_ACCEPTING=True,
+    TIMETABLE_FEEDBACK_PROGRAMMES=(),
+    STUDENT_ADVISOR_V2_ENABLED=True,
+)
+class MyRequestsTests(_Browsers):
+    def _ask(self) -> None:
+        """One of every kind, the newest an answer to feedback that the student has not seen."""
+        self.sent = rq.sent_request("SP211")
+        TimetableRequest.objects.filter(pk=self.sent.pk).update(
+            created_at=timezone.now() - timedelta(days=4)
+        )
+        self.asked = question(
+            status="RESOLVED", days_ago=2, resolution_message="Yes, until week 10."
+        )
+        now = timezone.now()
+        self.said = feedback(
+            about("SP201", note="I work in the mornings."),
+            {},
+            status="ANSWERED",
+            answered_at=now,
+            last_student_visible_at=now,
+        )
+        TimetableFeedbackMessage.objects.create(
+            case=self.said,
+            audience="STUDENT_VISIBLE",
+            author_kind="ADVISOR",
+            body="Section M2 meets in the afternoon.",
+        )
+
+    def _desk(self, language: str = "en", **more):
+        with_all = self._page(EVERYTHING, language, viewport=DESK, **more)
+        self._go(with_all, LIST)
+        return with_all
+
+    def _unread(self, page) -> list[str]:
+        return page.locator("#asksRows [data-unread]").evaluate_all(
+            "(rows) => rows.map((row) => row.dataset.ref)"
+        )
+
+    # ── at a desk ──
+
+    def test_the_newest_stands_beside_the_list_and_stays_new(self):
+        self._db(self._ask)
+        for language in ("en", "ar"):
+            with self.subTest(language=language):
+                page = self._desk(language)
+                open_one = page.locator("#asked")
+                expect(open_one.locator("#ttfCaseTitle")).to_be_visible()
+                expect(open_one).to_contain_text(self.said.reference)
+                expect(open_one.locator(".talk-words")).to_contain_text("Section M2")
+                # The list keeps its place, and its own address.
+                self.assertEqual(page.url, self.live_server_url + LIST)
+                listed = page.locator(".asks-list").bounding_box()
+                beside = open_one.bounding_box()
+                self.assertLess(listed["width"], 330)
+                if language == "en":
+                    self.assertGreaterEqual(beside["x"], listed["x"] + listed["width"] - 1)
+                else:
+                    self.assertLessEqual(beside["x"] + beside["width"], listed["x"] + 1)
+                row = page.locator("#asksRows a").first
+                expect(row).to_have_class("asks-row selected")
+                # Nobody opened it: what is new on it is still new, here and in the menu.
+                self.assertEqual(self._unread(page), [self.said.reference])
+                expect(self._sidebar_count(page, LIST)).to_have_text("1")
+                self._close()
+        seen = self._db(lambda: TimetableFeedback.objects.get().student_seen_at)
+        self.assertIsNone(seen)
+        self.assertEqual(self.trouble, [])
+
+    def test_what_stands_beside_the_list_is_answered_from_there(self):
+        self._db(self._ask)
+        page = self._desk()
+        foot = page.locator("#asked .pane-foot")
+        expect(foot.locator("#ttfAnswer")).to_be_visible()
+        foot.get_by_role("button", name=copy.STRINGS["detail_reopen"][0], exact=True).click()
+        page.get_by_label(copy.STRINGS["detail_reopen_label"][0]).fill("It is full.")
+        foot.get_by_role("button", name=copy.STRINGS["detail_reopen_send"][0]).click()
+        # The answer comes on the case's own page, the list still beside it.
+        page.wait_for_url(f"**/student/timetable-feedback/{self.said.reference}/")
+        expect(page.locator("#ttfNotice")).to_be_focused()
+        expect(page.locator("#asksRows [aria-current='page']")).to_have_attribute(
+            "data-ref", self.said.reference
+        )
+        self.assertEqual(self._unread(page), [])
+        self.assertEqual(self._db(lambda: TimetableFeedback.objects.get().status), "SUBMITTED")
+        self.assertEqual(self.trouble, [])
+
+    def test_the_list_stays_beside_each_request_that_is_opened(self):
+        self._db(self._ask)
+        page = self._desk()
+        page.locator(f'#asksRows [data-ref="{self.asked.reference}"]').click()
+        page.wait_for_url(f"**{LIST}{self.asked.reference}/")
+        expect(page.locator("#askedTitle")).to_have_text("Answered")
+        expect(page.locator(".talk-words").last).to_have_text("Yes, until week 10.")
+        expect(page.locator("#asksRows a")).to_have_count(3)
+        # The bar goes on naming the list, and no way back is needed.
+        expect(page.locator(".page-header h1 .asks-at-desk")).to_be_visible()
+        expect(page.locator(".page-header h1 .asks-on-phone")).to_be_hidden()
+        expect(page.locator("#asksBack")).to_be_hidden()
+        self.assertEqual(self.trouble, [])
+
+    def test_a_list_longer_than_the_screen_scrolls_by_itself_to_the_open_one(self):
+        def many() -> AdvisorEscalation:
+            made = [question(f"Question {n}", days_ago=n) for n in range(24)]
+            return made[-1]
+
+        last = self._db(many)
+        page = self._page(EVERYTHING, viewport=DESK)
+        self._go(page, f"{LIST}{last.reference}/")
+        expect(page.locator("#asksRows [aria-current='page']")).to_be_in_viewport()
+        self.assertEqual(
+            page.evaluate(
+                "[document.scrollingElement.scrollTop, document.querySelector('main').scrollTop]"
+            ),
+            [0, 0],
+        )
+        self.assertEqual(self.trouble, [])
+
+    # ── on a phone ──
+
+    def test_a_phone_goes_from_the_list_to_one_request_and_back(self):
+        self._db(self._ask)
+        for language in ("en", "ar"):
+            with self.subTest(language=language):
+                self._db(lambda: TimetableFeedback.objects.update(student_seen_at=None))
+                page = self._page(EVERYTHING, language, viewport=PHONE, touch=True)
+                self._go(page, LIST)
+                expect(page.locator("#asked")).to_be_hidden()
+                row = page.locator("#asksRows a").first
+                box = row.bounding_box()
+                self.assertEqual((box["x"], box["width"]), (0, PHONE["width"]))
+                self.assertGreaterEqual(box["height"], 72)
+                self.assertEqual(self._unread(page), [self.said.reference])
+
+                # Anywhere on the row opens it.
+                page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] - 6)
+                page.wait_for_url(f"**/student/timetable-feedback/{self.said.reference}/")
+                expect(page.locator(".asks-list")).to_be_hidden()
+                expect(page.locator(".page-header h1")).to_contain_text(self.said.reference)
+                # What to press stands at the thumb, over the places of the phone.
+                foot = page.locator(".pane-foot").evaluate(EDGES)
+                places = page.locator("#tabBar").evaluate(EDGES)
+                self.assertAlmostEqual(foot["bottom"], places["top"], delta=1)
+                page.locator("#asksBack").click()
+                page.wait_for_url(f"**{LIST}")
+                self.assertEqual(self._unread(page), [])
+                self._close()
+        self.assertEqual(self.trouble, [])
+
+    # ── "New request" ──
+
+    def test_on_a_phone_the_kinds_rise_from_the_foot_of_the_screen(self):
+        self._db(self._ask)
+        for who in (EVERYTHING, NOTHING):
+            with self.subTest(who=who):
+                page = self._page(who, viewport=PHONE, touch=True)
+                self._go(page, LIST)
+                page.add_style_tag(content=STILL)
+                button, sheet = page.locator("#newRequest"), page.locator("#newRequestMenu")
+                expect(sheet).to_be_hidden()
+                button.click()
+                expect(sheet).to_be_visible()
+                edges = sheet.evaluate(EDGES)
+                self.assertEqual(
+                    [edges["left"], edges["right"], edges["bottom"]],
+                    [0, edges["width"], edges["height"]],
+                )
+                # Over everything: the places at the thumb are behind it.
+                on_top = "(el) => { const b = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)); }"
+                items = sheet.get_by_role("menuitem")
+                expect(items).to_have_count(3)
+                self.assertEqual(items.evaluate_all(f"(all) => all.map({on_top})"), [True] * 3)
+                # A press beside it closes it, and nothing else is pressed.
+                page.mouse.click(200, 300)
+                expect(sheet).to_be_hidden()
+                self.assertEqual(page.url, self.live_server_url + LIST)
+                button.click()
+                page.keyboard.press("Escape")
+                expect(sheet).to_be_hidden()
+                expect(button).to_be_focused()
+                button.click()
+                sheet.get_by_role("menuitem", name="Timetable feedback").click()
+                page.wait_for_url(f"**{NEW}")
+                self._close()
+        self.assertEqual(self.trouble, [])
+
+    def test_a_kind_that_is_taken_already_says_so_and_leads_nowhere(self):
+        self._db(self._ask)
+        page = self._desk()
+        page.locator("#newRequest").click()
+        taken = page.locator('#newRequestMenu [data-kind="timetable"]')
+        expect(taken).to_contain_text(f"{self.sent.reference} is still open")
+        taken.click(force=True)
+        self.assertEqual(page.url, self.live_server_url + LIST)
+        # The keyboard reaches it too, and can go on from it.
+        page.keyboard.press("Escape")
+        page.keyboard.press("Enter")
+        expect(taken).to_be_focused()
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        page.wait_for_url(f"**{NEW}")
+        self.assertEqual(self.trouble, [])
+
+    # ── without the scripts ──
+
+    def test_without_the_scripts_every_kind_and_every_request_is_reached(self):
+        self._db(self._ask)
+        for viewport in (DESK, PHONE):
+            with self.subTest(width=viewport["width"]):
+                page = self._page(EVERYTHING, viewport=viewport, script=False)
+                self._go(page, LIST)
+                expect(page.locator("#newRequest")).to_be_hidden()
+                expect(page.locator(".asks-without a")).to_have_count(2)
+                expect(page.locator("#asked")).to_be_hidden()
+                page.locator(f'#asksRows [data-ref="{self.said.reference}"]').click()
+                page.wait_for_url(f"**/student/timetable-feedback/{self.said.reference}/")
+                # Each form stands open with the button that sends it.
+                for name in ("#ttfConfirmForm", "#ttfReopenForm"):
+                    expect(page.locator(f"{name} button[type=submit]")).to_be_visible()
+                self._close()
+        self.assertEqual(self.trouble, [])
+
+    # ── on every screen ──
+
+    def _pages(self) -> list[tuple[str, int, str, str]]:
+        self._ask()
+        sp.add_student(EXPECTING)
+        held = self.world.sections["SP201", "M1"]
+        times = [(one.day, one.start_time, one.end_time) for one in held.meetings.all()]
+        for section in (held, sp.add_section("SP202", "M9", times)):
+            sp.hold(section, sid=EXPECTING, source=sp.FORECAST)
+        reference = self.said.reference
+        case = f"/student/timetable-feedback/{reference}/"
+        waits = feedback(about("SP202"), status="NEEDS_INFORMATION", academic_year="1447", term="2")
+        return [
+            ("the list", EVERYTHING, LIST, "#asksRows"),
+            ("nothing yet", NOTHING, LIST, "#asksNone"),
+            ("a question", EVERYTHING, f"{LIST}{self.asked.reference}/", "#askedTalk"),
+            ("an answer", EVERYTHING, case, "#ttfAnswer"),
+            (
+                "a reply is needed",
+                EVERYTHING,
+                f"/student/timetable-feedback/{waits.reference}/",
+                "#ttfReply",
+            ),
+            (
+                "to withdraw",
+                EVERYTHING,
+                f"{case.replace(reference, waits.reference)}withdraw/",
+                "#ttfConfirmBody",
+            ),
+            ("a new one", EXPECTING, NEW, "#ttfChooseForm .asked-clash"),
+            ("what the issue is", EXPECTING, f"{NEW}?about=TIMETABLE", "#ttfDescribeForm"),
+            ("no timetable yet", NOTHING, NEW, "#ttfNoForecastForm"),
+            ("not there", NOTHING, f"{LIST}ADV-2026-00000/", "#asksGone"),
+        ]
+
+    def _each(self, languages=("en",), themes=("light",)):
+        pages = self._db(self._pages)
+        for theme in themes:
+            for language in languages:
+                for name, who, path, part in pages:
+                    page = self._page(who, language, theme=theme)
+                    self._go(page, path)
+                    page.add_style_tag(content=STILL)
+                    expect(page.locator(part).first).to_be_visible()
+                    if name == "the list":
+                        expect(page.locator("#ttfCaseTitle")).to_be_visible()
+                    yield f"{theme}, {language}, {name}", page
+                    self._close()
+        # The one page that is not there answers as such.
+        self.assertEqual({line.split(":")[0] for line in self.trouble}, {"404"})
+
+    def test_nothing_is_cut_and_a_finger_can_hit_every_control(self):
+        wrong: list[str] = []
+        for name, page in self._each(languages=("en", "ar")):
+            wrong += self._misfits(page, name)
+        self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+
+    def test_every_text_can_be_read_in_light_and_dark(self):
+        weak: list[str] = []
+        for name, page in self._each(themes=("light", "dark")):
+            seen = page.evaluate(UNREADABLE)
+            self.assertGreater(seen["checked"], 2, name)
+            weak += [f"{name}: {line}" for line in seen["weak"]]
+        self.assertEqual(weak, [], "\n".join(["", *weak]))

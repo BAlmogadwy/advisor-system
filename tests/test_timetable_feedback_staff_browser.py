@@ -193,9 +193,9 @@ class StaffTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         # The student sends a point from the expected card on the home page.
         student.goto(f"{base}/student/")
         student.get_by_role("link", name="Send feedback").click()
-        student.get_by_label("SA101", exact=False).check()
+        student.locator("label.ux-choice", has_text="SA101").click()
         student.get_by_role("button", name="Continue").click()
-        student.get_by_label("The time does not suit me").check()
+        student.locator("label.ux-choice", has_text="The time does not suit me").click()
         student.get_by_label("More details").fill("Sunday mornings clash with my work.")
         student.get_by_role("button", name="Send to my academic advisor").click()
         student.wait_for_url("**/student/timetable-feedback/TTF-*/")
@@ -224,8 +224,8 @@ class StaffTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         expect(banner).to_contain_text("Your reply is needed")
         banner.get_by_role("link").click()
         student.wait_for_url(f"**/student/timetable-feedback/{case.reference}/")
-        expect(student.locator(".ttf-thread")).to_contain_text("Would section M2 suit you?")
-        expect(student.locator(".ttf-thread")).to_contain_text("Your academic advisor")
+        expect(student.locator("#ttfThread")).to_contain_text("Would section M2 suit you?")
+        expect(student.locator("#ttfThread")).to_contain_text("Your academic advisor")
         student.get_by_label("Your reply").fill("Yes, M2 suits me.")
         student.get_by_role("button", name="Send reply").click()
         expect(student.locator("#ttfNotice")).to_contain_text("Your reply was sent.")
@@ -248,10 +248,10 @@ class StaffTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         expect(student.locator("#student-home-feedback-banner")).to_contain_text(
             "Your timetable feedback has an answer"
         )
-        badge = student.locator('.sidebar a[href="/student/timetable-feedback/"] .nav-badge')
+        badge = student.locator('.sidebar a[href="/student/requests/"] .nav-badge')
         expect(badge).to_have_text("1")
         student.locator("#student-home-feedback-banner").get_by_role("link").click()
-        student.get_by_role("radiogroup").get_by_label("Yes").check()
+        student.get_by_role("radiogroup").get_by_text("Yes").click()
         student.get_by_role("button", name="Close this feedback").click()
         expect(student.locator("#ttfNotice")).to_contain_text(
             "The answer was accepted, and this feedback is closed."

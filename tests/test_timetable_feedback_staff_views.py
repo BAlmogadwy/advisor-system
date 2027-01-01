@@ -66,7 +66,7 @@ TA = scopy.strings("ar")
 SENTINEL_NOTE = "INTERNAL-SENTINEL-7Q"
 SENTINEL_FORWARD = "FORWARD-SENTINEL-8R"
 #: The student list's own "something new" mark on a case.
-UNREAD_MARK = '<span class="ttf-unread">'
+UNREAD_MARK = " data-unread"
 
 
 @pytest.fixture(autouse=True)
@@ -566,7 +566,7 @@ def test_a_case_about_another_term_shows_only_what_was_sent(world, staff, monkey
     def never(*_args, **_kwargs):
         raise AssertionError("the timetable must not be read for another term")
 
-    monkeypatch.setattr("core.staff_timetable_feedback_views.read_student_term_timetable", never)
+    monkeypatch.setattr("core.services.timetable_feedback_week.read_student_term_timetable", never)
     html = _page(_as(staff["advisor"]), case)
     assert "no longer the term being planned" in html and escape(T["point_changed"]) not in html
 
@@ -577,7 +577,7 @@ def test_a_timetable_that_cannot_be_read_is_said_so(world, staff, monkeypatch):
     def fail(*_args, **_kwargs):
         raise TimetableUnavailable("down")
 
-    monkeypatch.setattr("core.staff_timetable_feedback_views.read_student_term_timetable", fail)
+    monkeypatch.setattr("core.services.timetable_feedback_week.read_student_term_timetable", fail)
     html = _page(_as(staff["advisor"]), case)
     assert escape(T["current_unavailable"]) in html and case.reference in html
 
@@ -899,21 +899,21 @@ def test_a_question_reaches_the_student_as_new_from_their_advisor(world, staff):
     _act(_as(staff["advisor"]), case, "ask", body="Which section suits you?")
     home = _html(_get(student, "/student/"))
     assert copy.STRINGS["banner_reply_title"][0] in home
-    listing = _html(_get(student, "/student/timetable-feedback/"))
+    listing = _html(_get(student, "/student/requests/"))
     assert UNREAD_MARK in listing
     page = _student_page(student, case)
     assert "Which section suits you?" in page
-    assert re.search(r"<span>Your academic advisor</span> — ", page)
+    assert "<b>Your academic advisor</b>" in page
     assert 'id="ttfReplyForm"' in page
     # Seen now: the mark clears, and the next answer is new again.
-    assert UNREAD_MARK not in _html(_get(student, "/student/timetable-feedback/"))
+    assert UNREAD_MARK not in _html(_get(student, "/student/requests/"))
 
 
 def test_an_answer_from_the_department_is_labelled_the_department(world, staff):
     student, case = _sent_case(world)
     _act(_as(staff["department"]), case, "answer", body="The department's answer.")
     page = _student_page(student, case)
-    assert re.search(r"<span>The department</span> — ", page)
+    assert "<b>The department</b>" in page
     assert 'id="ttfConfirmForm"' in page and 'id="ttfReopenForm"' in page
     home = _html(_get(student, "/student/"))
     # The page above marked it seen; the banner still asks for a verdict.
@@ -960,7 +960,7 @@ def test_staff_only_words_and_staff_names_never_reach_the_student(world, staff):
 def test_a_closing_reaches_the_student_with_its_reason(world, staff):
     student, case = _sent_case(world)
     _act(_as(staff["advisor"]), case, "close", reason="NOT_APPLICABLE", body=SENTINEL_NOTE)
-    listing = _html(_get(student, "/student/timetable-feedback/"))
+    listing = _html(_get(student, "/student/requests/"))
     assert UNREAD_MARK in listing
     page = _student_page(student, case)
     assert copy.CLOSE_REASON["NOT_APPLICABLE"][0] in page and SENTINEL_NOTE not in page
@@ -984,7 +984,7 @@ def test_forwarding_and_comments_are_not_news_to_the_student(world, staff):
     _act(client, case, "note", body="A comment.")
     case.refresh_from_db()
     _act(client, case, "forward", body="To the department.")
-    assert UNREAD_MARK not in _html(_get(student, "/student/timetable-feedback/"))
+    assert UNREAD_MARK not in _html(_get(student, "/student/requests/"))
     page = _student_page(student, case)
     assert copy.STATUS["FORWARDED"][0] in page
 

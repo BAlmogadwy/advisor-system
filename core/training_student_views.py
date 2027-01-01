@@ -32,7 +32,7 @@ from core.services.training import service
 from core.services.training.extension import TRAINING
 from core.services.training.setup import KEY
 from core.services.training.words import WORDS
-from core.student_timetable_feedback_views import _student
+from core.student_pages import student_of
 
 S = ServiceRequest.Status
 
@@ -44,7 +44,7 @@ def site_of(request: HttpRequest) -> service.Site:
 
 
 def _begin(request: HttpRequest) -> int | HttpResponse:
-    student = _student(request)
+    student = student_of(request)
     if isinstance(student, HttpResponse):
         return student
     return student if switches.enabled() else pages.unavailable(request, WORDS)

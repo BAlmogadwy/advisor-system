@@ -106,7 +106,7 @@ _STUDENT = (
     "student_timetable_request_confirm student_timetable_request_problem "
     "student_timetable_request_withdraw student_timetable_start student_planner_start "
     "student_planner_page student_training student_training_preview student_training_again "
-    "student_training_cancel student_training_letter"
+    "student_training_cancel student_training_letter student_requests student_question"
 )
 _REPORTS = (
     "report_summary student_plan_view export_student_plan_csv prerequisites_view "

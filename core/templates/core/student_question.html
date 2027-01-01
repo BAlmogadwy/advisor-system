@@ -1,0 +1,21 @@
+{% extends "core/my_requests.html" %}
+{% load terms icons %}{% comment %}
+  A question a student put to their advisor through the assistant: where it stands, what they asked and
+  what was written back. Nothing is written here: the conversation it came from is the place for that.
+{% endcomment %}
+{% block title %}{{ w.question }}{% endblock %}
+{% block asked %}
+<header class="asked-head">
+  <div class="asked-title"><h2 id="askedTitle">{{ case.headline }}</h2><bdi dir="ltr">{{ case.reference }}</bdi></div>
+  <p class="asked-of"><span>{{ w.question }}</span><span>{{ w.sent }} {{ case.sent|said_day }}</span></p>
+</header>
+<section class="side-sec asked-talk" aria-labelledby="askedTalk">
+  <h2 class="side-h" id="askedTalk">{{ w.messages }}</h2>
+  <ol class="talk" role="list">
+    {% for one in talk %}
+    <li class="talk-one"><span class="avatar" aria-hidden="true">{% if one.mine %}{{ account_name|letter }}{% else %}{% icon "user" 15 %}{% endif %}</span><p class="talk-by"><b>{{ one.who }}</b>{{ one.when|said_moment }}</p><div class="talk-words" dir="auto">{{ one.words|linebreaksbr }}</div></li>
+    {% endfor %}
+  </ol>
+</section>
+<div class="pane-foot"><a class="btn btn-outline-secondary" href="{{ case.conversation }}" id="askedConversation">{{ w.open_conversation }}</a></div>
+{% endblock %}

@@ -94,8 +94,7 @@ STUDENT_LINKS = (
     ("/student/courses/", None),
     ("/student/graduation/", None),
     ("/student/timetable/", None),
-    ("/student/timetable-requests/", "can_timetable_requests"),
-    ("/student/timetable-feedback/", "can_timetable_feedback"),
+    ("/student/requests/", "can_my_requests"),
     ("/student/advisor/", None),
     # Only in a session that a tester opened.
     ("/ops/open-as-student/", "can_open_as_student"),
@@ -175,15 +174,14 @@ def _render(partial: Template, **flags) -> str:
     context = {
         "request": request,
         "user": request.user,
-        "timetable_feedback_unread": 0,
         "timetable_feedback_staff_count": 0,
-        "timetable_requests_unread": 0,
+        "my_requests_unread": 0,
         "timetable_requests_staff_count": 0,
         "advisor_inbox_waiting": 0,
         "advising_waiting": 0,
     }
     context.update({flag: False for flag in STAFF_FLAGS})
-    context["can_timetable_feedback"] = False
+    context["can_my_requests"] = False
     context["can_timetable_feedback_staff"] = False
     context["can_timetable_requests_staff"] = False
     context["can_request_demand"] = False
@@ -250,11 +248,11 @@ def test_graduation_planning_shows_on_its_own_flag(partial) -> None:
 
 
 @pytest.mark.parametrize("tester", [False, True])
-@pytest.mark.parametrize("feedback", [False, True])
-def test_a_student_sees_only_the_student_portal(partial, feedback, tester) -> None:
+@pytest.mark.parametrize("asks", [False, True])
+def test_a_student_sees_only_the_student_portal(partial, asks, tester) -> None:
     # Every staff flag on: a student still gets the student branch alone.
     flags = {flag: True for flag in STAFF_FLAGS}
-    own = {"can_timetable_feedback": feedback, "can_open_as_student": tester}
+    own = {"can_my_requests": asks, "can_open_as_student": tester}
     html = _render(partial, role="STUDENT", **own, **flags)
     assert _hrefs(html) == _expected(STUDENT_LINKS, own)
 
@@ -285,8 +283,8 @@ def test_the_exam_committee_sees_only_the_exam_timetable(partial) -> None:
     [
         (
             "STUDENT",
-            "/student/timetable-requests/",
-            {"can_timetable_requests": True, "timetable_requests_unread": 2},
+            "/student/requests/",
+            {"can_my_requests": True, "my_requests_unread": 2},
         ),
         (
             "ADVISOR",
@@ -347,19 +345,23 @@ def test_who_only_handles_a_service_finds_it_and_nothing_to_set(partial) -> None
     assert "/ops/training/" in _hrefs(html) and "/ops/extensions/" not in _hrefs(html)
 
 
-def test_a_student_finds_the_services_of_the_department_among_the_own_pages(partial) -> None:
-    mine = _service(waiting=2, url="/student/training/", active=True)
-    html = _render(partial, role="STUDENT", service_links=[mine], can_extensions=True)
-    assert _hrefs(html)[:5] == [
-        "/student/",
-        "/student/courses/",
-        "/student/graduation/",
-        "/student/timetable/",
-        "/student/training/",
-    ]
+@pytest.mark.parametrize("here", [False, True])
+def test_the_services_of_a_students_department_stand_behind_the_one_entry(partial, here) -> None:
+    """A letter is one more thing they asked for: it has no entry of its own in the menu."""
+    mine = _service(waiting=2, url="/student/training/", active=here)
+    html = _render(
+        partial,
+        role="STUDENT",
+        service_links=[mine],
+        can_extensions=True,
+        can_my_requests=True,
+        my_requests_unread=2,
+        my_requests_open=here,
+    )
+    assert _hrefs(html) == _expected(STUDENT_LINKS, {"can_my_requests": True})
     assert "/ops/extensions/" not in html and 'data-group="services"' not in html
-    (link,) = re.findall(r'<a[^>]*href="/student/training/"[^>]*>.*?</a>', html, re.S)
-    assert 'aria-current="page"' in link and 'class="nav-a nav-own nav-link active"' in link
+    (link,) = re.findall(r'<a[^>]*href="/student/requests/"[^>]*>.*?</a>', html, re.S)
+    assert ('aria-current="page"' in link) is here
     assert '<span class="nav-badge" aria-hidden="true">2</span>' in link
     assert re.search(r'class="visually-hidden"> \(New: 2\)</span>', link)
 
@@ -463,7 +465,7 @@ def test_every_link_but_ones_own_pages_sits_in_a_named_group(partial, role) -> N
     html = _render(
         partial,
         role=role,
-        can_timetable_feedback=True,
+        can_my_requests=True,
         can_timetable_feedback_staff=True,
         can_timetable_requests_staff=True,
         can_request_demand=True,
@@ -474,7 +476,7 @@ def test_every_link_but_ones_own_pages_sits_in_a_named_group(partial, role) -> N
     seen = _nesting(html)
     hrefs = _hrefs(html)
     own = {
-        "STUDENT": _expected(STUDENT_LINKS, {"can_timetable_feedback": True}),
+        "STUDENT": _expected(STUDENT_LINKS, {"can_my_requests": True}),
         "EXAM_COMMITTEE": ["/exam-timetable/"],
     }.get(role, ["/#overview"])
     placed = list(zip(hrefs, seen.links, strict=True))
@@ -495,7 +497,7 @@ def test_the_partial_leaves_no_template_syntax_in_the_page(partial, language) ->
         html = _render(
             partial,
             role="SUPER_ADMIN",
-            can_timetable_feedback=True,
+            can_my_requests=True,
             can_timetable_feedback_staff=True,
             can_timetable_requests_staff=True,
             timetable_requests_staff_count=3,
