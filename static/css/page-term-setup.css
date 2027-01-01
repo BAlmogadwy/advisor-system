@@ -1,178 +1,264 @@
-/* "Term setup" (core/templates/core/term_setup.html): what a department decides before a term's
-   timetable, step by step.
+/* page-term-setup.css: "Term setup" (term_setup.html, page-term-setup.js), what a department decides
+   before a term's timetable, step by step.
 
-   Loaded after timetable-electives.css, which draws the electives of the second step. Fields,
-   switches, buttons and information signs are the design system's. What is added here is prefixed
-   .ts-. Colours are tokens, which flip for the Deep Navy theme, and distances are logical, so
-   neither the dark theme nor right to left has rules of its own. */
+   The steps stand in the bar of the page and what can be done in its foot. Between them is the open
+   step, which scrolls by itself where the window has the room. Fields, switches, ticks, figures, the
+   table and the signs are the shared ones (global.css). The electives are drawn by
+   timetable-electives.js: here is how they stand on a page, a line for each, with its students. */
 
-.ts { container: ts / inline-size; font-size: var(--text-sm); line-height: 1.5; color: var(--t1); }
-.ts [data-panel][hidden], .ts-off[hidden], .ts-t[hidden] { display: none; }
-/* On a computer the controls are of the full size: there are few of them. */
-@media (min-width: 769px) and (not (pointer: coarse)) { :where(main:has(#tsRoot)) { --control-h: 38px; --control-px: 16px; } }
+.content-wrap:has(> #tsRoot) { display: flex; flex-direction: column; }
+.ts { container: ts / inline-size; flex: 1 1 auto; display: flex; flex-direction: column; margin-inline: calc(-1 * var(--page-pad)); line-height: 1.5; }
 
-/* ── the steps, and what stands at each ── */
-.ts-steps { margin-block-end: 20px; background: var(--card); border-block: 1px solid var(--rule-strong); scroll-margin-block-start: 12px; }
-.ts-steps > ol { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
-.ts-steps li { display: flex; min-width: 0; }
-.ts-steps li + li { border-inline-start: 1px solid var(--line); }
+/* ── the steps, in the bar ── */
+.page-header:has(#tsSteps) { flex-wrap: wrap; container: ts-bar / inline-size; }
+.page-header-left:has(#tsSteps) { align-items: center; }
+.ts-steps { min-inline-size: 0; margin-inline-start: 8px; }
+.ts-steps > ol { display: flex; margin: 0; padding: 0; list-style: none; }
 .ts-step {
-  display: flex; align-items: center; gap: 12px; inline-size: 100%; min-block-size: 60px; margin-block-end: -1px; padding: 9px 16px;
-  border: 0; border-block-end: 3px solid transparent; background: none; color: var(--t3); font: inherit; text-align: start; cursor: pointer;
+  position: relative; display: flex; align-items: center; gap: 8px; box-sizing: border-box; inline-size: 100%;
+  min-block-size: calc(var(--page-head-h) - 1px); margin: 0; padding: 4px 12px; border: 0; background: none;
+  color: var(--t3); font: inherit; text-align: start; cursor: pointer;
 }
-.ts-step:hover { background: var(--brand-soft); }
-.ts-step:focus-visible { outline: 2px solid var(--text-brand); outline-offset: -2px; }
+.ts-step:hover { color: var(--t0); }
+.ts-step:focus-visible { outline: 2px solid var(--text-brand); outline-offset: -3px; border-radius: var(--radius-sm); }
 .ts-step > i {
-  display: grid; place-items: center; flex: none; inline-size: 28px; block-size: 28px; border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--control-edge); font-size: var(--text-sm); font-style: normal; font-weight: 700; line-height: 1;
+  display: grid; place-items: center; flex: none; inline-size: 20px; block-size: 20px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--t5); font-size: var(--text-micro); font-style: normal; font-weight: 600; line-height: 1;
 }
-.ts-step > span { min-inline-size: 0; }
-.ts-step b { display: block; font-size: var(--text-base); font-weight: 600; line-height: 1.4; }
-.ts-step small { display: block; min-block-size: 1.5em; font-size: var(--text-xs); font-weight: 500; line-height: 1.5; color: var(--t3); overflow-wrap: anywhere; }
-.ts-step small[data-tone="warning"] { font-weight: 600; color: var(--sev-warning-ink); }
-.ts-step[data-is="now"] { border-block-end-color: var(--text-brand); color: var(--text-brand); }
-.ts-step[data-is="now"] > i { background: var(--btn-primary-bg); color: var(--btn-primary-ink); box-shadow: none; }
-.ts-step[data-is="done"] { color: var(--t1); }
-.ts-step[data-is="done"] > i { background: var(--sev-ok-bg); color: var(--text-brand); box-shadow: inset 0 0 0 1.5px var(--text-brand); }
-.ts-step:lang(ar) :is(b, small) { line-height: 1.6; }
-/* A step begins at its hidden heading: its name in the steps shows where the keyboard is. */
-.ts:has([data-panel] > h2:focus-visible) .ts-step[aria-current] { outline: 2px solid var(--text-brand); outline-offset: -2px; }
+.ts-step > i > .ic { stroke-width: 3; }
+.ts-step :is(b, small) { display: block; line-height: 1.35; }
+.ts-step b { font-size: var(--text-sm); font-weight: 500; }
+.ts-step small { color: var(--t3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.ts-step small:empty { display: none; }
+.ts-step small[data-tone="warning"] { color: var(--sev-warning); }
+.ts-step[data-is="done"] { color: var(--t2); }
+.ts-step[data-is="done"] > i { box-shadow: inset 0 0 0 1px var(--text-brand); color: var(--text-brand); }
+.ts-step[data-is="now"] { color: var(--t0); }
+.ts-step[data-is="now"] b { font-weight: 600; }
+.ts-step[data-is="now"] > i { background: var(--btn-primary-bg); box-shadow: none; color: var(--btn-primary-ink); }
+/* On the line under the bar. */
+.ts-step[data-is="now"]::after { content: ''; position: absolute; inset-inline: 0; inset-block-end: -1px; border-block-end: 2px solid var(--teal); }
+/* A step begins at its hidden heading: its name in the bar shows where the keyboard is. */
+main:has([data-panel] > h2:focus-visible) .ts-step[aria-current] { outline: 2px solid var(--text-brand); outline-offset: -3px; border-radius: var(--radius-sm); }
+
+/* Without room for the name, the steps and the side in one line, the steps have a line of their own. */
+@container ts-bar (max-width: 1000px) {
+  .page-header-left:has(#tsSteps) { display: contents; }
+  .page-header-left:has(#tsSteps) > .page-header-module { flex: 1 1 0; padding-block: 12px 11px; }
+  .page-header-chips:has(#tsSteps) { order: 1; flex: 1 0 100%; }
+  .ts-steps { margin-inline: -12px; }
+  .ts-step { min-block-size: 46px; }
+}
 
 /* ── 1 what is being set up ── */
-.ts-form { max-inline-size: 680px; }
-.ts-field { display: grid; grid-template-columns: 170px minmax(0, 1fr); align-items: center; gap: 6px 16px; min-block-size: 64px; padding-block: 12px; border-block-end: 1px solid var(--line); }
-.ts-field:last-child { border-block-end: 0; }
-.ts-field[hidden] { display: none; }
-.ts-label { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-base); font-weight: 600; color: var(--ink); }
-.ts-field > :is(select, .ux-seg) { justify-self: start; inline-size: auto; max-inline-size: 100%; }
-.ts-field > select { min-inline-size: 240px; }
-:is(#tsSide, #tsSideTop) > .ux-seg-item { min-height: calc(var(--control-h) - 6px); padding-inline: 16px; }
-.ts-ticks { display: flex; flex-wrap: wrap; gap: 8px; }
-.ts-tick {
-  display: inline-flex; align-items: center; gap: 9px; min-block-size: var(--control-h); margin: 0; padding: 4px 14px;
-  border-radius: var(--radius-sm); background: var(--card); box-shadow: inset 0 0 0 1px var(--control-edge); font-weight: 600; color: var(--ink); cursor: pointer;
-}
-.ts-tick:hover { background: var(--brand-soft); }
-.ts-tick:has(:checked) { background: var(--sev-ok-bg); box-shadow: inset 0 0 0 1.5px var(--text-brand); }
-.ts-tick:has(:focus-visible) { outline: 2px solid var(--text-brand); outline-offset: 2px; }
-.ts-tick > input { flex: none; inline-size: 18px; block-size: 18px; margin: 0; accent-color: var(--text-brand); cursor: pointer; }
-.ts-tick > input:focus-visible { outline: none; }
-.ts-tick > small { font-size: var(--text-xs); font-weight: 500; color: var(--t2); }
+.ts-form { display: grid; gap: 14px; max-inline-size: 400px; padding: 16px var(--page-pad) 24px; }
+.ts-form .ux-seg-item { flex: 1; }
+.ts-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 16px; }
 
 /* ── while the numbers are on their way ── */
-.ts-wait { margin: 0; padding-block: 28px; font-size: var(--text-base); color: var(--t2); }
+.ts-wait { margin: 0; padding: 24px var(--page-pad); color: var(--t2); }
 .ts-wait:empty { padding: 0; }
 .ts[data-wait] > [data-panel]:not([data-panel="1"]) > :not(h2) { display: none; }
 /* Numbers from before the last change are there, and are seen to be. */
-.ts[data-stale] :is(.el-can, .el-need, .el-state, .ts-facts, .ts-t .n) { opacity: .5; }
-@media (prefers-reduced-motion: no-preference) { .ts :is(.el-can, .el-need, .el-state, .ts-facts, .ts-t .n) { transition: opacity .15s var(--ease); } }
+.ts[data-stale] :is(.el-can, .el-need, .el-state, .fig-line, tbody .num) { opacity: .5; }
+@media (prefers-reduced-motion: no-preference) { .ts :is(.el-can, .el-need, .el-state, .fig-line, tbody .num) { transition: opacity .15s var(--ease); } }
 
-/* ── 2 the electives of each programme ── */
-.ts-plan > h3 { margin: 0; padding-block-end: 6px; border-block-end: 1px solid var(--rule-strong); font-size: var(--text-md); font-weight: 700; color: var(--ink); }
-.ts-plan + .ts-plan { margin-block-start: 30px; }
-.ts-only { margin: 10px 0 0; font-size: var(--text-sm); color: var(--t2); }
-.ts-none { margin: 0; padding-block: 20px; font-size: var(--text-base); color: var(--t2); }
+/* ── 2 the electives of each programme ──
+   The lines of a programme have the same columns at their end: how many students need an elective and
+   how many of them can take each course, then the buttons. */
+.ts-plan { --state: 13rem; --can: 11rem; --act: 16.5rem; --in: 4.5rem; }
+html[lang="ar"] .ts-plan { --state: 10rem; }
+.ts-plan-head { display: flex; align-items: center; gap: 0 12px; padding-inline: var(--page-pad); border-block-end: 1px solid var(--line); background: var(--surface); color: var(--t2); font-size: var(--text-xs); line-height: 30px; }
+.ts-plan-head > h3 { margin: 0; color: inherit; font-size: inherit; font-weight: 600; line-height: inherit; white-space: nowrap; }
+.ts-plan-head > .ts-can { display: flex; flex: none; align-items: center; inline-size: var(--can); margin-inline: auto calc(var(--act) + 12px); font-weight: 500; }
+.ts-can > .ux-info { margin-block: -6px; }
+/* Without a number under it there is nothing to name. */
+.ts-plan:not(:has(.el-can:not(:empty))) .ts-can { display: none; }
+.ts-only { margin: 0; color: var(--t3); }
+.ts-none { margin: 0; padding: 24px var(--page-pad); color: var(--t3); }
+
+.ts-plan .el-elective { padding: 0; }
+.ts-plan .el-board > * { border-block-start: 0; border-block-end: 1px solid var(--line); }
+.ts-plan .el-head { display: grid; grid-template-columns: auto minmax(0, 1fr) var(--state) var(--can) var(--act); align-items: center; gap: 0 12px; box-sizing: border-box; min-block-size: 36px; padding: 3px var(--page-pad); }
+.ts-plan .el-head .el-code { min-inline-size: calc(var(--in) - 8px); }
+.ts-plan .el-head .ux-meta { font-size: var(--text-xs); }
+.ts-plan .el-head .ux-meta > * { white-space: nowrap; }
+.ts-plan :is(.el-state, .el-need) { font-size: var(--text-sm); }
+.ts-plan .el-state { grid-column: 3; display: flex; align-items: center; gap: 6px; margin: 0; padding: 0; color: var(--t2); }
+.ts-plan .el-state[data-tone="warning"] { color: var(--sev-warning); font-weight: 500; }
+.el-need { grid-column: 4; margin: 0; color: var(--t1); font-variant-numeric: tabular-nums; }
+.ts-plan .el-actions { grid-column: 5; padding: 0; }
+
+/* Its courses, under its name. */
+.ts-plan .el-courses { margin-inline: calc(var(--page-pad) + var(--in)) var(--page-pad); padding: 0 0 6px; }
+.ts-plan .el-courses .el-row { grid-template-columns: 5rem minmax(0, 1fr) var(--state) var(--can) var(--act); min-block-size: 32px; }
+.ts-plan .el-courses .el-row:first-child { border-block-start: 1px solid var(--line-soft); }
+.ts-plan .el-courses .btn { justify-self: start; }
+.ts-plan .el-none { margin: -6px calc(var(--page-pad) + var(--in)) 8px; color: var(--t3); font-size: var(--text-xs); font-weight: 400; }
+.el-can { display: flex; align-items: center; gap: 8px; color: var(--t1); font-size: var(--text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.el-bar { flex: none; inline-size: 72px; block-size: 6px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
+.el-bar::before { content: ''; display: block; inline-size: calc(var(--w) * 1%); block-size: 100%; border-radius: inherit; background: var(--dot-none); }
+.el-bar[data-tone="warning"]::before { background: var(--dot-warning); }
+
+/* The courses to choose from: their numbers stand in the same column, inside the frame of the list. */
+.ts-plan .el-offer { margin: 2px calc(var(--page-pad) + var(--act) - 1px) 12px calc(var(--page-pad) + var(--in) - 13px); }
+.ts-plan .el-find { max-inline-size: 320px; }
+.ts-plan .el-options { max-block-size: 18rem; }
+.ts-plan .el-option { grid-template-columns: 5rem minmax(0, 1fr) var(--state) var(--can); min-block-size: 32px; padding-block: 4px; }
+
+/* What folds: the electives nobody needs, and the sections without a time. */
+.ts .fold > summary { display: flex; align-items: center; gap: 6px; min-block-size: 36px; margin: 0; padding: 4px var(--page-pad); color: var(--t2); font-size: var(--text-sm); font-weight: 500; }
+.ts .fold > summary:hover { background: var(--surface); }
+.ts .fold > summary:focus-visible { outline: 2px solid var(--text-brand); outline-offset: -2px; }
+.ts .fold > summary > .fold-turn { margin-inline-start: 0; }
+.el-idle > .el-elective { border-block-start: 1px solid var(--line-soft); }
+.ts-plan p.el-doubt { padding: 10px var(--page-pad); }
 
 /* ── 3 the sections and their limits ── */
-.ts-facts { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 0 0 14px; font-size: var(--text-base); color: var(--t2); }
-.ts-facts > div { display: flex; align-items: baseline; gap: 6px; }
-.ts-facts dt { font-weight: 500; }
-.ts-facts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
-.ts-facts > [data-tone="warning"] > * { color: var(--sev-warning-ink); font-weight: 600; }
-.ts-facts + .ts-only { margin: -4px 0 12px; }
-/* The lines go a little past the words on both sides. */
-.ts-t { inline-size: calc(100% + 20px); margin-inline: -10px; border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); }
-.ts-t :is(th, td) { padding: 5px 10px; border-block-end: 1px solid var(--line); text-align: start; vertical-align: middle; font-weight: 400; color: var(--t1); }
-.ts-t thead th { padding-block: 4px; border-block-end-color: var(--rule-strong); font-size: var(--text-xs); font-weight: 600; color: var(--t2); vertical-align: bottom; }
-.ts-t .n { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ts-t thead .n { white-space: normal; }
-.ts-t .ux-info { margin-block: -7px; vertical-align: middle; }
-.ts-t .ts-group > th { padding-block: 18px 6px; border-block-end-color: var(--rule-strong); font-size: var(--text-base); font-weight: 700; color: var(--ink); }
-.ts-t .ts-group small { margin-inline-start: 8px; font-size: var(--text-xs); font-weight: 500; color: var(--t2); }
-.ts-t tr[data-changed] > * { background: var(--sev-warning-bg); }
+.ts-only:is([data-panel] > *, #tsPlans > *) { padding: 9px var(--page-pad); border-block-end: 1px solid var(--line); }
+.ts .fig-line { margin: 0; }
+.ts .table-wrap { max-block-size: none; border-block-end: 0; scroll-padding-block: 44px 12px; }
+.ts-t { inline-size: 100%; }
+.ts-t :is(th, td):first-child { padding-inline-start: var(--page-pad); }
+.ts-t :is(th, td):last-child { padding-inline-end: var(--page-pad); }
+.ts-t tbody :is(th, td) { height: 32px; padding-block: 2px; }
+.ts-t tbody th { text-align: start; }
+.ts-t tbody th > .el-code { white-space: nowrap; }
+.ts-t tbody .ts-c-name { inline-size: 100%; color: var(--t2); overflow-wrap: break-word; }
+.ts-t tbody .num { white-space: nowrap; }
+.ts-t thead .ux-info { margin-block: -6px; margin-inline-end: -5px; vertical-align: middle; }
+.ts-t.ts-t .ts-group > th { padding-inline: var(--page-pad); }
+.ts-group small { margin-inline-start: 6px; color: var(--t3); font-size: inherit; font-weight: 400; font-variant-numeric: tabular-nums; }
+.ts-slot { color: var(--t3); white-space: nowrap; }
 .ts-together { white-space: nowrap; }
-.ts-slot { font-size: var(--text-xs); color: var(--t2); white-space: nowrap; }
-.ts-pill { display: inline-block; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--sev-warning-bg); font-size: var(--text-xs); font-weight: 600; color: var(--sev-warning-ink); }
+.ts-c-name > .ts-together { margin-inline-start: 4px; }
+.ts-together > .ux-info { margin-block: -6px; vertical-align: middle; }
+.ts-pill { color: var(--sev-warning); font-weight: 500; }
+/* A limit that is typed in its row, and in grey the one that holds without it. */
 .ts-max { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.ts-max > small { font-size: var(--text-xs); color: var(--sev-warning-ink); }
-.ts-t .ts-max > input { inline-size: 72px; min-block-size: var(--control-h-sm); block-size: var(--control-h-sm); padding-block: 2px; }
-.ts-t .ts-max > input::placeholder { color: var(--t3); opacity: 1; }
-.ts-t .ts-max > input[aria-invalid="true"] { border-color: var(--sev-critical); box-shadow: 0 0 0 1px var(--sev-critical); }
+.ts-max > small { color: var(--t3); font-size: var(--text-xs); }
+.ts-max > small:empty { display: none; }
+.ts-max > .form-control { inline-size: 58px; min-block-size: var(--control-h-sm); padding-inline: 4px !important; }
+.ts-max > .form-control:not(:hover, :focus, [aria-invalid="true"]) { border-color: var(--btn-neutral-border) !important; }
+[data-changed] .ts-max > .form-control:not([aria-invalid="true"]) { border-color: var(--teal) !important; background-color: var(--sel) !important; }
+[data-changed]:not(:has([aria-invalid="true"])) > :is([data-part="sections"], [data-part="each"]) { color: var(--text-brand); font-weight: 500; }
 .ts-max > [data-rule="true"] { color: var(--t3); }
-.ts-apart { display: block; font-size: var(--text-xs); color: var(--t2); }
-.ts-off { margin-block-start: 22px; }
-.ts-off > summary { inline-size: fit-content; padding-block: 6px; font-weight: 600; color: var(--t1); cursor: pointer; }
-.ts-off > p { max-inline-size: 80ch; margin: 2px 0 8px; color: var(--t2); }
-.ts-off > ul { margin: 0; padding: 0; list-style: none; }
-.ts-off li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding-block: 7px; border-block-start: 1px solid var(--line); }
-.ts-off li > .el-code { min-inline-size: 5rem; }
-.ts-off li > small { margin-inline-start: auto; font-size: var(--text-xs); color: var(--t2); }
+.ts-apart { display: block; color: var(--t3); font-size: var(--text-xs); line-height: 1.4; }
+.ts-off { border-block-start: 1px solid var(--line); }
+.ts-off > p { max-inline-size: 80ch; margin: 0; padding: 0 var(--page-pad) 8px; color: var(--t3); }
+.ts-off > ul { padding: 0 var(--page-pad) 12px; }
+.ts-off .row-code { min-inline-size: 5rem; }
 
 /* ── under every step ── */
-.ts-bar {
-  position: sticky; inset-block-end: var(--ts-foot, -1.5rem); z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px;
-  margin-block-start: 28px; padding: 13px 18px calc(13px + env(safe-area-inset-bottom, 0px));
-  background: var(--card); border-block-start: 2px solid var(--text-brand); box-shadow: var(--shadow-lift);
-}
-.ts-bar > p { display: flex; flex: 1 1 240px; align-items: flex-start; gap: 7px; margin: 0; font-size: var(--text-sm); font-weight: 600; line-height: 1.5; color: var(--t2); }
-.ts-bar > p > .ux-tone-icon { display: none; margin-block-start: 3px; }
-.ts-bar > p[data-tone="warning"] > .ux-tone-icon { display: inline-block; }
-.ts-bar > p:is([data-tone="warning"], [data-tone="unsaved"]) { color: var(--sev-warning-ink); }
-.ts-bar .btn[hidden] { display: none; }
-.ts-bar .btn[aria-disabled="true"] { opacity: .65; cursor: progress; }
-@media (max-width: 992px) { .ts-bar { --ts-foot: -1rem; } }
-@media print { .ts-bar { display: none; } }
-/* What the keyboard reaches never stops behind the bar, nor with its frame past the edge. */
-:where(html, main):has(#tsRoot) { scroll-padding-block: 12px 140px; }
-@media (max-width: 768px) { :where(html, main):has(#tsRoot) { scroll-padding-block-end: 210px; } }
+.ts-foot > p { display: flex; flex: 1 1 240px; align-items: flex-start; gap: 7px; margin: 0; color: var(--t2); line-height: 1.5; }
+.ts-foot > p > .ux-tone-icon { display: none; margin-block-start: 3px; }
+.ts-foot > p[data-tone="warning"] { color: var(--sev-warning); font-weight: 500; }
+.ts-foot > p[data-tone="warning"] > .ux-tone-icon { display: inline-block; }
+.ts-foot > .btn[aria-disabled="true"] { opacity: .65; cursor: progress; }
 
-/* ── the summary before Generate ── */
-/* The shared window keeps a place beside its words for a picture, which this one has not. */
-.dlg-body:has(> .ts-sum) { padding-inline-start: 1.5rem; }
-.ts-sum { margin: 0; }
-.ts-sum > div { display: flex; justify-content: space-between; gap: 16px; padding-block: 7px; border-block-end: 1px solid var(--line); }
-.ts-sum > div:last-child { border-block-end: 0; }
-.ts-sum dt { font-weight: 500; color: var(--t2); }
-.ts-sum dd { margin: 0; font-weight: 700; color: var(--t0); text-align: end; }
+/* ── the room each line has ──
+   The step's own width decides, because the menu takes a share of the window. */
+@container ts (max-width: 1120px) {
+  /* A line of two: how it stands goes under the number of students. */
+  .ts-plan { --can: 12.5rem; --act: 9.5rem; --in: 1.5rem; }
+  .ts-plan .el-head { grid-template-columns: minmax(0, 1fr) var(--can) var(--act); padding-block: 6px; }
+  .ts-plan .el-head .el-code { min-inline-size: 0; }
+  .ts-plan .el-head > h3, .ts-plan .el-head > .ux-meta { grid-column: 1; }
+  .ts-plan .el-state { grid-area: 2 / 2; }
+  .el-need { grid-area: 1 / 2; }
+  .ts-plan .el-actions { grid-area: 1 / 3 / span 2; }
+  .ts-plan .el-courses .el-row { grid-template-columns: 5rem minmax(0, 1fr) var(--can) var(--act); padding-block: 4px; }
+  .ts-plan .el-option { grid-template-columns: 5rem minmax(0, 1fr) var(--can); }
+  .ts-plan .el-row > .el-code { grid-area: 1 / 1; }
+  .ts-plan .el-row > .el-name { grid-area: 1 / 2; }
+  .ts-plan .el-row > .el-note { grid-area: 2 / 2; }
+  .ts-plan .el-row > .el-can { grid-area: 1 / 3 / span 2; }
+  .ts-plan .el-row > .btn { grid-area: 1 / 4 / span 2; }
+}
+@container ts (max-width: 760px) {
+  /* A line of three, what can be done at the end of the last. */
+  .ts-plan { --can: 11rem; --act: var(--control-h-sm); --in: 0px; }
+  .ts-plan .el-head { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding-block: 8px; }
+  .ts-plan .el-head > h3 { grid-column: 1 / -1; }
+  .ts-plan .el-state { grid-area: 3 / 1; }
+  .el-need { grid-area: 2 / 2; justify-self: end; }
+  .ts-plan .el-actions { grid-area: 3 / 2; justify-content: flex-end; }
+  .ts-plan .el-offer { margin-inline: var(--page-pad); }
+  /* Without the button a row of the list ends where the others do. */
+  .ts-plan .el-option { padding-inline-end: calc(var(--act) + 11px); }
 
-/* The page's own width decides, because the sidebar takes a share of the window. */
-@container ts (max-width: 700px) {
-  .ts-step { flex-direction: column; justify-content: flex-start; gap: 4px; padding: 9px 6px; text-align: center; }
-  .ts-step > i { inline-size: 24px; block-size: 24px; font-size: var(--text-xs); }
-  .ts-step b { font-size: var(--text-xs); }
+  .ts .table-wrap { --cell-x: 6px; }
+  .ts-t thead .num { white-space: normal; }
+  .ts-t thead .ts-c-max { inline-size: 84px; }
+  .ts-c-name > .ts-together { margin-inline-start: 0; }
+  .ts-max { flex-direction: column-reverse; align-items: flex-end; gap: 0; }
 }
-@container ts (max-width: 620px) {
-  .ts-field { grid-template-columns: minmax(0, 1fr); min-block-size: 0; }
-  .ts-field > :is(select, .ux-seg) { inline-size: 100%; }
-  .ts-field > .ux-seg > .ux-seg-item { flex: 1 1 50%; justify-content: center; }
-  .ts-tick { flex: 1 1 40%; }
-  /* A card for each course, each value under its column's name. */
-  .ts-t { inline-size: 100%; margin-inline: 0; }
-  .ts-t, .ts-t tbody { display: block; }
-  .ts-t thead, .ts-t thead > tr { display: block; }
-  .ts-t thead th { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  /* The name of the fields keeps its place above them, with its sign. */
-  .ts-t thead th:nth-child(5) { position: static; display: block; inline-size: auto; block-size: auto; overflow: visible; clip-path: none; padding: 0; border: 0; }
-  .ts-t.ts-t tbody > tr { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 6px 12px; padding-block: 12px; border-block-end: 1px solid var(--line); }
-  .ts-t.ts-t tbody > tr > :is(th, td) { padding: 0; border: 0; text-align: start; white-space: normal; }
-  .ts-t.ts-t tbody > tr:not(.ts-group) > th { grid-column: 1; }
-  .ts-t.ts-t tbody > tr > td:nth-child(2) { grid-column: 2 / -1; }
-  .ts-t.ts-t tbody > tr > td:nth-child(5) { grid-column: 1 / -1; grid-row: 3; }
-  .ts-t.ts-t tbody > .ts-group { display: block; padding-block: 20px 6px; border-block-end-color: var(--rule-strong); }
-  .ts-t.ts-t tr[data-changed] { margin-inline: -10px; padding-inline: 10px; background: var(--sev-warning-bg); }
-  .ts-t.ts-t tr[data-changed] > * { background: none; }
-  .ts-t [data-label]::before { content: attr(data-label); display: block; font-size: var(--text-xs); font-weight: 600; color: var(--t3); }
-  .ts-t td:nth-child(5) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
-  .ts-t td:nth-child(5)::before { display: inline; }
-  .ts-apart { flex: 1 0 100%; text-align: end; }
+@container ts (max-width: 560px) {
+  /* A course of two lines or three, its number under its bar. */
+  .ts-plan { --can: 5.5rem; }
+  .ts-plan-head > .ts-can { inline-size: calc(var(--can) + 12px + var(--act)); margin-inline-end: 0; white-space: nowrap; }
+  .ts-plan .el-courses .el-row { grid-template-columns: minmax(0, 1fr) var(--can) var(--act); padding-block: 8px; }
+  .ts-plan .el-find { max-inline-size: none; }
+  .ts-plan .el-option { grid-template-columns: minmax(0, 1fr) var(--can); padding: 8px 12px; }
+  .ts-plan .el-row > .el-name { grid-area: 2 / 1; }
+  .ts-plan .el-row > .el-note { grid-area: 3 / 1; }
+  .ts-plan .el-row > .el-can { grid-area: 1 / 2 / span 3; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .ts-plan .el-row > .btn { grid-area: 1 / 3 / span 3; }
+  .ts-plan .el-actions:has(> .btn + .btn) { grid-area: 4 / 1 / auto / -1; margin-block-start: 6px; }
 }
+
+/* ── phones ── */
 @media (max-width: 768px) {
-  #tsSideTop { inline-size: 100%; }
-  #tsSideTop > .ux-seg-item { flex: 1 1 50%; justify-content: center; }
-  .ts-off > summary { padding-block: 12px; }
-  .ts-bar { padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); gap: 8px; }
-  .ts-bar > p { flex-basis: 100%; order: -1; }
-  /* Without words it takes no room, and is still there to be listened to. */
-  .ts-bar > p:has(> span:last-child:empty) { position: absolute; }
-  .ts-bar > .btn { flex: 1 1 auto; }
+  /* The bar goes up with the page: it holds the steps and the side, and the foot stays. */
+  main:has(#tsRoot) { --control-h-sm: var(--control-h); }
+  .page-header:has(#tsSteps) { position: static; padding-block-end: 0; }
+  .page-header-left:has(#tsSteps) > .page-header-module { flex: 1 0 auto; padding-block: 8px; }
+  #tsSideTop { flex: 1 1 auto; }
+  #tsSideTop > .ux-seg-item { flex: 1; }
+  /* The number above the name, so that a step can be as narrow as its longest word. In a grid the
+     short ones keep their line, and the longest is the one that wraps. */
+  .ts-steps > ol { display: grid; grid-auto-flow: column; }
+  .ts-step { flex-direction: column; align-items: flex-start; gap: 3px; block-size: 100%; padding: 6px 8px 8px; }
+  .ts-form { max-inline-size: none; }
+  /* Where its name has a sign, the line is as high as the finger that presses it. */
+  .ts-plan:has(.el-can:not(:empty)) > .ts-plan-head { line-height: 44px; }
+  .ts-can > .ux-info { margin-block: 0; }
+  .ts .fold > summary { min-block-size: 44px; }
+
+  /* A course is a block: its code and name, at their end the limit, and under them what is counted.
+     The name of the limits keeps its place above them, with its sign. */
+  .ts-t thead, .ts-t thead > tr { display: block; }
+  .ts-t thead th:not(.ts-c-max) { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .ts-t thead th.ts-c-max { position: static; display: flex; align-items: center; justify-content: flex-end; gap: .25em; inline-size: auto; height: 44px; padding: 0 var(--page-pad); }
+  .ts-t.ts-t tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)) 92px; gap: 0 10px; padding: 12px var(--page-pad); border-block-end-color: var(--line); }
+  .ts-t tbody :is(th, td) { height: auto; }
+  .ts-t.ts-t tbody tr > th { grid-column: 1 / 4; }
+  .ts-t.ts-t tbody tr > .ts-c-name { grid-column: 1 / 4; display: block; }
+  .ts-t.ts-t tbody tr > .ts-c-max { grid-area: 1 / 4 / span 2; align-items: flex-end; text-align: end; }
+  .ts-t.ts-t tbody tr > .ts-c-max::before { content: none; }
+  .ts-t.ts-t tbody tr > td:not(.ts-c-name, .ts-c-max) { margin-block-start: 8px; }
+  .ts-t.ts-t tbody > .ts-group { display: block; padding: 0; }
+  .ts-t.ts-t tbody > .ts-group > th { height: auto; padding: 8px var(--page-pad) !important; background: var(--surface); }
+  .ts-max { flex-direction: column-reverse; align-items: flex-end; gap: 2px; }
+  .ts-max > .form-control { inline-size: 76px; }
+
+  .ts-foot > p { flex: 1 0 100%; order: -1; }
+  .ts-foot > p:has(> span:last-child:empty) { position: absolute; }
+  .ts-foot > .btn { flex: 1 1 auto; }
+}
+
+/* What the keyboard reaches comes to rest between the bar and the foot. */
+@media (min-width: 769px) {
+  :where(html, main):has(#tsRoot) { scroll-padding-block-start: 112px; }
+  .ts-tick { min-block-size: 30px; }
+}
+@media (max-width: 768px) { main:has(#tsBar) { scroll-padding-block-end: 140px; } }
+
+/* ── the step scrolls by itself ── */
+@media (min-width: 1025px) and (min-height: 640px) {
+  .ts > [data-panel]:not([hidden]) { flex: 1 1 0; min-block-size: 0; overflow-y: auto; scrollbar-width: thin; scroll-padding-block: 44px 12px; }
+  .ts[data-wait] > [data-panel]:not([data-panel="1"]) { flex: 0 0 auto; }
+  .ts-plan-head { position: sticky; inset-block-start: 0; z-index: 2; }
+  .ts > [data-panel="3"]:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
+  .ts .table-wrap { flex: 1 1 0; min-block-size: 0; }
 }
