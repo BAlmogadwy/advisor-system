@@ -6271,8 +6271,7 @@ function dayInvigilatorsMarkup(staff, { inWords = false } = {}) {
 
 // "6 exams, 1,002 seats", then the day's invigilators. A seat is one for each
 // student in each exam that day, so the seats the day's rooms must hold; they are
-// said only when every exam's enrolment is known. Where the line is narrow its
-// parts leave it whole, the last first: all of it is in its title.
+// said only when every exam's enrolment is known. All of it in words is in its title.
 function weekDayFactsMarkup(entries, day, { inWords = false } = {}) {
   if (!entries.length) return safeHtml`<span class="et-week-day-line"><span class="et-week-day-facts">${IS_AR ? 'لا اختبارات' : 'No exams'}</span></span>`;
   const exams = IS_AR ? arabicCount(entries.length, AR_DAY_EXAMS) : `${entries.length} exam${entries.length === 1 ? '' : 's'}`;
@@ -10211,13 +10210,18 @@ function updateExamGridGeometry() {
   // The agenda's strip of days stays over its day: the keyboard's scroll stops below it.
   const strip = grid?.querySelector('.et-agenda-days');
   if (strip) grid.style.setProperty('--et-agenda-strip-block', `${Math.ceil(strip.getBoundingClientRect().height)}px`);
-  // The day heads have their invigilators where all of them have the room: a number
-  // that has none stands in a second line, out of sight.
-  grid?.classList.remove('et-heads-brief');
-  if ([...grid?.querySelectorAll('.et-week-day-head > .et-week-day-line') ?? []].some(line => line.scrollHeight > line.clientHeight + 1)) grid.classList.add('et-heads-brief');
+  // What the days hold stands beside their names where every head has the room for it,
+  // and under them, in all the heads together, where one has not.
+  const cut = line => line.scrollHeight > line.clientHeight + 1 || line.scrollWidth > line.clientWidth + 1;
+  grid?.classList.remove('et-heads-under');
+  grid?.classList.toggle('et-heads-under', [...grid.querySelectorAll('.et-week-day-head > .et-week-day-line')].some(cut));
+  // The keyboard's scroll stops below the days of a week, however high they are.
+  const heads = [...grid?.querySelectorAll('.et-week-grid > thead') ?? []].map(head => Math.ceil(head.getBoundingClientRect().height));
+  if (heads.length) examPage.style.setProperty('--et-heads-block', `${Math.max(...heads)}px`);
   syncInspectorCover();
 }
-const _examGridSizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateExamGridGeometry);
+// In the next frame: what it does to the heads may change the height it was called for.
+const _examGridSizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => requestAnimationFrame(updateExamGridGeometry));
 function observeExamGrid() {
   const grid = $('schedGrid');
   _examGridSizes?.disconnect();

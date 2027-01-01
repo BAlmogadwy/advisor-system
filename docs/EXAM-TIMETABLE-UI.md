@@ -146,9 +146,9 @@ in Arabic), periods down. Any other run has a row for each day and its periods a
 `examBoardWeeks()` decides; `#schedGrid.et-board-weeks` marks the weeks.
 
 - A week's first line: "Week N", then each day with its number of exams, its seats and, beside
-  the sign of a person, its invigilators at the latest check. No word of it is cut. In narrow
-  columns the invigilators leave all the days together (`updateExamGridGeometry()`), then the
-  seats. The head's title has the whole line. A row of a day has them under the day's name.
+  the sign of a person, its invigilators at the latest check. No word of it is cut and none
+  leaves: where one day has no room beside its name, it stands under the name in all the days
+  together (`updateExamGridGeometry()`). A row of a day has it under the day's name.
 - A weekday outside the run is a quiet empty column without `data-day`, so it takes no drop.
 - The weeks share the window's height. Where that is not enough the board scrolls by itself and
   the days of the week on show stay at its top. In a window too narrow or too low for that, the

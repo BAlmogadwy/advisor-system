@@ -32,9 +32,9 @@ LINE = """() => {
       && [...fig.querySelectorAll('*')].every(part => box(part).width <= 1 || (box(part).left >= f.left - 1 && box(part).right <= f.right + 1));
     (whole ? shown : cut).push(fig.dataset.health);
   }
-  const beside = Math.min(s.bottom, line.bottom) - Math.max(s.top, line.top) > 1;
+  const level = other => Math.min(s.bottom, other.bottom) - Math.max(s.top, other.top) > 1, beside = level(line);
   return {
-    shown, cut, scrolls, beside, longNames: [...figs.querySelectorAll('.et-fig-more')].filter(part => box(part).width > 1).length, meets: beside && Math.min(s.right, line.right) - Math.max(s.left, line.left) > 1,
+    shown, cut, scrolls, beside, alone: !beside && !level(box(document.querySelector('#examTabLine .ux-tabs'))), longNames: [...figs.querySelectorAll('.et-fig-more')].filter(part => box(part).width > 1).length, meets: beside && Math.min(s.right, line.right) - Math.max(s.left, line.left) > 1,
     status: s.width > 40 && s.left >= -1 && s.right <= innerWidth + 1, one: box(status.querySelector('#kStatusPrimary')).height < 30,
     said: status.querySelector('#kStatusPrimary').scrollWidth <= status.querySelector('#kStatusPrimary').clientWidth,
     page: document.documentElement.scrollWidth - innerWidth,
@@ -165,6 +165,8 @@ class ExamHealthStripBrowserTests(ExamPageBrowserCase):
                     self.assertTrue(facts["one"], f"{where}: the status on two lines")
                     self.assertTrue(facts["said"], f"{where}: the status is cut short")
                     self.assertFalse(facts["meets"], f"{where}: {facts}")
+                    # It needs no line of its own, but for a long one on the narrowest phone.
+                    self.assertFalse(facts["alone"] and width > 320, f"{where}: a line to itself")
                     self.assertLessEqual(facts["page"], 0, f"{where}: the page scrolls sideways")
                     self.assertLessEqual(facts["main"], 0, f"{where}: the page scrolls sideways")
                     # The clashes first: they are there at every width.

@@ -307,13 +307,53 @@ def test_where_a_class_has_no_room_to_say_the_line_is_the_names(open_page, langu
     some, more = page.evaluate(lines, 0), page.evaluate(lines, 1)
     assert all(one <= other for one, other in zip(some, more, strict=True)), (some, more)
     assert sum(more) > sum(some), (some, more)
-    # And at every height: a line is there only where it fits.
-    for week in (_lengths(room="", **name), _lengths(**name)):
-        every = [[width, height, week] for height in range(300, 760, 9) for width in (620, 1100)]
+    # And at every height: a line is there only where it fits, and keeps clear of its sign.
+    for week in (_lengths(room="", kind="new", **name), _lengths(kind="new", **name)):
+        widths = (556, 620, 1100)
+        every = [[width, height, week] for height in range(300, 760, 9) for width in widths]
         page.evaluate(FILL, every)
         found = page.evaluate(WEEK_FAULTS)
         assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
         assert page.evaluate(TOO_LONG) == []
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_every_day_that_is_not_a_narrow_one_names_its_courses(open_page, language):
+    page = open_page(language)
+    page.evaluate(DRAW, [[width, _lengths(room=""), {}] for width in range(540, 640, 4)])
+    days = """() => [...document.querySelectorAll('.wk-b')].filter((box) => box.clientHeight >= 57).map((box) => {
+      const style = getComputedStyle(box);
+      const sides = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'];
+      const inside = sides.reduce((room, side) => room - parseFloat(style[side]), box.getBoundingClientRect().width);
+      return [Math.round(inside * 100) / 100, box.querySelector('.wk-nm').checkVisibility()];
+    })"""
+    found = page.evaluate(days)
+    assert {inside >= 88 for inside, _ in found} == {True, False}, found
+    assert [one for one in found if one[1] != (one[0] >= 88)] == []
+
+
+def test_a_class_only_just_high_enough_keeps_its_sign_clear_of_its_name(open_page):
+    page = open_page("ar")
+    words = ("مقدمة في الكيمياء", "مقدمة في الرياضيات", "التفسير الموضوعي")
+    weeks = [
+        [width, [{**_class("MATH101", "SUN", "08:00", "09:15", "new", room=""), "name": name}], {}]
+        for name in (" ".join([one] * many) for one in words for many in (1, 2, 3, 4, 5))
+        for width in (546, 556, 600, 640)
+    ]
+    page.evaluate(DRAW, weeks)
+    as_high_as = """(height) => document.querySelectorAll('.wk-b').forEach((box) => {
+      box.style.alignSelf = 'start';
+      box.style.blockSize = `${height}px`;
+    })"""
+    # The lowest class with one line of its name, with two and with three.
+    for lines, height in enumerate((55, 73, 91), 1):
+        page.evaluate(as_high_as, height)
+        clamps = page.evaluate(
+            "() => [...document.querySelectorAll('.wk-nm')].map((n) => +getComputedStyle(n).webkitLineClamp)"
+        )
+        assert set(clamps) == {lines}
+        assert page.evaluate(WEEK_FAULTS)["faults"] == [], height
+        assert page.evaluate(TOO_LONG) == [], height
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])

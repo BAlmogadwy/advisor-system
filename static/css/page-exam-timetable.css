@@ -358,7 +358,7 @@ table.et-drill-table { margin: 0; border-collapse: separate; border-spacing: 0; 
 /* A week is a table drawn as a grid: days across, periods down. The weeks share the height there is,
    and scroll when it is not enough; a card is never cut. */
 .et-schedule-layout { --side-w: 296px; flex: 1 1 auto; }
-.et-schedule-main { container: et-board / inline-size; position: relative; display: flex; flex-direction: column; scroll-padding-block: 30px calc(var(--et-foot-block, 0px) + 8px); }
+.et-schedule-main { container: et-board / inline-size; position: relative; display: flex; flex-direction: column; scroll-padding-block: calc(var(--et-heads-block, 25px) + 5px) calc(var(--et-foot-block, 0px) + 8px); }
 #schedGrid { --et-first: 76px; flex: 1 0 auto; display: flex; flex-direction: column; min-inline-size: 0; }
 #schedGrid:focus-visible { outline-offset: -2px; }
 .et-builder-busy #schedGrid { opacity: .6; }
@@ -373,16 +373,21 @@ table.et-drill-table { margin: 0; border-collapse: separate; border-spacing: 0; 
 .et-grid .et-week-corner { padding-inline-start: var(--page-pad); padding-inline-end: 2px; white-space: nowrap; }
 .et-week-day-head { flex: 1; display: flex; align-items: center; gap: 6px; min-inline-size: 0; white-space: nowrap; }
 :is(.et-week-name, .et-week-day-head > .et-grid-day-label) { color: var(--t0); font-weight: 600; }
-/* What a day holds, in one line; what has no room left in it stands in a second one, out of sight. */
+/* What a day holds stands beside its name. */
 .et-week-day-line { flex: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 7px; min-inline-size: 0; block-size: 24px; overflow: hidden; color: var(--t3); font-size: var(--text-micro); font-variant-numeric: tabular-nums; line-height: 24px; }
-.et-week-day-facts { min-inline-size: 0; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; }
+.et-week-day-facts { min-inline-size: 0; max-inline-size: 100%; }
 .et-day-invigilators { flex: none; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 /* The lock has room of its own around it. */
 .et-week-grid > thead th[data-board-day] { padding-inline-end: 2px; }
 .et-week-day-head > :is(.et-lock-toggle, .et-lock-mark) { flex: none; margin-inline-start: -4px; }
 .et-week-day-unit { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-/* It leaves all the heads together (updateExamGridGeometry), and is still said. */
-@media screen { .et-heads-brief .et-week-grid .et-day-invigilators { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); } }
+/* Where one head has no room for that, it stands under the name in all of them (updateExamGridGeometry). */
+.et-heads-under .et-week-grid > thead th { align-items: flex-start; }
+.et-heads-under .et-week-grid :is(.et-week-name, .et-grid-day-label) { line-height: 24px; }
+.et-heads-under .et-week-day-head { flex-wrap: wrap; row-gap: 0; padding-block-end: 4px; }
+.et-heads-under .et-week-day-line { order: 1; flex-basis: 100%; justify-content: flex-start; block-size: auto; line-height: 16px; }
+.et-heads-under .et-week-day-facts { white-space: normal; }
+.et-heads-under .et-week-day-head > :is(.et-lock-toggle, .et-lock-mark) { margin-inline-start: auto; }
 .et-grid th.et-no-day { color: var(--t4); }
 .et-grid th.et-no-day .et-grid-day-label { color: inherit; font-weight: 400; }
 .et-grid > tbody th { display: flex; flex-direction: column; gap: 4px; padding-block: 6px 4px; padding-inline: var(--page-pad) 0; border-block-end: 1px solid var(--line); background: var(--card); color: var(--t2); font-size: var(--text-micro); line-height: 15px; font-variant-numeric: tabular-nums; }
@@ -443,10 +448,7 @@ table.et-drill-table { margin: 0; border-collapse: separate; border-spacing: 0; 
 @container et-cell (min-width: 142px) and (max-width: 200px) { .et-grid .et-course { gap: 2px; padding-inline: 4px 3px; font-size: var(--text-micro); } .et-grid .et-course-code { letter-spacing: -.035em; } }
 @container et-cell (min-width: 236px) { .et-course { --et-across: 3; } }
 @container et-cell (min-width: 334px) { .et-course { --et-across: 4; } }
-/* No seats beside a day's name where it is narrow, and no invigilators in their place; the Arabic words are longer. */
-@container et-board (max-width: 985px) { :where(html[dir="rtl"]) .et-week-grid :is(.et-week-day-seats, .et-day-invigilators) { display: none; } }
-@container et-board (max-width: 900px) { .et-week-grid :is(.et-week-day-seats, .et-day-invigilators, html[dir="rtl"] .et-week-day-facts) { display: none; } }
-@container et-board (max-width: 720px) { #schedGrid { --et-first: 64px; } .et-grid .et-week-corner, .et-grid > tbody th { padding-inline-start: 10px; } .et-week-grid .et-week-day-facts { display: none; } }
+@container et-board (max-width: 720px) { #schedGrid { --et-first: 64px; } .et-grid .et-week-corner, .et-grid > tbody th { padding-inline-start: 10px; } }
 
 /* What holds exams where they are, in one line at the board's foot. */
 .et-holds { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; min-block-size: 34px; margin-inline: calc(-1 * var(--page-pad)); padding-inline: var(--page-pad); border-block-start: 1px solid var(--line); background: var(--card); color: var(--t2); font-size: var(--text-xs); }
@@ -1042,7 +1044,7 @@ html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
 /* Where the page scrolls as a whole, a week's days stay under the bar; a bar of two lines goes with the page. */
 @media (max-width: 1024px), (max-height: 639.98px) {
   main.exam-builder-page { --et-bar-block: var(--page-head-h); }
-  main.exam-builder-page[data-view="board"] { scroll-padding-block: calc(var(--et-bar-block) + 30px) 64px; }
+  main.exam-builder-page[data-view="board"] { scroll-padding-block: calc(var(--et-bar-block) + var(--et-heads-block, 25px) + 5px) 64px; }
   .et-week-grid > thead { inset-block-start: var(--et-bar-block); }
   .et-agenda-days { inset-block-start: 0; }
   .et-report-box, .et-drill { max-block-size: none; }
@@ -1109,8 +1111,9 @@ html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
   .et-tools :is(.et-review-status, .et-related-summary, .et-open-key) { order: 1; flex: 1 0 100%; }
   .et-colours > .et-legend { display: none; }
   .et-tab-line > .ux-overflow { flex: 1 0 100%; }
+  /* The status stands at the end of the figures' line. */
   .et-tab-line > .et-figs { flex: 1 1 150px; margin-inline-end: 0; padding-inline-end: 0; }
-  .et-tab-line > .tab-line-end { order: 4; flex: none; max-inline-size: 100%; margin-inline-start: 0; }
+  .et-tab-line > .tab-line-end { order: 4; flex: none; inline-size: auto; min-inline-size: 0; max-inline-size: 100%; margin-inline-start: 0; padding-block: 0; }
   .et-course-picker > input { padding-inline-end: 46px !important; }
   .et-course-picker-toggle { inset-block: 0; inset-inline-end: 0; inline-size: 44px; }
   .et-course-picker-option, .et-link-chip, .et-lock-chip, .et-course-table .pick > label, main.exam-builder-page .et-agenda .et-roster-link { min-block-size: 44px; }
@@ -1156,6 +1159,13 @@ html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
   .et-grid .et-lock-toggle[aria-pressed="false"] { display: none; }
   /* A week's days stand over its first period, never alone at a page's foot. */
   .et-week-grid > thead { break-after: avoid; }
+  /* Nothing is measured for a sheet: on one that stands, what a day holds goes under its name too. */
+  @container et-board (max-width: 900px) {
+    .et-week-grid .et-week-day-head { flex-wrap: wrap; }
+    .et-week-grid .et-week-day-line { order: 1; flex-basis: 100%; justify-content: flex-start; block-size: auto; line-height: 16px; }
+    .et-week-grid .et-week-day-facts { white-space: normal; }
+    .et-week-grid .et-week-day-head > .et-lock-mark { margin-inline-start: auto; }
+  }
   /* How many sit an exam, and together, is said by colour. */
   :is(#schedGrid, #matrixGrid, .et-cal) { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

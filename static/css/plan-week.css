@@ -140,32 +140,36 @@
   .wk-sc { font-size: var(--wk-fs-s); }
   .wk-b1 > svg { margin-inline-end: -2px; }
 }
-/* The name and the room, as the height allows. A longer name is cut with an ellipsis. Where a class
-   has no room, the line for it is the name's. */
-.wk-nm { -webkit-box-orient: vertical; -webkit-line-clamp: 1; grid-area: 2 / 1 / auto / -1; overflow: hidden; margin-block: 1px; margin-inline-end: -4px; font-size: var(--wk-fs); line-height: 16px; color: var(--t1); }
+/* The name and the room, as the height allows, in every day that is not a narrow one (below). A longer
+   name is cut with an ellipsis. Where a class has no room, the line for it is the name's. */
+.wk-nm { -webkit-box-orient: vertical; -webkit-line-clamp: 1; grid-area: 2 / 1 / auto / -1; overflow: hidden; margin-block: 1px; margin-inline-end: calc(2px - var(--wk-side)); font-size: var(--wk-fs); line-height: 16px; color: var(--t1); }
 .wk-nm:lang(ar) { line-height: 18px; }
 @container wkb (min-height: 52px) {
   .wk-rm { display: block; grid-area: 4 / 1 / auto / -1; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; font-size: var(--wk-fs-s); line-height: 15px; color: var(--t2); }
   .wk-b1 > svg { position: absolute; inset-block-end: 5px; inset-inline-end: 6px; margin: 0; }
 }
-@container wkb (min-height: 55px) and (min-width: 92px) {
+@container wkb (min-height: 55px) and (min-width: 88px) {
   .wk-b:where(:not(:has(.wk-rm))) > .wk-nm { display: -webkit-box; }
   .wk-b:where(:not(:has(.wk-rm))) > .wk-b3 { grid-row: 3; }
+  /* Under a name the sign stands beside the time, also in a class that is only just high enough. */
+  .wk-b:where(:not(:has(.wk-rm))) > .wk-b1 > svg { inset-block-end: min(5px, 100cqh - 53px); }
 }
-@container wkb (min-height: 72px) and (min-width: 92px) {
+@container wkb (min-height: 72px) and (min-width: 88px) {
   .wk-nm { display: -webkit-box; }
   .wk-b3 { grid-row: 3; }
 }
-@container wkb (min-height: 73px) and (min-width: 92px) {
+@container wkb (min-height: 73px) and (min-width: 88px) {
   .wk-b:where(:not(:has(.wk-rm))) > .wk-nm { -webkit-line-clamp: 2; }
+  .wk-b:where(:not(:has(.wk-rm))) > .wk-b1 > svg { inset-block-end: min(5px, 100cqh - 71px); }
 }
-@container wkb (min-height: 91px) and (min-width: 92px) {
+@container wkb (min-height: 91px) and (min-width: 88px) {
   .wk-b:where(:not(:has(.wk-rm))) > .wk-nm { -webkit-line-clamp: 3; }
+  .wk-b:where(:not(:has(.wk-rm))) > .wk-b1 > svg { inset-block-end: min(5px, 100cqh - 89px); }
 }
-@container wkb (min-height: 92px) and (min-width: 92px) {
+@container wkb (min-height: 92px) and (min-width: 88px) {
   .wk-nm { -webkit-line-clamp: 2; }
 }
-@container wkb (min-height: 112px) and (min-width: 92px) {
+@container wkb (min-height: 112px) and (min-width: 88px) {
   .wk-nm { -webkit-line-clamp: 3; }
 }
 

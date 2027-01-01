@@ -6,7 +6,8 @@ covers what is drawn and every edit; this lays the board out for real, from 1440
 English and Arabic, in the design's font and in a wide one (Verdana, as CI's Linux fonts render):
 the weeks line up column for column, a card stays in its cell with its code and its number whole,
 and the board never scrolls sideways. A day's head says its exams, their seats and its invigilators
-in whole words, the last of them only where every day has the room. An open lock stays quiet until
+in whole words at every width: beside its name where every day has the room, and else under it. An
+open lock stays quiet until
 the pointer is on the ground of its period, and is never in the way of a card; a touch screen always
 shows it. A card dragged from week 1 to week 3 scrolls the board as it goes, and a redrawn board
 keeps the row in view where it was.
@@ -47,12 +48,14 @@ LAYOUT = """() => {
 LONG_LINE = """() => {
   const grid = document.getElementById('schedGrid'), data = _currentResultData;
   renderScheduleGrid(data.schedule.map(entry => entry.course_code === 'MATH101' ? { ...entry, enrolled_count: 1234567 } : entry), data.slots);
+  updateExamGridGeometry();
   const head = grid.querySelector('.et-week-grid thead th[data-board-day="W1-Sun"]');
   const box = node => node.getBoundingClientRect(), own = box(head);
   const name = head.querySelector('.et-grid-day-label'), line = head.querySelector('.et-week-day-facts');
-  const facts = { title: line.parentElement.title, lines: Math.round(box(line).height / parseFloat(getComputedStyle(line).lineHeight)),
-    nameCut: name.scrollWidth > name.clientWidth + 1, meets: Math.min(box(name).right, box(line).right) - Math.max(box(name).left, box(line).left),
-    inside: [name, line].every(node => box(node).left >= own.left - 1 && box(node).right <= own.right + 1) };
+  const across = Math.min(box(name).right, box(line).right) - Math.max(box(name).left, box(line).left);
+  const down = Math.min(box(name).bottom, box(line).bottom) - Math.max(box(name).top, box(line).top);
+  const facts = { title: line.parentElement.title, cut: [name, line].some(node => node.scrollWidth > node.clientWidth + 1),
+    meets: across > 0 && down > 0, inside: [name, line].every(node => box(node).left >= own.left - 1 && box(node).right <= own.right + 1 && box(node).bottom <= own.bottom + 1) };
   renderScheduleGrid(data.schedule, data.slots);
   return facts;
 }"""
@@ -67,18 +70,23 @@ FULL_DAYS = """([days, exams, more]) => {
   renderScheduleGrid(full, data.slots);
   _coursesLoaded = true;
 }"""
-#: Each part of each day's head: whole in the head's one line, cut there, or gone.
+#: Each part of each day's head: whole, cut, or gone; whether its line is beside the name or under
+#: it; and what keeps clear of the next part.
 HEADS = """() => {
   const box = node => node.getBoundingClientRect();
   const stands = (node, line) => {
     const a = box(node), b = box(line);
     if (a.width <= 1 || a.top >= b.bottom - 1) return 'gone';
-    return node.scrollWidth <= node.clientWidth + 1 && a.left >= b.left - 1 && a.right <= b.right + 1 ? 'whole' : 'cut';
+    return node.scrollWidth <= node.clientWidth + 1 && a.left >= b.left - 1 && a.right <= b.right + 1 && a.bottom <= b.bottom + 1 ? 'whole' : 'cut';
   };
+  const meet = (one, other) => Math.min(box(one).right, box(other).right) - Math.max(box(one).left, box(other).left) > 1
+    && Math.min(box(one).bottom, box(other).bottom) - Math.max(box(one).top, box(other).top) > 1;
   return [...document.querySelectorAll('#schedGrid .et-week-grid thead th[data-board-day]')].map(head => {
-    const part = name => head.querySelector(name), line = part('.et-week-day-line');
-    return { name: stands(part('.et-grid-day-label'), head), facts: stands(part('.et-week-day-facts'), line), seats: stands(part('.et-week-day-seats'), line),
-      staff: stands(part('.et-day-invigilators'), line), title: line.title, said: part('.et-day-invigilators .visually-hidden').innerText };
+    const part = name => head.querySelector(name), line = part('.et-week-day-line'), name = part('.et-grid-day-label'), staff = part('.et-day-invigilators');
+    const all = [name, part('.et-week-day-facts'), staff, part('.et-lock-toggle, .et-lock-mark')].filter(one => one?.checkVisibility());
+    return { name: stands(name, head), facts: stands(part('.et-week-day-facts'), line), seats: stands(part('.et-week-day-seats'), line),
+      staff: stands(staff, line), under: box(line).top >= box(name).bottom - 6, meets: all.some((one, i) => all.slice(i + 1).some(other => meet(one, other))),
+      title: line.title, said: part('.et-day-invigilators .visually-hidden').innerText };
   });
 }"""
 #: Where a card is: [day, period].
@@ -125,23 +133,23 @@ class ExamWeekBoardBrowserTests(ExamPageBrowserCase):
     def test_a_days_line_too_long_for_its_column_stays_inside_and_is_whole_in_its_title(
         self,
     ) -> None:
-        # The narrowest boards that count a day's seats.
         for language, width, seats in (
             ("en", 960, r"1,234,\d{3} seats"),
+            ("en", 601, r"1,234,\d{3} seats"),
             ("ar", 1040, r"1,234,\d{3} مقعداً"),
+            ("ar", 601, r"1,234,\d{3} مقعداً"),
         ):
             for wide_font in (False, True):
-                where = f"{language}{' Verdana' * wide_font}"
+                where = f"{language} {width}px{' Verdana' * wide_font}"
                 page = self.open_page(language, width, wide_font=wide_font)
                 facts = page.evaluate(LONG_LINE)
                 self.assertRegex(facts["title"], seats, where)
-                self.assertEqual(facts["lines"], 1, f"{where}: {facts}")
-                self.assertFalse(facts["nameCut"], f"{where}: {facts}")
-                self.assertLessEqual(facts["meets"], 0, f"{where}: the line lies on the day")
+                self.assertFalse(facts["cut"], f"{where}: {facts}")
+                self.assertFalse(facts["meets"], f"{where}: the line lies on the day")
                 self.assertTrue(facts["inside"], f"{where}: {facts}")
                 page.context.close()
 
-    def test_a_days_head_says_whole_words_and_its_invigilators_leave_every_head_together(
+    def test_a_days_head_says_all_of_its_day_at_every_width_and_every_head_in_the_same_way(
         self,
     ) -> None:
         title = {
@@ -150,9 +158,10 @@ class ExamWeekBoardBrowserTests(ExamPageBrowserCase):
         }
         for language in ("en", "ar"):
             for wide_font in (False, True):
-                for width in (1440, 1366, 1280, 1100):
+                for width in (1440, 1366, 1280, 1100, 960, 768, 601):
                     page = self.open_page(language, width, wide_font=wide_font)
-                    for panel in (False, True):
+                    # Beside an open exam the board is narrower still; under 1025 px that lies over it.
+                    for panel in (False, True)[: 2 if width > 1024 else 1]:
                         where = f"{language} {width}px{' Verdana' * wide_font}{', an exam open' * panel}"
                         if panel:
                             page.evaluate(
@@ -164,27 +173,15 @@ class ExamWeekBoardBrowserTests(ExamPageBrowserCase):
                         page.evaluate(TWO_FRAMES)
                         heads = page.evaluate(HEADS)
                         self.assertEqual(len(heads), 15, where)
-                        # A name is always there; of the rest nothing is cut, and what leaves one
-                        # head leaves them all, the invigilators before the seats.
-                        self.assertEqual({head["name"] for head in heads}, {"whole"}, where)
-                        [parts] = {
-                            tuple(head[part] for part in ("facts", "seats", "staff"))
-                            for head in heads
-                        }
-                        self.assertIn(
-                            parts,
-                            [
-                                ("whole",) * 3,
-                                ("whole", "whole", "gone"),
-                                ("whole", "gone", "gone"),
-                                ("gone",) * 3,
-                            ],
-                            where,
-                        )
-                        # With the board as wide as the window all of it is there.
+                        for part in ("name", "facts", "seats", "staff"):
+                            self.assertEqual({head[part] for head in heads}, {"whole"}, where)
+                        self.assertEqual({head["meets"] for head in heads}, {False}, where)
+                        # Beside the name on a board as wide as the window, under it on a tablet.
+                        self.assertEqual(len({head["under"] for head in heads}), 1, where)
                         if not panel and width >= 1366:
-                            self.assertEqual(parts, ("whole",) * 3, where)
-                        # What has left is in the line's title, and is still read.
+                            self.assertFalse(heads[0]["under"], where)
+                        if width <= 768:
+                            self.assertTrue(heads[0]["under"], where)
                         self.assertEqual(
                             {head["title"] for head in heads}, {title[language]}, where
                         )
@@ -192,37 +189,57 @@ class ExamWeekBoardBrowserTests(ExamPageBrowserCase):
                         self.assertEqual({head["said"] for head in heads}, {said}, where)
                     page.context.close()
 
-    def test_one_day_without_the_room_takes_the_invigilators_out_of_every_head(self) -> None:
+    def test_one_day_without_the_room_puts_every_days_line_under_its_name(self) -> None:
         page = self.open_page("en", 1100)
-        for more, staff in ((0, "whole"), (1_100_000, "gone"), (0, "whole")):
+        for more, under in ((0, False), (1_100_000, True), (0, False)):
             page.evaluate(FULL_DAYS, [DAYS, 12, more])
             page.evaluate(TWO_FRAMES)
             heads = page.evaluate(HEADS)
-            self.assertEqual({head["seats"] for head in heads}, {"whole"}, more)
-            self.assertEqual({head["staff"] for head in heads}, {staff}, more)
-
-    def test_a_board_too_narrow_for_a_days_seats_has_no_invigilators_in_their_place(self) -> None:
-        for language, narrowest in (("en", 960), ("ar", 1040)):
-            # One exam a day: where its seats have left, the number alone would have the room.
-            for width, seats in ((narrowest, "whole"), (narrowest - 30, "gone")):
-                page = self.open_page(language, width)
-                page.evaluate(FULL_DAYS, [DAYS, 1, 0])
-                page.evaluate(TWO_FRAMES)
-                for head in page.evaluate(HEADS):
-                    where = f"{language} {width}px: {head}"
-                    self.assertEqual((head["facts"], head["seats"]), ("whole", seats), where)
-                    if seats == "gone":
-                        self.assertEqual(head["staff"], "gone", where)
-                page.context.close()
+            self.assertEqual({head["under"] for head in heads}, {under}, more)
+            self.assertEqual({head["staff"] for head in heads}, {"whole"}, more)
+            # The keyboard's scroll stops below the days, however high they are.
+            stop, high = page.evaluate(
+                "() => [parseFloat(getComputedStyle(document.querySelector('.et-schedule-main')).scrollPaddingTop),"
+                " Math.max(...[...document.querySelectorAll('.et-week-grid > thead')].map(head => head.getBoundingClientRect().height))]"
+            )
+            self.assertGreaterEqual(stop, high, more)
+        # A timetable without rooms says no invigilators, and is measured by the rest.
+        page.evaluate(
+            """([days, more]) => {
+              const data = _currentResultData;
+              data.qa.rooms.invigilators_per_day = {};
+              _coursesLoaded = false;
+              renderScheduleGrid(days.map(day => ({ ...data.schedule[0], day, course_code: day, course_identity: day, enrolled_count: more })), data.slots);
+              _coursesLoaded = true;
+            }""",
+            [DAYS, 1_234_567_890_123],
+        )
+        page.evaluate(TWO_FRAMES)
+        expect(page.locator("#schedGrid.et-heads-under")).to_have_count(1)
+        expect(page.locator("#schedGrid .et-day-invigilators")).to_have_count(0)
 
     def test_on_paper_a_day_has_its_invigilators_whatever_room_the_window_had(self) -> None:
-        page = self.open_page("en", 1100)
-        page.evaluate(FULL_DAYS, [DAYS, 12, 0])
-        page.emulate_media(media="print")
-        # A lock that is not on says nothing there: its place is the day's.
-        expect(page.locator("#schedGrid th .et-lock-toggle").first).to_be_hidden()
-        page.evaluate("document.getElementById('schedGrid').classList.add('et-heads-brief')")
-        self.assertEqual({head["staff"] for head in page.evaluate(HEADS)}, {"whole"})
+        # A sheet that lies and one that stands. Nothing is measured for it: the days' lines are
+        # where the window had them.
+        for language in ("en", "ar"):
+            for sheet in (1040, 700):
+                page = self.open_page(language, sheet)
+                page.evaluate(FULL_DAYS, [DAYS, 12, 0])
+                page.emulate_media(media="print")
+                page.evaluate(TWO_FRAMES)
+                # A lock that is not on says nothing there: its place is the day's.
+                expect(page.locator("#schedGrid th .et-lock-toggle").first).to_be_hidden()
+                for under in (False, True):
+                    where = f"{language}, a sheet of {sheet}px, {under}"
+                    page.evaluate(
+                        "under => document.getElementById('schedGrid').classList.toggle('et-heads-under', under)",
+                        under,
+                    )
+                    heads = page.evaluate(HEADS)
+                    for part in ("name", "facts", "seats", "staff"):
+                        self.assertEqual({head[part] for head in heads}, {"whole"}, where)
+                    self.assertEqual({head["meets"] for head in heads}, {False}, where)
+                page.context.close()
 
     def test_an_open_lock_waits_for_the_pointer_on_its_ground_and_keeps_clear_of_a_card(
         self,
