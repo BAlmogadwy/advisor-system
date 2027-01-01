@@ -208,7 +208,6 @@ html[lang="ar"] .ts-plan { --state: 10rem; }
 /* ── phones ── */
 @media (max-width: 768px) {
   /* The bar goes up with the page: it holds the steps and the side, and the foot stays. */
-  main:has(#tsRoot) { --control-h-sm: var(--control-h); }
   .page-header:has(#tsSteps) { position: static; padding-block-end: 0; }
   .page-header-left:has(#tsSteps) > .page-header-module { flex: 1 0 auto; padding-block: 8px; }
   #tsSideTop { flex: 1 1 auto; }

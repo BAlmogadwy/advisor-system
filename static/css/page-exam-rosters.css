@@ -724,9 +724,7 @@ html[dir="rtl"] .et-lookup-table th.et-col-period { inline-size: 124px; }
   .et-nav-item, .et-nav-top { padding-inline-end: var(--page-pad); }
 }
 @media (max-width: 768px), (pointer: coarse) {
-  html body :is(.et-roster-layout, .et-roster-drawer, .et-lists-state) .btn.btn-sm { min-height: var(--control-h); min-width: var(--control-h); }
-  :is(.et-roster-layout, .et-roster-drawer, .sx-dialog) :is(.form-control-sm, .form-select-sm, .fb-sm) { min-height: var(--control-h); }
-  html body .sx-shortcuts .btn.btn-sm { min-height: var(--control-h); }
+  html body :is(.et-roster-layout, .et-roster-drawer, .et-lists-state) .btn.btn-sm { min-width: var(--control-h); }
   .sx-choices .tick, .sx-dates > summary { min-block-size: 44px; }
   .et-sort { min-block-size: 44px; }
   .et-section-tab { min-block-size: 44px; min-inline-size: 44px; }

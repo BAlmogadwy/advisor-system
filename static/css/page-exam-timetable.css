@@ -453,7 +453,9 @@ table.et-drill-table { margin: 0; border-collapse: separate; border-spacing: 0; 
 .et-holds:not(:has(> .et-hold:not(.d-none, [hidden]))) { display: none; }
 .et-hold { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; }
 .et-hold > svg { flex: none; color: var(--t4); }
-html body .et-hold > .btn.btn-sm { min-height: 24px; padding-inline: 4px !important; }
+html body .et-hold > .btn.btn-sm { padding-inline: 4px !important; }
+/* As low as the line itself, where no finger presses it. */
+@media (min-width: 769px) and (pointer: fine) { html body .et-hold > .btn.btn-sm { min-height: 24px; } }
 .et-hold-warning { color: var(--sev-warning); }
 .et-hold-warning:empty { display: none; }
 
@@ -1089,9 +1091,7 @@ html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
 }
 @media (max-width: 768px) {
   .exam-builder-page[data-run="open"] .page-header { column-gap: 6px; }
-  html body main.exam-builder-page[data-run="open"] :is(.et-switcher > summary, .et-undo > .btn) { inline-size: var(--control-h); min-height: var(--control-h); }
-  html body .exam-builder-page :is(.et-pop-foot, .et-change-item, .et-hold, .et-drill-actions, .et-setup) .btn.btn-sm,
-  html body .exam-builder-page :is(.et-pop-foot, .et-change-item, .et-hold, .et-drill-actions) .btn.btn-icon { min-width: var(--control-h); min-height: var(--control-h); }
+  html body .exam-builder-page :is(.et-pop-foot, .et-change-item, .et-hold, .et-drill-actions, .et-setup) .btn.btn-sm { min-width: var(--control-h); }
   /* A panel spans the window under its button. */
   .et-pop { position: static; }
   .et-pop-panel, main.exam-builder-page[data-run="open"] .et-switcher-panel { inset-inline: 8px; inline-size: auto; max-inline-size: none; }

@@ -300,8 +300,6 @@ html[dir="rtl"] .im-rule[aria-invalid="true"] { box-shadow: inset -2px 0 0 var(-
   #imSideClose { display: none; }
 }
 @media (max-width: 768px) {
-  /* Here a small control is a target for a finger too. */
-  main:has(#imWork), .ca-pop { --control-h-sm: var(--control-h); }
   :is(.ca-gone, .ca-pop-foot) > .btn { min-inline-size: 44px; }
   .ca-teacher-name { min-block-size: 44px; font-size: var(--text-sm); }
   .im-name { min-block-size: 44px; margin-block: -11px; }
