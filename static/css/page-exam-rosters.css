@@ -57,9 +57,12 @@
 .et-view-tab-reason { align-self: center; color: var(--t3); font-size: var(--text-xs); }
 
 /* ── 2. A card's student count ─────────────────────────────────────────── */
-/* The first of a card's `.et-review-badges`: it opens the course drawer. */
+/* The first of a card's `.et-review-badges`: it opens the course drawer. Where the whole card is
+   a button too, it stands above that one. */
 .et-review-badges:has(> .et-roster-link) { display: flex; }
 .et-roster-link {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -739,6 +742,9 @@ html[dir="rtl"] .et-lookup-table th.et-col-period { inline-size: 124px; }
 @media (max-width: 768px) {
   /* The term stands behind the sign as well. */
   #examRostersTerm { display: none; }
+  /* The names of the views stay on one line, and slide where there is no room for them. */
+  .exam-rosters-page .tab-line > .ux-overflow > .ux-tabs > .ux-tab { flex: none; min-inline-size: 44px; white-space: nowrap; }
+  .exam-rosters-page .tab-line > .ux-overflow > .ux-tabs > .ux-tab::after { content: none; }
   .et-roster-drawer { --et-pad: 16px; }
   .et-find { position: static; }
   .et-find-list, .et-find-help { inset-block-start: 100%; inset-inline: 0; inline-size: auto; max-inline-size: none; border-radius: 0 0 var(--radius-md) var(--radius-md); }

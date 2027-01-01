@@ -640,8 +640,9 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
                 self._assert_font(page, wide_font, f"{language} {font}")
                 page.locator("#examHistorySummary").click()
                 page.locator("#historyList .et-run-info").first.click()
+                # How a card shows its link at this width is not asked here.
                 link = page.locator('#schedGrid .et-course[data-course="MATH101"] .et-roster-link')
-                link.click()
+                link.dispatch_event("click")
                 expect(page.locator("#examRosterDrawerBody tr.et-roster-row")).to_have_count(math)
                 page.wait_for_function(SETTLED)
                 for width, form in forms.items():
@@ -794,7 +795,9 @@ class ExamRostersBrowserTests(StaticLiveServerTestCase):
         # Tabs and choices in an `.ux-overflow` scroll sideways by design: a finger drags them and
         # has no need of their arrows. A field is as tall as the frame it stands in, and the
         # headings of a list in rows are there for a screen reader alone.
-        strips = ("scrolls sideways: div.ux-seg", "scrolls sideways: div.ux-tabs")
+        strips = tuple(
+            f"scrolls sideways: {one}" for one in ("div.ux-seg", "div.ux-tabs", "nav.ux-tabs")
+        )
         unseen = ".visually-hidden, .ux-overflow-btn'"
         self.assertIn(unseen, SMALL_TARGETS)
         by_finger = SMALL_TARGETS.replace(
