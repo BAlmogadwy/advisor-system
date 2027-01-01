@@ -318,26 +318,6 @@
 
   // ── the map ──
 
-  // Seen, as a hyphen, only where a line ends with it.
-  const PARTS = '\u00ad';
-  const ENDING = /(ship|[st]ions?|ments?|tals?|tures?|tial|tive|matics|ics|security|bility|graphy|gence|gent|ming|ing)$/i;
-
-  /* A word that is wider than its card is parted where a reader would part it: no browser is sure
-     to know the place. */
-  function partWords(map) {
-    const names = [...map.querySelectorAll('.pg-name')];
-    const room = names.length && names[0].clientWidth;
-    if (!room) return;
-    const look = getComputedStyle(names[0]);
-    const pen = document.createElement('canvas').getContext('2d');
-    pen.font = `${look.fontWeight} ${look.fontSize} ${look.fontFamily}`;
-    for (const name of names) {
-      const parted = name.textContent.replaceAll(PARTS, '').replace(/[A-Za-z]{11,}/g,
-        word => (pen.measureText(word).width > room ? word.replace(ENDING, `${PARTS}$1`) : word));
-      if (parted !== name.textContent) name.textContent = parted;
-    }
-  }
-
   /* As many columns in a line as can be read, and the same number in each line. A phone has one
      term under the other. */
   function fit(map, count) {
@@ -348,7 +328,7 @@
       const columns = count <= most ? count : Math.ceil(count / Math.ceil(count / most));
       map.style.setProperty('--pg-cols', columns);
       map.classList.toggle('is-narrow', room < 560);
-      partWords(map);
+      if (typeof partLongWords === 'function') partLongWords([...map.querySelectorAll('.pg-name')]);
     };
     size();
     if (typeof ResizeObserver === 'function') new ResizeObserver(size).observe(map);

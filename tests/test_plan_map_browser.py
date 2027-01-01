@@ -48,7 +48,7 @@ SIDES = r"""() => {
   });
 }"""
 #: The words that go on in the next line without a hyphen.
-BROKEN = r"""() => [...document.querySelectorAll('.pg-name')].flatMap((name) => {
+BROKEN = r"""(names) => [...document.querySelectorAll(names)].flatMap((name) => {
   const letters = name.firstChild, line = (at) => {
     const one = document.createRange();
     one.setStart(letters, at); one.setEnd(letters, at + 1);
@@ -243,7 +243,7 @@ class TheMapOfThePlanTests(_Browsers):
         ):
             page.set_viewport_size({"width": width, "height": 900})
             expect(name).to_have_js_property("textContent", said)
-            self.assertEqual(page.evaluate(BROKEN), [], width)
+            self.assertEqual(page.evaluate(BROKEN, ".pg-name"), [], width)
         page.locator("#mapFind").fill("entrepreneurship")
         expect(page.locator('[data-c="SP211"]')).to_have_class(re.compile("is-aside"))
         self.assertNotIn("is-aside", page.locator('[data-c="SPL303"]').get_attribute("class"))

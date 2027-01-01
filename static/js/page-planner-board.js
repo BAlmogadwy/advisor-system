@@ -720,8 +720,8 @@
     for (const group of byTime.values()) group.days.sort((a, b) => rank(a) - rank(b));
     return [...byTime.values()].sort((a, b) => a.start - b.start || rank(a.days[0]) - rank(b.days[0]));
   }
-  // "Sun 08:00–09:15 · Tue 10:00–11:15", and one group "Mon, Wed 10:00–11:15", in the words and the
-  // pieces of the shared week (PlanWeek.when, which leaves out a class without an hour).
+  // "Sun 08:00–09:15 · Tue 10:00–11:15", and one group "Mon, Wed 10:00–11:15", in the words of the
+  // shared week (PlanWeek.when, which leaves out a class without an hour).
   function whenNodes(meetings) {
     const parts = [];
     meetingGroups(meetings).forEach((group, i) => {

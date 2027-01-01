@@ -9,7 +9,7 @@
 
 {% block page_back %}<a class="ph-back" href="{% url 'exam_read_page' %}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}كل جداول الاختبارات{% else %}All exam timetables{% endif %}</span></a>{% endblock %}
 {% block page_heading %}<bdi>{{ run.label }}</bdi>{% endblock %}
-{% block page_chips %}<span class="ph-chip">{% if LANGUAGE_CODE == 'ar' %}حُفظ في{% else %}Saved{% endif %} <bdi dir="ltr">{{ run.saved_at|date:"Y-m-d H:i" }}</bdi></span> <span class="ph-chip">{% if LANGUAGE_CODE == 'ar' %}عرض فقط{% else %}View only{% endif %}{% if whole %}{% info "examReadCovers" %}{% if LANGUAGE_CODE == 'ar' %}يشمل هذا الجدول {{ covers }}.{% else %}This timetable covers {{ covers }}.{% endif %}{% endinfo %}{% endif %}</span>{% endblock %}
+{% block page_chips %}<span class="ph-chip">{% if LANGUAGE_CODE == 'ar' %}حُفظ في{% else %}Saved{% endif %} {{ run.saved_at|said_moment }}</span> <span class="ph-chip">{% if LANGUAGE_CODE == 'ar' %}عرض فقط{% else %}View only{% endif %}{% if whole %}{% info "examReadCovers" %}{% if LANGUAGE_CODE == 'ar' %}يشمل هذا الجدول {{ covers }}.{% else %}This timetable covers {{ covers }}.{% endif %}{% endinfo %}{% endif %}</span>{% endblock %}
 
 {% block page_header_right %}{% if files %}<details class="fb-more ph-sign-menu rt-files" id="examReadFilesBox">
         <summary class="btn btn-outline-secondary ph-sign">{% icon "file" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}ملفات الأقسام{% else %}Department files{% endif %}</span></summary>
@@ -48,10 +48,10 @@
 {% endif %}
 {% if figures and readable %}
 <dl class="fig-line" id="examReadFigures">
-  <div><dt>{% if LANGUAGE_CODE == 'ar' %}الاختبارات{% else %}Exams{% endif %}</dt><dd>{{ figures.exams }}</dd></div>
-  <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd>{{ figures.students }}</dd></div>
-  <div{% if figures.some.clashes %} data-tone="critical"{% endif %}><dt>{% if LANGUAGE_CODE == 'ar' %}التعارضات{% else %}Clashes{% endif %}</dt><dd>{{ figures.clashes }}</dd></div>
-  <div{% if figures.some.over_limit %} data-tone="warning"{% endif %}><dt>{% if LANGUAGE_CODE == 'ar' %}طلاب تجاوزوا الحد اليومي{% else %}Students over the daily limit{% endif %}</dt><dd>{{ figures.over_limit }}</dd></div>
+  <div><dt>{% if LANGUAGE_CODE == 'ar' %}الاختبارات{% else %}Exams{% endif %}</dt><dd>{{ figures.exams|figure }}</dd></div>
+  <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd>{{ figures.students|figure }}</dd></div>
+  <div{% if figures.some.clashes %} data-tone="critical"{% endif %}><dt>{% if LANGUAGE_CODE == 'ar' %}التعارضات{% else %}Clashes{% endif %}</dt><dd>{{ figures.clashes|figure }}</dd></div>
+  <div{% if figures.some.over_limit %} data-tone="warning"{% endif %}><dt>{% if LANGUAGE_CODE == 'ar' %}طلاب تجاوزوا الحد اليومي{% else %}Students over the daily limit{% endif %}</dt><dd>{{ figures.over_limit|figure }}</dd></div>
 </dl>
 {% endif %}
 <div class="work app-fill">

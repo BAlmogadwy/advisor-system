@@ -35,8 +35,6 @@ SHEETS = (
     "page-sections-import.css",
     "group-availability.css",
     "timetable-graph.css",
-    "page-student-feedback.css",
-    "page-staff-feedback.css",
     "page-student-planner.css",
     "plan-week.css",
     "page-timetable-request.css",
@@ -227,8 +225,6 @@ def test_the_global_resets_never_reach_split() -> None:
     ):
         line = next(text for text in GLOBAL.splitlines() if marker in text)
         assert ":where(body:not(.tws-root))" in line, line
-    # Split view keeps the old fluid clamp: the page's own size is scoped away from it.
-    assert "body.tws-root { font-size: clamp(0.8125rem, 0.742rem + 0.19vw, 0.9375rem); }" in GLOBAL
 
 
 def _rule(selector: str) -> str:
@@ -242,7 +238,7 @@ def _tokens(declarations: str) -> dict[str, str]:
 
 
 ARABIC = 'html[dir="rtl"]:not(:has(> body.tws-root))'
-HELD = 'html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList),'
+HELD = 'html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList))'
 TOUCH = "@media (max-width: 768px), (pointer: coarse) {\n  "
 
 
@@ -306,18 +302,22 @@ def test_arabic_has_its_own_steps_on_every_page_but_split() -> None:
 
 
 def test_the_held_zones_keep_todays_arabic_sizes() -> None:
-    """The exam builder's grid, toolbar and fixed-height chips, and the graph's shell
-    keep their sizes until those pages are drawn again (the timetable workspace has
-    been: its zones read at the Arabic sizes). A token computed on <html> arrives as
-    a finished value, so every one the Arabic scale moves is restated."""
+    """The exam builder's grid, toolbar and fixed-height chips keep their sizes until
+    that page is drawn again (the timetable workspace and the graph have been: they
+    read at the Arabic sizes). A token computed on <html> arrives as a finished
+    value, so every one the Arabic scale moves is restated."""
     held_at = GLOBAL.index(HELD)
     selectors = GLOBAL[held_at : GLOBAL.index("{", held_at)]
-    for zone in (
-        "#schedGrid", ".et-edit-controls", "#progList", "#secList",
-        ".tg-shell",
-    ):  # fmt: skip
+    for zone in ("#schedGrid", ".et-edit-controls", "#progList", "#secList"):
         assert zone in selectors, zone
-    for zone in (".tw-header", ".tw-cmd-bar", ".tw-stats", ".tw-panel-tabs", ".tw-grid-table"):
+    for zone in (
+        ".tw-header",
+        ".tw-cmd-bar",
+        ".tw-stats",
+        ".tw-panel-tabs",
+        ".tw-grid-table",
+        ".tg-shell",
+    ):
         assert zone not in selectors, zone
     held = _tokens(GLOBAL[held_at : GLOBAL.index("}", held_at)])
     assert set(_tokens(_rule(ARABIC))) <= set(held), "every Arabic step is restated"
@@ -344,7 +344,6 @@ def test_the_held_zones_keep_todays_arabic_sizes() -> None:
     # inherits its text gets the size it inherited before, at zero specificity
     # (any size a component gives the zone itself still wins).
     inherited = {
-        "var(--text-body)": (".tg-shell",),
         "var(--text-base)": ("#schedGrid", ".et-edit-controls", "#progList", "#secList"),
     }
     for size, zones in inherited.items():

@@ -1,11 +1,11 @@
 {% load icons terms static %}
       {% with kpis=command_center.kpis %}
       <dl class="fig-line">
-        <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd>{{ kpis.students }}</dd></div>
-        <div><dt>{% if LANGUAGE_CODE == 'ar' %}بلا مرشد{% else %}Without an advisor{% endif %}</dt><dd>{{ kpis.unmapped_students }}</dd></div>
-        <div><dt>{% if LANGUAGE_CODE == 'ar' %}يحتاجون إلى متابعة{% else %}Need attention{% endif %}{% info "ovAttention" %}{% if LANGUAGE_CODE == 'ar' %}المعدل أقل من 2.0، أو بلا ساعات مسجّلة.{% else %}GPA below 2.0, or no registered hours.{% endif %}{% endinfo %}</dt><dd>{{ kpis.attention }}</dd></div>
-        <div><dt>{% if LANGUAGE_CODE == 'ar' %}في الفصل الأخير{% else %}In their final term{% endif %}</dt><dd>{{ kpis.final_term }}</dd></div>
-        <div><dt>{% if LANGUAGE_CODE == 'ar' %}85 ساعة مكتسبة فأكثر{% else %}85 earned hours or more{% endif %}</dt><dd>{{ kpis.near_graduation }}</dd></div>
+        <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd>{{ kpis.students|figure }}</dd></div>
+        <div><dt>{% if LANGUAGE_CODE == 'ar' %}بلا مرشد{% else %}Without an advisor{% endif %}</dt><dd>{{ kpis.unmapped_students|figure }}</dd></div>
+        <div><dt>{% if LANGUAGE_CODE == 'ar' %}يحتاجون إلى متابعة{% else %}Need attention{% endif %}{% info "ovAttention" %}{% if LANGUAGE_CODE == 'ar' %}المعدل أقل من 2.0، أو بلا ساعات مسجّلة.{% else %}GPA below 2.0, or no registered hours.{% endif %}{% endinfo %}</dt><dd>{{ kpis.attention|figure }}</dd></div>
+        <div><dt>{% if LANGUAGE_CODE == 'ar' %}في الفصل الأخير{% else %}In their final term{% endif %}</dt><dd>{{ kpis.final_term|figure }}</dd></div>
+        <div><dt>{% if LANGUAGE_CODE == 'ar' %}85 ساعة مكتسبة فأكثر{% else %}85 earned hours or more{% endif %}</dt><dd>{{ kpis.near_graduation|figure }}</dd></div>
       </dl>
       {% endwith %}
       <div class="work ov-work">
@@ -66,7 +66,7 @@
             <ul class="ov-log">
               {% for item in command_center.recent_activity %}
               <li>
-                <time datetime="{{ item.at|date:'c' }}">{% if item.today %}{{ item.at|date:"H:i" }}{% else %}{{ item.at|date:"Y-m-d" }}{% endif %}</time>
+                {% if item.today %}<time datetime="{{ item.at|date:'c' }}">{{ item.at|date:"H:i" }}</time>{% else %}{{ item.at|said_day }}{% endif %}
                 <div><a href="/audit-explorer/?user={{ item.actor|urlencode }}"><bdi>{{ item.actor }}</bdi></a> <bdi dir="ltr">{{ item.action }}</bdi>{% if item.status == "deny" or item.status == "error" or item.status == "critical" %} <span class="pill-status pill-r">{% if item.status == "deny" %}{% if LANGUAGE_CODE == 'ar' %}مرفوض{% else %}Denied{% endif %}{% elif item.status == "error" %}{% if LANGUAGE_CODE == 'ar' %}خطأ{% else %}Error{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}حرج{% else %}Critical{% endif %}{% endif %}</span>{% endif %}</div>
               </li>
               {% empty %}
@@ -79,7 +79,7 @@
 
           <section class="side-sec" aria-labelledby="ovSystem">
             <h2 class="side-h" id="ovSystem">{% if LANGUAGE_CODE == 'ar' %}النظام{% else %}System{% endif %}{% if command_center.operations.users is not None %}<a href="/user-management/">{% if LANGUAGE_CODE == 'ar' %}المستخدمون{% else %}Users{% endif %}</a>{% endif %}</h2>
-            <dl class="db-facts">
+            <dl class="facts at-end">
               {% if command_center.operations.users is not None %}
               <div><dt>{% if LANGUAGE_CODE == 'ar' %}المرشدون{% else %}Advisors{% endif %}</dt><dd>{{ command_center.operations.advisors }}</dd></div>
               <div><dt>{% if LANGUAGE_CODE == 'ar' %}المستخدمون{% else %}Users{% endif %}</dt><dd>{{ command_center.operations.users }}</dd></div>

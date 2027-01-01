@@ -1,5 +1,5 @@
 {% extends "core/base.html" %}
-{% load i18n icons static %}
+{% load i18n icons static terms %}
 {% get_current_language as LANGUAGE_CODE %}
 {% comment %}
   Student lists (phase 2): who sits each exam, and where, from a saved run.
@@ -18,7 +18,7 @@
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}جدول الاختبارات{% else %}Exam Timetable{% endif %}{% endblock %}
 
-{% block page_chips %}{% if roster_state == 'ready' %}<span id="examRostersRun" class="ph-chip et-run-name"><bdi>{{ roster_run.label }}</bdi></span><span id="examRostersTerm" class="ph-chip" hidden></span>{% info "examRostersAbout" %}{% if LANGUAGE_CODE == 'ar' %}الجدول المحفوظ رقم <bdi dir="ltr">{{ roster_run.id }}</bdi>، حُفظ في <bdi dir="ltr">{{ roster_run.saved_at|date:"Y-m-d H:i" }}</bdi>.{% else %}Saved timetable #<bdi dir="ltr">{{ roster_run.id }}</bdi>, saved <bdi dir="ltr">{{ roster_run.saved_at|date:"Y-m-d H:i" }}</bdi>.{% endif %}{% endinfo %}{% endif %}{% endblock %}
+{% block page_chips %}{% if roster_state == 'ready' %}<span id="examRostersRun" class="ph-chip et-run-name"><bdi>{{ roster_run.label }}</bdi></span><span id="examRostersTerm" class="ph-chip" hidden></span>{% info "examRostersAbout" %}{% if LANGUAGE_CODE == 'ar' %}الجدول المحفوظ رقم <bdi dir="ltr">{{ roster_run.id }}</bdi>، حُفظ في {{ roster_run.saved_at|said_moment }}.{% else %}Saved timetable #<bdi dir="ltr">{{ roster_run.id }}</bdi>, saved {{ roster_run.saved_at|said_moment }}.{% endif %}{% endinfo %}{% endif %}{% endblock %}
 
 {% block page_header_right %}{% if roster_state == 'ready' %}
       <div class="page-find et-find" id="examRostersFindBox" role="search">

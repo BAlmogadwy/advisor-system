@@ -190,9 +190,9 @@ const IS_AR = document.documentElement.lang === 'ar';
     aaEmail: IS_AR ? 'اكتب البريد كاملًا، مثل advisor@uni.edu.' : 'Type the whole address, like advisor@uni.edu.',
     advisorSaved: (id, name) => IS_AR ? `تم حفظ المرشد: ${id} • ${name}` : `Advisor saved: ${id} • ${name}`,
     failedSaveAdvisor: IS_AR ? 'تعذّر حفظ المرشد.' : 'Failed to save advisor.',
-    seedPreviewFailed: IS_AR ? 'فشلت معاينة البذر.' : 'Seed preview failed.',
+    seedPreviewFailed: IS_AR ? 'تعذّرت المعاينة.' : 'The preview did not work.',
     seedPreviewReady: IS_AR ? 'راجع المعاينة ثم أكّد. لم يتغير شيء بعد.' : 'Check the preview, then confirm. Nothing has changed yet.',
-    seedNothingToDo: IS_AR ? 'لا شيء للبذر. التفاصيل في المعاينة.' : 'Nothing to seed. The preview has the details.',
+    seedNothingToDo: IS_AR ? 'لا شيء لإضافته. التفاصيل في المعاينة.' : 'Nothing to add. The preview has the details.',
     seedSummaryAccounts: (n) => IS_AR
       ? `حسابات دخول جديدة للمرشدين: ${n}. تأخذ جميعها كلمة المرور الأولى التي تكتبها أدناه، وعلى كل مرشد تغييرها عند أول تسجيل دخول.`
       : `New advisor sign-ins: ${n}. They all get the first password you type below, and each advisor must change it at first sign-in.`,
@@ -200,10 +200,10 @@ const IS_AR = document.documentElement.lang === 'ar';
     seedTypePassword: IS_AR ? 'اكتب كلمة المرور الأولى المشتركة مرتين.' : 'Type the shared first password twice.',
     seedPasswordsDiffer: IS_AR ? 'كلمتا المرور غير متطابقتين. اكتبهما مرة أخرى.' : 'The two passwords differ. Type them again.',
     seedStale: IS_AR ? 'تغيّرت البيانات بعد المعاينة، فلم يتغير شيء. اعرض المعاينة مرة أخرى.' : 'The data changed after the preview, so nothing was changed. Preview again.',
-    seedCancelled: IS_AR ? 'أُلغي البذر. لم يتغير شيء.' : 'Seed cancelled. Nothing was changed.',
-    seedSeeding: IS_AR ? 'جاري البذر...' : 'Seeding...',
-    seedSucceeded: IS_AR ? 'تم بذر المرشدين بنجاح' : 'Advisors seeded successfully',
-    seedFailedMeta: IS_AR ? 'فشل بذر المرشدين.' : 'Seed advisors failed.',
+    seedCancelled: IS_AR ? 'أُلغيت الإضافة. لم يتغير شيء.' : 'Cancelled. Nothing was changed.',
+    seedSeeding: IS_AR ? 'جاري إضافة المرشدين...' : 'Adding the advisors...',
+    seedSucceeded: IS_AR ? 'أُضيف المرشدون' : 'Advisors added',
+    seedFailedMeta: IS_AR ? 'لم يُضف المرشدون.' : 'The advisors were not added.',
     done: IS_AR ? 'تم' : 'Done',
 
     // ── Missing high priority ──
@@ -488,7 +488,10 @@ const IS_AR = document.documentElement.lang === 'ar';
       ${one.courses.map((c) => safeHtml`<button type="button" class="${c.elective ? 'pq-course is-elective' : 'pq-course'}" data-course="${c.code}" title="${c.names.length > 2 ? c.names.join(' / ') : ''}">
         <span class="pq-top"><b><bdi dir="ltr">${pqLabel(c)}</bdi></b><span title="${T.hoursText(c.hours)}">${c.hours}</span></span><span class="pq-name"><bdi lang="${/[\u0600-\u06ff]/.test(pqName(c)) ? 'ar' : 'en'}">${pqName(c)}</bdi></span>${first(c)}</button>`)}
     </section>`)}`;
+    partNames();
   }
+  const partNames = () => partLongWords([...document.querySelectorAll('#planTerms .pq-name > bdi')]);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(partNames).observe(q('planTerms'));
 
   /* One of the three views of the plan. ux-controls.js keeps the rest of what a tab is. */
   function showPlanView(name) {
@@ -1237,7 +1240,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     const part = (name, codes, body) => safeHtml`<section class="side-sec"><h3 class="side-h">${name} <span class="n">${codes.length}</span></h3>${codes.length ? body : safeHtml`<p class="db-quiet">${T.none}</p>`}</section>`;
     q('dbgTrace').innerHTML = safeHtml`<section class="side-sec">
         <h2 id="dbgWho" class="db-code"><bdi>${one.name}</bdi></h2>
-        <dl class="db-facts"><div><dt>${T.daId}</dt><dd>${one.student_id}</dd></div><div><dt>${T.daProgram}</dt><dd>${one.program}</dd></div>
+        <dl class="facts at-end"><div><dt>${T.daId}</dt><dd>${one.student_id}</dd></div><div><dt>${T.daProgram}</dt><dd>${one.program}</dd></div>
           <div><dt>${T.daTerm}</dt><dd>${one.real_term}</dd></div><div><dt>${T.daNext}</dt><dd>${one.next_term}</dd></div></dl>
         <button type="button" class="btn btn-sm btn-export da-copy" data-copy="${at}">${uiIcon('copy', 14)}${T.copySummary}</button></section>
       ${part(T.daRecommended, one.recommended_courses, safeHtml`<ul class="da-why">${one.recommendation_details.map((course) => safeHtml`<li><bdi dir="ltr" class="row-code">${course.course_code}</bdi>${course.prerequisite_status.length
@@ -1407,7 +1410,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     q('elSide').innerHTML = safeHtml`
       <section class="side-sec"><h2 class="db-code"><bdi dir="ltr">${data.course_code}</bdi></h2>
         ${names.size === 1 ? safeHtml`<p class="db-name"><bdi>${plans[0].course.name}</bdi></p>` : ''}
-        ${only ? safeHtml`<dl class="db-facts"><div><dt>${T.sdHours}</dt><dd>${only.course.hours ?? '–'}</dd></div><div><dt>${T.sdPlanTerm}</dt><dd>${only.course.term || '–'}</dd></div></dl>` : ''}</section>
+        ${only ? safeHtml`<dl class="facts at-end"><div><dt>${T.sdHours}</dt><dd>${only.course.hours ?? '–'}</dd></div><div><dt>${T.sdPlanTerm}</dt><dd>${only.course.term || '–'}</dd></div></dl>` : ''}</section>
       ${only ? safeHtml`<section class="side-sec"><h2 class="side-h">${T.sdNeedsTitle}</h2>${needs.length || hours
         ? safeHtml`<ul class="rows">${elRows(needs)}${hours ? safeHtml`<li><span class="row-in"><span class="row-name">${T.sdEarnedHours(hours)}</span></span></li>` : ''}</ul>`
         : safeHtml`<p class="db-quiet">${T.sdNeedsNothing}</p>`}</section>

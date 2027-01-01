@@ -61,7 +61,7 @@ test('the progress line names the section and the way it is moved', () => {
   const w = load();
   const plan = building(2, 12, { course_key: 'AI352', section: 'S1', move_scope: 'lectures_only' });
   assert.equal(w.globalRepairPlanProgressText(plan), 'Checking AI352 S1, all lectures together (3 of 12)…');
-  plan.build.current = { course_key: 'ENGL104', section: 'S3', move_scope: 'single_session' };
+  plan.build.current = { course_key: 'ENGL104::ENGLISH_FOR_WORK', section: 'S3', move_scope: 'single_session' };
   assert.equal(w.globalRepairPlanProgressText(plan), 'Checking ENGL104 S3, the meeting alone (3 of 12)…');
   assert.equal(w.globalRepairPlanProgressText(building(12, 12, null)), 'Checking the chosen repairs together…');
   assert.equal(w.globalRepairPlanProgressText(null), 'Choosing the sections to check…');
@@ -211,7 +211,7 @@ test('a finished plan names each item\'s new times, and a two-section item says 
     course_key: 'ENGL104',
     placement_id: 9,
     metrics: {
-      section_label: 'ENGL104 S3',
+      section_label: 'ENGL104::ENGLISH_FOR_WORK S3',
       destination: { day: 'SUN', start_time: '08:00', end_time: '09:15', room: 'B1' },
       moves: [{ placement_id: 9, term_section_id: 30, day: 'SUN', start: '08:00', end: '09:15', room: 'B1' }],
       partner: null,
@@ -228,7 +228,7 @@ test('a finished plan names each item\'s new times, and a two-section item says 
   assert.match(html, /<b>ENGL104 S3<\/b><span>Sun 08:00–09:15 · ready<\/span>/);
   assert.equal((html.match(/Both sections move together/g) || []).length, 1);
   // An item from before 2026-12-21 carries no moves: it still reads as before.
-  const old = String(w.globalRepairPlanItemsHtml({ items: [{ status: 'ready', course_key: 'AI101', placement_id: 4, metrics: {}, impact: {}, links: {} }] }));
+  const old = String(w.globalRepairPlanItemsHtml({ items: [{ status: 'ready', course_key: 'AI101::INTRODUCTION_TO_AI', placement_id: 4, metrics: {}, impact: {}, links: {} }] }));
   assert.match(old, /<b>AI101<\/b><span>Placement 4 · ready<\/span>/);
 });
 

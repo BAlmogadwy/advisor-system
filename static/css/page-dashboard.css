@@ -56,12 +56,6 @@ main[data-fill="viewport"] .panel > .work.app-fill { flex: 1 1 auto; }
 button.row-in { inline-size: 100%; padding-inline: 0; border: 0; background: none; font: inherit; text-align: start; cursor: pointer; }
 button.row-in:hover > .row-code { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
 
-/* ── a fact and its value, one under the other ── */
-.db-facts { margin: 0; }
-.db-facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding-block: 4px; }
-.db-facts dt { color: var(--t3); font-weight: 400; }
-.db-facts dd { margin: 0; color: var(--t0); font-weight: 500; text-align: end; font-variant-numeric: tabular-nums; }
-
 /* Codes one after the other: each is a word of its own, and stays in one piece. */
 .db-codes { word-spacing: 6px; }
 .db-codes > bdi { white-space: nowrap; }
@@ -532,7 +526,7 @@ thead .sd-mark::before { display: none !important; }
 .pq-top { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
 .pq-top > b { color: var(--t0); font-size: var(--text-sm); font-weight: 600; white-space: nowrap; }
 .pq-top > span, .pq-needs { color: var(--t3); font-variant-numeric: tabular-nums; }
-.pq-course > .pq-name { margin-block: 2px 6px; hyphens: auto; hyphenate-limit-chars: 10 5 3; overflow-wrap: break-word; text-wrap: balance; }
+.pq-course > .pq-name { margin-block: 2px 6px; overflow-wrap: break-word; text-wrap: balance; }
 .pq-needs { margin-block-start: auto; font-size: var(--text-2xs); }
 @container pq-plan (max-width: 980px) { .pq-terms { grid-template-columns: repeat(var(--half), minmax(0, 1fr)); } .pq-h { padding-block-start: 8px; } }
 @container pq-plan (max-width: 560px) {

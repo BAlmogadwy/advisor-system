@@ -395,15 +395,13 @@ html[dir="rtl"] body:not(.tws-root) * { font-size-adjust: ch-width 0.559; }
     --text-body:    max(16px, 1rem);
   }
 }
-/* What keeps the Arabic sizes it has today:
-   - the dense tool surfaces whose geometry is measured: the exam builder's
-     schedule grid, its edit toolbar and its fixed-height scope chips. Its
-     side panels and panel bodies, which scroll, take the scale;
-   - the Timetable Graph page, which has no Arabic text at all.
-   A token computed on <html> arrives here as a finished value, so every step and
-   every alias is restated (tests/test_design_type_scale.py). :where() keeps the
+/* What keeps the Arabic sizes it has today: the dense tool surfaces whose geometry
+   is measured, the exam builder's schedule grid, its edit toolbar and its
+   fixed-height scope chips. Its side panels and panel bodies, which scroll, take
+   the scale. A token computed on <html> arrives here as a finished value, so every
+   step and every alias is restated (tests/test_design_type_scale.py). :where() keeps the
    list at zero specificity, so a component can still adjust a step inside it. */
-html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList), .tg-shell) {
+html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList)) {
   --fs-floor:       12px;
   --text-micro:     max(12px, 0.75rem);
   --text-2xs:       var(--text-micro);
@@ -421,26 +419,18 @@ html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls,
   --field-fs:       var(--text-base);
 }
 @media (max-width: 768px), (pointer: coarse) {
-  html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList), .tg-shell) {
+  html[dir="rtl"] :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList)) {
     --field-fs:     var(--text-md);
     --field-fs-sm:  var(--text-md);
   }
 }
 /* ...and a held zone's own unsized text keeps the size it inherited: the tokens
    are restated inside, but a size inherited from outside the zone arrives
-   finished (the graph's node labels grew from 15 to 17px with the body). Zero
-   specificity, so any size a component gives the zone itself still wins. */
-:where(html[dir="rtl"]) :where(.tg-shell) {
-  font-size: var(--text-body);
-}
+   finished. Zero specificity, so any size a component gives the zone itself
+   still wins. */
 :where(html[dir="rtl"]) :where(main.exam-builder-page :is(#schedGrid, .et-edit-controls, #progList, #secList)) {
   font-size: var(--text-base);
 }
-
-/* The shared page chrome split view still shows keeps its old size there when the
-   type scale moves (premium review, 2026-11; owner: split view out of scope): the
-   keyboard skip link. */
-body.tws-root .skip-link { font-size: clamp(0.75rem, 0.715rem + 0.09vw, 0.8125rem); }
 
 /* ============================================================
    DARK MODE — Deep Navy
@@ -690,7 +680,6 @@ body {
   letter-spacing: -0.003em;
 }
 html[dir="rtl"] body { letter-spacing: 0; }
-body.tws-root { font-size: clamp(0.8125rem, 0.742rem + 0.19vw, 0.9375rem); }
 
 /* Box model: a padded or bordered box is the size it says. Nothing reset
    box-sizing, so an <a class="btn"> (content-box) grew by its padding — 52-56px
@@ -4438,13 +4427,6 @@ html[data-theme="dark"] {
 .plb-zn { font-variant-numeric: tabular-nums; font-size: var(--text-xs); font-weight: 600; line-height: 16px; color: var(--text-brand); }
 .plb-nb { white-space: nowrap; }
 
-/* ── Section kicker (eyebrow) — unified base; variants set only font-size ── */
-/* The app's own kickers take the type scale's weight (700, not 800). */
-.tg-kicker {
-  font-weight: 700;
-  color: var(--text-brand);
-}
-
 /* ── Client-side table pagination ── */
 .tbl-pager { display:flex; align-items:center; gap:12px; justify-content:space-between; padding:10px 0; font-size:var(--text-base); color:var(--t4); }
 .tbl-pager button { background:none; border:1px solid var(--line); border-radius:var(--radius-sm); padding:4px 12px; cursor:pointer; font-size:var(--text-base); }
@@ -4547,101 +4529,6 @@ html[data-theme="dark"] {
 }
 
 
-/* ── the pages of a student that are still to be drawn again ── */
-.student-guidance-note {
-  max-width: 72rem;
-  padding: .55rem .7rem;
-  border-inline-start: 3px solid var(--teal-border);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--teal) 5%, transparent);
-  color: var(--t2);
-  font-size: var(--text-sm);
-  line-height: 1.55;
-}
-
-.student-section-title {
-  display: flex;
-  align-items: center;
-  gap: .45rem;
-  margin: 0 0 .75rem;
-  color: var(--t1);
-  font-family: var(--font-body);
-  font-size: var(--text-md);
-  font-weight: 700;
-  line-height: 1.35;
-}
-.student-home-intro {
-  display: flex;
-  align-items: baseline;
-  /* start-aligned under the start-aligned title, like every other page intro */
-  justify-content: flex-start;
-  gap: .25rem .4rem;
-  flex-wrap: wrap;
-}
-.student-home-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: .75rem;
-}
-
-.student-disclosure > summary {
-  display: inline-flex;
-  align-items: center;
-  gap: .45rem;
-  width: max-content;
-  max-width: 100%;
-  min-height: 44px;
-  padding: .35rem .15rem;
-  cursor: pointer;
-  color: var(--text-brand);
-  font-size: var(--text-sm);
-  font-weight: 700;
-  list-style: none;
-}
-.student-disclosure > summary::after {
-  content: "⌄";
-  display: inline-block;
-  color: currentColor;
-  font-size: .95rem;
-  transition: transform .15s ease;
-}
-.student-disclosure[open] > summary::after { transform: rotate(180deg); }
-.student-disclosure > summary:focus-visible {
-  border-radius: var(--radius-sm);
-  outline: 2px solid var(--teal);
-  outline-offset: 2px;
-}
-.student-home-empty {
-  padding: .75rem;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius);
-  background: var(--card);
-  color: var(--t2);
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
-
-@media (max-width: 768px) {
-  .page-header-chips .student-program-chip { display: none; }
-  .page-header-chips .student-term-chip { flex: 0 0 auto; }
-  .student-home-section-head { align-items: flex-start; }
-}
-
-/* The buttons at the end of a student's page. */
-.student-page-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-start;
-  gap: .75rem;
-}
-
-@media (max-width: 768px) {
-  .student-page-actions { align-items: stretch; flex-direction: column; }
-  .student-page-actions .btn { width: 100%; }
-}
-
 /* ============================================================
    WHAT ARABIC NEEDS, AND THE CUES OF A LIST THAT SCROLLS
    ------------------------------------------------------------
@@ -4678,7 +4565,7 @@ html[dir="rtl"] main.exam-builder-page .et-quick-metric { line-height: 1.5; }
      phone's six-column grid has no width to give */
   html[dir="rtl"] main.exam-builder-page .et-edit-controls { --text-xs: max(13px, 0.8125rem); }
 }
-html[dir="rtl"] body:not(.tws-root) :is(.advisor-block h3, .student-section-title) {
+html[dir="rtl"] body:not(.tws-root) .advisor-block h3 {
   line-height: 1.5;
   text-wrap: balance;
 }

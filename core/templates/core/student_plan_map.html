@@ -46,5 +46,5 @@
 {% endblock %}
 
 {% block extra_js %}{% if plan_map %}{{ plan_map.drawn|json_script:"scGraphData" }}
-<script src="{% static 'js/prereq-graph.js' %}?v=10"></script>
+<script src="{% static 'js/prereq-graph.js' %}?v=11"></script>
 <script src="{% static 'js/page-student-graph.js' %}?v=7"></script>{% endif %}{% endblock %}
