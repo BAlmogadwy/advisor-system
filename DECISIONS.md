@@ -720,3 +720,24 @@
   new step that moves sections has to ask `evaluation_is_better`. It holds the price and two rules:
   no step adds a late class unless it wins a seat, a teacher's first free day or an English gain,
   and none sells a seat to be rid of one.
+
+## ADR-033: Only the university's portal says who advises whom
+- **Decision:** Which students an advisor has comes from the portal: through the scrape, the files
+  made of it, and Seed Advisors, which gives the portal's names their numbers. No page changes it.
+  An account that is an advisor's stays that advisor's and keeps the role Advisor, without a last
+  day, whatever other roles it is given or loses. The one writer of roles
+  (`core/services/access/writer.py`) sees to that, so it holds for every page, command and repair.
+- **Status:** Accepted
+- **Date:** 2027-01-01
+- **Rationale:** An advisor was given a second role, and the same save took their number off the
+  account. Their students had no advisor here, and nobody was told. The owner: the advisor is the
+  real advisor of these students in the university's portal, so we should not change that relation
+  at all, only through the scraping. A warning before the save was the other choice.
+- **Consequences:** The People page shows whose account it is, and has no button against it. An
+  account of nobody is given its advisor once, from those who have no account. A wrong choice is
+  corrected on the server, with `manage.py access link`. A new account for the name of an advisor
+  works as theirs at once. Advisor Admin does not assign students any more, by CSV or one by one;
+  nobody had used it. Django's own page of a student shows the advisor and does not change it. An
+  account that is switched off still advises nobody here: the requests of the students go to the
+  department. With the roles switched off an account has one role, as before. Its number stays, and
+  works when the role is Advisor.

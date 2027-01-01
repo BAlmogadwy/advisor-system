@@ -207,6 +207,9 @@ python manage.py instructor_gap_report 632
 python manage.py access who
 python manage.py access plan
 
+# Whose account it is, where that is wrong (only looks without --apply)
+python manage.py access link USERNAME ADVISOR_NUMBER
+
 # Advisors and teachers that are not on the list of people yet (only looks without --apply)
 python manage.py people_convert
 ```

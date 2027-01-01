@@ -436,6 +436,9 @@ sudo docker compose exec -T advisor-web python manage.py access convert
   of the database the file was made from, so compare `access who` with the kept
   list: add what is missing and take away what was not there.
 - **Nobody can manage the roles any more?** `access restore-superuser USERNAME`.
+- **An account is linked to the wrong advisor?** No page takes an advisor's account away
+  from them (ADR-033). `access link USERNAME NUMBER`, or `none` for no advisor, says what
+  it would change; with `--apply` it does.
 
 ### The list of people
 
@@ -460,12 +463,12 @@ sudo docker compose exec -T advisor-web python manage.py people_convert
   a look.
 - `A DEPUTY'S ACCOUNT?` is linked to an advisor while somebody else has it, which is right
   for a deputy. Where an older release gave the advisor this account, take the link away
-  on the People page, save, and set it again.
+  and set it again: `access link USERNAME none --apply`, then the same with the number.
 - `NOT LINKED TO THE NUMBER` is an advisor's own account that does not show their students.
-  Link it on the People page. Where an older release linked another account in its place,
-  save this link and take it away again: the advisor then has the first account of the
-  number that is nobody's. Look which one that is: where it is a deputy's, do with it what
-  the line above says.
+  Link it on the People page, or with `access link`. Where an older release linked another
+  account in its place, give this one the link and take it away again with that command: the
+  advisor then has the first account of the number that is nobody's. Look which one that is:
+  where it is a deputy's, do with it what the line above says.
 - It writes `people`, `person_names` and the column `person_id` of the advisors and
   the teachers. It stops, and undoes everything, before any other statement.
 - **After `import_release_seed`** the list is empty, because it is not in that file:
