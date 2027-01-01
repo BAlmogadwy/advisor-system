@@ -38,7 +38,7 @@ SIGHT = r"""() => {
   while (walker.nextNode()) {
     const node = walker.currentNode, parent = node.parentElement, says = `"${node.textContent.trim().slice(0, 40)}"`;
     if (!node.textContent.trim() || !parent.checkVisibility({ visibilityProperty: true })) continue;
-    if (parent.closest('.sr-only, dialog:not([open])') || unseen(parent)) continue;
+    if (parent.closest('.sr-only, .visually-hidden, dialog:not([open])') || unseen(parent)) continue;
     const range = document.createRange();
     for (const word of node.textContent.matchAll(/[\p{L}\p{N}]+/gu)) {
       range.setStart(node, word.index);

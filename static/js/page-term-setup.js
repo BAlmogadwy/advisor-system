@@ -565,7 +565,6 @@
   q('tsNext').addEventListener('click', next);
   q('tsUndo').addEventListener('click', undo);
   q('tsRetry').addEventListener('click', () => { ask(); draw(); });
-  q('tsForm').addEventListener('submit', event => { event.preventDefault(); next(); });
   q('tsForm').addEventListener('change', event => {
     const { target } = event;
     if (target === q('tsTerm')) chosenAgain({ ...choice, term: target.value });
@@ -602,6 +601,8 @@
     arrive();
   });
   window.addEventListener('beforeunload', event => { if (unsaved()) event.preventDefault(); });
+  // Back from another page, a browser can show this one as it was left.
+  window.addEventListener('pageshow', event => { if (event.persisted) ask(); });
 
   const { its, at } = fromAddress();
   choose(its);

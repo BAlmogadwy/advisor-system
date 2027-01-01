@@ -32,7 +32,7 @@ from core.services.reporting import (
     build_planning_demand,
     counts_as_demand,
 )
-from core.services.section_limits import saved_limits, teaches
+from core.services.section_limits import known_programmes, saved_limits, teaches
 from core.services.section_plan_pipeline import size_demand
 from core.services.section_planning import Sizes, size_by_rule, slot_declared_limits
 from core.services.student_sections import cohort_of_student_section
@@ -79,6 +79,8 @@ def departments(may_see: Callable[[str, str], bool]) -> list[dict[str, Any]]:
     """The departments with their programmes, and how many students of each side are planned for.
 
     Only what somebody ``may_see``, by programme and side: a side that is missing is not theirs.
+    And only programmes with a degree plan, as in the window that generates the timetable: of
+    another one there is nothing to set up, and no limit can be saved.
     """
     students: Counter[tuple[str, str]] = Counter()
     for code, section, status, number in (
@@ -89,12 +91,12 @@ def departments(may_see: Callable[[str, str], bool]) -> list[dict[str, Any]]:
         side = cohort_of_student_section(section)
         if side and counts_as_demand(status):
             students[str(code), side] += number
-    found = []
+    found, planned = [], known_programmes()
     for department in Department.objects.filter(is_active=True).prefetch_related("programmes"):
         programmes = []
         for one in department.programmes.all():
             sides = [side for side in SIDES if may_see(one.code, side)]
-            if one.is_active and sides:
+            if one.is_active and one.code in planned and sides:
                 own = {side: students[one.code, side] for side in sides}
                 programmes.append({"code": one.code, "students": own})
         if programmes:

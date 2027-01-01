@@ -769,6 +769,15 @@ test('the browser\'s Back and Forward go through the steps and the sides', async
   assert.deepEqual([h.panel(), h.chosen()[1], h.side('M', 'tsSideTop').checked, h.wait()], [2, 'M', true, [true, COUNTING, false]]);
   await h.told('the men');
   assert.deepEqual(h.stands('AI', 'AI3')[2], NONE);
+
+  // Back from another page, the browser may show this one as it was left: its numbers are asked for anew.
+  const shown = persisted => { h.w.dispatchEvent(Object.assign(new h.w.Event('pageshow'), { persisted })); };
+  shown(false);
+  assert.equal(h.waiting.length, 0);
+  shown(true);
+  assert.deepEqual([h.waiting.length, h.wait()[0]], [1, false]);
+  await h.told('the men after the list');
+  assert.equal(h.stands('AI', 'AI3')[2], COVERED);
 });
 
 test('where nobody needs a course, or a plan has no electives, the page says so', async t => {

@@ -28,7 +28,7 @@
 
 <section data-panel="1" aria-labelledby="tsWhatTitle">
   <h2 class="visually-hidden" id="tsWhatTitle" tabindex="-1">{% if LANGUAGE_CODE == 'ar' %}الفصل والبرنامج{% else %}Term and programme{% endif %}</h2>
-  <form class="ts-form" id="tsForm" novalidate>
+  <div class="ts-form" id="tsForm">
     <div class="ts-field">
       <label class="ts-label" for="tsTerm">{% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Term{% endif %}</label>
       <select class="form-select" id="tsTerm">{% for one in terms %}<option value="{{ one.year }}/{{ one.term }}">{% if LANGUAGE_CODE == 'ar' %}{{ one.year }} الفصل {{ one.term }}{% if one.running %} (الجاري){% endif %}{% else %}{{ one.year }} Term {{ one.term }}{% if one.running %} (running){% endif %}{% endif %}</option>{% endfor %}</select>
@@ -47,7 +47,7 @@
       <span class="ts-label" id="tsProgrammesName">{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programmes{% endif %}</span>
       <div class="ts-ticks" id="tsProgrammes" role="group" aria-labelledby="tsProgrammesName"></div>
     </div>
-  </form>
+  </div>
 </section>
 
 {# While the numbers of the next steps are on their way, or when they did not come. #}

@@ -192,6 +192,10 @@ NEUTRAL_TEMPLATE_SITES = {
     ("static/js/timetable-electives.js", "data-elective-copy"),
     ("static/js/timetable-electives.js", "data-elective-drop"),
     ("static/js/timetable-electives.js", "data-electives-retry"),
+    # Term setup: Back and Undo beside the one primary button, and Try again for the numbers.
+    ("core/templates/core/term_setup.html", "tsBack"),
+    ("core/templates/core/term_setup.html", "tsUndo"),
+    ("core/templates/core/term_setup.html", "tsRetry"),
     # Move: Selection's Move…, and the dialog's Check again and Try again (its
     # × and Cancel are the template's data-dialog-close).
     ("static/js/page-timetable-workspace.js", "move"),

@@ -65,6 +65,12 @@ def in_plan(program: str, code: str, *, hours: int = 3, kind: str = "Mandatory")
     )
 
 
+def with_plans(*programs: str) -> None:
+    """These programmes have a degree plan too, of one course."""
+    for program in programs:
+        in_plan(program, "STAT101")
+
+
 def on_the_list(slot: str, code: str, *, sides: str = "MF") -> None:
     """The elective ``slot`` of AI has the course ``code`` in this term, as if it was saved."""
     map_elective(

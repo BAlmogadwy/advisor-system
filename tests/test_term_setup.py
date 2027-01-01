@@ -40,7 +40,16 @@ from core.services.timetable_generate import generate_workspace_scenario
 from tests.access_kit import college, department, person, role
 from tests.electives_support import save_electives, version_now
 from tests.section_limits_support import save_limit
-from tests.term_setup_support import MEN, TERM, WOMEN, YEAR, build, on_the_list, passed
+from tests.term_setup_support import (
+    MEN,
+    TERM,
+    WOMEN,
+    YEAR,
+    build,
+    on_the_list,
+    passed,
+    with_plans,
+)
 from tests.test_section_planning_sizing import _recommend_each, _students
 
 pytestmark = pytest.mark.django_db
@@ -334,13 +343,15 @@ def test_what_cannot_be_set_up_is_refused_with_the_reason(
 
 
 def test_the_departments_with_their_students_of_each_side() -> None:
+    """Of a programme without a degree plan, as IS here, there is nothing to set up."""
+    with_plans("CS", "CS2", "DS")
     Student.objects.filter(student_id__in=MEN[:2]).update(status="Graduated")
     Student.objects.filter(student_id=MEN[2]).update(section="")
     _students("CS", 545000001, 7, section="F")
     Programme.objects.filter(code="CS2").update(is_active=False)
 
     def sees(program: str, side: str) -> bool:
-        return program.startswith("AI") or (program, side) in {("CS", "F"), ("CS2", "F")}
+        return program.startswith(("AI", "IS")) or (side == "F" and program.startswith("CS"))
 
     found = {one["code"]: one["programmes"] for one in term_setup.departments(sees)}
     assert found == {
@@ -454,6 +465,7 @@ def test_the_page_offers_the_two_open_terms_and_ones_own_programmes(roles) -> No
 
 
 def test_a_person_of_the_college_is_offered_every_department_and_side(roles) -> None:
+    with_plans("COE", "CS", "CYP", "IS")
     client = _client(person("dean", role("vice_dean", college())))
     found = client.get(reverse("term_setup_page")).context["departments"]
 

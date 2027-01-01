@@ -26,7 +26,7 @@ from core.services.academic_settings import save_defaults
 from core.services.reporting import clear_aggregate_cache
 from tests.access_kit import college, person, programme, role
 from tests.section_limits_support import limits_on_file, save_limit
-from tests.term_setup_support import TERM, YEAR, build
+from tests.term_setup_support import TERM, YEAR, build, with_plans
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITE = "tests/frontend/term-setup.test.cjs"
@@ -159,6 +159,7 @@ def test_the_page_as_it_is_used(
         pytest.skip("the page tests need Node.js and the locked npm ci dependencies")
     settings.ACCESS_ROLES_ENABLED = True
     build(monkeypatch)
+    with_plans("DS", "DS2", "CS", "CS2")
     save_defaults(YEAR, TERM, YEAR - 1, 2)
     # Two courses of one code, with other limits in each programme, and somebody with no side.
     later = ProgrammeRequirement.objects.filter(program="AI2", course_code="MATH205")

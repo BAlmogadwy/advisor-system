@@ -5751,6 +5751,9 @@ pre {
   min-width:     90px;
 }
 
+/* High enough for a finger, as every control on a phone. */
+@media (max-width: 768px) { .dlg-footer > button { min-height: var(--control-h); } }
+
 .dlg-footer .btn-confirm.danger {
   background: var(--danger);
   color:      #fff;

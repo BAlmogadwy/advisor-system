@@ -123,8 +123,8 @@
 .ts-bar .btn[aria-disabled="true"] { opacity: .65; cursor: progress; }
 @media (max-width: 992px) { .ts-bar { --ts-foot: -1rem; } }
 @media print { .ts-bar { display: none; } }
-/* What the keyboard reaches never stops behind the bar. */
-:where(html, main):has(#tsRoot) { scroll-padding-block-end: 140px; }
+/* What the keyboard reaches never stops behind the bar, nor with its frame past the edge. */
+:where(html, main):has(#tsRoot) { scroll-padding-block: 12px 140px; }
 @media (max-width: 768px) { :where(html, main):has(#tsRoot) { scroll-padding-block-end: 210px; } }
 
 /* ── the summary before Generate ── */
@@ -170,7 +170,7 @@
 @media (max-width: 768px) {
   #tsSideTop { inline-size: 100%; }
   #tsSideTop > .ux-seg-item { flex: 1 1 50%; justify-content: center; }
-  .ts-t .ts-max > input { min-block-size: 44px; block-size: 44px; }
+  .ts-off > summary { padding-block: 12px; }
   .ts-bar { padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); gap: 8px; }
   .ts-bar > p { flex-basis: 100%; order: -1; }
   /* Without words it takes no room, and is still there to be listened to. */
