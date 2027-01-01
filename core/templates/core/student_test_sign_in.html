@@ -1,34 +1,22 @@
 {% extends "core/base.html" %}
-{% load i18n %}{% get_current_language as LANGUAGE_CODE %}
+{% load i18n icons %}{% get_current_language as LANGUAGE_CODE %}
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}فتح صفحات طالب{% else %}Open as a student{% endif %}{% endblock %}
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}فتح صفحات طالب{% else %}Open as a student{% endif %}{% endblock %}
 
-{% block page_intro %}
-  <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}اكتب الرقم الجامعي لترى الموقع كما يراه هذا الطالب، دون رمز بالبريد.{% else %}Type a university ID to see the site as that student sees it, without an emailed code.{% endif %}</p>
-{% endblock %}
-
 {% block content %}
-<section class="advisor-block" aria-labelledby="studentTestTitle">
-  <h2 id="studentTestTitle">{% if LANGUAGE_CODE == 'ar' %}اختيار الطالب{% else %}Choose the student{% endif %}</h2>
-
-  <div class="alert alert-warning" role="note">
-    {% if LANGUAGE_CODE == 'ar' %}هذا حساب طالب حقيقي: كل ما تحفظه أو ترسله يُحفظ باسمه، وطلب الجدول يصل إلى مرشده.{% else %}This is a real student's account: what you save or send is kept in their name, and a timetable request goes to their advisor.{% endif %}
-  </div>
-
-  {% if error %}<div class="alert alert-danger" role="alert" id="studentTestError">
-    {% if error == "number" %}{% if LANGUAGE_CODE == 'ar' %}اكتب رقمًا جامعيًا صحيحًا.{% else %}Type a valid university ID.{% endif %}
-    {% elif error == "unknown" %}{% if LANGUAGE_CODE == 'ar' %}لا يوجد طالب بهذا الرقم.{% else %}No student has this university ID.{% endif %}
-    {% else %}{% if LANGUAGE_CODE == 'ar' %}لا يمكن فتح هذا الحساب: إما أنه موقوف أو أنه ليس حساب طالب.{% else %}This account cannot be opened: it is switched off, or it is not a student's.{% endif %}{% endif %}
-  </div>{% endif %}
-
-  <form method="post" class="mt-3" autocomplete="off">
-    {% csrf_token %}
-    <label class="form-label" for="studentTestId">{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}University ID{% endif %}</label>
+<div class="page-note" data-tone="warning" role="note">{% icon "warning" 18 %}<div class="page-note-words"><p>{% if LANGUAGE_CODE == 'ar' %}هذا حساب طالب حقيقي: كل ما تحفظه أو ترسله يُحفظ باسمه، وطلب الجدول يصل إلى مرشده.{% else %}This is a real student's account: what you save or send is kept in their name, and a timetable request goes to their advisor.{% endif %}</p></div></div>
+<form method="post" class="ux-field-row mt-3" autocomplete="off">
+  {% csrf_token %}
+  <div class="ux-field">
+    <div class="ux-field-label"><label for="studentTestId">{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}University ID{% endif %}</label>{% info "studentTestAbout" %}{% if LANGUAGE_CODE == 'ar' %}ترى الموقع كما يراه هذا الطالب، دون رمز بالبريد. لاختيار طالب آخر استخدم «اختيار طالب آخر» في القائمة. وللعودة إلى صفحات الإدارة سجّل الخروج ثم ادخل بحسابك.{% else %}You see the site as this student sees it, without an emailed code. For the next student, use "Choose another student" in the menu. To return to the staff pages, log out and sign in with your own account.{% endif %}{% endinfo %}</div>
     <input class="form-control" id="studentTestId" name="student_id" type="text" dir="ltr" inputmode="numeric" maxlength="20" value="{{ typed }}" required autofocus{% if error %} aria-invalid="true" aria-describedby="studentTestError"{% endif %}>
-    <button class="btn btn-primary mt-3" type="submit">{% if LANGUAGE_CODE == 'ar' %}فتح صفحات الطالب{% else %}Open as this student{% endif %}</button>
-  </form>
-
-  <p class="text-secondary mt-3 mb-0">{% if LANGUAGE_CODE == 'ar' %}لاختيار طالب آخر استخدم «اختيار طالب آخر» في القائمة. وللعودة إلى صفحات الإدارة سجّل الخروج ثم ادخل بحسابك.{% else %}For the next student, use "Choose another student" in the menu. To return to the staff pages, log out and sign in with your own account.{% endif %}</p>
-</section>
+  </div>
+  <button class="btn btn-primary" type="submit">{% if LANGUAGE_CODE == 'ar' %}فتح صفحات الطالب{% else %}Open as this student{% endif %}</button>
+</form>
+{% if error %}<p class="ux-field-error" role="alert" id="studentTestError">
+  {% if error == "number" %}{% if LANGUAGE_CODE == 'ar' %}اكتب رقمًا جامعيًا صحيحًا.{% else %}Type a valid university ID.{% endif %}
+  {% elif error == "unknown" %}{% if LANGUAGE_CODE == 'ar' %}لا يوجد طالب بهذا الرقم.{% else %}No student has this university ID.{% endif %}
+  {% else %}{% if LANGUAGE_CODE == 'ar' %}لا يمكن فتح هذا الحساب: إما أنه موقوف أو أنه ليس حساب طالب.{% else %}This account cannot be opened: it is switched off, or it is not a student's.{% endif %}{% endif %}
+</p>{% endif %}
 {% endblock %}

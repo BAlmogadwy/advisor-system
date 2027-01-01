@@ -44,12 +44,13 @@ class TheProfilePageTests(_People):
         return page
 
     def _with_all_it_can_say(self, page, username: str) -> None:
-        """A word about a new password, a refusal and its field."""
+        """A word about a new password, and the longest refusal there is."""
         if username == STUDENT:
             return
         page.locator("#pfNewPwd").fill("Abcdefgh-12345")
-        page.locator("#pfSavePassword").click()
-        expect(page.locator(".pf-message")).to_be_visible()
+        page.locator("#pfNewUsername").fill("two words")
+        page.locator("#pfNewUsername").press("Enter")
+        expect(page.locator(".pf-message")).to_contain_text("@ . + - _")
 
     def _fits(self, language: str) -> None:
         wrong: list[str] = []
@@ -70,7 +71,8 @@ class TheProfilePageTests(_People):
                         small = page.evaluate(SMALL_TARGETS)
                         wrong += [f"{where}: too small: {one}" for one in small]
                 self._close()
-        self.assertEqual(self.trouble, [])
+        refused = f"400: {reverse('profile_change_username')}"
+        self.assertEqual([line for line in self.trouble if line != refused], [])
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
 
     def test_in_english_nothing_is_cut_at_any_width(self) -> None:

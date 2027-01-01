@@ -143,8 +143,7 @@ const label = el => (el.id ? '#' + el.id : el.tagName.toLowerCase())
 NAMED = ", ".join(
     (
         "#plbFetch",
-        ".um-create-btn",
-        ".um-act-btn.um-act-save",
+        "#umNew > span",
         "#pfSavePassword",
         ".audit-view-btn.active",
         ".pg-btn.active",
@@ -164,7 +163,7 @@ MEASURED = {
     # The board's other controls stay hidden until a student is loaded: only Fetch
     # is drawn on first load.
     "planner": ("#plbFetch",),
-    "user-management": ("um-create-btn",),
+    "user-management": ("New user",),
     "graph": ("#tgSync",),
     "login": ("gate-go",),
     "student-login": ("gate-go",),
@@ -494,7 +493,7 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
                         page.wait_for_selector("#ppAccountDialog[open]")
                         states.append(page.evaluate(self.EVERY_TEXT))
                         page.keyboard.press("Escape")
-                        page.check("[data-role=exam_committee] .pp-switch")
+                        page.check("[data-role=exam_committee] [data-part=on]")
                         committee = page.locator("[data-role=exam_committee]")
                         committee.locator("select:has([value=college])").select_option("college")
                         page.click("#ppReview")

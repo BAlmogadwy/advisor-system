@@ -1,0 +1,40 @@
+/* The accounts of the older roles (user_management.html): the list, and the chosen one beside it. */
+.um-line { margin-inline: calc(-1 * var(--page-pad)); padding-inline: var(--page-pad); }
+.um-new { margin-inline: calc(-1 * var(--page-pad)); padding: 14px var(--page-pad); border-block-end: 1px solid var(--line); }
+.um-new > .ux-field { flex: 1 1 150px; max-inline-size: 240px; }
+.um-new > .um-password { flex-basis: 280px; max-inline-size: 340px; }
+.um-password > div { display: flex; gap: 6px; }
+
+#umTable > tbody > tr { cursor: pointer; }
+#umTable > tbody > tr.selected, #umTable > tbody > tr.selected > th { background: var(--sel); }
+#umTable > tbody > tr > .um-name { color: var(--t0); font-weight: 500; overflow-wrap: anywhere; }
+.um-state > .btn { margin-inline-start: calc(-1 * var(--control-px-sm)); }
+.um-when { color: var(--t3); }
+.um-acts { inline-size: 1%; white-space: nowrap; }
+
+/* The list is not in pages: what can be done with the ticked ones stays in sight at any length. */
+#bulkBar { position: sticky; z-index: 2; inset-block-end: 0; }
+
+.um-side { position: relative; }
+.um-fields { display: grid; gap: 14px; }
+.um-side .beside-foot > :first-child { margin-inline-end: auto; }
+
+/* Beside the open one there is less room: what the panel says of it, and when it was made, go. */
+@container list-pane (max-width: 900px) { #umTable :is(th, td):is(:nth-child(4), :nth-child(5), :nth-child(8)) { display: none; } }
+@container list-pane (max-width: 640px) {
+  #umTable > tbody > tr { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+  #umTable :is(th, td):nth-child(7) { display: none; }
+  #umTable > tbody > tr > :is(.pick, .um-acts) { grid-row: 1 / span 3; }
+  #umTable > tbody > tr > .um-acts { grid-column: 3; }
+  #umTable > tbody > tr > :is(.um-name, .um-role, .um-state) { grid-column: 2; }
+}
+/* In one column the chosen one stands above the list, where its row brings it into view. */
+@media (max-width: 1024px) { .um-side { order: -1; border-block: 0; border-block-end: 8px solid var(--surface); } }
+@media (max-width: 768px) {
+  html body .um-work :is(.um-state, .list-foot) > .btn.btn-sm { min-height: var(--control-h); }
+  .um-work .btn-circle { inline-size: 44px; block-size: 44px; }
+  .um-side > .beside-close { inset-block-start: 4px; }
+  .um-new > .ux-field.ux-field { flex-basis: 100%; max-inline-size: none; }
+  .um-new > .btn { inline-size: 100%; }
+  .um-line.um-line > :is(.fb-grow, .fb-actions) { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 8px; margin: 0; max-inline-size: none; }
+}
