@@ -61,7 +61,7 @@
 @media (min-width: 1025px) and (min-height: 640px) {
   main[data-fill="viewport"] .rq-pane { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto; overflow: hidden; }
   main[data-fill="viewport"] .rq-pane > :is(.table-wrap, .empty-state) { grid-area: 1 / 1 / 2 / 3; }
-  main[data-fill="viewport"] .rq-pane > .rq-said { grid-area: 2 / 1; display: grid; align-content: center; min-block-size: 48px; padding-block: 4px; border: 0; }
+  main[data-fill="viewport"] .rq-pane > .rq-said { position: sticky; inset-block-end: 0; grid-area: 2 / 1; display: grid; align-content: center; min-block-size: 48px; padding-block: 4px; border: 0; background: var(--card); }
   main[data-fill="viewport"] .rq-pane > .rq-pages { grid-area: 2 / 2; }
 }
 .rq-list, .rq-by { inline-size: 100%; }
@@ -151,16 +151,23 @@
   .rq-people > li { position: relative; padding-block: 7px; }
   .rq-people > li + li { border-block-start: 1px solid var(--line-soft); }
   .rq-section + .rq-who > .rq-people { margin-block-start: 2px; }
-  .rq-people > li > a { flex: 1 1 calc(100% - 110px); }
+  .rq-by > tbody > tr > .rq-who:first-child > .rq-people { margin-block: -7px; }
+  /* Beside the name only how long ago: with the number the line would be full. */
+  .rq-people > li > a { flex: 1 1 calc(100% - 92px); }
   .rq-people > li > a::after { content: ''; position: absolute; inset: 0; }
   .rq-people > li > :not(a, .rq-ago) { order: 1; }
+}
+/* Names of tabs take a second line where a phone has no room for all of them in one. */
+@media (max-width: 640px) {
+  .rq-line { --tab-gap: 14px; }
+  .rq-line > .ux-tabs > .ux-tab { flex: 0 1 auto; justify-content: flex-start; min-inline-size: 44px; white-space: normal; text-align: start; }
 }
 @media (max-width: 1024px) {
   .rq-side { display: none; }
   .rq-work.work { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 768px) {
-  .page-header:has(> .page-header-right > .rq-find) { flex-wrap: nowrap; padding-block: 0; }
+  .page-header:has(> .page-header-right > .rq-find) { flex-wrap: nowrap; padding-block: 4px; }
   .page-header-right:has(> .rq-find) { flex: none; flex-wrap: nowrap; gap: 0; margin-inline-end: -12px; }
   /* The field is a sign until it is used, and then takes the bar. */
   .rq-find > .rq-search { inline-size: 44px; min-block-size: 44px; padding: 0; justify-content: center; border-color: transparent; background: none; color: var(--t1); }
