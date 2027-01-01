@@ -258,6 +258,26 @@ class GraduationPlanningTests(_Browsers):
         # Nothing is tried for an own student, and what is not blocked needs no panel.
         self.assertEqual(self._open(OWN, who="advisor").locator(".ag-side").count(), 0)
 
+    def test_a_sheet_of_paper_has_the_forecast_and_no_form(self) -> None:
+        for language in ("en", "ar"):
+            for chosen in (True, False):
+                page = self._open(f"{STAFF}?must_have=CSAI391" if chosen else STAFF, language)
+                page.emulate_media(media="print")
+                # An upright sheet of A4 within its margins.
+                page.set_viewport_size({"width": 718, "height": 1000})
+                page.wait_for_function(SETTLED, arg=718)
+                self.assertEqual(page.evaluate(LAYOUT)["problems"], [])
+                for gone in ("#adminGradMustHave", ".ag-open", ".ag-map", "#agMapTitle"):
+                    expect(page.locator(gone)).to_be_hidden()
+                expect(page.locator("#agTryTitle")).to_be_visible(visible=chosen)
+                expect(page.locator(".ag-term")).to_have_count(4)
+                for kept in (".ag-top", ".ag-terms", ".ag-steps"):
+                    expect(page.locator(kept)).to_be_visible()
+                if chosen:
+                    expect(page.locator("#agResult")).to_be_visible()
+                    self.assertEqual(self._chosen(page), ["CSAI391"])
+                self._close()
+
     # ── The courses that must be in the first term ──────────────────────────
 
     def _field(self, page):

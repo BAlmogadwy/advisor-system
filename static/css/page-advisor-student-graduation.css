@@ -182,6 +182,12 @@
   .ag-same > .tick > input { margin-block-start: 0; }
   .ag-sec { padding-block: 16px 24px; }
 }
+/* On paper: what is typed has no use there, and the map is wider than a sheet. The terms, what
+   decides the date and the courses that were tried say what it says. */
+@media print {
+  .ag-open, .ag-pick, .side-sec:has(.ag-chosen):not(:has(.ag-chosen > li)), .ag-sec:has(> .ag-map) { display: none; }
+  .ag-course, .ag-step { break-inside: avoid; }
+}
 /* Without the scripts a course is taken out of the field's own words. */
 @media (scripting: none) { .ag-chosen .ag-drop.ag-drop { display: none; } }
 @media (forced-colors: active) { .ag-course[data-decides] { border-width: 2px; } }
