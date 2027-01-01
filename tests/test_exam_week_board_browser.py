@@ -219,12 +219,12 @@ class ExamWeekBoardBrowserTests(ExamPageBrowserCase):
         expect(page.locator("#schedGrid .et-day-invigilators")).to_have_count(0)
 
     def test_on_paper_a_day_has_its_invigilators_whatever_room_the_window_had(self) -> None:
-        # A sheet that lies and one that stands. Nothing is measured for it: the days' lines are
-        # where the window had them.
+        # A4 and Letter, lying and standing, and a width between. Nothing is measured for a sheet, so
+        # what the window had room for (`under`) must not matter there.
         for language in ("en", "ar"):
-            for sheet in (1040, 700):
+            for sheet in (1045, 980, 905, 718, 680):
                 page = self.open_page(language, sheet)
-                page.evaluate(FULL_DAYS, [DAYS, 12, 0])
+                page.evaluate(FULL_DAYS, [DAYS, 14, 0])
                 page.emulate_media(media="print")
                 page.evaluate(TWO_FRAMES)
                 # A lock that is not on says nothing there: its place is the day's.
@@ -239,6 +239,7 @@ class ExamWeekBoardBrowserTests(ExamPageBrowserCase):
                     for part in ("name", "facts", "seats", "staff"):
                         self.assertEqual({head[part] for head in heads}, {"whole"}, where)
                     self.assertEqual({head["meets"] for head in heads}, {False}, where)
+                    self.assertEqual({head["under"] for head in heads}, {True}, where)
                 page.context.close()
 
     def test_an_open_lock_waits_for_the_pointer_on_its_ground_and_keeps_clear_of_a_card(
