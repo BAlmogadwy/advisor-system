@@ -1,62 +1,21 @@
-/* Student lists: the tabs of the two exam timetable views, a card's link to its
-   list, the course drawer and the export dialog of the Timetable page
-   (/exam-timetable/), the roster they share with the Student lists page, and
-   that page itself (/exam-timetable/rosters/). Both pages load this file.
+/* Student lists: a card's link to its list, the course drawer and the export dialog
+   of the Timetable page (/exam-timetable/), the roster they share with the Student
+   lists page, and that page itself (/exam-timetable/rosters/). Both pages load this
+   file.
 
    Contents
-    1. The tabs of the two views
-    2. A card's student count
-    3. The roster
-    4. The course drawer
-    5. The export dialog
-    6. Student lists: the bars
-    7. Student lists: the navigator
-    8. Student lists: the pane
-    9. Student lists: a student's exams
-   10. Narrow screens, touch, motion and high contrast
+    1. A card's student count
+    2. The roster
+    3. The course drawer
+    4. The export dialog
+    5. Student lists: the bars
+    6. Student lists: the navigator
+    7. Student lists: the pane
+    8. Student lists: a student's exams
+    9. Narrow screens, touch, motion and high contrast
 */
 
-/* ── 1. The tabs of the two views ──────────────────────────────────────── */
-/* Links, drawn as the shared tabs: on a line of their own, or in a `.tab-line`. */
-.et-view-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 20px;
-  margin-inline: calc(-1 * var(--page-pad));
-  padding-inline: var(--page-pad);
-  border-block-end: 1px solid var(--line);
-}
-.tab-line > .et-view-tabs {
-  flex: none;
-  max-inline-size: 100%;
-  margin-inline: 0;
-  padding-inline: 0;
-  border: 0;
-}
-.et-view-tabs > a {
-  min-inline-size: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-block-size: 44px;
-  margin-block-end: -1px;
-  padding-block-start: 2px;
-  border-block-end: 2px solid transparent;
-  color: var(--t2);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  text-decoration: none;
-}
-.et-view-tabs > a:hover { color: var(--t0); }
-.et-view-tabs > a[aria-current="page"] {
-  border-block-end-color: var(--teal);
-  color: var(--t0);
-  font-weight: 600;
-}
-.et-view-tabs > a[aria-disabled="true"] { color: var(--off-ink); cursor: not-allowed; }
-.et-view-tab-reason { align-self: center; color: var(--t3); font-size: var(--text-xs); }
-
-/* ── 2. A card's student count ─────────────────────────────────────────── */
+/* ── 1. A card's student count ─────────────────────────────────────────── */
 /* The first of a card's `.et-review-badges`: it opens the course drawer. Where the whole card is
    a button too, it stands above that one. */
 .et-review-badges:has(> .et-roster-link) { display: flex; }
@@ -82,7 +41,7 @@
 .et-roster-link svg { flex: none; inline-size: 12px; block-size: 12px; }
 .et-roster-link:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 2px; }
 
-/* ── 3. The roster ─────────────────────────────────────────────────────── */
+/* ── 2. The roster ─────────────────────────────────────────────────────── */
 /* Sections, what is shown of them, then the table: in the drawer and in the
    page's pane alike. `--et-pad` is its inset, `--et-stick` where its head stays.
    Its container is named `roster`, and decides its form. */
@@ -320,7 +279,7 @@ a.et-flag:hover { border-color: currentColor; }
   .et-roster-filters > .form-select { flex: 1 1 auto; }
 }
 
-/* ── 4. The course drawer ──────────────────────────────────────────────── */
+/* ── 3. The course drawer ──────────────────────────────────────────────── */
 /* A modal over the inline end of the window, as tall as it. */
 .et-roster-drawer {
   --et-pad: 20px;
@@ -387,7 +346,7 @@ html body .btn.et-back { margin-inline-start: calc(-1 * var(--control-px-sm)); c
 .et-menu [role="separator"] { block-size: 1px; margin: 5px 0; background: var(--line); }
 .et-menu-group-label { padding: 4px 10px 2px; color: var(--t3); font-size: var(--text-xs); }
 
-/* ── 5. The export dialog ──────────────────────────────────────────────── */
+/* ── 4. The export dialog ──────────────────────────────────────────────── */
 /* What goes into the file, a line for each choice: its name, then the choice. */
 .sx-dialog { inline-size: min(720px, calc(100vw - 32px)); }
 .et-title-line { display: flex; align-items: center; gap: 4px; }
@@ -464,7 +423,7 @@ html body .btn.et-back { margin-inline-start: calc(-1 * var(--control-px-sm)); c
 /* A figure of the choices before these, until theirs comes. */
 .sx-dialog .is-waiting { opacity: .55; }
 
-/* ── 6. Student lists: the bars ────────────────────────────────────────── */
+/* ── 5. Student lists: the bars ────────────────────────────────────────── */
 /* In the page's own bar: the saved timetable, and the way to one of its courses,
    rooms or students. */
 .et-run-name { white-space: normal; overflow-wrap: anywhere; }
@@ -565,7 +524,7 @@ html[dir="rtl"] .et-find kbd { direction: rtl; }
 .et-nav-chip.is-empty { color: var(--t4); }
 .et-nav-chip[aria-checked="true"] > .ux-seg-meta { color: inherit; }
 
-/* ── 7. Student lists: the navigator ───────────────────────────────────── */
+/* ── 6. Student lists: the navigator ───────────────────────────────────── */
 /* The rooms of a period, or the courses, beside the list of the open one. On a page
    that scrolls the navigator stays beside it, and scrolls by itself. */
 .et-roster-layout {
@@ -652,7 +611,7 @@ html[dir="rtl"] .et-find kbd { direction: rtl; }
 .et-roster-layout[data-state="stopped"] > .et-roster-pane { grid-column: 1 / -1; border: 0; }
 .et-roster-layout[data-state="loading"] > .et-roster-bars { visibility: hidden; min-block-size: 103px; }
 
-/* ── 8. Student lists: the pane ────────────────────────────────────────── */
+/* ── 7. Student lists: the pane ────────────────────────────────────────── */
 .et-pane-top {
   display: flex;
   flex-wrap: wrap;
@@ -675,7 +634,7 @@ html[dir="rtl"] .et-find kbd { direction: rtl; }
 /* When it is stands in the bars, beside the list. */
 @media (min-width: 800px) { .et-meta-when { display: none; } }
 
-/* ── 9. Student lists: a student's exams ───────────────────────────────── */
+/* ── 8. Student lists: a student's exams ───────────────────────────────── */
 #examRostersLookup > .et-roster-count { padding-block: 12px; }
 .et-lookup-table th.et-col-day { inline-size: 112px; }
 .et-lookup-table th.et-col-period { inline-size: 108px; }
@@ -702,7 +661,7 @@ html[dir="rtl"] .et-lookup-table th.et-col-period { inline-size: 124px; }
   .et-lookup-sub { display: block; margin-block-start: 1px; color: var(--t3); font-size: var(--text-xs); font-weight: 400; }
 }
 
-/* ── 10. Narrow screens, touch, motion and high contrast ───────────────── */
+/* ── 9. Narrow screens, touch, motion and high contrast ───────────────── */
 /* A window with room for it: the page fills it, and each pane scrolls by itself. */
 @media (min-width: 1025px) and (min-height: 640px) {
   .et-roster-layout { --et-stick: 0px; grid-template-columns: 330px minmax(0, 1fr); align-items: stretch; }

@@ -1,16 +1,4 @@
 {
   "comment": "Collisions that predate scripts/check_css_collisions.py. The gate blocks NEW ones only. --update-baseline prunes entries that no longer collide and REFUSES to add any, so this list may only shrink.",
-  "entries": [
-    "static/css/global.css|@media (max-width: 1024px)|.et-matrix td|height",
-    "static/css/global.css|@media (max-width: 1024px)|.et-matrix td|min-width",
-    "static/css/global.css|@media (max-width: 1024px)|.et-matrix td|width",
-    "static/css/global.css|@media (max-width: 768px)|.et-grid td|font-size",
-    "static/css/global.css|@media (max-width: 768px)|.et-grid td|min-width",
-    "static/css/global.css|@media (max-width: 768px)|.et-matrix td|height",
-    "static/css/global.css|@media (max-width: 768px)|.et-matrix td|min-width",
-    "static/css/global.css|@media (max-width: 768px)|.et-matrix td|width",
-    "static/css/global.css|@media (max-width: 768px)|.et-matrix thead th>span|font-size",
-    "static/css/global.css|@media (max-width: 768px)|.et-panel .row>[class*=\"col-md-\"]|flex",
-    "static/css/global.css|@media (max-width: 768px)|.et-panel .row>[class*=\"col-md-\"]|max-width"
-  ]
+  "entries": []
 }
