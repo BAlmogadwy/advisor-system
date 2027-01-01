@@ -81,7 +81,8 @@ LAYOUT = r"""(part) => {
   const root = document.querySelector(part || 'main');
   const limit = document.documentElement.clientWidth;
   const BOX = 'button, .btn, .card, .cs-line, .ttr-card, .ttf-notice, .ttf-error-summary, .ttf-message, .ttf-tag, '
-    + '.stp-tag, .stp-kd, .stp-res, .ttf-status, .wk-b, .ttr-ans label, td, th, '
+    + '.stp-tag, .stp-kd, .stp-res, .ttf-status, .wk-b, .ux-seg-item, .page-note, .alert-chip, .pill-status, '
+    + '.side-sec, .talk-one, .rq-clash, td, th, '
     + '.ext-card, .ext-choice, .ext-state, .ext-notice, .ext-problem, .ext-verdict';
   const name = (el) => el.tagName.toLowerCase() + (el.id ? `#${el.id}` : '')
     + (typeof el.className === 'string' && el.className.trim()
@@ -186,7 +187,7 @@ SMALL_TARGETS = """(part) => {
       height: Math.max(box.height, laid ? parseFloat(over.height) || 0 : 0) };
   };
   const found = document.querySelectorAll(['a[href]', 'button', 'input', 'select', 'textarea',
-    'summary', '.ttr-ans label'].map((what) => `${part || 'main'} ${what}`).join(', '));
+    'summary', '.ux-seg-item'].map((what) => `${part || 'main'} ${what}`).join(', '));
   return [...found]
     .filter((node) => node.type !== 'hidden' && !node.closest('.sr-only, .visually-hidden')
       && node.checkVisibility({ checkVisibilityCSS: true }))
@@ -218,7 +219,7 @@ UNREADABLE = (
 # Where the keyboard is, and whether that place looks any different for it.
 FOCUS = """() => {
   const node = document.activeElement;
-  const seen = node.type === 'radio' && node.nextElementSibling ? node.nextElementSibling : node;
+  const seen = (node.type === 'radio' && node.closest('label')) || node;
   const look = () => { const s = getComputedStyle(seen); return [s.outlineStyle, s.outlineWidth,
     s.outlineColor, s.boxShadow, s.borderTopColor, s.backgroundColor].join('|'); };
   const focused = look();
@@ -334,10 +335,11 @@ class _Browsers(StaticLiveServerTestCase):
         )
 
     def _watch_failure(self, request) -> None:
-        # A file still on its way when its page is left is given up by the browser: nothing failed.
-        # A page or a save that is cut off is another matter.
+        # A file still on its way when its page is left is given up by the browser, and so is the
+        # panel beside a list: nothing failed. A page or a save that is cut off is another matter.
         files = ("script", "stylesheet", "image", "font")
-        if request.failure != "net::ERR_ABORTED" or request.resource_type not in files:
+        read_only = request.resource_type in files or "beside=" in urlsplit(request.url).query
+        if request.failure != "net::ERR_ABORTED" or not read_only:
             self.trouble.append(f"failed: {request.url} {request.failure}")
 
     def _watch_request(self, request) -> None:
@@ -363,8 +365,8 @@ class _Browsers(StaticLiveServerTestCase):
 
     def _mark(self, page, code: str, label: str, reason: str = "") -> None:
         """One change marked as the advisor marks it, and seen to be saved."""
-        job = page.locator(".ttr-job", has_text=code)
-        job.locator(".ttr-ans label", has_text=label).click()
+        job = page.locator(f'.rq-job[data-code="{code}"]')
+        job.locator(".rq-ans label", has_text=label).click()
         if reason:
             job.locator("select").select_option(reason)
         expect(page.locator("#ttrSaved")).to_have_attribute("data-kind", "ok")
@@ -373,7 +375,7 @@ class _Browsers(StaticLiveServerTestCase):
         """What the staff page shows as marked: {code: (answer, reason)}."""
         found = {}
         for code in ("SP211", "SP212", "SP202", "SP203"):
-            job = page.locator(".ttr-job", has_text=code).first
+            job = page.locator(f'.rq-job[data-code="{code}"]')
             checked = job.locator("input:checked")
             found[code] = (
                 checked.get_attribute("value") if checked.count() else "",
@@ -415,7 +417,7 @@ class TheWholeRoundTests(_Browsers):
         advisor.route("**/page-staff-timetable-request.js*", lambda route: held.append(route))
         address = f"{self.live_server_url}{LIST_URL}{case.reference}/"
         advisor.goto(address, wait_until="commit")
-        advisor.locator(".ttr-ans label").first.click()
+        advisor.locator(".rq-ans label").first.click()
         for _ in range(500):  # ten seconds, then it fails below
             if held:
                 break
@@ -449,7 +451,7 @@ class TheWholeRoundTests(_Browsers):
         advisor.go_back()
         # Chromium fills a page in again last of all, so the words are waited for first.
         expect(advisor.locator("#ttrMessage")).to_have_value("Half a sentence")
-        expect(advisor.locator(".ttr-why select")).to_have_value(Reason.FULL)
+        expect(advisor.locator(".rq-reason select")).to_have_value(Reason.FULL)
         self._go(advisor, LIST_URL)
         self._db(lambda: by_the_department(SP211="DONE"))
         advisor.go_back()
@@ -500,8 +502,10 @@ class TheWholeRoundTests(_Browsers):
         expect(self._sidebar_count(advisor, LIST_URL)).to_have_text("1")
         advisor.locator("#ttrList").get_by_role("link", name=f"SAMPLE {sp.SID}").click()
         advisor.wait_for_url(f"**{LIST_URL}{reference}/")
+        # Nobody has answered yet: what the student wrote is the first of the messages.
         first = advisor.locator("#ttrFirst")
-        expect(first).to_contain_text("أرجو تسجيل هذه المقررات.")
+        expect(first).to_have_count(0)
+        expect(advisor.locator("#ttrMessages")).to_contain_text("أرجو تسجيل هذه المقررات.")
         expect(advisor.locator("#ttrStatus")).to_have_text(scopy.STATUS[Status.SUBMITTED][0])
 
         # Two marks, saved as they are made: the page is never loaded again.
@@ -630,7 +634,7 @@ class TheWholeRoundTests(_Browsers):
 
         # It comes back to the advisor, who corrects an answer and finishes again.
         self._go(advisor, LIST_URL)
-        expect(row.locator('[data-tag="sent_back"]')).to_have_text(en["sent_back"])
+        expect(row.locator('[data-tag="sent_back"]')).to_have_text(en["sent_back_tag"])
         expect(self._sidebar_count(advisor, LIST_URL)).to_have_text("1")
         row.get_by_role("link").click()
         expect(first.locator("li")).to_have_count(1)
@@ -658,7 +662,9 @@ class TheWholeRoundTests(_Browsers):
 
         self._go(advisor, f"{LIST_URL}?tab=finished")
         expect(row).to_contain_text(words_of(scopy.text("done_of", "en", done=2, all=4)))
-        expect(row.locator(".ttf-status")).to_have_text(scopy.STATUS[Status.CLOSED][0])
+        expect(row.locator(".pill-status[data-status]")).to_have_text(
+            scopy.STATUS[Status.CLOSED][0]
+        )
         row.get_by_role("link").click()
         expect(advisor.locator("#ttrChecks")).to_have_count(0)
         expect(advisor.locator("#ttrForm input[type=radio]")).to_have_count(0)
@@ -677,8 +683,8 @@ class TheWholeRoundTests(_Browsers):
         self._mark(first, "SP211", en["done"])
 
         second.locator("#ttrMessage").fill("Kept while the page is old.")
-        job = second.locator(".ttr-job", has_text="SP212")
-        job.locator(".ttr-ans label", has_text=en["done"]).click()
+        job = second.locator('.rq-job[data-code="SP212"]')
+        job.locator(".rq-ans label", has_text=en["done"]).click()
         refusal = words_of(scopy.refusal("CASE_CHANGED", "en"))
         expect(second.locator("#ttrSaved")).to_have_text(refusal)
         expect(second.locator("#ttrSaved")).to_have_attribute("data-kind", "no")
@@ -690,7 +696,7 @@ class TheWholeRoundTests(_Browsers):
         expect(errors).to_contain_text("Ttr-Advisor Staff")
         expect(second.locator("#ttrMessage")).to_have_value("Kept while the page is old.")
         # What is stored is what is marked: the other page's mark, not this one's.
-        jobs = second.locator(".ttr-job")
+        jobs = second.locator(".rq-job")
         expect(jobs.filter(has_text="SP211").locator('input[value="DONE"]')).to_be_checked()
         expect(jobs.filter(has_text="SP212").locator("input:checked")).to_have_count(0)
         self.assertEqual(self._db(lambda: case.messages.count()), 0)
@@ -703,13 +709,13 @@ class TheWholeRoundTests(_Browsers):
         path = f"{LIST_URL}{case.reference}/"
         self._go(advisor, path)
         advisor.route("**/action/", lambda route: route.abort(), times=1)
-        job = advisor.locator(".ttr-job", has_text="SP211")
-        job.locator(".ttr-ans label", has_text=en["done"]).click()
+        job = advisor.locator('.rq-job[data-code="SP211"]')
+        job.locator(".rq-ans label", has_text=en["done"]).click()
         expect(advisor.locator("#ttrSaved")).to_have_text(en["not_saved"])
         expect(advisor.locator("#ttrSaved")).to_have_attribute("data-kind", "no")
         self._mark(advisor, "SP212", en["done"])
         advisor.reload()
-        jobs = advisor.locator(".ttr-job")
+        jobs = advisor.locator(".rq-job")
         for code in ("SP211", "SP212"):
             expect(jobs.filter(has_text=code).locator('input[value="DONE"]')).to_be_checked()
         self.assertEqual(len(self.trouble), 1, self.trouble)  # the line that was cut
@@ -722,8 +728,8 @@ class TheWholeRoundTests(_Browsers):
         held: list = []
         advisor.route("**/action/", lambda route: held.append(route), times=1)  # a slow line
         for code in ("SP211", "SP212", "SP202"):
-            job = advisor.locator(".ttr-job", has_text=code)
-            job.locator(".ttr-ans label", has_text=en["done"]).click()
+            job = advisor.locator(f'.rq-job[data-code="{code}"]')
+            job.locator(".rq-ans label", has_text=en["done"]).click()
         advisor.locator("#ttrFinish").click()
         advisor.wait_for_timeout(300)  # time for a press that did not wait to arrive
         self.assertEqual(len(held), 1, "one save at a time")
@@ -960,8 +966,8 @@ class TheLayoutTests(_Browsers):
         with live_server_paused(self.server_thread):
             return {name: (who, path) for name, who, path in self._pages(self._states())}
 
-    def test_the_search_form_is_no_wider_than_a_phone(self):
-        # Short names: the search form itself is wider than a phone.
+    def test_the_search_field_is_on_the_phones_page(self):
+        # Short names, which push nothing aside: the field itself may be wider than a phone.
         pages = self._stand()
         self._db(lambda: Student.objects.update(name="Ali Omar"))
         self._db(lambda: User.objects.update(first_name="Sara", last_name="Ali"))
@@ -971,23 +977,24 @@ class TheLayoutTests(_Browsers):
             for width in PHONES:
                 page.set_viewport_size({"width": width, "height": 900})
                 page.wait_for_function(SETTLED, arg=width)
-                box = page.locator("#ttrFind button").bounding_box()
+                box = page.locator("#ttrFind label").bounding_box()
                 if box["x"] < 0 or box["x"] + box["width"] > width:
                     outside.append(
                         f"{language} {width}: x {box['x']:.0f} to {box['x'] + box['width']:.0f}"
                     )
         self.assertEqual(outside, [])
 
-    def test_long_names_wrap_inside_their_card(self):
+    def test_long_names_wrap_inside_their_row(self):
         pages = self._stand()
         page = self._open_state(pages, "list, department", "en", 390)
-        outside = page.evaluate(
-            """() => { const card = document.querySelector('.ttr-card--list').getBoundingClientRect();
-              return [...document.querySelectorAll('.ttr-list td bdi, .ttr-list .ttf-status')]
-                .filter((node) => node.getBoundingClientRect().right > card.right + 1)
-                .map((node) => node.textContent.trim()); }"""
+        seen = page.evaluate(
+            """() => [...document.querySelectorAll('.rq-list tbody tr')].flatMap((row) => {
+              const edge = row.getBoundingClientRect().right + 1;
+              return [...row.querySelectorAll('.rq-who span, .rq-state .pill-status, .rq-state .alert-chip')]
+                .map((node) => [node.textContent.trim(), node.getBoundingClientRect().right > edge]); })"""
         )
-        self.assertEqual(outside, [], "names and statuses that leave their card")
+        self.assertGreater(len(seen), 10, "names and states to look at")
+        self.assertEqual([words for words, outside in seen if outside], [])
 
     def test_the_words_in_the_search_field_are_whole(self):
         pages = self._stand()
@@ -995,12 +1002,14 @@ class TheLayoutTests(_Browsers):
         problems = page.evaluate(LAYOUT)["problems"]
         self.assertEqual([line for line in problems if "input#ttrSearch" in line], [])
 
-    def test_a_long_name_is_whole_in_the_heading_of_a_phone(self):
-        # The heading is the only place the request's own page names the student.
+    def test_a_long_name_is_whole_on_the_requests_own_page_on_a_phone(self):
+        # The only place where that page names the student.
         pages = self._stand()
         page = self._open_state(pages, "staff, finished", "en", 390)
-        box = page.locator("h1").bounding_box()
-        self.assertLessEqual(box["x"] + box["width"], 390, page.locator("h1").inner_text())
+        name = page.locator("#ttrStudentTitle")
+        box = name.bounding_box()
+        self.assertGreater(box["height"], 30, "a name of more than one line")
+        self.assertLessEqual(box["x"] + box["width"], 390, name.inner_text())
 
     def _week_of_the_short_class(self, width: int):
         """The finished request's drawn week: STAT201 has a 50-minute class on Tuesday."""
@@ -1084,7 +1093,8 @@ class TheLayoutTests(_Browsers):
                 page.add_style_tag(content=STILL)
                 self.assertEqual(page.evaluate("document.documentElement.dataset.theme"), theme)
                 seen = page.evaluate(UNREADABLE)
-                self.assertGreater(seen["checked"], 8, (theme, name))
+                # The question whether to withdraw has no more than that.
+                self.assertGreater(seen["checked"], 4, (theme, name))
                 weak += [f"{theme}: {name}: {line}" for line in seen["weak"]]
         self.assertEqual(self.trouble, [])
         self.assertEqual(weak, [], "\n".join(["", *weak]))
@@ -1239,7 +1249,7 @@ class TheKeyboardTests(_Browsers):
                 keys.press("Space")
                 expect(advisor.locator("#ttrSaved")).to_have_attribute("data-kind", "ok")
                 expect(advisor.locator("#ttrCount")).to_have_text(
-                    words_of(scopy.text("count_all", language))
+                    scopy.strings(language)["will_read"]
                 )
                 self._tab_to(advisor, id="ttrFinish")
                 keys.press("Enter")
@@ -1269,9 +1279,9 @@ class WithoutJavaScriptTests(_Browsers):
         path = f"{STUDENT_PAGES}{case.reference}/"
 
         def answer(code: str, label: str, reason: str = "") -> None:
-            job = advisor.locator(".ttr-job", has_text=code)
-            job.locator(".ttr-ans label", has_text=label).click()
-            why = job.locator(".ttr-why")
+            job = advisor.locator(f'.rq-job[data-code="{code}"]')
+            job.locator(".rq-ans label", has_text=label).click()
+            why = job.locator(".rq-reason")
             expect(why).to_be_visible(visible=bool(reason))
             if reason:
                 why.locator("select").select_option(reason)
@@ -1285,7 +1295,7 @@ class WithoutJavaScriptTests(_Browsers):
         expect(advisor.locator("#ttfNotice")).to_contain_text(scopy.NOTICE["SAVED"][1])
         advisor.reload()
         expect(advisor.locator("#ttfNotice")).to_have_count(0)  # said once
-        expect(advisor.locator(".ttr-job input:checked")).to_have_count(2)
+        expect(advisor.locator(".rq-job input:checked")).to_have_count(2)
         advisor.locator("#ttrMessage").fill("هل يناسبك وقت آخر؟")
         advisor.locator('button[value="ask"]').click()
         expect(advisor.locator("#ttfNotice")).to_contain_text(scopy.NOTICE["ASKED"][1])

@@ -620,7 +620,9 @@ def staff_page(case: TimetableRequest, people, language: str = "en") -> Beautifu
 
 
 def instead(case: TimetableRequest, people, language: str = "en") -> list[str]:
-    return [read(one) for one in staff_page(case, people, language).select(".ttr-instead")]
+    return [
+        read(one) for one in staff_page(case, people, language).select("#ttrChecks .rq-instead")
+    ]
 
 
 @LANGUAGES

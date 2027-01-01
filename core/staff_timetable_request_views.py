@@ -65,8 +65,10 @@ from core.services.access import guards
 from core.services.audit import log_audit_event
 from core.services.class_week import held_together
 from core.services.credit_policy import EXPECTED_GRADUATE_STATUS
+from core.services.days_said import moment
 from core.services.planner_drafts import planning_term
 from core.services.real_sections import Term
+from core.services.staff_names import names_of_labels
 from core.services.student_plan_page import plan_progress
 from core.services.student_sections import cohort_of_student_section
 from core.services.timetable_feedback_staff import (
@@ -77,7 +79,7 @@ from core.services.timetable_feedback_staff import (
 )
 from core.services.timetable_request_wait import LONG_WAIT_DAYS, came_again, is_late, late_q
 from core.sidebar_context import get_sidebar_context
-from core.staff_timetable_feedback_views import _date, _moment, _normalise_newlines, _students
+from core.staff_timetable_feedback_views import _date, _normalise_newlines, _students
 
 logger = logging.getLogger(__name__)
 
@@ -1048,7 +1050,10 @@ def _facts(
     }
 
 
-def _thread(written: Sequence[TimetableRequestMessage], language: str) -> list[dict[str, Any]]:
+def _thread(
+    written: Sequence[TimetableRequestMessage], names: Mapping[str, str], language: str
+) -> list[dict[str, Any]]:
+    """Messages as staff read them. ``names``: of the colleagues, by the label kept on each."""
     t = scopy.strings(language)
     return [
         {
@@ -1056,17 +1061,19 @@ def _thread(written: Sequence[TimetableRequestMessage], language: str) -> list[d
             "internal": message.audience == TimetableRequestMessage.Audience.INTERNAL,
             "author": t["from_student"]
             if message.author_kind == Author.STUDENT
-            else message.author_label or message.author_username,
-            "sent": _moment(message.created_at),
+            else names.get(message.author_label.strip()) or message.author_username,
+            "sent": message.created_at,
             "body": message.body,
         }
         for message in written
     ]
 
 
-def _last_words(written: Sequence[TimetableRequestMessage], language: str) -> list[dict[str, Any]]:
+def _last_words(
+    written: Sequence[TimetableRequestMessage], names: Mapping[str, str], language: str
+) -> list[dict[str, Any]]:
     """The last message of a request that waits on somebody else, or on nobody."""
-    rows = _thread(written[-1:], language)
+    rows = _thread(written[-1:], names, language)
     for row in rows:
         if row["from_student"]:
             row["author"] = scopy.event_text(Event.STUDENT_FOLLOWUP, language)
@@ -1078,6 +1085,7 @@ def _first(
     case: TimetableRequest,
     written: Sequence[TimetableRequestMessage],
     events: Sequence[TimetableRequestEvent],
+    names: Mapping[str, str],
     language: str,
 ) -> dict[str, Any] | None:
     """What to read before anything else of a request that waits on ``staff``: all that was
@@ -1107,7 +1115,7 @@ def _first(
         return None
     if handed_on >= 0 and events[handed_on].kind == Event.STAFF_MESSAGE:
         since.insert(0, by_id[events[handed_on].message_id])
-    rows = _thread(since, language)
+    rows = _thread(since, names, language)
     for message, row in zip(since, rows, strict=True):
         if row["from_student"]:
             row["author"] = scopy.event_text(
@@ -1120,15 +1128,16 @@ def _first(
     }
 
 
-def _who(event: TimetableRequestEvent, language: str) -> str:
+def _who(event: TimetableRequestEvent, names: Mapping[str, str], language: str) -> str:
     if event.kind in _STUDENT_EVENTS:
         return scopy.strings(language)["history_student"]
-    return event.actor_label or event.actor_username
+    return names.get(event.actor_label.strip()) or event.actor_username
 
 
 def _history(
     happened: Sequence[TimetableRequestEvent],
     changes: Sequence[TimetableRequestChange],
+    names: Mapping[str, str],
     language: str,
 ) -> list[dict[str, Any]]:
     """What happened, in order. Marks are saved one by one as they are made, so of several
@@ -1154,8 +1163,8 @@ def _history(
                 mark=event.to_value,
             ),
             # The student's own lines say it was the student.
-            "who": "" if event.kind in _STUDENT_EVENTS else _who(event, language),
-            "when": _moment(event.created_at),
+            "who": "" if event.kind in _STUDENT_EVENTS else _who(event, names, language),
+            "when": event.created_at,
         }
         for event in events
     ]
@@ -1169,8 +1178,8 @@ def _last_change(case: TimetableRequest, language: str) -> object:
     return scopy.text(
         "changed_by",
         language,
-        name=scopy.person(_who(event, language)),
-        time=copy.date_html(_moment(event.created_at)),
+        name=scopy.person(_who(event, names_of_labels([event.actor_label]), language)),
+        time=scopy.person(moment(event.created_at, language)),
     )
 
 
@@ -1233,11 +1242,14 @@ def request_page(
     after = service.next_waiting(staff, but=case) if notice in _HANDED_ON else ""
     written = list(case.messages.order_by("created_at", "id"))
     happened = list(case.events.order_by("created_at", "id"))
+    names = names_of_labels(
+        [*(one.author_label for one in written), *(one.actor_label for one in happened)]
+    )
     first, elsewhere = None, ""
     if staff.role == VIEWS_ONLY:
         elsewhere = scopy.refusal("VIEWS_ONLY", language)
     elif report is not None and service.waits_on(staff, case):
-        first = _first(staff, case, written, happened, language)
+        first = _first(staff, case, written, happened, names, language)
     elif report is not None:
         with_department = case.pk in service.with_department([case])
         if with_department and not staff.is_department:
@@ -1354,10 +1366,10 @@ def request_page(
             facts=_facts(case, student, report, language),
             url=_url(case.reference),
             # Beside the list: what waits for an answer, or else what was written last.
-            last_words=first["messages"] if first else _last_words(written, language),
-            thread=_thread(written, language),
+            last_words=first["messages"] if first else _last_words(written, names, language),
+            thread=_thread(written, names, language),
             show_thread=first is None or not first["everything"],
-            history=_history(happened, changes, language),
+            history=_history(happened, changes, names, language),
         ),
         status=status,
     )

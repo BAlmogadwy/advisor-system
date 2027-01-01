@@ -391,9 +391,9 @@ def test_every_page_string_is_filled_and_what_fills_it_is_escaped(deck):
 
 
 def test_plain_text_is_filled_without_markup():
-    for deck in (copy, scopy):
-        assert deck.plain("kicker", "en", reference="TTR-2026-00012") == "Request TTR-2026-00012"
-        assert deck.plain("kicker", "ar", reference="TTR-2026-00012") == "الطلب TTR-2026-00012"
+    assert copy.plain("kicker", "en", reference="TTR-2026-00012") == "Request TTR-2026-00012"
+    assert copy.plain("kicker", "ar", reference="TTR-2026-00012") == "الطلب TTR-2026-00012"
+    assert scopy.plain("queue", "en", n=7, all=18) == "7 of 18"
     assert scopy.raw("count_some", "en").startswith("{n} of {all}")
 
 

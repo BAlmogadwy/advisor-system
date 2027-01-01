@@ -93,8 +93,7 @@
 /* The next thing to do keeps its words on a phone. */
 .rq-next { flex: none; }
 .rq-one { --side-w: clamp(380px, 46%, 720px); }
-.rq-one > .work-main { display: flex; flex-direction: column; margin: 0; }
-.rq-one > .work-main > * { flex: none; }
+.rq-one > .work-main { margin: 0; scroll-padding-block-end: 180px; }
 .rq-one > .work-main > input + .side-sec, .rq-one > .work-main > .visually-hidden + .side-sec { border-block-start: 0; }
 .rq-student { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; }
 .rq-student > .avatar { grid-row: 1 / span 2; inline-size: 34px; block-size: 34px; font-size: var(--text-sm); }
@@ -140,11 +139,10 @@
 .rq-more[open] > summary > svg { transform: rotate(180deg); }
 .rq-history { display: grid; gap: 7px; margin: 0 0 14px; padding: 0; list-style: none; color: var(--t1); }
 .rq-history > li { display: flex; align-items: baseline; gap: 12px; line-height: 1.5; }
-.rq-history > li > bdi { flex: none; color: var(--t3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.rq-history > li > time { flex: none; color: var(--t3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 
 /* The foot: the words the student will read, and under them what sends them. */
-.rq-foot { position: sticky; z-index: 2; inset-block-end: 0; margin-block-start: auto; border-block-start: 1px solid var(--line); background: var(--card); }
-.rq-read { padding: 10px var(--page-pad); border-block-end: 1px solid var(--line); background: var(--surface); }
+.rq-read { flex: 1 0 100%; margin: -12px calc(-1 * var(--page-pad)) 3px; padding: 10px var(--page-pad); border-block-end: 1px solid var(--line); background: var(--surface); }
 .rq-read-h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; margin: 0; color: var(--t2); font-size: var(--text-xs); line-height: 1.6; }
 #ttrSaved { margin-inline-start: auto; color: var(--t3); }
 #ttrSaved[data-kind="ok"] { color: var(--text-brand); }
@@ -157,9 +155,9 @@
 /* What no longer follows from the answers, until what does is there. */
 :is(#ttrFound, #ttrRead, .rq-week-in) { transition: opacity .1s; }
 :is(#ttrFound, #ttrRead, .rq-week-in)[aria-busy="true"] { opacity: .5; transition-delay: .25s; }
-.rq-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 11px var(--page-pad); }
-.rq-acts > p { flex: 1 1 200px; margin: 0; }
-.rq-pass { position: relative; margin-inline-end: auto; }
+.rq-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-inline-start: auto; }
+.rq-foot > p { flex: 1 1 200px; margin: 0; }
+.rq-pass { position: relative; }
 .rq-pass > summary { margin-inline-start: -12px; list-style: none; }
 .rq-pass > summary::-webkit-details-marker { display: none; }
 .rq-pass[open] > summary { background: var(--surface-2); }
@@ -177,7 +175,7 @@
 .rq-week > h3 { margin: 0; padding: 12px var(--page-pad) 4px; font-size: var(--text-sm); font-weight: 600; }
 .rq-week-in { flex: 1 1 auto; display: flex; flex-direction: column; }
 .rq-week-in > p.rq-quiet { margin: 0; padding-block: 8px 10px; padding-inline: 16px var(--page-pad); color: var(--t3); font-size: var(--text-xs); }
-.rq-week .wk-lines { padding-inline: 16px var(--page-pad); }
+.rq-week-in ul { padding-inline: 16px var(--page-pad); }
 .rq-room { padding-inline-start: 10px; }
 @media (scripting: enabled) {
   .rq-week { display: none; }
@@ -185,11 +183,12 @@
   .rq-weeks:has([value="before"]:checked) > [data-of="before"],
   .rq-weeks:has([value="asked"]:checked) > [data-of="asked"],
   .rq-weeks:has([value="answers"]:checked) > [data-of="answers"] { display: flex; }
-  .rq-week > h3 { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .rq-week > h3 { position: absolute; margin: 0; padding: 0; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 @media (scripting: none) { .rq-weeks-h > .ux-seg { display: none; } }
 @media (min-width: 1025px) and (min-height: 640px) {
-  .rq-room:has(.wk-grid) { flex: 1 1 auto; container: wk-room / size; min-height: 420px; }
+  /* Once it is drawn: in words it is as long as it is. */
+  .rq-room:has(> [data-week]:not([hidden])) { flex: 1 1 auto; container: wk-room / size; min-height: 420px; }
 }
 @media (max-width: 1024px) { .rq-foot { position: static; } }
 @media (max-width: 768px) {
@@ -197,31 +196,31 @@
   .rq-next { flex: 1 1 100%; }
   .rq-queue > .ph-chip { display: none; }
   .rq-queue { gap: 4px; }
-  /* The name beside the way back and the two buttons, and what stands at it under it. */
+  /* The two buttons stay beside the name. */
   .page-header:has(.rq-queue) { flex-wrap: nowrap; }
   .page-header-right:has(> .rq-queue) { flex: none; }
-  .page-header-left:has(+ .page-header-right > .rq-queue) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; }
-  .page-header-left:has(+ .page-header-right > .rq-queue) > .page-header-chips { grid-column: 2; }
   .rq-student { grid-template-columns: 34px minmax(0, 1fr); align-items: start; }
   .rq-student > .rq-facts { grid-column-end: auto; }
   .rq-doors { grid-column: 2; margin-block-start: 6px; }
   html body .rq-one .btn.btn-sm, html body .rq-next > .btn { min-height: var(--control-h); }
   .rq-job > .rq-row { flex-wrap: wrap; }
   .rq-ans { flex: 1 1 100%; }
-  .rq-ans > .ux-seg-item { flex: 1 1 50%; min-block-size: 42px; }
+  .rq-ans > .ux-seg-item { flex: 1 1 50%; min-block-size: 44px; }
   .rq-told { flex: 1 1 100%; max-inline-size: none; padding-inline-start: 68px; }
   .rq-reason { margin-inline: 0; }
   .rq-reason > .form-select { flex: 1 1 200px; min-block-size: 44px; }
   .rq-job > .ux-field-error { margin-inline-start: 0; }
   .rq-weeks-h { padding-inline-start: var(--page-pad); }
   .rq-weeks-h > .ux-seg { flex: 1 1 100%; }
-  .rq-weeks-h .ux-seg-item { flex: 1 1 auto; min-block-size: 42px; }
-  .rq-acts > :is(.btn, .rq-pass) { flex: 1 1 100%; }
+  .rq-weeks-h .ux-seg-item { flex: 1 1 auto; min-block-size: 44px; }
+  .rq-foot > *, .rq-acts > .btn { flex: 1 1 100%; }
   .rq-acts > .btn-primary { order: -1; }
-  .rq-pass { order: 1; margin: 0; }
+  .rq-pass { order: 1; }
   .rq-pass > summary { inline-size: 100%; margin: 0; }
   .rq-pass-in { position: static; inline-size: auto; margin-block-start: 8px; box-shadow: none; border: 1px solid var(--line); }
 }
+
+@media (max-width: 350px) { .page-header-module:has(+ .page-header-chips #ttrStatus) { white-space: normal; } }
 
 /* The list course by course. */
 .table-group-row > th > .n { color: var(--t3); font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -243,7 +242,10 @@
 .rq-by .rqd-0 { color: var(--t4); }
 
 @container list-pane (min-width: 861px) { .rq-list .rq-who { min-inline-size: 244px; } }
-@container list-pane (max-width: 860px) { .rq-list :is(th, td):nth-child(3) { display: none; } }
+@container list-pane (max-width: 860px) {
+  .rq-list :is(th, td):nth-child(3) { display: none; }
+  .rq-list .rq-who { min-inline-size: 150px; }
+}
 /* Too narrow for columns: a block for each request, and the whole of it leads to the request. */
 @container list-pane (max-width: 640px) {
   :is(.rq-list, .rq-by) > thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -467,15 +469,3 @@ html[dir="rtl"] .ttr-needs h3 > a > span { display: block; text-align: right; }
   .ttr-more > summary { margin-block: -12px; padding-block: 12px; }
   .ttr-more[open] > summary { margin-block-end: -4px; }
 }
-/* TEMP until the shared ones come with feat/new-look */
-.page-note[data-tone="done"] { border-color: var(--edge-ok); background: var(--sev-ok-bg); color: var(--t1); }
-.page-note[data-tone="done"] > svg { color: var(--text-brand); }
-.talk { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
-.talk-one { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 10px; }
-.talk-one > .avatar { grid-row: 1 / span 9; }
-.talk-one > :not(.avatar) { grid-column: 2; }
-.talk-by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 0; color: var(--t3); font-size: var(--text-xs); line-height: 1.6; }
-.talk-by > b { color: var(--t0); font-size: var(--text-sm); font-weight: 600; }
-.talk-words { color: var(--t1); line-height: 1.55; overflow-wrap: break-word; }
-.talk-one[data-for="staff"] > .avatar { background: var(--surface-2); color: var(--t2); }
-.talk-one[data-for="staff"] > .talk-words { margin-block-start: 3px; padding: 7px 10px; border-radius: var(--radius-sm); background: var(--surface-2); }

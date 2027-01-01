@@ -26,7 +26,7 @@
 
   // Whoever uses a keyboard or a screen reader starts at what the last press came to.
   const told = $('ttfErrors') || $('ttfNotice');
-  if (told) requestAnimationFrame(() => told.focus());
+  if (told) told.focus();
 
   // ── the list, to paste beside the portal ───────────────────────────────
 

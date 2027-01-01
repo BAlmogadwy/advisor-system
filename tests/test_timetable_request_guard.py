@@ -30,6 +30,10 @@ ROOT = Path(__file__).resolve().parents[1]
 #: student's record by the same rules. They read no request. Neither does the repair of two
 #: entries for one advisor (people_repair): it gives their requests the number that stays.
 READERS = {
+    # The dashboard shows the first of those that wait, and the feedback pages say when in the same
+    # words. Neither writes one.
+    "core/dashboard_today.py",
+    "core/staff_timetable_feedback_views.py",
     "core/management/commands/deployment_cutover.py",
     "core/migrations/0092_timetable_requests.py",
     # Its name alone: the migration after it.

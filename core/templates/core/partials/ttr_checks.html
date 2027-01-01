@@ -7,7 +7,7 @@
   {% for line in checked.problems %}{% if line.clash %}<p class="wk-said">{{ line.clash.where }}</p>{% if line.instead %}<p class="rq-instead wk-said">{{ line.instead }}</p>{% endif %}{% if can_mark and line.clash.ways_out %}<p class="rq-outs">{% for way in line.clash.ways_out %}<button type="button" class="btn btn-sm btn-outline-secondary" data-refuse="{{ way.id }}"><span>{{ way.label }}</span></button>{% endfor %}</p>{% endif %}{% endif %}{% endfor %}
 </div></div>{% endif %}
 {% if checked.problems|length > checked.clashes or checked.untimed %}<ul class="rq-checks" role="list">
-  {% for line in checked.problems %}{% if not line.clash %}<li data-r="look">{% icon "warning" 15 %}<span class="wk-said">{{ line.text }}{% if line.instead %} <small>{{ line.instead }}</small>{% endif %}</span></li>{% endif %}{% endfor %}
+  {% for line in checked.problems %}{% if not line.clash %}<li data-r="look">{% icon "warning" 15 %}<span class="wk-said">{{ line.text }}{% if line.instead %} <small class="rq-instead">{{ line.instead }}</small>{% endif %}</span></li>{% endif %}{% endfor %}
   {% if checked.untimed %}<li data-r="look">{% icon "alert" 15 %}<span>{{ checked.untimed }}</span></li>{% endif %}
 </ul>{% endif %}
 {% if checked.fine %}<ul class="rq-checks rq-fine" role="list">{% for line in checked.fine %}<li>{% icon "check" 15 %}<span>{{ line }}</span></li>{% endfor %}</ul>{% endif %}

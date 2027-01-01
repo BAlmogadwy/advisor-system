@@ -36,6 +36,7 @@ from core.services import timetable_request_staff as service
 from core.services import timetable_request_staff_copy as scopy
 from core.services.academic_settings import save_defaults
 from core.services.credit_policy import EXPECTED_GRADUATE_STATUS
+from core.services.readable_names import course_name
 from tests import student_planner_support as sp
 from tests import timetable_request_support as tr
 from tests.request_demand_support import uploaded
@@ -147,46 +148,42 @@ def offers(page) -> set[str]:
 def shown_marks(page) -> dict[str, str]:
     """Each course and the mark its row carries in the form."""
     found = {}
-    for job in page.select(".ttr-job"):
+    for job in page.select(".rq-job"):
         on = job.select_one("input[type=radio][checked]")
         why = job.select_one("select option[selected]")
-        found[job.select_one(".plb-cd").text] = ":".join(
-            filter(None, (on and on["value"], why and why["value"]))
-        )
+        found[job["data-code"]] = ":".join(filter(None, (on and on["value"], why and why["value"])))
     return found
 
 
 def stored_marks(page) -> dict[str, str]:
     """What the page tells its script is stored, whatever the form shows."""
-    jobs = page.select(".ttr-job")
-    return {job.select_one(".plb-cd").text: job["data-stored"].rstrip(":") for job in jobs}
+    return {job["data-code"]: job["data-stored"].rstrip(":") for job in page.select(".rq-job")}
 
 
 def shown_answers(page) -> dict[str, str]:
     """Each course and its answer in words, where nothing can be marked."""
-    return {
-        job.select_one(".plb-cd").text: words(job.select_one(".stp-res"))
-        for job in page.select(".ttr-job")
-    }
+    told = {job["data-code"]: job.select_one(".rq-told") for job in page.select(".rq-job")}
+    return {code: words(answer) for code, answer in told.items() if answer}
 
 
 def job_of(page, code: str):
-    return next(job for job in page.select(".ttr-job") if job.select_one(".plb-cd").text == code)
+    return page.select_one(f'.rq-job[data-code="{code}"]')
 
 
 def history(page) -> list[str]:
     return [words(line.find("span")) for line in page.select("#ttrHistory li")]
 
 
-def lines_of_week(page) -> dict[str, str]:
+def lines_of_week(page, key: str = "ttrWeek") -> dict[str, str]:
+    """A week in words: by itself what follows from the answers, or the one of another ``key``."""
     return {
         line.select_one(".plb-cd").text.strip(): words(line.small)
-        for line in page.select("#ttrWeekLines li")
+        for line in page.select(f"#{key}Lines li")
     }
 
 
-def classes_of(page) -> list[dict]:
-    return json.loads(page.select_one("#ttrWeek").string)
+def classes_of(page, key: str = "ttrWeek") -> list[dict]:
+    return json.loads(page.select_one(f"#{key}").string)
 
 
 # ── who gets in ──────────────────────────────────────────────────
@@ -293,7 +290,7 @@ def test_a_page_offers_exactly_what_would_be_taken_and_pressing_it_works(rows, p
     # A field to write in stands only where its button does, and marks only where they are kept.
     assert bool(page.select_one("#ttrMessage")) == bool(offered & {"ask", "finish"})
     assert bool(page.select_one("#ttrNote")) == bool(offered & {"forward", "give_back"})
-    assert bool(page.select(".ttr-job input")) == ("save" in offered)
+    assert bool(page.select(".rq-job input")) == ("save" in offered)
     assert bool(page.select_one("#ttrChecks")) == requests.is_open(one)
     assert len(page.select("#ttrRoot .btn-primary")) <= 1
     one.delete()
@@ -321,9 +318,9 @@ def test_the_page_is_whole_in_one_language_with_codes_and_times_isolated(people,
     for page in pages:
         copied = page.select_one("#ttrCopy")["data-text"]
         assert re.search(r"[\u0600-\u06ff]", copied) is None or language == "ar"
-        for node in page.select("[dir=auto], bdi[dir=ltr], #ttrRoot script"):
+        for node in page.select("[dir=auto], bdi[dir=ltr], time, .avatar, #ttrRoot script"):
             node.extract()
-        parts = [page.title, *page.select(".page-header, .page-intro, #ttrRoot")]
+        parts = [page.title, *page.select(".page-header, .page-note, #ttrRoot")]
         said = " ".join(words(part) for part in parts)
         said = said.replace(case.reference, "")
         assert not re.search(foreign, said), re.findall(rf"\S*{foreign}\S*", said)
@@ -376,14 +373,9 @@ def after(case, people, steps) -> None:
 @pytest.mark.parametrize(
     ("steps", "who", "expected", "whole"),
     [
-        # What came with the request, until the reader has done their part.
-        ([], "advisor", [("STUDENT_FOLLOWUP", NOTE)], True),
-        (
-            ["mark", "add"],
-            "advisor",
-            [("STUDENT_FOLLOWUP", NOTE), ("STUDENT_FOLLOWUP", "One more thing.")],
-            True,
-        ),
+        # Nothing by itself: what came with the request is the first of the messages.
+        ([], "advisor", [], False),
+        (["mark", "add"], "advisor", [], False),
         # An answer, after the question it answers.
         (
             ["ask", "reply"],
@@ -421,25 +413,25 @@ def test_what_was_written_since_the_reader_did_their_part_is_read_first(
 ):
     after(case, people, steps)
     page = read(getattr(people, who), case, language)
-    card = page.select_one("#ttrFirst")
     names = {name: getattr(people, name).get_full_name() for name in ("advisor", "department")}
     assert [
-        (
-            words(line.select_one(".ttf-message-meta [dir=auto]")),
-            words(line.select_one(".ttf-text")),
-        )
-        for line in card.select("li")
+        (words(line.select_one(".talk-by [dir=auto]")), words(line.select_one(".talk-words")))
+        for line in page.select("#ttrFirst li")
     ] == [
         (names.get(by) or same_words(scopy.event_text(by, language)), said) for by, said in expected
     ]
     # Above the changes, and not twice on one page when it is all there is.
-    assert page.select_one("#ttrFirst ~ #ttrForm")
-    assert bool(page.select("#ttrMessages")) != whole
-    assert bool(card.select('a[href="#ttrMessages"]')) != whole
+    assert bool(page.select("#ttrFirst ~ section #ttrJobs")) == bool(expected)
+    assert bool(page.select("#ttrMessages li")) != whole
+    assert bool(page.select('#ttrFirst a[href="#ttrMessages"]')) == bool(expected and not whole)
     # One that came back still has the marks it was finished with, which the page then says.
-    kept = scopy.strings(language)["first_sent_back"] in words(card)
+    first = page.select_one("#ttrFirst")
+    kept = bool(first) and scopy.strings(language)["first_sent_back"] in words(first)
     assert kept == ("send back" in steps) == (shown_marks(page) == ALL)
     assert page.select_one("#ttrElsewhere") is None
+    # A tag says what nothing above the changes does.
+    tags = {tag["data-tag"] for tag in page.select(".rq-named [data-tag]")}
+    assert tags == ({"wrote"} if "add" in steps else set())
 
 
 @LANGUAGES
@@ -476,7 +468,7 @@ def test_one_that_somebody_else_has_is_said_to_be_theirs_and_gives_no_instructio
 def test_the_request_of_a_student_without_an_advisor_waits_on_the_department(people, case):
     Student.objects.filter(student_id=sp.SID).update(advisor_id="")
     page = read(people.department, case)
-    assert words(page.select_one("#ttrFirst .ttf-text")) == NOTE
+    assert words(page.select_one("#ttrMessages .talk-words")) == NOTE
     assert page.select_one("#ttrElsewhere") is None
 
 
@@ -496,18 +488,27 @@ def test_the_field_says_what_it_is_for_and_when_it_is_needed(rows, people, statu
     if label:
         t = scopy.strings(language)
         asks = "ask" in offers(page)
-        only = f"{t['message_only_label']} ({t['optional']})"
-        assert words(label) == (t["message_label"] if asks else only)
+        wanted = t["message_label" if asks else "message_only_label"]
+        assert words(label) == page.select_one("#ttrMessage")["placeholder"] == wanted
         assert (t["message_needed"] in words(page.select_one("#ttrMessageHint"))) == asks
 
 
 @LANGUAGES
 def test_what_is_not_possible_is_said_to_be_left_out_of_the_checks(people, case, language):
-    assert read(people.advisor, case, language).select_one("#ttrChecksWithout") is None
-    taken(people.advisor, case, "save", **marked(case, **SOME))
+    """Beside the answers they say so themselves; who sees the checks alone is told."""
     said = scopy.text("check_without", language, courses=scopy.listed(["SP212"], language))
+
+    def alone() -> str:
+        response = tr.client_of(people.advisor).get(
+            f"{url_of(case.reference)}?beside=1", headers={"accept-language": language}
+        )
+        return words(soup_of(response).select_one('[aria-labelledby="ttrBesideChecks"]'))
+
+    assert same_words(said) not in alone()
+    taken(people.advisor, case, "save", **marked(case, **SOME))
+    assert same_words(said) in alone()
     page = read(people.advisor, case, language)
-    assert words(page.select_one("#ttrChecksWithout")) == same_words(said)
+    assert page.select_one("#ttrChecksWithout") is None
     # Drawn as stored: there is nothing for the script to save.
     assert stored_marks(page) == shown_marks(page) == {**dict.fromkeys(ALL, ""), **SOME}
 
@@ -515,14 +516,14 @@ def test_what_is_not_possible_is_said_to_be_left_out_of_the_checks(people, case,
 @LANGUAGES
 def test_a_full_section_is_told_with_the_day_of_the_numbers(people, case, world, language):
     page = read(people.advisor, case, language)
-    before = [words(line) for line in page.select("#ttrChecks [data-r=no]")]
+    before = [words(line) for line in page.select("#ttrChecks [data-r=look]")]
     assert page.select_one("#ttrChecksSeats") is None
     section = world.sections["SP212", "M1"]
     TermSection.objects.filter(pk=section.pk).update(available_capacity=20, registered_count=20)
     page = read(people.advisor, case, language)
     (told,) = [
         line
-        for line in (words(one) for one in page.select("#ttrChecks [data-r=no]"))
+        for line in (words(one) for one in page.select("#ttrChecks [data-r=look]"))
         if line not in before
     ]
     full = scopy.problem_text(checks.Problem(checks.SECTION_FULL, "SP212", "M1"), language)
@@ -586,7 +587,7 @@ def test_a_refusal_says_why_on_top_and_at_its_field_and_keeps_what_was_typed(
     page = soup_of(response)
     course = at if at.startswith("SP") else "SP212" if code == "MESSAGE_REQUIRED" else ""
     sentence = same_words(scopy.refusal(code, language, course=course, action=action))
-    (error,) = page.select("#ttfErrors li")
+    (error,) = page.select("#ttfErrors p")
     assert words(error) == sentence
     assert page.select_one("#ttfErrors")["role"] == "alert"
 
@@ -595,7 +596,7 @@ def test_a_refusal_says_why_on_top_and_at_its_field_and_keeps_what_was_typed(
         (control,) = wrong
         assert control["name"] == at or control in job_of(page, at).select("select")
         assert error["id"] in control["aria-describedby"].split()
-        assert sentence in [words(said) for said in page.select(".ttf-field-error")]
+        assert sentence in [words(said) for said in page.select(".ux-field-error")]
     else:
         assert not wrong
     ids = Counter(node["id"] for node in page.select("[id]"))
@@ -620,7 +621,7 @@ def test_a_request_somebody_else_changed_is_drawn_as_it_is_now_with_who_and_when
 ):
     old = case.version
     taken(people.department, case, "save", **marked(case, SP211="NOT_POSSIBLE:FULL"))
-    when = read(people.admin, case).select("#ttrHistory li > bdi")[-2].text
+    when = read(people.admin, case, language).select("#ttrHistory li > time")[-2].text
     before = everything(case)
     response = press(
         people.advisor,
@@ -635,12 +636,12 @@ def test_a_request_somebody_else_changed_is_drawn_as_it_is_now_with_who_and_when
     assert response.status_code == 409
     assert everything(case) == before
     page = soup_of(response)
-    said = words(page.select_one("#ttfErrors li"))
+    said = words(page.select_one("#ttfErrors p"))
     by = scopy.text(
         "changed_by",
         language,
         name=scopy.person(people.department.get_full_name()),
-        time=copy.date_html(when),
+        time=scopy.person(when),
     )
     assert said == f"{same_words(scopy.refusal('CASE_CHANGED', language))} {same_words(by)}"
     assert f"<bdi>{people.department.get_full_name()}</bdi>" in response.content.decode()
@@ -702,7 +703,7 @@ def test_a_student_who_wrote_meanwhile_is_named_as_the_student(people, case):
     old = case.version
     requests.follow_up(student_id=sp.SID, reference=case.reference, body="One more thing.")
     page = soup_of(press(people.advisor, case, "save", version=old))
-    assert scopy.strings("en")["history_student"] in words(page.select_one("#ttfErrors li"))
+    assert scopy.strings("en")["history_student"] in words(page.select_one("#ttfErrors p"))
 
 
 def test_a_stale_page_with_another_mistake_shows_what_a_colleague_marked(people, case):
@@ -730,7 +731,7 @@ def test_words_typed_are_kept_when_the_page_no_longer_has_their_field(
     response = press(people.advisor, case, action, version=old, **{field: said})
     assert response.status_code == 409
     page = soup_of(response)
-    kept = page.select_one("#ttrUnsent .ttf-text")
+    kept = page.select_one("#ttrUnsent .rq-words")
     assert [line.strip() for line in kept.strings if line.strip()] == said.split("\n")
     assert not page.select(f"[name={field}]")
 
@@ -803,7 +804,7 @@ def test_only_a_mark_that_is_posted_changes_one(people, rows, case):
     assert words(page.select_one("#ttrCount")) == scopy.plain("count_some", "en", n=2, all=4)
     taken(people.advisor, case, "save", **marked(case, SP211="DONE", SP202="DONE"))
     counted = words(read(people.advisor, case).select_one("#ttrCount"))
-    assert counted == scopy.plain("count_all", "en")
+    assert counted == scopy.strings("en")["will_read"]
 
 
 @LANGUAGES
@@ -849,8 +850,8 @@ def test_whoever_asks_is_told_when_the_answer_goes_to_the_advisor(
             "ask": {"message": "Which section?"},
         }
         taken(people.advisor, case, before, **said[before])
-    hint = words(read(getattr(people, who), case, language).select_one("#ttrMessageHint"))
-    assert (scopy.strings(language)["reply_to_advisor"] in hint) == warned
+    hint = read(getattr(people, who), case, language).select_one("#ttrMessageFor")
+    assert (scopy.strings(language)["reply_to_advisor"] in words(hint)) == warned
 
 
 @LANGUAGES
@@ -859,7 +860,9 @@ def test_the_script_saves_a_mark_and_leaves_no_notice(people, case, language):
     save = marked(case, SP211="DONE")
     response = press(people.advisor, case, "save", language, client=client, script=True, **save)
     case.refresh_from_db()
-    assert (response.status_code, response.json()) == (
+    told = response.json()
+    parts = BeautifulSoup(told.pop("parts"), "html.parser")
+    assert (response.status_code, told) == (
         200,
         {
             "version": case.version,
@@ -867,6 +870,12 @@ def test_the_script_saves_a_mark_and_leaves_no_notice(people, case, language):
             "status_code": "IN_REVIEW",
         },
     )
+    # With it comes what now follows from the answers, each part as the page itself draws it.
+    page = read(people.advisor, case, language)
+    places = [part["data-into"] for part in parts.select("[data-into]")]
+    assert {"ttrFound", "ttrRead", "ttrWeekOf-answers"} <= set(places)
+    for part in parts.select("[data-into]"):
+        assert words(part) == words(page.select_one(f"#{part['data-into']}")), part["data-into"]
     assert tr.answers_of(case)["SP211"] == "DONE"
     assert not read(people.advisor, case, language, client=client).select("#ttfNotice")
 
@@ -975,7 +984,7 @@ def test_a_request_handed_on_is_said_once_and_leads_to_the_next_that_waits(
         shown = page.select_one("#ttfNotice")
         link = shown.select_one("#ttrNext")
         none = "" if after else f" {scopy.strings(language)['none_next']}"
-        assert words(shown.span) == f"{scopy.notice(notice, language)}{none}"
+        assert words(shown.p) == f"{scopy.notice(notice, language)}{none}"
         assert (link and link["href"]) == (after and url_of(after.reference))
         if after:
             assert client.get(link["href"]).status_code == 200
@@ -1081,9 +1090,9 @@ def test_messages_say_who_wrote_and_which_only_staff_read(people, case, language
     t = scopy.strings(language)
     thread = [
         (
-            words(message.select_one(".ttf-message-meta [dir=auto]")),
-            words(message.select_one(".ttf-text")),
-            [words(tag) for tag in message.select(".ttf-tag")],
+            words(message.select_one(".talk-by [dir=auto]")),
+            words(message.select_one(".talk-words")),
+            [words(tag) for tag in message.select(".talk-by > span")],
         )
         for message in read(people.advisor, case, language).select("#ttrMessages li")
     ]
@@ -1121,35 +1130,28 @@ def test_marks_the_student_was_never_told_are_no_answers_of_a_withdrawn_request(
     taken(people.advisor, case, "save", **marked(case, SP211="NOT_POSSIBLE:FULL"))
     taken(people.advisor, case, "ask", message="Would M2 do?")
     requests.withdraw(student_id=sp.SID, reference=case.reference)
-    answers = shown_answers(read(people.advisor, case))
-    assert set(answers.values()) == {scopy.strings("en")["not_marked"]}
+    page = read(people.advisor, case)
+    assert shown_answers(page) == {}
+    assert words(page.select_one("#ttrWorkTitle")) == scopy.strings("en")["col_changes"]
 
 
 @LANGUAGES
 def test_the_students_figures_are_those_of_today(people, case, language):
     t = scopy.strings(language)
+    total = sum(hours for _, _, hours, _, _ in sp.COURSES.values())
+    passed = same_words(scopy.text("fact_passed_of", language, done=7, total=total))
+    hours = same_words(scopy.text("fact_now", language, hours=copy.credits_text(8, language)))
 
-    def facts() -> dict[str, str]:
-        page = read(people.advisor, case, language)
-        return {words(fact.dt): words(fact.dd) for fact in page.select("#ttrFacts > div")}
+    def facts() -> list[str]:
+        return [words(one) for one in read(people.advisor, case, language).select(".rq-facts > *")]
 
     then = facts()
-    assert then[t["fact_programme"]] == sp.PROGRAM
-    assert then[t["fact_gpa"]] == "3.42"
-    assert then[t["fact_now"]] == str(copy.credits_text(8, language))
-    total = sum(hours for _, _, hours, _, _ in sp.COURSES.values())
-    assert then[t["fact_passed"]] == same_words(
-        scopy.text("fact_passed_of", language, done=7, total=total)
-    )
-    assert t["fact_graduates"] in then and t["fact_standing"] not in then
-    Student.objects.filter(student_id=sp.SID).update(gpa=None, status=EXPECTED_GRADUATE_STATUS)
-    now = facts()
-    assert (now[t["fact_gpa"]], now[t["fact_standing"]]) == (
-        t["fact_no_gpa"],
-        t["expected_graduate"],
-    )
+    assert then[:5] == [str(sp.SID), sp.PROGRAM, f"{t['fact_gpa']} 3.42", passed, hours]
+    assert then[5].startswith(f"{t['fact_graduates']}: ") and len(then) == 6
+    Student.objects.filter(student_id=sp.SID).update(gpa=None)
+    assert facts() == [then[0], then[1], *then[3:]], "a figure nobody has is not there"
     tr.finish(case, people.advisor, **ALL)
-    assert t["fact_now"] not in facts()
+    assert hours not in facts()
 
 
 @LANGUAGES
@@ -1158,10 +1160,15 @@ def test_tags_and_the_note_about_another_term_are_said_only_when_true(people, ca
 
     def tags() -> dict[str, str]:
         page = read(people.advisor, case, language)
-        return {tag["data-tag"]: words(tag) for tag in page.select(".page-intro [data-tag]")}
+        return {tag["data-tag"]: words(tag) for tag in page.select(".rq-named [data-tag]")}
 
     assert tags() == {}
     assert not read(people.advisor, case, language).select("#ttrOtherTerm")
+    taken(people.advisor, case, "save", **marked(case, SP211="DONE"))
+    requests.follow_up(student_id=sp.SID, reference=case.reference, body="One more thing.")
+    Student.objects.filter(student_id=sp.SID).update(status=EXPECTED_GRADUATE_STATUS)
+    assert tags() == {key: t[key] for key in ("wrote", "final_term")}
+    case.refresh_from_db()
     tr.finish(case, people.advisor, **ALL)
     requests.reopen(
         student_id=sp.SID,
@@ -1169,10 +1176,8 @@ def test_tags_and_the_note_about_another_term_are_said_only_when_true(people, ca
         version=case.version,
         body="It is not there.",
     )
-    assert tags() == {"sent_back": t["sent_back"]}
-    requests.follow_up(student_id=sp.SID, reference=case.reference, body="Still not.")
-    Student.objects.filter(student_id=sp.SID).update(status=EXPECTED_GRADUATE_STATUS)
-    assert tags() == {key: t[key] for key in ("sent_back", "wrote", "final_term")}
+    # That it came back, and with which words, stands above the changes.
+    assert tags() == {"final_term": t["final_term"]}
 
     save_defaults(1448, 2, 1448, 2)
     note = read(people.advisor, case, language).select_one("#ttrOtherTerm")
@@ -1216,10 +1221,7 @@ def test_a_line_break_in_a_name_does_not_add_a_line_to_the_copied_list(people, c
 def test_the_record_and_the_planner_are_linked_and_open(people, case, who):
     client = tr.client_of(getattr(people, who))
     page = read(None, case, client=client)
-    record = page.select_one("#ttrStudentTitle a")["href"]
-    planner = next(
-        link["href"] for link in page.select(".ttr-side a") if "student=" in link["href"]
-    )
+    record, planner = (link["href"] for link in page.select(".rq-doors a"))
     assert record == reverse("advisor_portfolio_student_graduation_page", args=[sp.SID])
     assert planner == (
         f"{reverse('planner_page')}?student={sp.SID}&year={case.academic_year}&term={case.term}"
@@ -1230,45 +1232,68 @@ def test_the_record_and_the_planner_are_linked_and_open(people, case, who):
 def test_without_a_student_record_nothing_is_linked_and_the_request_still_reads(people, case):
     Student.objects.filter(student_id=sp.SID).delete()
     page = read(people.admin, case)
-    assert words(page.h1) == scopy.strings("en")["unknown_student"]
-    assert not page.select(".ttr-side a")
+    assert words(page.select_one("#ttrStudentTitle")) == scopy.strings("en")["unknown_student"]
+    assert not page.select(".rq-doors a")
     assert page.select_one("#ttrCopy")["data-text"].split("\n")[0] == str(sp.SID)
-    assert len(page.select(".ttr-job")) == 4
+    assert len(page.select(".rq-job")) == 4
 
 
-# ── the week they ask for ────────────────────────────────────────
+# ── the weeks ────────────────────────────────────────────────────
 
 
 @LANGUAGES
-def test_the_week_is_the_one_asked_for_whatever_was_imported_since(people, world, case, language):
-    """The dropped course is not in it. The checks, not the week, tell what has moved."""
+def test_the_week_asked_for_stays_and_the_one_after_the_answers_has_todays_times(
+    people, world, case, language
+):
+    """The dropped course is in neither, but for the place it leaves. The checks tell too what
+    has moved since."""
     before = read(people.advisor, case, language)
-    lines = lines_of_week(before)
+    weeks = [week["data-of"] for week in before.select(".rq-week")]
+    assert weeks == ["before", "asked", "answers"]
+    lines = lines_of_week(before, "ttrWeekAsked")
     assert {line.split()[0] for line in lines} == {"SP201", "SP202", "SP211", "SP212"}
     moved = case.changes.get(course_code="SP202")
     assert lines["SP202 M2"] == same_words(copy.times_html(moved.to_meetings, language))
-    drawn = classes_of(before)
-    assert {(one["code"], one["kind"]) for one in drawn} == {
-        ("SP201", "own"),
-        ("SP202", "chg"),
-        ("SP211", "new"),
-        ("SP212", "new"),
+    assert lines == lines_of_week(before), "nothing is marked and nothing has moved"
+    drawn = classes_of(before, "ttrWeekAsked")
+    assert {(one["code"], one["section"], one["kind"]) for one in drawn} == {
+        ("SP201", "M1", ""),
+        ("SP202", "M2", "chg"),
+        ("SP202", "M1", "alt"),
+        ("SP203", "M1", "alt"),
+        ("SP211", case.changes.get(course_code="SP211").to_section, "new"),
+        ("SP212", "M1", "new"),
     }
     names = {one["code"]: one["name"] for one in drawn}
-    assert names == {code: sp.COURSES[code][language == "ar"] for code in names}
-    stays = before.select(".ttr-side .stp-same")
-    assert [words(line) for line in stays] == [
-        same_words(scopy.text("stays", language, courses=copy.bdi("SP201 M1")))
-    ]
+    assert names == {code: course_name(sp.COURSES[code][language == "ar"]) for code in names}
+    held = {(one["code"], one["section"]) for one in classes_of(before, "ttrWeekBefore")}
+    assert held == {("SP201", "M1"), ("SP202", "M1"), ("SP203", "M1")}
+    starts = {host["data-opens"] for host in before.select(".rq-week [data-week]")}
+    assert len(starts) == 1, "weeks to compare begin together"
 
     section = world.sections["SP202", "M2"]
     TermSectionMeeting.objects.filter(term_section=section).update(start_time="08:00")
+    after = read(people.advisor, case, language)
+    asked = (lines_of_week(after, "ttrWeekAsked"), classes_of(after, "ttrWeekAsked"))
+    assert asked == (lines, drawn)
+    now = {one["start"] for one in classes_of(after) if one["kind"] == "chg"}
+    assert now == {"08:00"}
     world.sections["SP212", "M1"].delete()
     after = read(people.advisor, case, language)
-    assert (lines_of_week(after), classes_of(after)) == (lines, drawn)
-    assert len(after.select("#ttrChecks [data-r=no]")) > len(
-        before.select("#ttrChecks [data-r=no]")
+    assert len(after.select("#ttrChecks [data-r=look]")) > len(
+        before.select("#ttrChecks [data-r=look]")
     )
+
+
+@LANGUAGES
+def test_a_change_that_is_refused_is_not_in_the_week_after_the_answers(people, case, language):
+    """What is added is gone, what is moved stays where it was, and what is dropped is held."""
+    refused = {"SP211": "NOT_POSSIBLE:FULL", "SP202": "NOT_POSSIBLE:PORTAL_REFUSED"}
+    taken(people.advisor, case, "save", **marked(case, **refused, SP203="NOT_POSSIBLE:OTHER"))
+    page = read(people.advisor, case, language)
+    held = {(one["code"], one["section"]) for one in classes_of(page) if one["kind"] != "alt"}
+    assert held == {("SP201", "M1"), ("SP202", "M1"), ("SP203", "M1"), ("SP212", "M1")}
+    assert {line.split()[0] for line in lines_of_week(page)} == {code for code, _ in held}
 
 
 @LANGUAGES
@@ -1283,7 +1308,7 @@ def test_two_sections_of_a_course_are_one_line_and_one_without_times_says_so(peo
     assert lines["SP202 M1 + ML1"] == same_words(copy.times_html(both, language))
     assert lines["SP213 M1"] == copy.strings(language)["no_times"]
     untimed = same_words(copy.text("week_untimed", language, courses=copy.bdi("SP213")))
-    assert untimed in [words(note) for note in page.select(".ttr-side .ttr-note")]
+    assert untimed in words(page.select_one("#ttrWeekOf-answers .rq-quiet"))
     assert "SP213" not in {drawn["code"] for drawn in classes_of(page)}
 
 
@@ -1305,7 +1330,7 @@ def test_an_expected_timetable_is_said_to_be_one_and_nothing_to_be_registered(la
         "SP211": [],
     }
     left_out = scopy.text("not_dropped", language, courses=copy.bdi("SP203 M1"))
-    assert [words(line) for line in page.select(".stp-same")] == [same_words(left_out)]
+    assert words(page.select_one("#ttrNotDropped")) == same_words(left_out)
 
 
 def test_a_student_with_nothing_has_only_what_they_ask_for():
@@ -1313,7 +1338,7 @@ def test_a_student_with_nothing_has_only_what_they_ask_for():
     people = tr.make_people()
     page = read(people.advisor, tr.sent_request("SP211"))
     assert [line.split()[0] for line in lines_of_week(page)] == ["SP211"]
-    assert not page.select("#ttrNothingRegistered, .stp-same")
+    assert not page.select("#ttrNothingRegistered, #ttrNotDropped")
 
 
 def test_a_student_with_a_registered_course_is_not_said_to_have_only_an_expected_timetable():
@@ -1352,18 +1377,19 @@ def test_names_labels_and_words_are_shown_as_text_everywhere(people, case, langu
 
     assert len(page.select("script")) == clean
     assert not [node for node in page.select("script") if (node.string or "").startswith("alert")]
-    assert not page.select("#ttrRoot b, h1 b, .page-intro b")
+    assert not re.search(r"</script>\s*<script>alert|q(&#x27;|') <b>", response.content.decode())
     flat = " ".join(HOSTILE.split())
-    assert words(page.h1) == flat
-    assert flat in words(page.select_one("#ttfErrors li"))
+    assert words(page.select_one("#ttrStudentTitle")) == flat
+    assert flat in words(page.select_one("#ttfErrors p"))
     assert flat in history(page)[-1]
     row_shown = words(job_of(page, "SP202"))
     assert row_shown.count(flat) >= 3
     copied = page.select_one("#ttrCopy")["data-text"]
     assert copied.startswith(f"{HOSTILE} ({sp.SID})\n")
     assert f"SP202 {HOSTILE} > {HOSTILE} (" in copied
-    assert {(one["name"], one["section"]) for one in classes_of(page)} == {(HOSTILE, HOSTILE)}
-    note = page.select("#ttrMessages li")[-1].select_one(".ttf-text")
+    asked_for = [one for one in classes_of(page, "ttrWeekAsked") if one["kind"] != "alt"]
+    assert {(one["name"], one["section"]) for one in asked_for} == {(HOSTILE, HOSTILE)}
+    note = page.select("#ttrMessages li")[-1].select_one(".talk-words")
     assert (note["dir"], len(note.select("br"))) == ("auto", 1)
     assert note.get_text("\n") == typed
     assert page.select_one("#ttrMessage").text == typed

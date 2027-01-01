@@ -1049,6 +1049,7 @@ html body .page-note[tabindex="-1"]:focus-visible { outline: none !important; bo
 /* Without the scripts a sign's words stand under the heading. */
 @media (scripting: none) { .side-h { flex-wrap: wrap; } .side-h > noscript { flex-basis: 100%; font-weight: 400; color: var(--t2); } }
 .side-sec p { margin: 0; color: var(--t2); }
+.side-sec p.ux-field-error { color: var(--sev-critical); }
 .side-sec p + p { margin-block-start: 8px; }
 @media (min-width: 1025px) and (min-height: 640px) {
   main[data-fill="viewport"] .work { grid-template-rows: minmax(0, 1fr); min-height: 0; }
@@ -2797,6 +2798,7 @@ html body .ux-dialog-body:focus-visible { outline-offset: -2px !important; box-s
 }
 /* A dialog's own button that shows nothing but a cross is quiet until pointed at. */
 html body .ux-dialog-head .btn.btn-icon.btn-neutral:not(:hover) { border-color: transparent !important; background: transparent !important; }
+@media (max-width: 768px) { html body .ux-dialog-head .btn.btn-icon { width: var(--control-h); min-width: var(--control-h); height: var(--control-h); min-height: var(--control-h); } }
 .ux-field { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .ux-field-label { padding: 0; color: var(--t2); font-size: var(--text-xs); font-weight: 500; }
 .ux-field-hint { margin: 0; color: var(--t3); font-size: var(--text-xs); }
