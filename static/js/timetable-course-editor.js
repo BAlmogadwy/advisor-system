@@ -188,7 +188,7 @@
     }
 
     const line = document.createElement('p');
-    line.style.margin = '0';
+    line.className = 'tw-summary';
     const head = document.createElement('strong');
     head.textContent = t('Weekly meetings:', 'اللقاءات الأسبوعية:');
     line.append(head, ' ');
@@ -201,8 +201,7 @@
       button.textContent = row.course_code || row.course_key;
       const name = [row.course_code || row.course_key, row.course_name].filter(Boolean).join(' ');
       button.setAttribute('aria-label', t(`${name}: its weekly meetings`, `${name}: لقاءاته الأسبوعية`));
-      // A word in a sentence that opens a dialog: the brand's text ink, underlined.
-      button.style.cssText = 'padding:0;border:0;background:none;color:var(--text-brand,#067858);font:inherit;font-weight:600;text-decoration:underline;cursor:pointer';
+      button.className = 'tw-summary-course';
       button.addEventListener('click', () => onOpen?.(row.course_key));
       return button;
     };
@@ -250,7 +249,6 @@
       apply.dataset.summaryApply = '';
       apply.dataset.summaryKey = '';
       if (applyClass) apply.className = applyClass;
-      apply.style.marginTop = '6px';
       const n = groups.drift.length;
       apply.textContent = t(`Use programme defaults (${n})`, `استخدام افتراضي البرامج (${n})`);
       apply.disabled = Boolean(disabled);
@@ -335,9 +333,8 @@
       made.type = type;
       return made;
     };
-    const dialog = node('dialog', 'ux-dialog ux-dialog-scroll');
+    const dialog = node('dialog', 'ux-dialog ux-dialog-scroll tw-course-dialog');
     dialog.dir = arabic ? 'rtl' : 'ltr';
-    dialog.style.width = 'min(480px, calc(100vw - 32px))';
     const form = document.createElement('form');
     const title = node('h2', 'ux-dialog-title', t('Add course / section', 'إضافة مقرر / شعبة'));
     dialog.setAttribute('aria-label', title.textContent);
@@ -389,13 +386,8 @@
     // its own. A course with one choice only shows it. Under what it meets
     // now, what its programmes decided, and, when it differs from a value
     // they agreed on, "Use programme default".
-    const line = () => {
-      const made = document.createElement('p');
-      made.style.cssText = 'margin:0;font-size:var(--text-sm)';
-      return made;
-    };
-    const weekly = document.createElement('div');
-    weekly.style.cssText = 'display:grid;gap:10px';
+    const line = () => node('p', 'tw-course-line');
+    const weekly = node('div', 'tw-course-weekly');
     weekly.hidden = true;
     const now = line();
     const programmes = line(); programmes.hidden = true;
@@ -405,8 +397,7 @@
     saveShape.disabled = !scenarioId || published;
     const useDefault = press(t('Use programme default', 'استخدام افتراضي البرامج')); useDefault.hidden = true;
     useDefault.disabled = !scenarioId || published;
-    const saves = document.createElement('div');
-    saves.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px';
+    const saves = node('div', 'tw-course-saves');
     saves.append(saveShape, useDefault);
     const status = line(); status.setAttribute('role', 'status');
     weekly.append(saves, status);
@@ -428,9 +419,8 @@
     // the server gives the credit hours' pattern there).
     const pattern = field(t('Weekly meetings', 'اللقاءات الأسبوعية'), document.createElement('select'));
     options(pattern, ['', 'standard', '2x100'], value => NEW_COURSE_WORDS[value]);
-    const patternHint = node('small', 'ux-field-hint', t('2 × 100 min is only for 3-credit courses.', '٢ × ١٠٠ دقيقة للمقررات ذات ٣ ساعات معتمدة فقط.'));
+    const patternHint = node('small', 'ux-field-hint tw-course-hint', t('2 × 100 min is only for 3-credit courses.', '٢ × ١٠٠ دقيقة للمقررات ذات ٣ ساعات معتمدة فقط.'));
     patternHint.id = 'twCourseEditorPatternHint';
-    patternHint.style.marginTop = '-10px';
     pattern.setAttribute('aria-describedby', patternHint.id);
     body.append(patternHint);
     const capacity = number(t('Section capacity', 'سعة الشعبة'), 40, 1, 1000);
@@ -470,8 +460,9 @@
 
     // What went wrong stands above the buttons, in view wherever the fields
     // are scrolled; the line is there only while it says something.
-    const alert = document.createElement('p'); alert.setAttribute('role', 'alert'); alert.hidden = true;
-    alert.style.cssText = 'margin:0 20px 10px;padding:8px 10px;border-radius:var(--radius-sm);background:var(--sev-critical-bg);color:var(--sev-critical);font-size:var(--text-sm);font-weight:600';
+    const alert = node('p', 'tw-course-alert');
+    alert.setAttribute('role', 'alert');
+    alert.hidden = true;
     const complain = said => { alert.textContent = said; alert.hidden = !said; };
     const showWeekly = () => {
       const row = rows.get(select.value);

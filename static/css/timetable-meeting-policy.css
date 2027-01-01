@@ -1,18 +1,51 @@
-.tw-pattern-dialog { width: min(520px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); box-shadow: var(--shadow-lift); }
-.tw-pattern-dialog::backdrop { background: rgba(12, 20, 35, .5); }
-.tw-pattern-dialog h2 { margin: 0 0 12px; font-size: 1.05rem; }
-.tw-pattern-dialog p { color: var(--t3); font-size: .85rem; line-height: 1.7; }
-.tw-pattern-board { display: grid; gap: 7px; font-size: .85rem; font-weight: 600; }
-.tw-pattern-board select { min-width: 0; width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--ink); font: inherit; }
-.tw-pattern-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 20px 0; }
-.tw-pattern-choice, .tw-pattern-cancel, .tw-pattern-action { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--bg); font: inherit; cursor: pointer; }
-.tw-pattern-choice { border-color: var(--teal); min-height: 64px; font-weight: 700; }
-.tw-pattern-choice:hover, .tw-pattern-action:hover { background: var(--brand-soft); }
-.tw-pattern-choice:disabled, .tw-pattern-action:disabled { opacity: .5; cursor: not-allowed; }
-.tw-pattern-choice:focus-visible, .tw-pattern-cancel:focus-visible, .tw-pattern-action:focus-visible { outline: 2px solid var(--royal); outline-offset: 3px; }
-.tw-english-heading { padding: 10px 4px 6px; color: var(--text-brand); font-size: .8rem; font-weight: 700; }
-.tw-english-grid .tw-card, .english-grid .cell.filled { min-height: 66px; }
-.english-grid .slbl { font-size: var(--text-2xs, .6875rem); white-space: normal; line-height: 1.35; }
-.tw-pattern-label { display: block; font-size: var(--text-2xs, .6875rem); font-weight: 600; margin: 4px 0; }
-.tw-pattern-action { width: 100%; font-size: .75rem; margin: 7px 0; }
-@media (max-width: 420px) { .tw-pattern-choices { grid-template-columns: minmax(0, 1fr); } }
+/* What the timetable workspace and its split view share beside the windows that have sheets of
+   their own: the chooser of an English week and its words on a class (timetable-meeting-policy.js),
+   the window that adds a course or a section, and the line of weekly meetings over the list of
+   courses (timetable-course-editor.js). Frames, fields and buttons are the design system's. */
+
+/* ── The week of an English section ── */
+.tw-pattern-dialog { width: min(440px, calc(100vw - 32px)); }
+.tw-pattern-choices { display: grid; gap: 8px; }
+.tw-pattern-choice { inline-size: 100%; color: inherit; font: inherit; text-align: start; }
+.tw-pattern-choice > .ux-choice-desc:empty { display: none; }
+.tw-pattern-choice:disabled { opacity: .55; cursor: not-allowed; }
+.tw-pattern-action {
+  box-sizing: border-box; inline-size: 100%; min-height: var(--control-h-sm); margin: 6px 0 0; padding: 3px 10px;
+  border: 1px solid var(--btn-neutral-border); border-radius: var(--control-radius);
+  background: var(--card); color: var(--t1); font: inherit; font-size: var(--text-xs); font-weight: 500; cursor: pointer;
+}
+.tw-pattern-action:hover { background: var(--surface); }
+.tw-pattern-action:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.tw-pattern-action:disabled { color: var(--off-ink); cursor: not-allowed; }
+.tw-pattern-label { display: block; margin: 0; font-size: var(--text-2xs); font-weight: 500; }
+.tw-english-heading { padding: 12px 4px 6px; color: var(--t2); font-size: var(--text-xs); font-weight: 600; }
+.english-grid .cell.filled { min-height: 66px; }
+.english-grid .slbl { font-size: var(--text-2xs); line-height: 1.35; white-space: normal; }
+
+/* ── A course or a section more ── */
+.tw-course-dialog { width: min(480px, calc(100vw - 32px)); }
+.tw-course-dialog .ux-dialog-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* The course, the department that opens it, and what belongs to either, take a line. */
+.tw-course-dialog .ux-dialog-body > :is(:first-child, :first-child + .ux-field, .tw-course-weekly, .tw-course-hint) { grid-column: 1 / -1; }
+.tw-course-weekly { display: grid; gap: 10px; }
+.tw-course-weekly[hidden] { display: none; }
+.tw-course-line { margin: 0; color: var(--t1); font-size: var(--text-sm); }
+.tw-course-saves { display: flex; flex-wrap: wrap; gap: 8px; }
+.tw-course-hint { margin-block-start: -12px; }
+.tw-course-alert {
+  flex: none; margin: 0 20px 12px; padding: 8px 12px; border-radius: var(--radius-sm);
+  background: var(--sev-critical-bg); color: var(--sev-critical); font-size: var(--text-sm); font-weight: 500;
+}
+
+/* ── What the programmes chose for the weekly meetings ── */
+.tw-summary { margin: 0; color: var(--t2); font-size: var(--text-xs); line-height: 1.6; }
+.tw-summary > strong { color: var(--t1); font-weight: 600; }
+.tw-summary-course {
+  padding: 0; border: 0; background: none; color: var(--text-brand); font: inherit; font-weight: 600;
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.tw-summary-course:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; border-radius: 2px; }
+.tw-summary + .btn { margin-block-start: 8px; }
+
+@media (max-width: 480px) { .tw-course-dialog .ux-dialog-body { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 768px), (pointer: coarse) { .tw-pattern-action { min-height: 44px; } }

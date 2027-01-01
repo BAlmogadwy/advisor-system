@@ -47,46 +47,61 @@
     visit(actions);
   };
   async function choose(course, { arabic = false, candidates = null, currentPatternId = null, boards = [] } = {}) {
+    const say = (en, ar) => (arabic ? ar : en);
+    const node = (tag, className, said = '') => {
+      const made = document.createElement(tag);
+      made.className = className;
+      made.textContent = said;
+      return made;
+    };
     const previous = document.activeElement;
-    const dialog = document.createElement('dialog'); dialog.className = 'tw-pattern-dialog';
-    const heading = document.createElement('h2'); heading.id = 'twPatternDialogHeading';
-    heading.textContent = `${course} · ${arabic ? 'نمط الشعبة الأسبوعي' : 'Weekly section pattern'}`;
-    dialog.setAttribute('aria-labelledby', heading.id); dialog.appendChild(heading);
-    const description = document.createElement('p');
-    description.textContent = arabic ? 'الأحد، الاثنين، الأربعاء، الخميس · ثلاث ساعات متصلة يومياً. يتم نقل اللقاءات الأربعة معاً.' : 'Sun, Mon, Wed, Thu · three continuous hours each day. All four meetings change together.';
-    dialog.appendChild(description);
+    const dialog = node('dialog', 'ux-dialog tw-pattern-dialog');
+    const head = node('div', 'ux-dialog-head'), named = document.createElement('div'), body = node('div', 'ux-dialog-body');
+    const heading = node('h2', 'ux-dialog-title', `${say('Weekly section pattern', 'نمط الشعبة الأسبوعي')} · ${course}`);
+    heading.id = 'twPatternDialogHeading';
+    dialog.setAttribute('aria-labelledby', heading.id);
+    named.append(heading, node('p', 'ux-dialog-sub', say('Sun, Mon, Wed, Thu · three continuous hours each day. All four meetings change together.',
+      'الأحد، الاثنين، الأربعاء، الخميس · ثلاث ساعات متصلة يومياً. يتم نقل اللقاءات الأربعة معاً.')));
+    head.append(named);
+    dialog.append(head, body);
     let boardSelect = null;
     if (boards.length > 1) {
-      const boardLabel = document.createElement('label'); boardLabel.className = 'tw-pattern-board';
-      boardLabel.textContent = arabic ? 'اللوحة ' : 'Board ';
-      boardSelect = document.createElement('select');
-      boards.forEach(board => { const option = document.createElement('option'); option.value = String(board.id); option.textContent = board.label; boardSelect.appendChild(option); });
-      boardLabel.appendChild(boardSelect); dialog.appendChild(boardLabel);
+      const field = node('label', 'ux-field');
+      boardSelect = node('select', 'form-select');
+      boards.forEach(board => boardSelect.append(new Option(board.label, String(board.id))));
+      field.append(node('span', 'ux-field-label', say('Board', 'اللوحة')), boardSelect);
+      body.append(field);
     }
-    const choices = document.createElement('div'); choices.className = 'tw-pattern-choices'; dialog.appendChild(choices);
+    const choices = node('div', 'tw-pattern-choices');
+    body.append(choices);
     return new Promise(resolve => {
       let finished = false;
       const finish = result => { if (finished) return; finished = true; dialog.close(); dialog.remove(); previous?.focus(); resolve(result); };
       patterns.forEach(pattern => {
-        const button = document.createElement('button'); button.type = 'button';
-        button.className = 'tw-pattern-choice'; button.dataset.patternId = pattern.pattern_id;
-        const optionLabel = `${label({ start_time: pattern.start, end_time: pattern.end }, arabic)}${currentPatternId === pattern.pattern_id ? (arabic ? ' · الحالي' : ' · Current') : ''}`;
+        const button = node('button', 'ux-choice tw-pattern-choice');
+        button.type = 'button';
+        button.dataset.patternId = pattern.pattern_id;
+        const more = node('span', 'ux-choice-desc');
+        button.append(node('span', 'ux-choice-title', label({ start_time: pattern.start, end_time: pattern.end }, arabic)), more);
         const board = () => boards.find(row => String(row.id) === boardSelect?.value) || boards[0];
         const available = () => board()?.candidates || candidates;
         const evidence = () => available()?.find(row => row.pattern_id === pattern.pattern_id);
         const update = () => {
           const row = evidence();
           button.disabled = (Array.isArray(available()) && !row) || row?.allowed === false || row?.disabled === true || row?.status === 'blocked';
-          const unavailable = button.disabled ? (arabic ? 'غير متاح في هذه اللوحة' : 'Unavailable on this board') : '';
-          const conflicts = row?.critical_count ? (arabic ? `التعارضات: ${row.critical_count}` : `${row.critical_count} conflict(s)`) : '';
-          button.textContent = [optionLabel, unavailable || conflicts].filter(Boolean).join(' · ');
+          const unavailable = button.disabled ? say('Unavailable on this board', 'غير متاح في هذه اللوحة') : '';
+          const clashes = row?.critical_count ? say(`Clashes: ${row.critical_count}`, `التعارضات: ${row.critical_count}`) : '';
+          more.textContent = [currentPatternId === pattern.pattern_id && say('Now', 'الحالي'), unavailable || clashes].filter(Boolean).join(' · ');
           button.title = row?.reason || row?.detail || row?.primary_reason?.detail || unavailable;
         };
         update(); boardSelect?.addEventListener('change', update);
         button.addEventListener('click', () => finish({ ...pattern, candidate: evidence(), ...(boards.length ? { boardId: board()?.id } : {}) })); choices.appendChild(button);
       });
-      const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'tw-pattern-cancel';
-      cancel.textContent = arabic ? 'إلغاء' : 'Cancel'; cancel.addEventListener('click', () => finish(null)); dialog.appendChild(cancel);
+      const cancel = node('button', 'btn btn-sm btn-neutral tw-pattern-cancel', say('Cancel', 'إلغاء')), foot = node('div', 'ux-dialog-foot');
+      cancel.type = 'button';
+      cancel.addEventListener('click', () => finish(null));
+      foot.append(cancel);
+      dialog.append(foot);
       dialog.addEventListener('cancel', event => { event.preventDefault(); finish(null); });
       document.body.appendChild(dialog); dialog.showModal(); choices.querySelector('button:not(:disabled)')?.focus();
     });

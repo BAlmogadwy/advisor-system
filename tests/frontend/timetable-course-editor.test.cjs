@@ -64,7 +64,7 @@ test("a refused add says the server’s own words in the dialog", async t => {
 for (const arabic of [false, true]) test(`(${arabic ? 'ar' : 'en'}) the window has the frame, the fields and the buttons of the site’s other windows`, t => {
   const { w, form } = setup(t, { arabic });
   const looks = selector => [...new Set([...form.querySelectorAll(selector)].map(one => one.className))];
-  assert.equal(form.parentElement.className, 'ux-dialog ux-dialog-scroll');
+  assert.equal(form.parentElement.className, 'ux-dialog ux-dialog-scroll tw-course-dialog');
   assert.deepEqual([...form.children].map(part => part.getAttribute('role') || part.className), ['ux-dialog-head', 'ux-dialog-body', 'alert', 'ux-dialog-foot']);
   assert.deepEqual([looks('select'), looks('input'), looks('button').sort()],
     [['form-select'], ['form-control'], ['btn btn-sm btn-neutral', 'btn btn-sm btn-neutral btn-icon', 'btn btn-sm btn-primary']]);
