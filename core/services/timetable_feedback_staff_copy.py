@@ -160,10 +160,10 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         " إرسال الملاحظة.",
     ),
     "case_visible_to": (
-        "Accounts holding advisor id {advisor}: {count}. Each of them can open this case, as"
-        " can the department for the student's programme and the system administrators.",
-        "عدد الحسابات التي تحمل معرّف المرشد {advisor}: {count}. ويمكن لكل منها فتح هذه"
-        " الحالة، وكذلك القسم المسؤول عن برنامج الطالب ومديرو النظام.",
+        "Accounts of {advisor}: {count}. Each of them can open this case, as can the"
+        " department for the student's programme and the system administrators.",
+        "عدد حسابات {advisor}: {count}. ويمكن لكل منها فتح هذه الحالة، وكذلك القسم المسؤول"
+        " عن برنامج الطالب ومديرو النظام.",
     ),
     "case_unrouted": (
         "No active account holds the student's advisor id, so this case is the department's"
@@ -438,7 +438,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "report_col_share": ("Share of the students", "النسبة من الطلاب"),
     "report_none_listed": ("Nothing to list.", "لا يوجد ما يُعرض."),
     "report_see_cases": ("See the cases", "عرض الحالات"),
-    "report_see_cases_about": ("See the cases: {what}", "عرض الحالات: {what}"),
     # The report as a workbook
     "export_button": ("Export Excel", "تصدير إكسل"),
     "export_hint": (

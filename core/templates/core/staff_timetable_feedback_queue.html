@@ -81,7 +81,7 @@
           <tr role="row">
             {% if staff.may_act %}<th role="columnheader" scope="col" class="fbk-pick"><span class="visually-hidden">{{ t.col_select }}</span><label class="tick" id="ttfsQueueTools" hidden><input type="checkbox" id="ttfsSelectAll" autocomplete="off"><span>{{ t.select_all }}</span></label></th>{% endif %}
             <th role="columnheader" scope="col">{{ t.col_reference }}</th>
-            <th role="columnheader" scope="col">{{ t.col_days }}</th>
+            <th role="columnheader" scope="col" class="fbk-open">{{ t.col_days }}</th>
             <th role="columnheader" scope="col">{{ t.col_student }}</th>
             <th role="columnheader" scope="col">{{ t.col_points }}</th>
             <th role="columnheader" scope="col">{{ t.col_status }}</th>
@@ -92,8 +92,8 @@
           {% for row in rows %}
           <tr role="row" data-ref="{{ row.reference }}">
             {% if staff.may_act %}<td role="cell" class="fbk-pick"><label><input type="checkbox" name="pick" value="{{ row.reference }}@{{ row.version }}" aria-label="{{ row.select_label }}" autocomplete="off"></label></td>{% endif %}
-            <th role="rowheader" scope="row" class="fbk-ref"><a href="{% url 'staff_timetable_feedback_case' row.reference %}"><bdi dir="ltr">{{ row.reference }}</bdi></a></th>
-            <td role="cell" class="fbk-open">{% if row.open_for %}<span{% if row.untouched %} data-late="true" title="{{ t.kpi_untouched }}"{% endif %}>{{ row.open_for }}</span>{% if row.untouched %}<span class="visually-hidden">{{ t.kpi_untouched }}</span>{% endif %}{% else %}<span class="fbk-none">–</span>{% endif %}</td>
+            <th role="rowheader" scope="row" class="fbk-ref"><a href="{% url 'staff_timetable_feedback_case' row.reference %}"><bdi dir="ltr">{{ row.reference }}</bdi></a><small class="fbk-open-too">{% include "core/partials/ttfs_open.html" %}</small></th>
+            <td role="cell" class="fbk-open">{% include "core/partials/ttfs_open.html" %}</td>
             <td role="cell" class="fbk-who">{% if row.student_missing %}{{ t.student_unavailable }}{% else %}<b dir="auto">{{ row.student_name|person_name }}</b>{% endif %}<small><bdi dir="ltr">{{ row.student_id }}</bdi>{% if row.programme %} · <bdi dir="ltr">{{ row.programme }}</bdi>{% endif %}</small></td>
             <td role="cell" class="fbk-what">{% for point in row.points %}{{ point.reason }}{% if point.about or row.more %}<small>{% if point.about %}<bdi>{{ point.about }}</bdi>{% endif %}{% if row.more %} {{ row.more }}{% endif %}</small>{% endif %}{% endfor %}</td>
             <td role="cell" class="fbk-state"><div><span class="pill-status" data-status="{{ row.status_code }}">{{ row.status }}</span>{% for tag in row.tags %}<span class="alert-chip" data-tag="{{ tag.key }}">{{ tag.label }}</span>{% endfor %}</div>{% if row.handler or row.notes %}<small>{% if row.handler %}<span><span class="visually-hidden">{{ t.col_handler }}: </span><bdi>{{ row.handler }}</bdi></span>{% endif %}{% for note in row.notes %}<span>{{ note }}</span>{% endfor %}</small>{% endif %}</td>
