@@ -26,12 +26,15 @@ SIGHT = r"""() => {
   const alone = (node) => ['auto', 'scroll'].includes(getComputedStyle(node).overflowY) && getComputedStyle(node).display !== 'contents' && node.scrollHeight > node.clientHeight + 1;
   // Words for a screen reader alone.
   const unseen = (node) => above(node).some((up) => getComputedStyle(up).clipPath.startsWith('inset(50%'));
-  // What is drawn of a line: the box of a font is a good deal taller.
+  // What is drawn of a line: the box of a font is a good deal taller. On an
+  // Arabic page Latin letters are drawn smaller than their size says (font-size-adjust).
   const pen = document.createElement('canvas').getContext('2d');
   const ink = (line, words, style) => {
     pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    const drawn = pen.measureText(words), base = line.top + drawn.fontBoundingBoxAscent;
-    return { left: line.left, right: line.right, top: base - drawn.actualBoundingBoxAscent, bottom: base + drawn.actualBoundingBoxDescent };
+    const drawn = pen.measureText(words), ascent = drawn.fontBoundingBoxAscent;
+    const scale = Math.min(1, (line.bottom - line.top) / (ascent + drawn.fontBoundingBoxDescent));
+    const base = line.top + ascent * scale, own = /[\u0600-\u06FF]/.test(words) ? 1 : scale;
+    return { left: line.left, right: line.right, top: base - drawn.actualBoundingBoxAscent * own, bottom: base + drawn.actualBoundingBoxDescent * own };
   };
 
   const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
@@ -42,7 +45,8 @@ SIGHT = r"""() => {
     // A dashed class is where something was, or could be: a real one may stand in front of it.
     if (parent.closest('.wk-b[data-kind="alt"]')) continue;
     const range = document.createRange();
-    for (const word of node.textContent.matchAll(/[\p{L}\p{N}]+/gu)) {
+    // What a class of the week has no room for is a question for WEEK_FAULTS (tests/week_support.py).
+    if (!parent.closest('.wk-b')) for (const word of node.textContent.matchAll(/[\p{L}\p{N}]+/gu)) {
       range.setStart(node, word.index);
       range.setEnd(node, word.index + word[0].length);
       const parts = [...range.getClientRects()].filter((part) => part.width);
@@ -72,7 +76,6 @@ SIGHT = r"""() => {
         if (cut && !kept && !parent.closest('.wk-rm')) faults.add(`${says} is cut in ${up.id || up.className}`);
         seen = { left: Math.max(seen.left, box.left), right: Math.min(seen.right, box.right), top: Math.max(seen.top, box.top), bottom: Math.min(seen.bottom, box.bottom) };
       }
-      // What a class of the week has no room for is a question for WEEK_FAULTS (tests/week_support.py).
       if (gone) { if (!kept && !parent.closest('.wk-b')) faults.add(`${says} is not shown`); continue; }
       if (higher <= 0 && !within(seen)) faults.add(`${says} is outside the window`);
       lines.push({ parent, says, box: seen });

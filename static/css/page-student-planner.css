@@ -206,6 +206,7 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
 .stp-wider { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--t2); font-size: var(--text-xs); }
 
 /* ── what stands beside the chosen week ── */
+.stp-aside { --wk-nb: normal; }
 .stp-aside .stp-ph { margin-block-end: 2px; }
 .stp-aside section { padding: 14px var(--page-pad); }
 .stp-aside section + section { border-block-start: 1px solid var(--line); }
@@ -583,7 +584,7 @@ body:has(#stpRoot) .back-to-top { display: none; }
   #stpPane > .stp-words { grid-area: text; max-block-size: 30cqh; }
   #stpPane > .stp-two { grid-area: two; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) var(--stp-aside); min-block-size: 0; }
   #stpPane > .stp-two > .stp-drawn { container: wk-room / size; }
-  #stpPane > .stp-two > .stp-aside { display: block; min-block-size: 0; border-block-start: 0; border-inline-start: 1px solid var(--line); --wk-nb: normal; }
+  #stpPane > .stp-two > .stp-aside { display: block; min-block-size: 0; border-block-start: 0; border-inline-start: 1px solid var(--line); }
   #stpPane > .stp-two > .stp-aside > section + section { border-block-start: 1px solid var(--line); }
   /* Too much for the height there is (fit): closer lines. */
   .stp-aside[data-tight] section { padding-block: 8px; }

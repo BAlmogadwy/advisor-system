@@ -246,6 +246,15 @@
     return classes;
   }
 
+  /* A dashed one stands behind the classes of its day. It is drawn where the longest part of it is
+     in sight, so that what it says is never half covered, and says nothing where none of it is. */
+  function inSight(item, held) {
+    const free = held.reduce((parts, { from, to }) => parts.flatMap((part) => [
+      { ...part, to: Math.min(part.to, from) }, { ...part, from: Math.max(part.from, to) },
+    ].filter((rest) => rest.to > rest.from)), [item]);
+    return free.reduce((most, part) => (part.to - part.from > most.to - most.from ? part : most), free[0] || { ...item, behind: true });
+  }
+
   function at(node, column, row, rowEnd) {
     if (column) node.style.gridColumn = String(column);
     node.style.gridRow = rowEnd ? `${row} / ${rowEnd}` : String(row);
@@ -269,18 +278,26 @@
   }
   const plain = (nodes) => el('span', '', nodes).textContent;
 
+  // Arabic letters want a higher line, on an English page too.
+  function named(name) {
+    const node = el('bdi', 'wk-nm', name);
+    if (/[\u0600-\u06FF]/.test(name)) node.lang = 'ar';
+    return node;
+  }
+
   function block(item, words, press) {
     const alt = item.kind === 'alt';
     const action = press && !alt ? press(item) : null;
     const box = el(action ? 'button' : 'div', `wk-b${item.online ? ' wk-b--on' : ''}`,
       el('span', 'wk-b1', el('span', 'wk-cd', ltr(item.code)), alt ? null : mark(item.kind, 12)),
       el('span', 'wk-b2', el('span', 'wk-sc', ltr(item.section || '—')), item.room && !item.online ? el('bdi', 'wk-rm', item.room) : null),
-      item.name ? el('bdi', 'wk-nm', item.name) : null,
+      item.name ? named(item.name) : null,
       // One left-to-right run in two parts: a narrow day may break it, or leave the second part out.
       el('span', 'wk-b3', isolate(el('span', '', `${item.start}–`), el('span', '', item.end))));
     box.dataset.code = item.key || item.code;
     if (item.kind) box.dataset.kind = item.kind;
     if (item.hue) box.dataset.hue = String(item.hue);
+    if (item.behind) box.dataset.behind = 'true';
     // Under an hour and a quarter a small week has only just the room for two lines.
     if (!item.online && item.to - item.from < 75) box.dataset.short = 'true';
     if (item.lanes > 1) {
@@ -372,7 +389,7 @@
       // The dashed ones come first: a class that shares their time stands in front of them.
       const dashed = inLanes(there.filter((item) => item.kind === 'alt'));
       const held = inLanes(there.filter((item) => item.kind !== 'alt'));
-      for (const item of [...dashed, ...held]) {
+      for (const item of [...dashed.map((one) => inSight(one, held)), ...held]) {
         week.append(at(block(item, words, press), i + 2, Math.floor(row(item.from)), Math.ceil(row(item.to))));
       }
       const evening = online.filter((item) => item.day === day);
