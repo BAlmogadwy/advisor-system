@@ -25,6 +25,21 @@ LIST = "/student/courses/"
 #: The courses a class is on, in the order of the map.
 WITH = "(boxes, name) => boxes.filter((b) => b.classList.contains(name)).map((b) => b.dataset.c)"
 #: Each line with the two boxes it joins: how far its ends are from their sides.
+#: How far the lines of each name begin from where its code begins.
+SIDES = r"""() => {
+  const rtl = document.documentElement.dir === 'rtl';
+  const begins = (el) => {
+    const words = document.createRange();
+    words.selectNodeContents(el);
+    // A line of words in two directions is drawn in several pieces.
+    const lines = Object.groupBy([...words.getClientRects()].filter((piece) => piece.width), (piece) => Math.round(piece.top));
+    return Object.values(lines).map((pieces) => (rtl ? Math.max(...pieces.map((one) => one.right)) : Math.min(...pieces.map((one) => one.left))));
+  };
+  return [...document.querySelectorAll('.pg-node')].flatMap((node) => {
+    const [code] = begins(node.querySelector('.pg-code bdi'));
+    return begins(node.querySelector('.pg-name')).map((line) => line - code);
+  });
+}"""
 ENDS = """() => [...document.querySelectorAll('.pg-edge')].map((line) => {
   const box = (code) => document.querySelector(`.pg-node[data-c="${code}"]`).getBoundingClientRect();
   const from = box(line.dataset.f), to = box(line.dataset.t), matrix = line.getScreenCTM();
@@ -136,6 +151,13 @@ class TheMapOfThePlanTests(_Browsers):
         expect(page.locator("#mapChosen")).to_contain_text("SPL302")
         find.fill("")
         self.assertEqual(self._are(page, "is-aside"), [])
+
+    def test_a_name_in_the_other_language_stands_at_the_side_of_its_code(self) -> None:
+        for language in ("en", "ar"):
+            page = self._open(language)
+            sides = page.evaluate(SIDES)
+            self.assertGreater(len(sides), 10)
+            self.assertLess(max(abs(side) for side in sides), 1.5, language)
 
     def test_the_lines_join_the_boxes_in_both_directions(self) -> None:
         for language in ("en", "ar"):

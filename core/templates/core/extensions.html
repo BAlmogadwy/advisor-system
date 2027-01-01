@@ -38,7 +38,7 @@
             {% if not row.missing %}<span class="pill-status" data-tone="ok">{{ t.ready }}</span>
             {% else %}
             <details{% if one.rows|length == 1 or row.missing|length == 1 %} open{% endif %}>
-              <summary><span class="pill-status" data-tone="warning">{{ row.left }}</span>{% icon "chevron-down" 14 "ext-turn" %}</summary>
+              <summary><span class="pill-status" data-tone="warning">{{ row.left }}</span>{% icon "chevron-down" 14 %}</summary>
               <ul class="ext-steps" role="list" aria-label="{{ t.still_missing }}">{% for step in row.missing %}<li>{% if step.url %}<a href="{{ step.url }}">{{ step.text }}</a>{% else %}{{ step.text }}{% endif %}</li>{% endfor %}</ul>
             </details>
             {% endif %}

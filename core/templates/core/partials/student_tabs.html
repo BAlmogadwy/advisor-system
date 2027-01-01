@@ -1,6 +1,6 @@
-{# core/partials/student_tabs.html — a student's five places at the foot of a phone. "More" opens the menu (the sidebar partial's script). #}
+{# core/partials/student_tabs.html — a student's five places at the foot of a phone. "More" opens the menu (the sidebar partial's script), and is the place of the pages that are only there. #}
 {% load i18n icons %}{% get_current_language as LANGUAGE_CODE %}
-{% url 'student_home' as home_url %}{% url 'student_courses' as courses_url %}{% url 'student_timetable_start' as timetable_url %}{% url 'student_requests' as requests_url %}{% url 'student_graduation' as graduation_url %}
+{% url 'student_home' as home_url %}{% url 'student_courses' as courses_url %}{% url 'student_timetable_start' as timetable_url %}{% url 'student_requests' as requests_url %}{% url 'student_graduation' as graduation_url %}{% url 'student_advisor' as assistant_url %}
 <nav class="tabbar" id="tabBar" aria-label="{% if LANGUAGE_CODE == 'ar' %}الصفحات الرئيسية{% else %}Main pages{% endif %}">
   <a class="tab-to" href="{{ home_url }}"{% if request.path == home_url %} aria-current="page"{% endif %}>{% icon "home" 22 %}<span>{% if LANGUAGE_CODE == 'ar' %}ملخصي{% else %}Record{% endif %}</span></a>
   <a class="tab-to" href="{{ courses_url }}"{% if courses_url in request.path or '/student/plan-map/' in request.path %} aria-current="page"{% endif %}>{% icon "book" 22 %}<span>{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</span></a>
@@ -10,5 +10,5 @@
   {% else %}
   <a class="tab-to" href="{{ graduation_url }}"{% if graduation_url in request.path %} aria-current="page"{% endif %}>{% icon "graduation" 22 %}<span>{% if LANGUAGE_CODE == 'ar' %}التخرّج{% else %}Graduation{% endif %}</span></a>
   {% endif %}
-  <button type="button" class="tab-to" id="tabMore" aria-controls="appSidebar" aria-expanded="false">{% icon "menu" 22 %}<span>{% if LANGUAGE_CODE == 'ar' %}المزيد{% else %}More{% endif %}</span></button>
+  <button type="button" class="tab-to" id="tabMore" aria-controls="appSidebar" aria-expanded="false"{% if graduation_url in request.path and can_my_requests or assistant_url in request.path %} aria-current="true"{% endif %}>{% icon "menu" 22 %}<span>{% if LANGUAGE_CODE == 'ar' %}المزيد{% else %}More{% endif %}</span></button>
 </nav>

@@ -1502,7 +1502,7 @@ def _scope_line(staff: service.Staff, language: str) -> object:
     return scopy.strings(language)["report_scope_advisor"]
 
 
-def _made_of(key: str, language: str, **numbers: int) -> list[SafeString]:
+def _made_of(key: str, language: str, **numbers: int) -> list[str]:
     """What a figure is made of, a part at a time, each with its number."""
     return [
         scopy.fill(words, language, n=copy.bdi(numbers[part]))
