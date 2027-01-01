@@ -120,6 +120,15 @@ class TheLogOfActionsTests(_Browsers):
         expect(opened.locator("#auditTable")).to_be_visible()
         self.assertEqual(self.trouble, [])
 
+    def test_a_row_that_is_a_block_opens_beside_the_list_too(self) -> None:
+        opened = self._open(viewport={"width": 1100, "height": 800})
+        row = opened.locator(f'[data-ref="{self.refused.id}"]')
+        self.assertEqual(row.evaluate("(row) => getComputedStyle(row).display"), "grid")
+        row.click()
+        expect(opened.locator("#auditSide .beside-name")).to_have_text("access.refused")
+        expect(opened.locator("#auditTable")).to_be_visible()
+        self.assertEqual(self.trouble, [])
+
     def test_a_choice_narrows_the_list_and_the_panel_waits_for_its_button(self) -> None:
         opened = self._open()
         self.assertEqual(len(self._numbers(opened)), 50)
