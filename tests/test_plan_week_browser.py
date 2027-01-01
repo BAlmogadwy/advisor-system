@@ -84,6 +84,52 @@ CLASH = [
 SEVEN = [*WEEK, _class("AI331", "FRI", "09:00", "10:15", section="M6")]
 SEVEN += [_class("AI331", "SAT", "13:10", "14:25", section="M6")]
 
+#: The shortest class a real student has: 40 minutes of an evening.
+SHORTEST = [
+    _class("MATH204", "SUN", "08:00", "08:40", "chg"),
+    _class("CS322", "TUE", "09:00", "10:40", section="M1"),
+    _class("AI342", "THU", "20:00", "20:40", "new", section="F9"),
+]
+#: Where a course was, behind the classes of another timetable: its beginning is covered, or its
+#: end, or all but the ten minutes between two classes, or all of it.
+BEHIND = [
+    _class("CS322", "SUN", "08:00", "09:40", "own"),
+    _class("ENGL214", "SUN", "09:00", "10:40", "alt"),
+    _class("ENGL215", "MON", "09:00", "10:40", "alt"),
+    _class("CS322", "MON", "10:00", "11:15", "own"),
+    _class("CS322", "TUE", "09:00", "09:50", "own"),
+    _class("ENGL216", "TUE", "09:15", "10:40", "alt"),
+    _class("STAT201", "TUE", "10:00", "11:15", "new"),
+    _class("CS322", "WED", "09:00", "10:00", "own"),
+    _class("ENGL217", "WED", "09:50", "11:05", "alt"),
+    _class("STAT201", "WED", "10:00", "11:15", "new"),
+]
+
+#: The classes whose lines do not fit: a line of digits may end a pixel lower than its class.
+TOO_LONG = """() => [...document.querySelectorAll('.wk-b')].flatMap((box) => {
+  const foot = box.getBoundingClientRect().bottom;
+  const lines = [...box.querySelectorAll('.wk-cd, .wk-nm, .wk-b3, .wk-rm')].filter((one) => one.checkVisibility());
+  const over = Math.max(...lines.map((one) => one.getBoundingClientRect().bottom)) - foot;
+  return over > 1.1 ? [`${box.clientHeight} high: ${over.toFixed(1)}`] : [];
+})"""
+
+#: The codes that are broken in two, but for those of a class that has half a day.
+CODES_IN_TWO = """() => [...document.querySelectorAll('.wk-b:not([data-half]) .wk-cd')].flatMap((code) => {
+  const range = document.createRange();
+  range.selectNodeContents(code);
+  const tops = new Set([...range.getClientRects()].map((part) => Math.round(part.top)));
+  return tops.size > 1 ? [`${code.textContent}: ${[...tops]}`] : [];
+})"""
+
+
+def _lengths(**more):
+    """The usual lengths of a class, and a long evening."""
+    ends = {"SUN": "08:50", "MON": "09:15", "TUE": "09:40", "WED": "10:30", "THU": "11:10"}
+    return [
+        {**_class("CS322", day, "08:00", end, section="M1"), **more} for day, end in ends.items()
+    ]
+
+
 DRAW = """(weeks) => document.body.replaceChildren(...weeks.map(([width, classes, options]) => {
   const host = document.createElement('div');
   host.style.cssText = `inline-size: ${width}px; margin-block-end: 24px`;
@@ -209,6 +255,9 @@ def test_every_class_is_whole_at_every_width(open_page, language, wide):
     found = page.evaluate(WEEK_FAULTS)
     assert found["weeks"] == len(weeks)
     assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
+    # A code is one piece, also where another font came after the week was drawn.
+    page.add_style_tag(content=".wk-cd { font-size: 20px !important; }")
+    assert page.evaluate(CODES_IN_TWO) == []
 
 
 @pytest.mark.parametrize("wide", [False, True], ids=["fonts", "wide-fonts"])
@@ -230,6 +279,56 @@ def test_a_week_fills_a_place_of_any_size_and_every_class_is_whole(open_page, la
     # The hours take the height there is: a higher place draws them larger.
     hours = {tuple(one["size"]): one["hour"] for one in filled[: len(PLACES)]}
     assert 19 < hours[814, 359] < hours[814, 520] < hours[814, 765] < hours[814, 900] <= 121
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_the_shortest_class_says_its_course_in_the_lowest_place(open_page, language):
+    page = open_page(language)
+    page.evaluate(FILL, [[width, height, SHORTEST] for width, height in PLACES])
+    found = page.evaluate(WEEK_FAULTS)
+    assert found["weeks"] == len(PLACES)
+    assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
+
+
+@pytest.mark.parametrize("wide", [False, True], ids=["fonts", "wide-fonts"])
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_where_a_class_has_no_room_to_say_the_line_is_the_names(open_page, language, wide):
+    page = open_page(language, wide=wide)
+    name = {"en": {}, "ar": {"name": "مقدمة في الاحتمالات والإحصاء للمهندسين وعلوم الحاسب"}}[
+        language
+    ]
+    with_rooms = [{**one, **name} for one in WEEK]
+    without = [{**one, "room": ""} for one in with_rooms]
+    page.evaluate(DRAW, [[1100, with_rooms, {}], *[[width, without, {}] for width in WIDTHS]])
+    found = page.evaluate(WEEK_FAULTS)
+    assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
+    lines = """(i) => [...document.querySelectorAll('.wk-grid')[i].querySelectorAll('.wk-nm')]
+      .map((name) => Math.round(name.clientHeight / parseFloat(getComputedStyle(name).lineHeight)))"""
+    some, more = page.evaluate(lines, 0), page.evaluate(lines, 1)
+    assert all(one <= other for one, other in zip(some, more, strict=True)), (some, more)
+    assert sum(more) > sum(some), (some, more)
+    # And at every height: a line is there only where it fits.
+    for week in (_lengths(room="", **name), _lengths(**name)):
+        every = [[width, height, week] for height in range(300, 760, 9) for width in (620, 1100)]
+        page.evaluate(FILL, every)
+        found = page.evaluate(WEEK_FAULTS)
+        assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
+        assert page.evaluate(TOO_LONG) == []
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_what_is_dashed_is_never_half_behind_a_class(open_page, language):
+    page = open_page(language)
+    widths = (1100, 740, 570, 360, 290)
+    page.evaluate(DRAW, [[width, BEHIND, {}] for width in widths])
+    found = page.evaluate(WEEK_FAULTS)
+    assert found["weeks"] == len(widths)
+    assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
+    # It says its course where there is room for the words, and nothing where there is not.
+    said = """() => [...document.querySelectorAll('.wk-grid')].map((grid) =>
+      [...grid.querySelectorAll('[data-kind="alt"] .wk-cd')].map((code) =>
+        code.checkVisibility({ visibilityProperty: true }) && code.textContent))"""
+    assert page.evaluate(said) == [["ENGL214", "ENGL215", False, False]] * len(widths)
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])

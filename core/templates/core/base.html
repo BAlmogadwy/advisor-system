@@ -1,7 +1,7 @@
 {# core/base.html — shared base for all pages #}
 {% load i18n static %}{% get_current_language as LANGUAGE_CODE %}
 <!doctype html>
-<html lang="{{ LANGUAGE_CODE }}" dir="{% if LANGUAGE_CODE == 'ar' %}rtl{% else %}ltr{% endif %}" data-portal="{% if request.path|slice:":9" == "/student/" %}student{% else %}staff{% endif %}">
+<html lang="{{ LANGUAGE_CODE }}" dir="{% if LANGUAGE_CODE == 'ar' %}rtl{% else %}ltr{% endif %}" data-portal="{% if request.path|slice:":9" == "/student/" %}student{% else %}staff{% endif %}"{% if narrow_menu %} data-sidebar-tool data-sidebar-rail="1"{% endif %}>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -21,12 +21,23 @@
       root.setAttribute('data-theme', t);
       /* the browser's own bar takes the page's ground */
       if (t === 'dark') document.querySelector('meta[name="theme-color"]').content = '#12152a';
+      /* Paper is white: a dark page is printed in the light theme. */
+      window.addEventListener('beforeprint', function(){
+        t = root.getAttribute('data-theme');
+        root.setAttribute('data-theme', 'light');
+      });
+      window.addEventListener('afterprint', function(){ root.setAttribute('data-theme', t); });
     })();
-    /* Set the rail and folded sections before CSS paints. Desktop staff pages
-       fold the sections without an active link. The drawer and role-specific
-       menus use saved preferences. */
+    /* Set the rail and folded sections before CSS paints. A tool that uses the
+       whole window starts with the rail, unless this person opened the menu on
+       one. Desktop staff pages fold the sections without an active link. The
+       drawer and role-specific menus use saved preferences. */
     (function(){
       var root = document.documentElement;
+      var tool = root.hasAttribute('data-sidebar-tool');
+      try {
+        if (tool && localStorage.getItem('sidebar-tool-open') === '1') root.removeAttribute('data-sidebar-rail');
+      } catch (e) {}
       {% if role != "STUDENT" and role != "EXAM_COMMITTEE" %}
       if (window.matchMedia('(min-width: 769px)').matches) {
         root.setAttribute('data-sidebar-fold-on-load', '');
@@ -34,7 +45,7 @@
       }
       {% endif %}
       try {
-        if (localStorage.getItem('sidebar-rail') === '1') root.setAttribute('data-sidebar-rail', '1');
+        if (!tool && localStorage.getItem('sidebar-rail') === '1') root.setAttribute('data-sidebar-rail', '1');
         var stored = JSON.parse(localStorage.getItem('sidebar-nav-collapsed') || '[]');
         if (Array.isArray(stored)) {
           var ids = stored.filter(function(id){ return typeof id === 'string' && /^[a-z-]+$/.test(id); });
@@ -97,7 +108,7 @@ the sidebar partial's own script, which is what marks the current page. Written
 as a comment TAG: Django's hash-brace comment is one line only, and a two-line
 one renders straight into the page.
 {% endcomment %}
-<script src="{% static 'js/sidebar-nav.js' %}?v=6" onerror="document.documentElement.removeAttribute('data-sidebar-fold-on-load'); document.documentElement.removeAttribute('data-sidebar-collapsed')"></script>
+<script src="{% static 'js/sidebar-nav.js' %}?v=7" onerror="document.documentElement.removeAttribute('data-sidebar-fold-on-load'); document.documentElement.removeAttribute('data-sidebar-collapsed')"></script>
 <script>
 /* ── Back to top button ── */
 (function(){

@@ -19,7 +19,9 @@
    attributes on <html> by the anti-flash script in base.html, before any CSS
    paints, and the stylesheet reads those attributes. This file changes the same
    attributes. Staff desktop pages start full width and reveal the current
-   page's section as soon as its link is marked.
+   page's section as soon as its link is marked. The tools that use the whole
+   window (`data-sidebar-tool`, from core/sidebar_context.py) start with the
+   rail, and remember for each other that the menu was opened.
    Other layouts restore their navigation preferences from localStorage.
 
    Every user-visible string is written once, in both languages, in
@@ -37,6 +39,7 @@
   if (!sidebar) return;
 
   const RAIL_KEY = 'sidebar-rail';
+  const TOOL_KEY = 'sidebar-tool-open';
   const GROUPS_KEY = 'sidebar-nav-collapsed';
   /* The same shape base.html's anti-flash script accepts, so a tampered or
      stale store can never put anything else into an attribute value. */
@@ -55,7 +58,8 @@
   const groups = Array.from(sidebar.querySelectorAll('.nav-grp[data-group]'));
   const whole = sidebar.hasAttribute('data-whole');
   const foldOnLoad = root.hasAttribute('data-sidebar-fold-on-load');
-  /* The staff's menu starts each desktop page at its full width. */
+  const tool = root.hasAttribute('data-sidebar-tool');
+  /* The staff's menu starts each other desktop page at its full width. */
   const remembersRail = !foldOnLoad && !whole;
 
   /* ── Where we are ──────────────────────────────────────────────────────
@@ -161,15 +165,20 @@
     }
   }
 
+  /* What a page starts with by itself is not stored. */
+  function rememberRail(on) {
+    const key = tool ? TOOL_KEY : RAIL_KEY;
+    if (!tool && !remembersRail) return;
+    if (on === tool) store.drop(key);
+    else store.set(key, '1');
+  }
+
   if (railToggle) {
     railToggle.addEventListener('click', () => {
-      if (railIsOn()) {
-        root.removeAttribute('data-sidebar-rail');
-        if (remembersRail) store.drop(RAIL_KEY);
-      } else {
-        root.setAttribute('data-sidebar-rail', '1');
-        if (remembersRail) store.set(RAIL_KEY, '1');
-      }
+      const on = !railIsOn();
+      if (on) root.setAttribute('data-sidebar-rail', '1');
+      else root.removeAttribute('data-sidebar-rail');
+      rememberRail(on);
       syncRail();
       hideTip();
     });

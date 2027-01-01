@@ -512,6 +512,7 @@ class HowItLooksTests(_Department):
                 ("issued", self.head, f"{LIST}?tab=done", []),
                 ("all", self.head, f"{LIST}?tab=all", []),
                 ("nothing found", self.member, f"{LIST}?q=nobody", []),
+                ("answered beside", self.head, LIST, ["#trainingSide #do-refuse > summary"]),
                 ("sure", self.head, LIST, ["[data-pick-all]", ".picked .btn-primary"]),
                 ("sending back", self.head, case["waiting"], ["#do-send_back > summary"]),
                 ("correcting", self.head, case["waiting"], ["#do-correct > summary"]),

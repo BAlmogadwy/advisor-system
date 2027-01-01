@@ -1156,11 +1156,11 @@ def of_the_students_page(sid: int) -> dict[str, list[tuple[str, list[str]]]]:
     client = Client()
     client.force_login(student_otp.provision_student_user(sid))
     plans: dict[str, list[tuple[str, list[str]]]] = {}
-    for term in client.get(reverse("student_graduation")).context["plan"]["terms"]:
-        for column in term["columns"]:
-            if column["there"]:
-                codes = sorted(code for course in column["courses"] for code in course["codes"])
-                plans.setdefault(column["kind"], []).append((term["name"], codes))
+    for answer in client.get(reverse("student_graduation")).context["plan"]["answers"]:
+        plans[answer["kind"]] = [
+            (term["name"], sorted(code for course in term["courses"] for code in course["codes"]))
+            for term in answer["terms"]
+        ]
     return plans
 
 

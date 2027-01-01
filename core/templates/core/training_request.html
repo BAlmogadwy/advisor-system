@@ -34,8 +34,8 @@
         {% if case.waits %}<div><dt>{{ t.col_waits }}</dt><dd>{{ case.waits }}</dd></div>{% endif %}
       </dl>
     </section>
-    <details class="side-sec ext-fold" id="caseHistory">
-      <summary>{{ t.history }}{% icon "chevron-down" 16 "ext-turn" %}</summary>
+    <details class="side-sec fold" id="caseHistory">
+      <summary class="side-h"><span>{{ t.history }}</span>{% icon "chevron-down" 16 "fold-turn" %}</summary>
       <ol class="history" role="list">
         {% for one in case.history %}
         <li><p>{{ one.text }}</p>{% for line in one.more %}<p class="ext-more">{{ line }}</p>{% endfor %}{% if one.note %}<p class="ext-more" dir="auto">{{ one.note|linebreaksbr }}</p>{% endif %}<small>{{ one.day }} <bdi dir="ltr">{{ one.time }}</bdi></small></li>

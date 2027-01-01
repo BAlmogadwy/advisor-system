@@ -21,7 +21,7 @@ def names_of_advisors(ids: Iterable[object]) -> dict[str, str]:
     return {one: advisor_display_name(on_file.get(one)) or one for one in wanted}
 
 
-def names_of_accounts(users: Iterable[Any]) -> dict[int, str]:
+def names_of_accounts(users: Iterable[Any]) -> dict[Any, str]:
     """Each account with the name on it, else the name of the advisor whose number it holds, else
     its username."""
     accounts = {user.pk: user for user in users if user is not None}
@@ -44,7 +44,8 @@ def names_of_accounts(users: Iterable[Any]) -> dict[int, str]:
 def names_of_labels(labels: Iterable[object]) -> dict[str, str]:
     """Each label kept on a message or in a history, with the name in place of a bare number."""
     kept = {str(one).strip() for one in labels if str(one or "").strip()}
-    return {**{one: one for one in kept}, **names_of_advisors(filter(is_numeric_advisor_id, kept))}
+    numbers = [one for one in kept if is_numeric_advisor_id(one)]
+    return {**{one: one for one in kept}, **names_of_advisors(numbers)}
 
 
 __all__ = ["names_of_accounts", "names_of_advisors", "names_of_labels"]

@@ -33,6 +33,7 @@ from core.models import (
     TermSection,
     TermSectionMeeting,
 )
+from core.services import elective_rows_taken
 from core.services.elective_row_filling import BASIS_HOURS
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.student_graduation import (
@@ -154,10 +155,16 @@ def test_the_context_tags_the_elective_rows_the_registered_courses_fill(
 
 @pytest.mark.parametrize(("term", "asked_for"), [(TERM, "PF210"), ("2", "PF220")])
 def test_the_rows_being_taken_are_not_recommended_and_keep_their_tag(
-    filling_student: Student, term: str, asked_for: str
+    filling_student: Student, monkeypatch: pytest.MonkeyPatch, term: str, asked_for: str
 ) -> None:
     """The recommender itself, not a stand-in. In another term the courses of the running one are
-    no rows of the page's timetable, so they are marked and the page says it all the same."""
+    no rows of the page's timetable, so they are marked and the page says it all the same. Both
+    places need to know what is being taken, and the database is asked once."""
+    asked: list[Any] = []
+    read = elective_rows_taken._read
+    monkeypatch.setattr(
+        elective_rows_taken, "_read", lambda *said: asked.append(said) or read(*said)
+    )
     _plan("PF220", "Operating Systems", 3, 6, "Mandatory")
     registered = Course.objects.get(course_code="PF201")
     StudentCourse.objects.create(student_id=SID, course=registered, status="studying")
@@ -172,6 +179,7 @@ def test_the_rows_being_taken_are_not_recommended_and_keep_their_tag(
         .json()
     )
 
+    assert len(asked) == 1
     assert [rec["course_code"] for rec in payload["recommendations"]] == [asked_for]
     how = {"basis": BASIS_HOURS} if term == TERM else {"taken_now": True}
     assert payload["elective_rows_filled"] == {

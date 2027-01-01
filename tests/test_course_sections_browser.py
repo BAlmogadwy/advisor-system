@@ -173,7 +173,7 @@ class TheSectionsOfACourseTests(_Browsers):
         expect(page.locator("#stpShow")).to_have_attribute("aria-busy", "false")
         page.locator('#stpRoot [data-key="send"]').click()
         box = page.locator("#stpSend")
-        expect(box).to_contain_text(f"SP212 M1 was full on {day}. You can still ask for it.")
+        expect(box).to_contain_text(f"SP212 M1 was full on {day}. You can still ask for it")
         wrong += self._misfits(page, "en: the send box", "#stpSend")
         page.set_viewport_size(DESK)
         page.locator("#stpSendGo").click()

@@ -87,8 +87,10 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         else {}
     )
 
+    match = request.resolver_match
     return {
         "role": role,
+        "narrow_menu": match is not None and match.url_name in _TOOL_PAGES,
         "user_advisor_id": str(scope.get("advisor_id", "")),
         "can_admin_advisors": runs_the_site,
         "own_students_only": own_students_only,
@@ -122,6 +124,18 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         **services,
     }
 
+
+#: The tools that use the whole window: their pages start with the narrow menu of icons. Whoever
+#: opens the menu there has it open on all of them (the first script of base.html).
+_TOOL_PAGES = frozenset(
+    {
+        "exam_rosters_page",
+        "exam_timetable_page",
+        "timetable_workspace_graph_page",
+        "timetable_workspace_page",
+        "timetable_workspace_split_page",
+    }
+)
 
 #: The pages of what a student asked for: one entry of the menu stands for them all.
 _ASKED_PAGES = (
