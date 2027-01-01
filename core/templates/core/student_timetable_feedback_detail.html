@@ -26,7 +26,7 @@
   <h2 class="side-h"><span id="ttfPointsTitle">{{ t.detail_points_title }}</span>{% if can_add or can_send_new %}<a class="btn btn-sm btn-outline-secondary" id="ttfAdd" href="{% url 'student_timetable_feedback_new' %}">{% if can_add %}{{ t.detail_add_point }}{% else %}{{ t.detail_send_new }}{% endif %}</a>{% endif %}</h2>
   {% include "core/partials/ttf_points.html" %}
   {% if can_withdraw_case %}<p class="asked-leave"><a class="fbk-cut" id="ttfWithdraw" href="{% url 'student_timetable_feedback_withdraw' case.reference %}">{{ t.detail_withdraw_case }}</a></p>{% endif %}
-  {% if send_refused %}<p class="fbk-quiet" id="ttfSendRefused" dir="auto">{{ send_refused }}</p>{% endif %}
+  {% if send_refused %}<p class="quiet" id="ttfSendRefused" dir="auto">{{ send_refused }}</p>{% endif %}
 </section>
 
 {% if thread %}
@@ -38,8 +38,8 @@
       <span class="avatar" aria-hidden="true">{% if message.mine %}{{ account_name|letter }}{% else %}{% icon "user" 15 %}{% endif %}</span>
       <p class="talk-by"><b>{{ message.author }}</b>{{ message.sent|said_moment }}</p>
       <div class="talk-words" dir="auto">{{ message.body|linebreaksbr }}</div>
-      {% if message.corrected %}<p class="fbk-quiet">{{ t.detail_message_corrected }}</p>{% endif %}
-      {% if message.removed %}<p class="fbk-quiet">{{ t.detail_message_removed }}</p>{% endif %}
+      {% if message.corrected %}<p class="quiet">{{ t.detail_message_corrected }}</p>{% endif %}
+      {% if message.removed %}<p class="quiet">{{ t.detail_message_removed }}</p>{% endif %}
     </li>
     {% endfor %}
   </ol>
@@ -48,7 +48,7 @@
 
 {% if can_reply or can_follow_up or follow_up_withheld or answer %}
 <section class="side-sec fbk-write" id="ttfActions" aria-label="{{ t.detail_actions }}" data-back="{{ t.cancel }}">
-  {% if follow_up_withheld and not can_reply %}<p class="fbk-quiet" id="ttfFollowUpWithheld" dir="auto">{{ follow_up_withheld }}</p>{% endif %}
+  {% if follow_up_withheld and not can_reply %}<p class="quiet" id="ttfFollowUpWithheld" dir="auto">{{ follow_up_withheld }}</p>{% endif %}
   {% if can_reply %}
   <form method="post" action="{% url 'student_timetable_feedback_reply' case.reference %}" class="fbk-form" id="ttfReplyForm" data-say novalidate>
     {% csrf_token %}
@@ -63,7 +63,7 @@
   </form>
   {% endif %}
   {% if answer %}
-  {% if answer.reopen_withheld %}<p class="fbk-quiet" id="ttfReopenWithheld" dir="auto">{{ answer.reopen_withheld }}</p>{% endif %}
+  {% if answer.reopen_withheld %}<p class="quiet" id="ttfReopenWithheld" dir="auto">{{ answer.reopen_withheld }}</p>{% endif %}
   {% if can_confirm %}
   <form method="post" action="{% url 'student_timetable_feedback_confirm' case.reference %}" class="fbk-form" id="ttfConfirmForm" data-say novalidate>
     {% csrf_token %}

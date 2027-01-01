@@ -21,11 +21,11 @@
 {% endcomment %}
 <div class="work app-fill fbk-case ai-case" id="ai-actions" data-ref="{{ case.reference }}"{% if may_act %} data-action-url="{% url 'advisor_inbox_case_action' reference=case.reference %}"{% endif %}>
   <div class="work-main">
-    <section class="side-sec fbk-student" aria-labelledby="aiStudent">
+    <section class="side-sec whom" aria-labelledby="aiStudent">
       <span class="avatar" aria-hidden="true">{{ student.name|letter }}</span>
       <div>
         <h2 class="beside-name" id="aiStudent">{% if student.name %}<bdi>{{ student.name|person_name }}</bdi>{% else %}{% if LANGUAGE_CODE == 'ar' %}سجل الطالب غير متاح{% else %}Student record unavailable{% endif %}{% endif %}</h2>
-        <p class="fbk-line-of"><bdi dir="ltr">{{ case.student_id }}</bdi>{% if student.program %}<bdi dir="ltr">{{ student.program }}</bdi>{% endif %}<span>{{ sent.at|said_moment }}</span></p>
+        <p class="line-of"><bdi dir="ltr">{{ case.student_id }}</bdi>{% if student.program %}<bdi dir="ltr">{{ student.program }}</bdi>{% endif %}<span>{{ sent.at|said_moment }}</span></p>
       </div>
       {% include "core/partials/adv_case_hand.html" %}
     </section>

@@ -11,7 +11,7 @@
 </details>{% endif %}
 <details class="side-sec ai-fold" id="aiHistory"{% if not brief %} open{% endif %}>
   <summary class="side-h"><span>{% if LANGUAGE_CODE == 'ar' %}السجل{% else %}History{% endif %}</span><span class="n">{{ event_rows|length }}</span>{% icon "chevron-down" 16 "ai-turn" %}</summary>
-  {% if event_rows %}<ol class="fbk-history" role="list">{% for row in event_rows %}<li><p>{{ row.kind_label }}{% if row.event.to_status and row.event.from_status != row.event.to_status %}: {{ row.from_label|default:"–" }} {% if LANGUAGE_CODE == 'ar' %}←{% else %}→{% endif %} {{ row.to_label }}{% endif %}</p><small>{% if row.who %}<bdi>{{ row.who|person_name }}</bdi> {% endif %}{{ row.event.created_at|said_moment }}</small></li>{% endfor %}</ol>{% else %}<p class="fbk-quiet">{% if LANGUAGE_CODE == 'ar' %}لم يُسجَّل شيء بعد.{% else %}Nothing recorded yet.{% endif %}</p>{% endif %}
+  {% if event_rows %}<ol class="history" role="list">{% for row in event_rows %}<li><p>{{ row.kind_label }}{% if row.event.to_status and row.event.from_status != row.event.to_status %}: {{ row.from_label|default:"–" }} {% if LANGUAGE_CODE == 'ar' %}←{% else %}→{% endif %} {{ row.to_label }}{% endif %}</p><small>{% if row.who %}<bdi>{{ row.who|person_name }}</bdi> {% endif %}{{ row.event.created_at|said_moment }}</small></li>{% endfor %}</ol>{% else %}<p class="quiet">{% if LANGUAGE_CODE == 'ar' %}لم يُسجَّل شيء بعد.{% else %}Nothing recorded yet.{% endif %}</p>{% endif %}
 </details>
 {% if case.generated_summary and not brief %}<details class="side-sec ai-fold" id="aiSummary">
   <summary class="side-h"><span>{% if LANGUAGE_CODE == 'ar' %}الملخص المُنشأ آليًا{% else %}Generated summary{% endif %}</span>{% icon "chevron-down" 16 "ai-turn" %}</summary>

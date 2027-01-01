@@ -60,7 +60,7 @@
 .ai-words .sa-body { display: grid; gap: 8px; white-space: normal; }
 .ai-words .sa-para { margin: 0; color: inherit; white-space: pre-wrap; }
 .ai-words .sa-list { display: grid; gap: 4px; margin: 0; padding-inline-start: 18px; }
-.side-sec .ai-words + .fbk-quiet { margin-block-start: 6px; }
+.side-sec .ai-words + .quiet { margin-block-start: 6px; }
 .ai-case :is(.ai-question, .ai-their, .ai-words, .ai-sources) { max-inline-size: 84ch; }
 .ai-sources { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; color: var(--t2); font-size: var(--text-xs); line-height: 1.5; list-style: none; }
 .ai-sources > li { display: flex; align-items: flex-start; gap: 6px; }
@@ -80,14 +80,14 @@
 .ai-staff { background: var(--surface); }
 .ai-staff > .btn { margin-block-start: 8px; }
 .ai-kept { margin-block-end: 10px; color: var(--t1); line-height: 1.55; white-space: pre-wrap; overflow-wrap: break-word; }
-.ai-fold .fbk-history small { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.ai-fold .history small { display: flex; flex-wrap: wrap; gap: 0 8px; }
 .ai-foot { justify-content: flex-end; }
 .ai-foot > .ux-field-error { flex: 1 1 100%; margin: 0; }
 
 @media (max-width: 768px) {
   /* The day stands beside the student's number. */
   .ai-ago { display: none; }
-  .ai-case > .work-main > .fbk-student > .fbk-hand { grid-column: 1 / -1; }
+  .ai-case > .work-main > .whom > .fbk-hand { grid-column: 1 / -1; }
   .ai-fold > summary { min-block-size: 44px; margin-block: -12px; }
   .ai-fold[open] > summary { margin-block-end: 0; }
   html body .ai-staff > .btn.btn-sm { min-height: var(--control-h); }

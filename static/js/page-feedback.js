@@ -3,7 +3,7 @@
 
    1. What the page says first (what was wrong, or what was done) takes the focus, so that a screen
       reader says it and the keyboard goes on from it.
-   2. The staff's list: a tick for all the cases of the page, and how many are ticked.
+   2. The staff's list: closing the ticked cases needs the comment (list-page.js counts the ticks).
    3. The place to write (partials/ttfs_write.html, and a student's own case), on a case's own page and
       in the panel beside the list: the forms that write are tabs, where there are several, those that
       hand the case to somebody else are buttons beside who handles it, and the foot closes it or sends
@@ -32,27 +32,10 @@
   if (first) requestAnimationFrame(() => first.focus({ preventScroll: true }));
 
   // ── 2 ──
-  const all = document.getElementById('ttfsSelectAll');
-  const picks = [...document.querySelectorAll('input[name="pick"]')];
-  if (all && picks.length) {
-    const count = document.getElementById('ttfsBulkCount');
-    const number = count?.querySelector('[data-selected-count]');
-    const sync = () => {
-      const ticked = picks.filter((box) => box.checked).length;
-      all.checked = ticked === picks.length;
-      all.indeterminate = ticked > 0 && ticked < picks.length;
-      if (number) number.textContent = String(ticked);
-    };
-    all.closest('[hidden]').hidden = false;
-    if (count) count.hidden = false;
-    all.addEventListener('change', () => { for (const box of picks) box.checked = all.checked; sync(); });
-    for (const box of picks) box.addEventListener('change', sync);
-    // Closing needs the comment: without it the browser asks for it here, and the ticks stay.
-    const note = document.getElementById('ttfsBulkNote');
-    for (const send of document.querySelectorAll('#ttfsBulk button[name="bulk"]')) {
-      send.addEventListener('click', () => { note.required = send.value === 'close'; });
-    }
-    sync();
+  // Without the comment the browser asks for it here, and the ticks stay.
+  const note = document.getElementById('ttfsBulkNote');
+  for (const send of document.querySelectorAll('#ttfsBulk button[name="bulk"]')) {
+    send.addEventListener('click', () => { note.required = send.value === 'close'; });
   }
 
   // ── 3 ──

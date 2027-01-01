@@ -23,9 +23,6 @@
 .fbk-list tbody th { font-weight: 400; text-align: start; }
 .fbk-list tbody tr:hover > th { background: var(--surface); }
 .fbk-list tbody small { display: block; color: var(--t3); font-size: var(--text-xs); line-height: 1.4; }
-.fbk-pick { inline-size: 1%; }
-.fbk-pick > label { display: grid; place-items: center; margin: 0; cursor: pointer; }
-.fbk-pick > .tick > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 .fbk-ref { white-space: nowrap; }
 .fbk-ref > a { color: var(--t2); font-variant-numeric: tabular-nums; text-decoration: none; }
 .fbk-ref > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
@@ -51,33 +48,30 @@
 @container list-pane (max-width: 640px) {
   .fbk-list, .fbk-list tbody { display: block; }
   .fbk-list thead, .fbk-list thead tr { display: block; }
-  .fbk-list thead th:not(.fbk-pick) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  .fbk-list thead .fbk-pick { display: block; inline-size: auto; padding: 0 var(--page-pad); border: 0; }
-  .fbk-list thead .fbk-pick:has(> .tick[hidden]) { display: none; }
-  .fbk-list thead .fbk-pick > .tick:not([hidden]) { display: flex; min-block-size: 44px; }
-  .fbk-list thead .fbk-pick > .tick > span { position: static; inline-size: auto; block-size: auto; clip-path: none; font-weight: 400; }
+  .fbk-list thead th:not(.pick) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .fbk-list thead .pick { display: block; inline-size: auto; padding: 0 var(--page-pad); border: 0; }
+  .fbk-list thead .pick:has(> .tick[hidden]) { display: none; }
+  .fbk-list thead .pick > .tick:not([hidden]) { display: flex; min-block-size: 44px; }
+  .fbk-list thead .pick > .tick > span { position: static; inline-size: auto; block-size: auto; clip-path: none; font-weight: 400; }
   /* The number of the case takes room from its state only, and how long it is open from the name. */
   .fbk-list tbody tr { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: baseline; gap: 3px 10px; padding: 12px var(--page-pad); border-block-start: 1px solid var(--line); }
   .fbk-list tbody tr > * { inline-size: auto; block-size: auto; min-inline-size: 0; padding: 0; border: 0; background: none; }
   .fbk-list > tbody > tr:is(:hover, :focus-within) > :is(td, th) { background: none; }
-  .fbk-list tbody .fbk-pick { grid-area: 1 / 1 / span 2 / 2; align-self: start; }
-  .fbk-list tbody .fbk-pick > label { position: relative; z-index: 1; inline-size: 44px; block-size: 44px; margin-block: -11px; margin-inline: -13px -11px; }
+  .fbk-list tbody .pick { grid-area: 1 / 1 / span 2 / 2; align-self: start; }
+  .fbk-list tbody .pick > label { position: relative; z-index: 1; inline-size: 44px; block-size: 44px; margin-block: -11px; margin-inline: -13px -11px; }
   .fbk-who { grid-area: 1 / 2 / auto / 4; }
   .fbk-open { grid-area: 1 / 4; justify-self: end; }
   .fbk-what { grid-area: 2 / 2 / auto / 5; }
   .fbk-state { grid-area: 3 / 2; }
   .fbk-ref { grid-area: 3 / 3 / auto / 5; justify-self: end; font-size: var(--text-xs); }
   .fbk-list tbody .fbk-what > small { display: inline; margin-inline-start: 4px; }
-  .fbk-list:not(:has(.fbk-pick)) tbody :is(.fbk-who, .fbk-what, .fbk-state) { grid-column-start: 1; }
+  .fbk-list:not(:has(.pick)) tbody :is(.fbk-who, .fbk-what, .fbk-state) { grid-column-start: 1; }
   /* The whole case is the way to it. */
   .fbk-ref > a::after { content: ''; position: absolute; inset: 0; }
 }
 
-/* The ticked cases together, at the foot once one is ticked. */
-.list-pane:not(:has(input[name="pick"]:checked)) > .fbk-bulk { display: none; }
-.fbk-bulk { min-inline-size: 0; margin: 0; padding: 7px var(--page-pad); border-width: 1px 0 0; gap: 8px 20px; }
-.fbk-bulk-said { display: flex; align-items: center; margin: 0; color: var(--t2); font-size: var(--text-sm); white-space: nowrap; }
-.fbk-bulk-said b { color: var(--t0); font-variant-numeric: tabular-nums; }
+/* What can be done with the ticked ones. */
+.fbk-bulk { gap: 8px 20px; }
 .fbk-bulk-part { display: flex; flex: 1 1 270px; align-items: center; gap: 8px; min-inline-size: 0; }
 .fbk-bulk-part > :is(.form-select, .form-control) { flex: 1; min-inline-size: 90px; }
 /* The sentence to send is read whole where there is room for it. */
@@ -88,14 +82,6 @@
 
 /* ── a case ── */
 .fbk-case { --side-w: min(40%, 520px); }
-.fbk-line-of { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 1px 0 0; color: var(--t2); font-variant-numeric: tabular-nums; }
-.fbk-line-of > a { margin-inline-start: auto; font-size: var(--text-xs); font-weight: 500; line-height: inherit; text-decoration: none; }
-.fbk-line-of > a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.fbk-student { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; }
-.fbk-student > .avatar { inline-size: 34px; block-size: 34px; font-size: var(--text-sm); }
-.fbk-student .beside-name { padding: 0; }
-.fbk-all { grid-column: 1 / -1; }
-.side-sec p.fbk-quiet, .fbk-quiet { margin: 2px 0 0; color: var(--t3); font-size: var(--text-xs); }
 
 .fbk-points { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
 .fbk-point > p { margin: 0; }
@@ -114,17 +100,9 @@
 
 .fbk-week > .side-h { margin: 0; padding: 14px var(--page-pad) 6px; }
 .side-sec + .fbk-week, .fbk-week + .side-sec { border-block-start: 1px solid var(--line); }
-.fbk-week > .fbk-quiet { margin: 0; padding: 0 var(--page-pad) 14px; }
+.fbk-week > .quiet { margin: 0; padding: 0 var(--page-pad) 14px; }
 .fbk-drawn { --wk-lines-inset: 14px var(--page-pad); padding-inline-start: 6px; }
 
-.fbk-facts { display: grid; gap: 7px; margin: 0; }
-.fbk-facts > div { display: grid; grid-template-columns: minmax(0, 170px) minmax(0, 1fr); gap: 0 12px; }
-.fbk-facts dt { display: flex; align-items: flex-start; color: var(--t3); font-weight: 400; line-height: 1.5; }
-.fbk-facts dt > .ux-info { margin-block: -3px; }
-.fbk-facts dd { margin: 0; color: var(--t0); line-height: 1.5; overflow-wrap: break-word; }
-.fbk-history { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
-.side-sec .fbk-history p { color: var(--t1); line-height: 1.45; }
-.fbk-history small { color: var(--t3); font-size: var(--text-xs); }
 
 /* ── the report ── */
 .fbk-report { --side-w: min(38%, 460px); }
@@ -196,12 +174,10 @@
 
 @media (max-width: 640px) { .fbk-line { --tab-gap: 12px; } }
 @media (max-width: 768px) {
-  .fbk-student { grid-template-columns: 34px minmax(0, 1fr); align-items: start; }
-  .fbk-student > .btn { grid-column: 2; justify-self: start; }
-  .fbk-cut, .fbk-line-of > a { display: inline-flex; align-items: center; min-block-size: 44px; font-size: var(--text-sm); }
+  .fbk-cut { display: inline-flex; align-items: center; min-block-size: 44px; font-size: var(--text-sm); }
   .fbk-cut { margin: 0; }
   .fbk-week { border-block-start: 8px solid var(--surface); }
   .fbk-week + .side-sec { border-block-start: 8px solid var(--surface); }
-  html body .fbk-moves .btn.btn-sm, html body .fbk-student > .btn.btn-sm, html body .fbk-line .btn.btn-sm { min-height: var(--control-h); }
+  html body .fbk-moves .btn.btn-sm, html body .fbk-line .btn.btn-sm { min-height: var(--control-h); }
   .fbk-bulk-part { flex-basis: 100%; }
 }
