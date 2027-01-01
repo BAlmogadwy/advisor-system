@@ -99,9 +99,9 @@ function csrfHeaders(extra = {}) {
    a screen shows: "Programming II", "Islamic Studies: Belief and Worship".
 
    Only a name whose letters are ALL capitals changes. A name with any
-   lower-case letter was typed by a person and stays as written; Arabic has no
-   capitals and stays as written. Whitespace is tidied in every name (the
-   catalogue holds tabs and double spaces).
+   lower-case letter was typed by a person and stays as written, and Arabic has no
+   capitals. Every name is tidied: no tabs, double spaces or spaces inside brackets
+   (the catalogue holds them all), and no Arabic word that is stretched by lines.
 
    Kept in capitals: Roman numerals I to XII, the acronyms in
    COURSE_NAME_CAPITALS and any word with a digit (QZ101, 3D). "CO-OP" is one
@@ -125,7 +125,9 @@ const COURSE_NAME_SMALL_WORDS = new Set([
   'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'via', 'with',
 ]);
 function courseDisplayName(name) {
-  const text = String(name ?? '').replace(/\s+/g, ' ').trim();
+  const text = String(name ?? '').replace(/\s+/g, ' ').trim()
+    .replace(/([\u0621-\u063a\u0641-\u064a])\u0640+(?=[\u0621-\u063a\u0641-\u064a])/g, '$1')
+    .replaceAll('( ', '(').replaceAll(' )', ')').replace(/([\u0621-\u064a])\(/g, '$1 (');
   const letters = text.match(/\p{L}/gu);
   if (!letters || !letters.every(letter => /\p{Lu}/u.test(letter))) return text;
   // A word is a run of letters, digits and apostrophes ("PROPHET’S").

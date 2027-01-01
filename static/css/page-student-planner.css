@@ -28,7 +28,7 @@
 .stp-steps { display: flex; margin: 0; margin-inline-start: 18px; padding: 0; list-style: none; }
 .stp-step {
   position: relative; display: flex; align-items: center; gap: 8px; box-sizing: border-box;
-  min-block-size: calc(var(--page-head-h) - 1px); margin: 0; padding: 0 10px; border: 0; background: none;
+  min-block-size: calc(var(--page-head-h) - 1px); min-inline-size: 44px; justify-content: center; margin: 0; padding: 0 10px; border: 0; background: none;
   color: var(--t3); font: inherit; font-size: var(--text-sm); font-weight: 500; line-height: 1.35; white-space: nowrap;
 }
 .stp-step > i {
@@ -206,6 +206,7 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
 .stp-wider { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--t2); font-size: var(--text-xs); }
 
 /* ── what stands beside the chosen week ── */
+.stp-aside { --wk-nb: normal; }
 .stp-aside .stp-ph { margin-block-end: 2px; }
 .stp-aside section { padding: 14px var(--page-pad); }
 .stp-aside section + section { border-block-start: 1px solid var(--line); }
@@ -262,7 +263,8 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
 .stp-bar .btn[aria-disabled="true"] { opacity: .65; cursor: progress; }
 .stp-page .btn { white-space: nowrap; }
 @media print { .stp-bar { display: none; } }
-/* What the keyboard comes to stops above the bar, never behind it. */
+/* Nothing lies over the bar, and what the keyboard comes to stops above it. */
+body:has(#stpRoot) .back-to-top { display: none; }
 :where(html, main):has(#stpRoot) { scroll-padding-block-end: 76px; }
 
 /* ── the last look before a timetable is sent ── */
@@ -289,7 +291,13 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
 .stp-unsent > p > svg { flex: none; color: var(--sev-warning); }
 .stp-dlg[data-face="unsent"] :is(#stpSendBody, .stp-foot-note, #stpSendGo, #stpSendCancel) { display: none; }
 
-/* ── a tablet, and who reads larger letters: the parts follow one another down the page ── */
+/* ── a tablet, and who reads larger letters: the parts follow one another down the page ──
+   Where they end before the window does, the bar stands at its foot all the same. */
+@media screen {
+  .content-wrap:has(> #stpRoot) { display: flex; flex-direction: column; min-block-size: 100%; }
+  #stpRoot { flex: 1 0 auto; display: flex; flex-direction: column; }
+  #stpRoot > .stp-bar { margin-block-start: auto; }
+}
 .stp-top { padding: 10px var(--page-pad); border-block-end: 1px solid var(--line); }
 .stp-ways2 { display: flex; flex-wrap: wrap; gap: 6px; }
 .stp-way2 { border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
@@ -302,7 +310,7 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
 .stp-lists .stp-again { display: none; }
 .stp-now { border-block: 1px solid var(--line); }
 /* Side by side, the names, the weeks and the facts of all the cards stand in three rows. */
-.stp-cards { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, auto); grid-auto-columns: 212px; gap: 0 10px; padding: 12px var(--page-pad); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.stp-cards { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, auto); grid-auto-columns: calc(212 * var(--stp-px)); gap: 0 10px; padding: 12px var(--page-pad); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
 .stp-cards > .stp-card { grid-row: span 3; grid-template-rows: subgrid; }
 .stp-wider { padding: 0 var(--page-pad) 12px; }
 .stp-choose { border-block-end: 1px solid var(--line); }
@@ -361,9 +369,9 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
   #stpPlan > .stp-row > .stp-n { grid-column: 2 / span 2; }
   .stp-row > .stp-acts { padding-inline-end: 6px; }
   .stp-row .stp-x { min-inline-size: 44px; min-block-size: 44px; margin-inline-end: -6px; }
-  .stp-page .stp-row .btn { min-height: 44px; }
+  .stp-page :is(.stp-row, .stp-outcome, .stp-wider, .stp-aside) .btn { min-height: 44px; }
   .stp-page .stp-sec { min-height: 44px; margin-block: -6px; padding-inline: 10px 8px; }
-  .stp-page :is(.stp-need, .stp-any) { display: inline-block; min-inline-size: 44px; margin-block: -12px; padding-block: 12px; }
+  .stp-page :is(.stp-need, .stp-any) { display: inline-block; min-inline-size: 44px; margin-block: -13px; padding-block: 13px; }
   .stp-page .stp-fold { min-height: 52px; font-size: var(--text-base); }
   .stp-lists > div + div { border-block-start: 8px solid var(--surface); }
   .stp-lists > div + div > .stp-ph { padding: 16px 16px 10px; }
@@ -376,18 +384,18 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
   .stp-pop { inset-inline: 12px; inline-size: auto; }
   .stp-page .stp-pick-s { min-height: 48px; padding-block: 11px; font-size: var(--text-base); }
 
-  .stp-cards { grid-auto-columns: 184px; }
+  .stp-cards { grid-auto-columns: calc(184 * var(--stp-px)); }
   .stp-page .stp-cards > .stp-card { padding: 10px 12px; }
   .stp-card-x { display: flex; flex-wrap: wrap; gap: 0 10px; }
-  .stp-page .stp-wider .btn { min-height: 44px; }
   .stp-drawn { padding-inline: 4px 0; }
   .stp-drawn .wk-lg { padding-inline: 12px 16px; }
   .stp-two > .stp-aside { border-block-start: 8px solid var(--surface); }
   .stp-aside section { padding: 16px; }
   .stp-aside section + section { border-block-start: 8px solid var(--surface); }
-  .stp-aside .stp-way .btn, .stp-outcome .btn { min-height: 44px; }
   .stp-ways summary { padding-block: 12px; }
 
+  /* The bar stands on the row of tabs at the foot. */
+  :where(html, main):has(#stpRoot) { scroll-padding-block-end: 140px; }
   /* One button, and beside it the fact that matters. */
   .stp-bar { min-block-size: 64px; padding: 9px 16px; flex-wrap: nowrap; gap: 12px; }
   .stp-bar > .btn { flex: none; min-height: 46px; padding-inline: 18px; font-size: var(--text-base); }
@@ -411,6 +419,7 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
   .stp-dlg .ux-dialog-head { min-height: 48px; padding: 16px 16px 4px; border-block-end: 0; }
   .stp-dlg .ux-dialog-head::before { content: ''; position: absolute; inset-block-start: 7px; inset-inline: calc(50% - 18px); block-size: 4px; border-radius: 2px; background: var(--line-strong); }
   .stp-dlg .ux-dialog-title { font-size: var(--text-lg); }
+  html body .stp-dlg .ux-dialog-head .btn.btn-icon { min-width: 44px; min-height: 44px; margin-block: -6px; }
   .stp-dlg .ux-dialog-body { padding: 4px 16px 16px; }
   .stp-dlg .stp-sure:not([hidden]) { margin-inline: -16px; padding-inline: 16px; }
   .stp-dlg .ux-dialog-foot { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 2px; padding: 10px 16px calc(8px + env(safe-area-inset-bottom, 0px)); }
@@ -453,7 +462,7 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
 @container stp-main (min-width: 1000px) and (min-width: 62.5rem) {
   .stp-step:not([data-is="now"]) > span { position: static; inline-size: auto; block-size: auto; overflow: visible; clip-path: none; }
 }
-@container stp-main (min-width: 880px) and (min-width: 55rem) {
+@container stp-main (min-width: 860px) and (min-width: 53.75rem) {
   .content-wrap:has(> #stpRoot) { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; }
   .content-wrap:has(> #stpRoot) > .page-header { flex: none; }
   #stpRoot {
@@ -517,7 +526,7 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
   .stp-pick[inert] > * { opacity: .6; }
   .stp-mine { grid-area: mine; }
   .stp-mine, .stp-lists { border-inline-end: 1px solid var(--line); }
-  .stp-lists { grid-area: lists; display: block; contain: size; }
+  .stp-lists { grid-area: lists; display: block; container: stp-rows / size; }
   .stp-lists > :last-child { border: 0; }
   .stp-top { grid-area: top; padding: 7px 20px; }
   .stp-ways2 { flex-wrap: nowrap; gap: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-sm); }
@@ -534,9 +543,10 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
   .stp-lists[data-tight] .stp-row { min-block-size: 39px; padding-block: 2px; line-height: 1.32; }
   .stp-lists[data-tight] > div + div > .stp-ph { padding-block: 8px 5px; }
   .stp-lists[data-tight] .stp-fold { min-height: 34px; }
-  /* The chooser hangs from its row, inside the column. */
+  /* The chooser hangs from its row, inside the column, and is so much lower than the column
+     (stp-rows) that its row, which says whose sections these are, stays in sight over it. */
   .stp-lists .stp-popw { position: static; }
-  .stp-lists .stp-pop { inset-block-start: calc(100% - 2px); inset-inline: 12px auto; inline-size: min(340 * var(--stp-px), 100% - 24px); max-block-size: min(372 * var(--stp-px), 100cqh - 220 * var(--stp-px)); }
+  .stp-lists .stp-pop { inset-block-start: calc(100% - 2px); inset-inline: 12px auto; inline-size: min(340 * var(--stp-px), 100% - 24px); max-block-size: min(372 * var(--stp-px), 100cqh - 72 * var(--stp-px)); }
 
   #stpRoot[data-step="courses"] :is(#stpPane, .stp-choose) { display: contents; }
   #stpRoot[data-step="courses"] :is(#stpTabs, .stp-wider) { display: none; }
@@ -557,8 +567,8 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
   }
   #stpRoot:not(:has(#stpWeek)) .stp-top { border-inline-end: 1px solid var(--line); }
   #stpRoot:not(:has(#stpWeek)) .stp-top:has(> #stpAsk[hidden]) { display: none; }
-  #stpRoot:not(:has(#stpWeek)) .stp-lists { display: contents; }
-  #stpRoot:not(:has(#stpWeek)) .stp-lists > div { position: relative; contain: size; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  #stpRoot:not(:has(#stpWeek)) .stp-lists { display: contents; overflow: visible; }
+  #stpRoot:not(:has(#stpWeek)) .stp-lists > div { position: relative; container: stp-rows / size; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
   #stpRoot:not(:has(#stpWeek)) .stp-lists > :first-child { border-inline-end: 1px solid var(--line); }
   #stpRoot:not(:has(#stpWeek)) .stp-lists > :last-child { max-inline-size: calc(640 * var(--stp-px)); }
   #stpRoot:not(:has(#stpWeek)) .stp-lists > :last-child > .stp-ph { padding-block-start: 12px; }
@@ -581,12 +591,12 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
   #stpPane > .stp-words { grid-area: text; max-block-size: 30cqh; }
   #stpPane > .stp-two { grid-area: two; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) var(--stp-aside); min-block-size: 0; }
   #stpPane > .stp-two > .stp-drawn { container: wk-room / size; }
-  #stpPane > .stp-two > .stp-aside { display: block; min-block-size: 0; border-block-start: 0; border-inline-start: 1px solid var(--line); --wk-nb: normal; }
+  #stpPane > .stp-two > .stp-aside { display: block; min-block-size: 0; border-block-start: 0; border-inline-start: 1px solid var(--line); }
   #stpPane > .stp-two > .stp-aside > section + section { border-block-start: 1px solid var(--line); }
   /* Too much for the height there is (fit): closer lines. */
-  .stp-aside[data-tight] section { padding-block: 9px; }
+  .stp-aside[data-tight] section { padding-block: 8px; }
   .stp-aside[data-tight] .stp-diff > li { padding-block: 5px; }
-  .stp-aside[data-tight] .stp-cmp :is(th, td) { padding-block: 2px; }
+  .stp-aside[data-tight] .stp-cmp :is(th, td) { padding-block: 1px; }
   .stp-aside[data-tight] .stp-cmp .stp-each > th { padding-block: 12px 2px; }
 
   /* The week fills its place to the edges; the line above it is as high as the one of a step. */
@@ -596,20 +606,18 @@ main:has(#stpCoursesTitle:focus-visible) .stp-step[data-is="now"] { outline: 2px
   [dir="rtl"] #stpPane .stp-drawn .wk-lg { padding-inline: 20px 16px; }
 }
 /* A narrower line for the question: its answers stand closer. */
-@container stp-main (min-width: 880px) and (min-width: 55rem) and ((max-width: 1160px) or (max-width: 72.5rem)) {
+@container stp-main (min-width: 860px) and (min-width: 53.75rem) and ((max-width: 1160px) or (max-width: 72.5rem)) {
   .stp-way2 > label { padding-inline-start: 9px; gap: 6px; }
   .stp-way2 > .ux-info { margin-inline: 0 2px; }
 }
 /* A finger needs 44 pixels on a computer too, a mouse does not. */
 @media (pointer: coarse) {
-  @container stp-main (min-width: 880px) and (min-width: 55rem) {
-    #stpRoot :is(.stp-sec, .btn, summary) { min-block-size: 44px; }
-    #stpRoot .stp-x { min-inline-size: 44px; min-block-size: 44px; }
-    .stp-lists:is(#stpLists) .stp-row { min-block-size: 52px; }
-    .stp-way2 > label { min-height: 44px; }
-    #stpRoot .stp-ways summary { padding-block: 12px; }
-    #stpRoot :is(.stp-need, .stp-any) { display: inline-block; min-inline-size: 44px; margin-block: -13px; padding-block: 13px; }
-  }
+  #stpRoot :is(.stp-sec, .stp-fold, .btn, summary) { min-block-size: 44px; }
+  #stpRoot .stp-x { min-inline-size: 44px; min-block-size: 44px; }
+  .stp-lists:is(#stpLists) .stp-row { min-block-size: 52px; }
+  .stp-way2 > label { min-height: 44px; }
+  #stpRoot .stp-ways summary { padding-block: 12px; }
+  #stpRoot :is(.stp-need, .stp-any) { display: inline-block; min-inline-size: 44px; margin-block: -13px; padding-block: 13px; }
 }
 /* Forced colours drop the tint and the ring: the chosen one has a thicker edge. */
 @media (forced-colors: active) {

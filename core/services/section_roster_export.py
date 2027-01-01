@@ -26,7 +26,7 @@ from typing import Any
 
 from core.models import Student
 from core.services.section_home_plan import students_a_section
-from core.services.section_plan_pipeline import not_planned_note
+from core.services.section_plan_pipeline import not_planned_note, standing_text
 from core.services.student_helpers import normalize_code
 from core.services.temp_files import save_to_temp
 
@@ -63,6 +63,7 @@ COURSE_HEADERS = [
     "Listed",
     "Max/Section",
     "Sections",
+    "Status",
     "Student IDs",
 ]
 
@@ -300,13 +301,14 @@ def export_course_rosters_xlsx(
         _cell(ws2, r, 8, len(ids), font=num_font)
         _cell(ws2, r, 9, students_a_section(course), font=num_font)
         _cell(ws2, r, 10, int(course.get("num_sections") or 0), font=Font(bold=True, size=10))
-        _cell(ws2, r, 11, ", ".join(str(sid) for sid in ids), font=num_font, align=left_center)
+        _cell(ws2, r, 11, standing_text(course))
+        _cell(ws2, r, 12, ", ".join(str(sid) for sid in ids), font=num_font, align=left_center)
         row_fill = ext_fill if is_ext else (alt_fill if i % 2 == 0 else None)
         if row_fill:
             for col in range(1, len(COURSE_HEADERS) + 1):
                 if col != 2:
                     ws2.cell(row=r, column=col).fill = row_fill
-    for col, width in enumerate([5, 12, 14, 30, 8, 9, 10, 9, 11, 10, 60], 1):
+    for col, width in enumerate([5, 12, 14, 30, 8, 9, 10, 9, 11, 10, 20, 60], 1):
         ws2.column_dimensions[get_column_letter(col)].width = width
     ws2.freeze_panes = "A4"
 
