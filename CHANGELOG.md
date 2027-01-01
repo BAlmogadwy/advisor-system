@@ -15,7 +15,8 @@ and how each change was checked. How a change gets online is in
   it. Now it is left out, and its hours go to the next course in line. The same holds for free and
   university electives. Everything that goes by that list follows: both planners, the number of
   sections, Generate and the report on too few hours. In the data of 3 December this is 352 students
-  for 1448, term 2. After a failed result the elective is asked for again.
+  for 1448, term 2. The planners say beside the elective which course is being taken for it, in the
+  next term too. Once a failed result is read, the elective is asked for again.
 
 ### The timetable workspace
 

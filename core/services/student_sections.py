@@ -928,18 +928,16 @@ def courses_taken_now(
             "student_id", "section"
         )
     }
-    links = list(
+    links = (
         real_sections.links_of_term(*running)
         .filter(snapshot_class_filter(SnapshotClass.REGISTRAR), student_id__in=students)
-        .values_list("student_id", "term_section_id")
+        .select_related("term_section")
     )
-    sections = real_sections.of_term(*running).in_bulk({section_id for _sid, section_id in links})
     held: dict[int, set[str]] = defaultdict(set)
-    for sid, section_id in links:
-        section = sections[section_id]
-        key = section_course_key(section)
-        if key and _sits_in(sides.get(sid, ""), section.section):
-            held[sid].add(key)
+    for link in links:
+        key = section_course_key(link.term_section)
+        if key and _sits_in(sides.get(link.student_id, ""), link.term_section.section):
+            held[link.student_id].add(key)
     hours = programme_course_credits(program, {key for keys in held.values() for key in keys})
     taken = {sid: {key: hours[key] for key in sorted(keys)} for sid, keys in held.items()}
 

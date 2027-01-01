@@ -7,6 +7,7 @@ again, with a seat planned for it. A free or a university elective beside it mad
 - The reader of many students says of each what the graduation forecast says of one.
 - Both recommenders leave the row out, in the running term and in the next one, strict or not.
   Its hours go to the next course in line, and no seat is planned for it.
+- The rule is in the recommenders themselves, so every page that asks them has it.
 - After a failed result the row is asked for again. One course is taken for one row only.
 - The report on too few hours asks nobody to add such a row.
 
@@ -16,6 +17,7 @@ The programme RT2, a later version of RT, its courses and its students are inven
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable
+from pathlib import Path
 
 import pytest
 from django.db import connection
@@ -400,6 +402,18 @@ def test_a_forecast_goes_by_the_state_it_is_given(two_terms) -> None:
 
 
 # ── what is planned with the lists ──────────────────────────────────────
+
+
+def test_no_page_goes_around_the_rule() -> None:
+    """Every page asks a function that has the rule. The one without it is the forecast's alone,
+    which counts these rows as done by then (`record_by_then`)."""
+    core = Path(real_sections.__file__).parents[1]
+    callers = {
+        path.name
+        for path in core.rglob("*.py")
+        if "recommend_next_courses_for_state" in path.read_text(encoding="utf-8")
+    }
+    assert callers == {"recommender.py", "student_graduation.py"}
 
 
 def test_no_seat_is_planned_for_it(two_terms) -> None:

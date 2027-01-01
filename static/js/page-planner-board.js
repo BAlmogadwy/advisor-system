@@ -629,7 +629,7 @@
     student: null,
     baseline: [],
     recs: [],
-    filledBy: {},      // elective row code -> {course_code, basis}: the registered course it likely counts for
+    filledBy: {},      // elective row code -> {course_code, basis, now}: the registered course it likely counts for
     planCourses: null, // null = not loaded / failed; [] = loaded, nothing
     planState: 'idle', // idle | loading | ready | error
     curTT: { digest: null, drawn: null }, // the registered week the disclosure last drew
@@ -2395,10 +2395,11 @@
   }
   // The context reply's elective rows filled by a registered course (the forecast's policy,
   // elective_row_filling): the map by row code, and each recommendation's own `filled_by`.
+  // `taken_now` marks a course of the running term while the page plans another one.
   function filledRows(data) {
     const out = {};
     const take = (code, filled) => {
-      if (code && isObj(filled) && String(filled.course_code || '').trim()) out[norm(code)] = { course_code: String(filled.course_code).trim(), basis: String(filled.basis || '') };
+      if (code && isObj(filled) && String(filled.course_code || '').trim()) out[norm(code)] = { course_code: String(filled.course_code).trim(), basis: String(filled.basis || ''), now: filled.taken_now === true };
     };
     if (isObj(data.elective_rows_filled)) for (const [code, filled] of Object.entries(data.elective_rows_filled)) take(code, filled);
     for (const rec of Array.isArray(data.recommendations) ? data.recommendations : []) take(rec.course_code, rec.filled_by);
@@ -2473,12 +2474,13 @@
     if (canBe) tags.push(canBe);
     if (entry.plan && entry.plan.slots) tags.push(el('span', 'plb-flag plb-flag--elective', ...T.electiveOf(entry.plan.slots)));
     // An open elective row a registered course outside the plan likely counts for says so, while
-    // that course is still a row of Your plan (in either mode: removed, it counts for nothing). It
+    // that course is still a row of Your plan (in either mode: removed, it counts for nothing). A
+    // course of the running term is no row of another term's plan, and counts all the same. The row
     // stays addable (an assumption; the adviser may know better).
     // A course mapped to electives says so when each of them has its course already.
     const rows = entry.plan && entry.plan.slots ? entry.plan.slots : [code];
     const filledRow = rows.every(filledByOf) ? filledByOf(rows[0]) : null;
-    const filled = filledRow && planRowCodes().some((key) => shownCode(key) === norm(filledRow.course_code)) ? filledRow : null;
+    const filled = filledRow && (filledRow.now || planRowCodes().some((key) => shownCode(key) === norm(filledRow.course_code))) ? filledRow : null;
     if (filled) {
       const tag = el('span', 'plb-flag plb-flag--filled', ...T.filledBy(filled.course_code));
       tag.dataset.filledBy = norm(filled.course_code);

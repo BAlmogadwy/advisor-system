@@ -11,13 +11,15 @@ here the students of a programme are read together; `tests/test_elective_rows_ta
 two to one answer.
 
 AN ASSUMPTION, NEVER A RECORD. It says what need not be taken again. It is no reason to call the
-row passed: it brings no hours and opens no course. After a failed result the row is open again.
+row passed: it brings no hours and opens no course. The reading that brings the result of the row
+ends the course (`scrape_students._studied_until_its_result`): a failed row is open again then.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Collection, Mapping
+from typing import Any
 
 from core.models import ProgrammeRequirement, StudentCourse
 from core.services import real_sections
@@ -60,7 +62,7 @@ def elective_rows_taken_now(
     One who takes a course for no such row is not in the answer. The number of questions to the
     database does not grow with the number of students.
     """
-    plan = {
+    plan: dict[str, dict[str, Any]] = {
         normalize_code(code): {
             "credits": int(hours or 0),
             "term": int(term or 0),
@@ -81,7 +83,7 @@ def elective_rows_taken_now(
             program,
             studied,
             running,
-            plan_hours={code: int(row["credits"]) for code, row in plan.items()},
+            plan_hours={code: row["credits"] for code, row in plan.items()},
         ).items()
         # Only a course outside the plan is taken for a row of it.
         if any(_bare(course) not in plan for course in mine)

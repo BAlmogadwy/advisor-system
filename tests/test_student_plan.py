@@ -1369,6 +1369,10 @@ def test_a_course_taken_outside_the_plan_is_said_to_count_for_its_elective_row(w
     free = catalogue_of(open_page().read())["SPFE1"]
     assert (free["recommended"], free["counted_by"]) == (False, "COE150")
 
+    save_defaults(1448, 2, 1448, 1)
+    free = catalogue_of(open_page().read())["SPFE1"]
+    assert (free["recommended"], free["counted_by"]) == (False, "COE150"), "planning next term"
+
 
 def test_an_elective_that_is_being_taken_is_not_offered_again(world):
     """COE150 is taken for SPE1. Neither the row nor the course named for it is asked for."""

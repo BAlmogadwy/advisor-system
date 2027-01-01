@@ -152,10 +152,13 @@ def test_the_context_tags_the_elective_rows_the_registered_courses_fill(
     assert [rec["course_code"] for rec in payload["recommendations"]] == ["FE1", "GSE1", "PF210"]
 
 
+@pytest.mark.parametrize(("term", "asked_for"), [(TERM, "PF210"), ("2", "PF220")])
 def test_the_rows_being_taken_are_not_recommended_and_keep_their_tag(
-    filling_student: Student,
+    filling_student: Student, term: str, asked_for: str
 ) -> None:
-    """The recommender itself, not a stand-in."""
+    """The recommender itself, not a stand-in. In another term the courses of the running one are
+    no rows of the page's timetable, so they are marked and the page says it all the same."""
+    _plan("PF220", "Operating Systems", 3, 6, "Mandatory")
     registered = Course.objects.get(course_code="PF201")
     StudentCourse.objects.create(student_id=SID, course=registered, status="studying")
 
@@ -163,15 +166,18 @@ def test_the_rows_being_taken_are_not_recommended_and_keep_their_tag(
         _staff_client()
         .post(
             "/ops/planner/context/",
-            data=json.dumps({"student_id": str(SID), "academic_year": YEAR, "term": TERM}),
+            data=json.dumps({"student_id": str(SID), "academic_year": YEAR, "term": term}),
             content_type="application/json",
         )
         .json()
     )
 
-    assert [rec["course_code"] for rec in payload["recommendations"]] == ["PF210"]
-    tags = {row: by["course_code"] for row, by in payload["elective_rows_filled"].items()}
-    assert tags == {"FE1": "GS333", "GSE1": "GS311"}
+    assert [rec["course_code"] for rec in payload["recommendations"]] == [asked_for]
+    how = {"basis": BASIS_HOURS} if term == TERM else {"taken_now": True}
+    assert payload["elective_rows_filled"] == {
+        "FE1": {"course_code": "GS333", **how},
+        "GSE1": {"course_code": "GS311", **how},
+    }
 
 
 def test_next_term_counts_its_course_for_a_row_nobody_is_taking_yet(

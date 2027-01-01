@@ -75,14 +75,14 @@ class ElectiveFake(BuildFake):
             _row("PE4", "Elective", "M1", 3, "THU", "08:00", "09:15", 74),
             _row("EL76", "EL76 name", "M1", 3, "THU", "10:00", "11:15", 76),
         ]
+        self.filled = {"PE6": {"course_code": "EL76", "basis": "department_mapping"}}
 
     def _context(self, body):
         payload = context_for(str(body["student_id"]), eligibility_mode=body["eligibility_mode"])
-        filled = {"PE6": {"course_code": "EL76", "basis": "department_mapping"}}
         return 200, {
             **payload,
             "baseline": list(self.baseline),
-            "elective_rows_filled": filled,
+            "elective_rows_filled": self.filled,
         }
 
 
@@ -114,6 +114,17 @@ class PlannerBoardElectivesTests(PlannerBoardCase):
         )
         self.assertNotIn("likely counts", self._text(page, ROW.format("EL71")))
         self.assertNotIn("EL76", self._codes(page))
+
+    def test_a_course_of_the_running_term_counts_while_another_term_is_planned(self) -> None:
+        """It is no row of that term's plan. One that is not marked was taken out of the plan."""
+        said = "EL76 (registered) likely counts for it"
+        for mark, check in (({"taken_now": True}, self.assertIn), ({}, self.assertNotIn)):
+            fake = ElectiveFake()
+            fake.baseline.pop()
+            fake.filled = {"PE6": {"course_code": "EL76", **mark}}
+            page = self._open(fake)
+            page.select_option("#plbSource", "plan")
+            check(said, self._text(page, ROW.format("EL77")))
 
     def test_what_cannot_be_added_says_why(self) -> None:
         page = self._open(ElectiveFake())
