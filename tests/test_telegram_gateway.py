@@ -3459,6 +3459,7 @@ def test_card_assets_are_exactly_allowlisted_renderer_only_and_no_store(
 
 @IMAGES_ON
 def test_card_html_loads_only_the_private_source_asset_route(client: Client) -> None:
+    from telegram_gateway.card_assets import CARD_ASSET_CONTENT_TYPES
     from telegram_gateway.cards import sign_card
 
     conversation = AdvisorConversation.objects.create(student_id=MINE)
@@ -3477,7 +3478,7 @@ def test_card_html_loads_only_the_private_source_asset_route(client: Client) -> 
     assert 'src="/static/' not in body
     # Every file the page asks for is one the route serves.
     named = re.findall(r'(?:href|src)="/telegram/card-assets/([^"?]+)', body)
-    assert len(named) == 6
+    assert sorted(named) == sorted(CARD_ASSET_CONTENT_TYPES), "and the route serves no other"
     for asset in named:
         assert _card_asset_request(client, asset).status_code == 200, asset
 
@@ -3740,17 +3741,17 @@ def test_option_zero_is_not_swallowed_by_a_falsy_default(client):
         client,
         sign_card(message_id=m.pk, option_index=0),
     ).content.decode("utf-8")
-    assert "var wanted = 0;" in body, "option 0 was turned into a fallback"
+    assert "const wanted = 0;" in body, "option 0 was turned into a fallback"
 
     body_one = _card_request(
         client,
         sign_card(message_id=m.pk, option_index=1),
     ).content.decode("utf-8")
-    assert "var wanted = 1;" in body_one
+    assert "const wanted = 1;" in body_one
 
     # And no index at all still means "render as the screen draws it".
     body_none = _card_request(client, sign_card(message_id=m.pk)).content.decode("utf-8")
-    assert "var wanted = -1;" in body_none
+    assert "const wanted = -1;" in body_none
 
 
 @IMAGES_ON
@@ -3801,10 +3802,10 @@ def test_a_baseline_only_card_is_open_for_every_supported_baseline_shape(
     body = response.content.decode("utf-8")
 
     assert response.status_code == 200
-    assert "var wanted = -1;" in body
+    assert "const wanted = -1;" in body
     assert "AI331" in body and "SUN 09:00-10:15" in body
-    assert "var retained = root.querySelector('details.sa-tt-current');" in body
-    assert "retained.open = true;" in body
+    # tests/test_telegram_card_browser.py sees it open.
+    assert "if (stays && !options.length) stays.open = true;" in body
 
 
 @IMAGES_ON

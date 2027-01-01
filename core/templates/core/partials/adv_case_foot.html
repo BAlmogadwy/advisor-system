@@ -1,0 +1,9 @@
+{% comment %}
+  What is done with the reply, always in view at the foot of the page's work or of the panel (`place`).
+  A case may be resolved only from where the service allows it, and with a reply: the one button saves
+  what is written and then resolves.
+{% endcomment %}<div class="{{ place }} ai-foot" id="aiFoot">
+  <p class="ux-field-error" role="alert" hidden></p>
+  <button type="button" class="btn {% if may_resolve %}btn-outline-secondary{% else %}btn-primary{% endif %}" data-ai-action="record_response" data-ai-source="ai-reply" data-said="{% if LANGUAGE_CODE == 'ar' %}حُفظ الرد{% else %}Reply saved{% endif %}">{% if LANGUAGE_CODE == 'ar' %}حفظ الرد{% else %}Save reply{% endif %}</button>
+  {% if may_resolve %}<button type="button" class="btn btn-primary" data-ai-action="set_status" data-ai-status="RESOLVED" data-ai-source="ai-reply" data-said="{% if LANGUAGE_CODE == 'ar' %}تمت معالجة الحالة{% else %}Case resolved{% endif %}">{% if LANGUAGE_CODE == 'ar' %}الرد وإتمام المعالجة{% else %}Reply and resolve{% endif %}</button>{% endif %}
+</div>
