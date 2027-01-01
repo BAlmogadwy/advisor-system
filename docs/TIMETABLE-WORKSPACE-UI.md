@@ -107,7 +107,7 @@ padding-aware for `p-0`.
 - `.ux-tabs` / `.ux-tab` (+ `.ux-tab-count`).
 - `.ux-stat-strip` / `.ux-stat-group` / `.ux-stat` (`data-tone`), one `<dl
   aria-labelledby>` per scope.
-- `.ux-legend`. (`.ux-meta`, facts with a dot between them, is gone: `.line-of` stands them apart by a gap.)
+- `.ux-meta` (facts of one thing in one line; a gap between them, as in `.line-of`, and no dot), `.ux-legend`.
 - `.ux-disclosure-toggle` (+ `-label`, which takes the free width, and
   `-chevron`): a button that opens and closes the region it controls, from one
   delegated listener in `ux-controls.js`; with `data-ux-disclosure="key"` the

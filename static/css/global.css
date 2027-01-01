@@ -2805,6 +2805,10 @@ html body [role="gridcell"][tabindex]:focus-visible { outline-offset: -2px !impo
    has a min-height of 0, and would otherwise be shrunk away by the body. */
 .ux-pane > :not(.ux-pane-body) { flex: none; }
 
+/* ── Facts of one thing in one line: "AIR2   cap 40   Dr Ahmad". A gap stands between
+   them and no sign, so nothing hangs at the end of a line that wraps. */
+.ux-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-width: 0; }
+
 /* ── Dialog: a native <dialog> form surface ──────────────────
    A title on its own line, the fields, and the answer at the end edge. */
 .ux-dialog {
