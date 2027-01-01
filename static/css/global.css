@@ -1568,6 +1568,10 @@ html[data-sidebar-collapsed~="admin"]       .nav-grp[data-group="admin"]       >
 /* ── Narrower windows, and a finger on a wide one ─────────── */
 @media (max-width: 1200px) { :root { --sb-w: 208px; } }
 @media (max-width: 992px)  { :root { --sb-w: 196px; } }
+/* The pages' names are longer in Arabic. */
+@media (min-width: 769px) { html[dir="rtl"]:not([data-sidebar-rail]):root { --sb-w: 240px; } }
+@media (min-width: 769px) and (max-width: 1200px) { html[dir="rtl"]:not([data-sidebar-rail]):root { --sb-w: 224px; } }
+@media (min-width: 769px) and (max-width: 992px) { html[dir="rtl"]:not([data-sidebar-rail]):root { --sb-w: 208px; } }
 @media (min-width: 769px) and (any-pointer: coarse) {
   html:not([data-sidebar-rail]) .nav-lbl { min-height: 44px; }
   html:not([data-sidebar-rail]) .nav-a   { min-height: 40px; }
@@ -3033,6 +3037,11 @@ html[dir="rtl"] .tbl-card tbody tr.cr-row.selected td:first-child { box-shadow: 
 .pg-map.is-plain .pg-node.hl { border-color: var(--t0); box-shadow: none; color: var(--t0); }
 .pg-map.is-plain .pg-node.is-on { background: var(--t0); color: var(--card); }
 .pg-map.is-plain .pg-node.is-on > .pg-gate { color: inherit; }
+
+@media (max-width: 1340px) {
+  .pg-map { gap: 6px; }
+  .pg-node { padding-inline: 6px; }
+}
 
 /* One term under the other, two courses in a line. */
 .pg-map.is-narrow { display: block; }
