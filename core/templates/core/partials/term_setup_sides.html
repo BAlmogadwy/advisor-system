@@ -1,0 +1,5 @@
+{% comment %}
+  The men or the women, on the page "Term setup": asked in its first step, and at hand in the
+  page's header from the second on. Takes: name, of the radios.
+{% endcomment %}<label class="ux-seg-item"><input type="radio" name="{{ name }}" value="M">{% if LANGUAGE_CODE == 'ar' %}طلاب (M){% else %}Male (M){% endif %}</label>
+<label class="ux-seg-item"><input type="radio" name="{{ name }}" value="F">{% if LANGUAGE_CODE == 'ar' %}طالبات (F){% else %}Female (F){% endif %}</label>

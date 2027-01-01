@@ -90,9 +90,8 @@ After a scrape that brought new advisors:
 
 1. **Locally**, back up the database, then seed. Preview with
    `seed_advisors --dry-run` and seed with `seed_advisors --ask-password` in a
-   terminal. Or use the dashboard's Seed Advisors button (Advisor Admin →
-   Advanced): **Preview seed**, type the shared first password twice, then
-   **Seed Advisors**.
+   terminal. Or open Advisor Admin on the dashboard, “Add advisors from student data”:
+   **Preview**, type the shared first password twice, then **Add advisors**.
 2. **Publish the students** with the student delta. It compares every advisor's name
    with production's list of people, asks where one does not fit, and creates the
    new advisor rows in production, but never accounts.

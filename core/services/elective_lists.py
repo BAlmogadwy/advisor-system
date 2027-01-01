@@ -6,6 +6,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from core.models import ProgrammeRequirement
+from core.services.access.catalogue import ELECTIVES_EDIT
+from core.services.access.resolver import Access, pairs_of
 from core.services.elective_validation import (
     ElectiveSelection,
     asked_before,
@@ -13,7 +16,7 @@ from core.services.elective_validation import (
     option_problems,
     pairs_in,
 )
-from core.services.student_helpers import normalize_code
+from core.services.student_helpers import is_elective_slot, normalize_code
 from core.services.term_electives import SIDES
 
 
@@ -25,11 +28,7 @@ def lists_to_edit(program: Any, year: Any, term: Any) -> dict[str, Any]:
     """
     plan = ElectiveSelection(program, year, term, side=SIDES[0])
     base = "".join(plan.variants[1:])
-    courses = {
-        code: option
-        for code in sorted({code for owner, code in plan.catalogue if owner in plan.variants})
-        if (option := plan.catalogue_option(code)[0]) is not None
-    }
+    courses = plan.courses()
     slots = [
         {
             "code": code,
@@ -65,6 +64,24 @@ def lists_to_edit(program: Any, year: Any, term: Any) -> dict[str, Any]:
             for code, option in courses.items()
         },
         "lists": lists,
+    }
+
+
+def sides_to_save(access: Access | None) -> dict[str, list[str]]:
+    """Every programme with electives, and the sides whose list this person may save. None: the
+    roles are switched off, so a page offers both to everybody and the save itself refuses."""
+    plans = {
+        normalize_code(program)
+        for program, kind in ProgrammeRequirement.objects.values_list("program", "type")
+        if is_elective_slot(kind)
+    }
+    return {
+        plan: [
+            side
+            for side in SIDES
+            if access is None or access.covers(ELECTIVES_EDIT, pairs_of([plan], side))
+        ]
+        for plan in sorted(plans)
     }
 
 

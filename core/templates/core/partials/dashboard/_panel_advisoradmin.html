@@ -36,7 +36,7 @@
         </form>
 
         <section class="work-main aa-many" aria-labelledby="aaManyName">
-          <div class="db-head"><h2 id="aaManyName" class="side-h">{% if LANGUAGE_CODE == 'ar' %}بذر المرشدين من بيانات الطلاب{% else %}Seed advisors from student data{% endif %}{% info "aaHow" %}{% if LANGUAGE_CODE == 'ar' %}ينشئ سجلًا لكل مرشد ورد اسمه في بيانات الطلاب، ويضع رقمه لدى طلابه بدل الاسم. لا يتغير شيء حتى تؤكد المعاينة.{% else %}Makes a record for every advisor whose name stands in the student data, and puts the advisor's ID on the students in place of the name. Nothing changes until you confirm the preview.{% endif %}{% endinfo %}</h2>
+          <div class="db-head"><h2 id="aaManyName" class="side-h">{% if LANGUAGE_CODE == 'ar' %}إضافة المرشدين من بيانات الطلاب{% else %}Add advisors from student data{% endif %}{% info "aaHow" %}{% if LANGUAGE_CODE == 'ar' %}ينشئ سجلًا لكل مرشد ورد اسمه في بيانات الطلاب، ويضع رقمه لدى طلابه بدل الاسم. لا يتغير شيء حتى تؤكد المعاينة.{% else %}Makes a record for every advisor whose name stands in the student data, and puts the advisor's ID on the students in place of the name. Nothing changes until you confirm the preview.{% endif %}{% endinfo %}</h2>
             <button id="advSeedBtn" type="button" class="btn btn-outline-secondary"><span>{% if LANGUAGE_CODE == 'ar' %}معاينة{% else %}Preview{% endif %}</span></button></div>
           <div id="aaBefore" class="empty-state">{% icon "users" 24 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}اضغط «معاينة» لعرض المرشدين الذين ستضيفهم بيانات الطلاب{% else %}Press Preview to see which advisors the student data would add{% endif %}</p></div>
           <div id="advSeedOutput" class="db-log aa-said" dir="ltr" role="region" aria-labelledby="aaManyName" tabindex="0" hidden></div>
@@ -52,7 +52,7 @@
               <div class="ux-field"><label class="ux-field-label" for="advSeedPasswordAgain">{% if LANGUAGE_CODE == 'ar' %}أعد كتابة كلمة المرور{% else %}Type it again{% endif %}</label><input id="advSeedPasswordAgain" class="form-control" type="password" autocomplete="new-password" spellcheck="false"></div>
             </div>
             <div class="fb-actions">
-              <button id="advSeedConfirmBtn" type="button" class="btn btn-primary"><span>{% if LANGUAGE_CODE == 'ar' %}بذر المرشدين{% else %}Seed advisors{% endif %}</span></button>
+              <button id="advSeedConfirmBtn" type="button" class="btn btn-primary"><span>{% if LANGUAGE_CODE == 'ar' %}إضافة المرشدين{% else %}Add advisors{% endif %}</span></button>
               <button id="advSeedCancelBtn" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
             </div>
           </div>

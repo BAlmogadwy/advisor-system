@@ -14,6 +14,7 @@ import re
 from datetime import timedelta
 
 import pytest
+from django.contrib.auth.models import User
 from django.test import Client
 from django.utils import timezone
 
@@ -22,11 +23,14 @@ from core.models import (
     AdvisorConversation,
     AdvisorEscalation,
     AdvisorMessage,
+    AuditLog,
     Student,
     TimetableFeedback,
     TimetableFeedbackPoint,
 )
+from core.services import days_said
 from core.services.credit_policy import EXPECTED_GRADUATE_STATUS
+from core.templatetags.terms import figure
 from tests import timetable_request_support as tr
 from tests.request_demand_support import (
     NO,
@@ -153,6 +157,24 @@ def test_a_low_gpa_and_no_hours_are_counted_apart_and_who_is_in_both_once(staff)
     figures = page.context["command_center"]["kpis"]
     assert (figures["low_gpa"], figures["zero_load"], figures["attention"]) == (2, 2, 3)
     assert figures["final_term"] == 2
+
+
+@pytest.mark.parametrize("language", ("en", "ar"))
+def test_a_number_and_a_day_are_written_as_on_every_page(staff, language):
+    written = [figure(one) for one in (3965, 999, 1_000_000, "\u2013", None)]
+    assert written == ["3,965", "999", "1,000,000", "\u2013", None]
+    now, before = timezone.now(), timezone.now() - timedelta(days=1)
+    for when in (before, now):
+        AuditLog.objects.create(ts_utc=when.isoformat(), actor_username="omar", action="a.b")
+    browser = Client()
+    browser.force_login(User.objects.create_superuser("activity-reader"))
+    page = first_page(browser, language).content.decode()
+    log = re.search(r'<ul class="ov-log">.*?</ul>', page, re.S).group()
+    # What made the staff of this test is of today, as the computer counts.
+    assert re.findall(r"<time[^>]*>([^<]*)</time>", log)[:2] == [
+        f"{timezone.localtime(now):%H:%M}",
+        days_said.day(before, language),
+    ]
 
 
 def test_an_advisor_reads_who_waits_the_longest_first_whatever_they_wait_for(staff):

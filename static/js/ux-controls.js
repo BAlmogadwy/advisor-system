@@ -258,7 +258,7 @@
     new MutationObserver(syncTabs).observe(list, { attributes: true, attributeFilter: ['class'], subtree: true });
     list.addEventListener('click', syncTabs);
     list.addEventListener('keydown', event => {
-      const all = tabs();
+      const all = tabs().filter(tab => !tab.hidden);
       const current = all.indexOf(document.activeElement);
       if (current < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();

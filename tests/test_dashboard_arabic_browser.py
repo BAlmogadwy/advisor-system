@@ -126,8 +126,9 @@ class DashboardArabicTests(panels._EveryPanel):
             page = self._arabic(path)
             if before:
                 before(page)
-            # The name of the account is in the log of changes.
-            texts = [text for text in page.evaluate(READ) if text != "panels"]
+            # The name of the account is in the log of changes. A hyphen is seen only at a line's end.
+            seen = [text.replace("\u00ad", "") for text in page.evaluate(READ)]
+            texts = [text for text in seen if text != "panels"]
             self.assertGreater(len(texts), 300, path)
             self.assertGreater(sum(bool(ARABIC.search(text)) for text in texts), 200, path)
             found = {text: english_in(text) for text in texts}

@@ -1,0 +1,106 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}إعداد الفصل الدراسي{% else %}Term setup{% endif %}{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/timetable-electives.css' %}?v=4">
+<link rel="stylesheet" href="{% static 'css/page-term-setup.css' %}?v=1">{% endblock %}
+
+{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}إعداد الفصل الدراسي{% else %}Term setup{% endif %}{% endblock %}
+
+{% block page_header_right %}<div class="ux-seg" id="tsSideTop" role="radiogroup" aria-label="{% if LANGUAGE_CODE == 'ar' %}الشطر{% else %}Section{% endif %}" hidden>{% include "core/partials/term_setup_sides.html" with name="tsSideTop" %}</div>{% endblock %}
+
+{% block content %}
+{% comment %}
+  What a department decides before a term's timetable, step by step and for one side at a time
+  (core/term_setup_views.py). static/js/page-term-setup.js draws what is chosen and its numbers.
+  Nothing is kept for this page alone: each step saves where the other screens save.
+  A step is named in the steps, so its own heading is there for the keyboard and for who listens.
+{% endcomment %}
+<div class="ts" id="tsRoot">
+<nav class="ts-steps" id="tsSteps" aria-label="{% if LANGUAGE_CODE == 'ar' %}الخطوات{% else %}Steps{% endif %}">
+  <ol>
+    <li><button type="button" class="ts-step" data-step="1"><i aria-hidden="true"></i><span><b>{% if LANGUAGE_CODE == 'ar' %}الفصل والبرنامج{% else %}Term and programme{% endif %}</b><small></small></span></button></li>
+    <li><button type="button" class="ts-step" data-step="2"><i aria-hidden="true"></i><span><b>{% if LANGUAGE_CODE == 'ar' %}المقررات الاختيارية{% else %}Electives{% endif %}</b><small></small></span></button></li>
+    <li><button type="button" class="ts-step" data-step="3"><i aria-hidden="true"></i><span><b>{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</b><small></small></span></button></li>
+  </ol>
+</nav>
+
+<section data-panel="1" aria-labelledby="tsWhatTitle">
+  <h2 class="visually-hidden" id="tsWhatTitle" tabindex="-1">{% if LANGUAGE_CODE == 'ar' %}الفصل والبرنامج{% else %}Term and programme{% endif %}</h2>
+  <div class="ts-form" id="tsForm">
+    <div class="ts-field">
+      <label class="ts-label" for="tsTerm">{% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Term{% endif %}</label>
+      <select class="form-select" id="tsTerm">{% for one in terms %}<option value="{{ one.year }}/{{ one.term }}">{% if LANGUAGE_CODE == 'ar' %}{{ one.year }} الفصل {{ one.term }}{% if one.running %} (الجاري){% endif %}{% else %}{{ one.year }} Term {{ one.term }}{% if one.running %} (running){% endif %}{% endif %}</option>{% endfor %}</select>
+    </div>
+    <div class="ts-field">
+      <span class="ts-label"><span id="tsSideName">{% if LANGUAGE_CODE == 'ar' %}الشطر{% else %}Section{% endif %}</span> <button type="button" class="ux-info" aria-label="{% if LANGUAGE_CODE == 'ar' %}معنى «الشطر»{% else %}What “Section” means{% endif %}" aria-describedby="tsSideMeans">{% include "core/partials/stp_icon.html" with name="info" %}</button><span id="tsSideMeans" hidden>{% if LANGUAGE_CODE == 'ar' %}شطر واحد في كل مرة. كل ما تحفظه في الخطوات التالية لهذا الشطر وحده.{% else %}One side at a time. Everything you save in the next steps is for this side only.{% endif %}</span></span>
+      <div class="ux-seg" id="tsSide" role="radiogroup" aria-labelledby="tsSideName">{% include "core/partials/term_setup_sides.html" with name="tsSide" %}</div>
+    </div>
+    <div class="ts-field">
+      {% if departments|length == 1 %}<span class="ts-label">{% if LANGUAGE_CODE == 'ar' %}القسم{% else %}Department{% endif %}</span>
+      <span>{% with one=departments.0 %}{% if LANGUAGE_CODE == 'ar' and one.name_ar %}{{ one.name_ar }}{% else %}{{ one.name }}{% endif %}{% endwith %}</span>
+      {% else %}<label class="ts-label" for="tsDepartment">{% if LANGUAGE_CODE == 'ar' %}القسم{% else %}Department{% endif %}</label>
+      <select class="form-select" id="tsDepartment"><option value="">{% if LANGUAGE_CODE == 'ar' %}اختر القسم{% else %}Choose a department{% endif %}</option>{% for one in departments %}<option value="{{ one.code }}">{% if LANGUAGE_CODE == 'ar' and one.name_ar %}{{ one.name_ar }}{% else %}{{ one.name }}{% endif %}</option>{% endfor %}</select>{% endif %}
+    </div>
+    <div class="ts-field" id="tsProgrammesField">
+      <span class="ts-label" id="tsProgrammesName">{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programmes{% endif %}</span>
+      <div class="ts-ticks" id="tsProgrammes" role="group" aria-labelledby="tsProgrammesName"></div>
+    </div>
+  </div>
+</section>
+
+{# While the numbers of the next steps are on their way, or when they did not come. #}
+<p class="ts-wait" id="tsWait" role="status"></p>
+
+<section data-panel="2" aria-labelledby="tsElectivesTitle" hidden>
+  <h2 class="visually-hidden" id="tsElectivesTitle" tabindex="-1">{% if LANGUAGE_CODE == 'ar' %}المقررات الاختيارية{% else %}Electives{% endif %}</h2>
+  <div id="tsPlans"></div>
+  <span id="tsCanMeans" hidden>{% if LANGUAGE_CODE == 'ar' %}الطلاب الذين يحتاجون هذا المقرر الاختياري واجتازوا ما يتطلبه المقرر.{% else %}Students who need this elective and have passed what the course asks for.{% endif %}</span>
+</section>
+
+<section data-panel="3" aria-labelledby="tsSectionsTitle" hidden>
+  <h2 class="visually-hidden" id="tsSectionsTitle" tabindex="-1">{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</h2>
+  <dl class="ts-facts" id="tsFacts"></dl>
+  <p class="ts-only" id="tsLimitsOnly" hidden>{% if LANGUAGE_CODE == 'ar' %}يمكنك عرض هذه الحدود، ولا تشمل أدوارك تعديلها.{% else %}You can view these limits. Your roles do not include changing them.{% endif %}</p>
+  {# The roles are written out: as cards a table is displayed otherwise, and a browser then drops them. #}
+  <table class="ts-t" id="tsLimits" role="table" aria-labelledby="tsSectionsTitle">
+    <thead role="rowgroup">
+      <tr role="row">
+        <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
+        <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}الاسم{% else %}Name{% endif %}</th>
+        <th scope="col" role="columnheader" class="n">{% if LANGUAGE_CODE == 'ar' %}الساعات{% else %}Hours{% endif %}</th>
+        <th scope="col" role="columnheader" class="n">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</th>
+        <th scope="col" role="columnheader" class="n">{% if LANGUAGE_CODE == 'ar' %}الحد الأقصى{% else %}Max per{% endif %} <span class="ts-together">{% if LANGUAGE_CODE == 'ar' %}للشعبة{% else %}section{% endif %} <button type="button" class="ux-info" aria-label="{% if LANGUAGE_CODE == 'ar' %}معنى «الحد الأقصى للشعبة»{% else %}What “Max per section” means{% endif %}" aria-describedby="tsMaxMeans">{% include "core/partials/stp_icon.html" with name="info" %}</button></span></th>
+        <th scope="col" role="columnheader" class="n">{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</th>
+        <th scope="col" role="columnheader" class="n">{% if LANGUAGE_CODE == 'ar' %}في كل شعبة{% else %}In each{% endif %}</th>
+      </tr>
+    </thead>
+    <tbody role="rowgroup" id="tsOurs"></tbody>
+    <tbody role="rowgroup" id="tsOthers"></tbody>
+  </table>
+  <p class="ts-none" id="tsNobody" hidden>{% if LANGUAGE_CODE == 'ar' %}لا يحتاج أي طالب من هذه البرامج إلى مقرر في هذا الفصل.{% else %}No student of these programmes needs a course in this term.{% endif %}</p>
+  <details class="ts-off" id="tsOff" hidden><summary></summary>
+    <p>{% if LANGUAGE_CODE == 'ar' %}شعب المشاريع والتدريب والمقررات المنتهية بالرقم 101. تُفتح هذه الشعب ولا يعطيها أي جدول وقتاً.{% else %}Sections of projects, training and the courses numbered 101. They are opened too, but no timetable gives them a time.{% endif %}</p>
+    <ul></ul>
+  </details>
+  <span id="tsMaxMeans" hidden></span>
+  <span id="tsEmptyMeans" hidden>{% if LANGUAGE_CODE == 'ar' %}هذه الشعب بلا مقرر إلى أن يُختر لها مقرر في الخطوة 2. وحتى ذلك الحين يُعطى بعض من يحتاجونه مقرراً آخر، فلا يُعدّون هنا.{% else %}These sections have no course until one is chosen in step 2. Until then some of the students who need it are given another course, and are not counted here.{% endif %}</span>
+</section>
+
+<div class="ts-bar" id="tsBar">
+  <button type="button" class="btn btn-neutral" id="tsBack">{% if LANGUAGE_CODE == 'ar' %}رجوع{% else %}Back{% endif %}</button>
+  <p id="tsSays" role="status"><span class="ux-tone-icon" data-tone="warning" aria-hidden="true"></span><span></span></p>
+  <button type="button" class="btn btn-neutral" id="tsUndo" hidden>{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}</button>
+  <button type="button" class="btn btn-primary" id="tsNext"></button>
+</div>
+{# What a press in the electives did, said as it happens. #}
+<p class="visually-hidden" id="tsNews" role="status"></p>
+</div>
+{{ departments|json_script:"tsDepartments" }}
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/timetable-said.js' %}?v=8"></script>
+<script src="{% static 'js/timetable-request-failure.js' %}?v=3"></script>
+<script src="{% static 'js/timetable-electives.js' %}?v=4"></script>
+<script src="{% static 'js/page-term-setup.js' %}?v=1"></script>{% endblock %}

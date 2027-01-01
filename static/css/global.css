@@ -2408,7 +2408,7 @@ html body .btn-split > .btn:focus-visible { position: relative; z-index: 1; }
 .ux-seg-item:has(input:disabled) { color: var(--off-ink); cursor: not-allowed; }
 /* High contrast drops the ground that marks the chosen one. */
 @media (forced-colors: active) {
-  .ux-seg-item:is([aria-current="true"], [aria-current="page"], [aria-checked="true"], [aria-pressed="true"], :has(input:checked)) {
+  .ux-seg-item:is([aria-current="true"], [aria-current="page"], [aria-checked="true"], [aria-pressed="true"], [aria-selected="true"], :has(input:checked)) {
     background: Highlight; color: HighlightText; forced-color-adjust: none;
   }
 }
@@ -3037,8 +3037,8 @@ html[dir="rtl"] .ux-secret > .form-control { padding-inline: calc(var(--control-
 }
 .table-wrap tbody tr:last-child > * { border-bottom: 0; }
 /* A finger has no hover: what it touched last would keep the ground. */
-@media (hover: hover) { .table-wrap tbody tr:hover > td { background: var(--surface); } }
-.table-wrap tbody tr:focus-within > td { background: var(--surface); }
+@media (hover: hover) { .table-wrap tbody tr:hover > :is(td, th):where(:not([colspan])) { background: var(--surface); } }
+.table-wrap tbody tr:focus-within > :is(td, th):where(:not([colspan])) { background: var(--surface); }
 .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :is(td, th) { background: var(--sel); }
 .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :first-child { box-shadow: inset 2px 0 0 var(--teal); }
 html[dir="rtl"] .table-wrap tbody tr:is(.selected, [aria-selected="true"]) > :first-child { box-shadow: inset -2px 0 0 var(--teal); }
@@ -3592,7 +3592,7 @@ pre {
   .mobile-cards tbody tr td:not([data-label])::before { content: none; }
   .mobile-cards tbody tr td[colspan] { grid-column: 1 / -1; }
   /* the ground of the row that is being filled in would be patches, cell by cell */
-  .mobile-cards tbody tr:focus-within > td { background: none; }
+  .mobile-cards tbody tr:focus-within > :is(td, th):where(:not([colspan])) { background: none; }
 }
 
 /* ============================================================
@@ -4100,101 +4100,6 @@ html[data-theme="dark"] {
 }
 
 
-/* ── the pages of a student that are still to be drawn again ── */
-.student-guidance-note {
-  max-width: 72rem;
-  padding: .55rem .7rem;
-  border-inline-start: 3px solid var(--teal-border);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--teal) 5%, transparent);
-  color: var(--t2);
-  font-size: var(--text-sm);
-  line-height: 1.55;
-}
-
-.student-section-title {
-  display: flex;
-  align-items: center;
-  gap: .45rem;
-  margin: 0 0 .75rem;
-  color: var(--t1);
-  font-family: var(--font-body);
-  font-size: var(--text-md);
-  font-weight: 700;
-  line-height: 1.35;
-}
-.student-home-intro {
-  display: flex;
-  align-items: baseline;
-  /* start-aligned under the start-aligned title, like every other page intro */
-  justify-content: flex-start;
-  gap: .25rem .4rem;
-  flex-wrap: wrap;
-}
-.student-home-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: .75rem;
-}
-
-.student-disclosure > summary {
-  display: inline-flex;
-  align-items: center;
-  gap: .45rem;
-  width: max-content;
-  max-width: 100%;
-  min-height: 44px;
-  padding: .35rem .15rem;
-  cursor: pointer;
-  color: var(--text-brand);
-  font-size: var(--text-sm);
-  font-weight: 700;
-  list-style: none;
-}
-.student-disclosure > summary::after {
-  content: "⌄";
-  display: inline-block;
-  color: currentColor;
-  font-size: .95rem;
-  transition: transform .15s ease;
-}
-.student-disclosure[open] > summary::after { transform: rotate(180deg); }
-.student-disclosure > summary:focus-visible {
-  border-radius: var(--radius-sm);
-  outline: 2px solid var(--teal);
-  outline-offset: 2px;
-}
-.student-home-empty {
-  padding: .75rem;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius);
-  background: var(--card);
-  color: var(--t2);
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
-
-@media (max-width: 768px) {
-  .page-header-chips .student-program-chip { display: none; }
-  .page-header-chips .student-term-chip { flex: 0 0 auto; }
-  .student-home-section-head { align-items: flex-start; }
-}
-
-/* The buttons at the end of a student's page. */
-.student-page-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-start;
-  gap: .75rem;
-}
-
-@media (max-width: 768px) {
-  .student-page-actions { align-items: stretch; flex-direction: column; }
-  .student-page-actions .btn { width: 100%; }
-}
-
 /* ============================================================
    WHAT ARABIC NEEDS, AND THE CUES OF A LIST THAT SCROLLS
    ------------------------------------------------------------
@@ -4217,7 +4122,7 @@ html[dir="rtl"] :is(.ux-toast-title, .student-timetable-comparison-scope, .stude
 html[dir="rtl"] *:not(code, kbd, samp, pre, [dir="ltr"], [dir="ltr"] *) { letter-spacing: normal; }
 html[dir="rtl"] .empty-note { font-style: normal; }
 
-html[dir="rtl"] body:not(.tws-root) :is(.advisor-block h3, .student-section-title) {
+html[dir="rtl"] body:not(.tws-root) .advisor-block h3 {
   line-height: 1.5;
   text-wrap: balance;
 }
@@ -4369,8 +4274,3 @@ code, kbd, samp { direction: ltr; unicode-bidi: isolate; }
     }
   }
 }
-
-
-/* Small hit areas: the section planner's disclosure toggles were 20px high;
-   28px is a comfortable pointer target and does not move the row they sit in. */
-#spToggleCaps, #spToggleAdv, #spToggleMeet { min-height: 28px; display: inline-flex; align-items: center; }

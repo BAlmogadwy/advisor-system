@@ -252,7 +252,7 @@ function readinessWords(arabic) {
   loadSaid(context);
   for (const [begin, end] of [
     ['const DAY_LABELS = ', '/* ── State ── */'],
-    ['const DAY_NAMES_EN = ', 'const minutesOf = '],
+    ['const DAY_NAMES_EN = ', '/* ── Where a meeting is drawn'],
     ['const dayKey = ', '/* `DAY|HH:MM`'],
     ['const isolatedText = ', 'const ROOM_WORDS = '],
     ['const WEEK = ', '/* As HTML: an unknown value'],

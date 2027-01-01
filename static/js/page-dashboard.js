@@ -1,4 +1,5 @@
 const IS_AR = document.documentElement.lang === 'ar';
+const figure = (n) => Number(n).toLocaleString('en-US');
   const T = {
     // ── Said in many places ──
     typeFirst: (name) => IS_AR ? `اكتب ${name} أولًا.` : `Type the ${name[0].toLowerCase()}${name.slice(1)} first.`,
@@ -86,14 +87,14 @@ const IS_AR = document.documentElement.lang === 'ar';
 
     // ── Reading many students from the portal ──
     scLooking: IS_AR ? 'جارٍ فحص طلاب قاعدة البيانات…' : 'Checking the students of the database…',
-    scRoster: (n, out) => IS_AR ? `الطلاب: ${n}، المستبعدون: ${out}` : `${n} student${n === 1 ? '' : 's'}, ${out} left out`,
-    scCurrent: (n) => IS_AR ? `الطلاب الحاليون${n == null ? '' : `: ${n}`}` : `${n == null ? 'Current' : `${n} current`} student${n === 1 ? '' : 's'}`,
+    scRoster: (n, out) => IS_AR ? `الطلاب: ${figure(n)}، المستبعدون: ${figure(out)}` : `${figure(n)} student${n === 1 ? '' : 's'}, ${figure(out)} left out`,
+    scCurrent: (n) => IS_AR ? `الطلاب الحاليون${n == null ? '' : `: ${figure(n)}`}` : `${n == null ? 'Current' : `${figure(n)} current`} student${n === 1 ? '' : 's'}`,
     scTermName: IS_AR ? 'الفصل' : 'Term',
     scAtOnce: IS_AR ? 'في الوقت نفسه' : 'At the same time',
     scStates: IS_AR
       ? { running: 'قيد التنفيذ', finished: 'اكتمل', stopped: 'توقف', failed: 'فشل', started: 'بدأ', idle: 'خامل' }
       : { running: 'Running', finished: 'Finished', stopped: 'Stopped', failed: 'Failed', started: 'Started', idle: 'Idle' },
-    scDone: (n, all) => IS_AR ? safeHtml`الطلاب <b>${n}</b> من ${all}` : safeHtml`<b>${n}</b> of ${all} student${all === 1 ? '' : 's'}`,
+    scDone: (n, all) => IS_AR ? safeHtml`الطلاب <b>${figure(n)}</b> من ${figure(all)}` : safeHtml`<b>${figure(n)}</b> of ${figure(all)} student${all === 1 ? '' : 's'}`,
     scLeft: (n) => IS_AR
       ? (n < 1 ? 'بقي أقل من دقيقة' : `بقي نحو ${pluralAr(n, { one: 'دقيقة', two: 'دقيقتين', few: '{n} دقائق', other: '{n} دقيقة' })}`)
       : n < 1 ? 'less than a minute left' : `about ${n} minute${n === 1 ? '' : 's'} left`,
@@ -125,14 +126,14 @@ const IS_AR = document.documentElement.lang === 'ar';
     stopScrapeBody: IS_AR ? 'سيتم إرسال إشارة إيقاف. قد يُكمل الطالب الجاري معالجته.' : 'This will send a stop signal. Any in-progress student may still complete.',
     stopScraping: IS_AR ? 'إيقاف الجلب' : 'Stop scraping',
     failedStopScrape: (err) => IS_AR ? `تعذّر إيقاف الجلب: ${err}` : `Failed to stop scrape: ${err}`,
-    databaseStudentsInvalid: (count) => IS_AR ? `لا يمكن البدء: توجد ${count} سجلات طلاب ناقصة أو غير صالحة.` : `Cannot start: ${count} database student records are incomplete or invalid.`,
+    databaseStudentsInvalid: (count) => IS_AR ? `لا يمكن البدء: توجد ${figure(count)} سجلات طلاب ناقصة أو غير صالحة.` : `Cannot start: ${figure(count)} database student records are incomplete or invalid.`,
     databaseStudentsEmpty: IS_AR ? 'لا يوجد طلاب في قاعدة البيانات.' : 'There are no students in the database.',
     databaseStudentsNoneEligible: IS_AR ? 'لا يوجد طلاب حاليون مؤهلون للجلب في قاعدة البيانات.' : 'There are no eligible current students to scrape.',
     databaseSourceUnavailable: IS_AR ? 'تعذّر فحص طلاب قاعدة البيانات.' : 'Could not inspect the database student roster.',
     oracleSelectFile: IS_AR ? 'يُرجى اختيار ملف Oracle.' : 'Please select an Oracle file.',
     oracleGenerated: (count, path, skipped) => IS_AR
-      ? `الطلاب: ${count}، في الملف \u2068${path}\u2069${skipped ? `، الأسطر المتجاوَزة: ${skipped}` : ''}`
-      : `${count} student${count === 1 ? '' : 's'} in ${path}${skipped ? `, ${skipped} line${skipped === 1 ? '' : 's'} skipped` : ''}`,
+      ? `الطلاب: ${figure(count)}، في الملف \u2068${path}\u2069${skipped ? `، الأسطر المتجاوَزة: ${figure(skipped)}` : ''}`
+      : `${figure(count)} student${count === 1 ? '' : 's'} in ${path}${skipped ? `, ${figure(skipped)} line${skipped === 1 ? '' : 's'} skipped` : ''}`,
     failedGenerateCsv: IS_AR ? 'تعذّر إنشاء ملف CSV' : 'Failed to generate CSV',
 
     // ── What a cohort should take next, and why a course is recommended ──
@@ -142,7 +143,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     daTerm: IS_AR ? 'الفصل الفعلي' : 'Real term',
     daNext: IS_AR ? 'الفصل التالي' : 'Next term',
     daRecommended: IS_AR ? 'المقررات الموصى بها' : 'Recommended',
-    daSome: (some, none) => IS_AR ? `لديهم توصيات: ${some}، بدون توصيات: ${none}` : `${some} with a recommendation, ${none} without`,
+    daSome: (some, none) => IS_AR ? `لديهم توصيات: ${figure(some)}، بدون توصيات: ${figure(none)}` : `${figure(some)} with a recommendation, ${figure(none)} without`,
     batchLoadFailed: IS_AR ? 'تعذّر تحميل ملخص الدفعة.' : 'Failed to load batch summary.',
     failedLoadDebug: IS_AR ? 'تعذّر تحميل تقرير التشخيص.' : 'Failed to load debug report.',
     /* A word of the server, as the reader says it. Any other passes as it is. */
@@ -156,20 +157,20 @@ const IS_AR = document.documentElement.lang === 'ar';
     // ── Conflict matrix ──
     conflictMatrixFailed: IS_AR ? 'فشل تحميل مصفوفة التعارض' : 'Conflict matrix failed',
     and: IS_AR ? 'و' : 'and',
-    cmCount: (n, all) => n === all ? T.hpCount(n) : IS_AR ? `الطلاب: ${n} من ${all}` : `${n} of ${all} students`,
-    cmOf: (courses, pairs) => IS_AR ? `المقررات: ${courses}، الأزواج: ${pairs}` : `${courses} course${courses === 1 ? '' : 's'}, ${pairs} pair${pairs === 1 ? '' : 's'}`,
-    cmTip: (n) => IS_AR ? `الطلاب المشتركون: ${n}` : `${n} student${n === 1 ? '' : 's'} in both`,
-    cmBoth: (one, other, n) => IS_AR ? `${one} و ${other}، الطلاب المشتركون: ${n}` : `${one} and ${other}: ${n} student${n === 1 ? '' : 's'} in both`,
-    cmOwn: (code, n) => IS_AR ? `${code}\u200F، الطلاب: ${n}` : `${code}: ${n} student${n === 1 ? '' : 's'}`,
-    cmMore: (n) => IS_AR ? `عرض الباقي: ${n}` : `${n} more`,
-    cmAll: (n) => IS_AR ? `عرض كل الأزواج: ${n}` : `All ${n} pairs`,
+    cmCount: (n, all) => n === all ? T.hpCount(n) : IS_AR ? `الطلاب: ${figure(n)} من ${figure(all)}` : `${figure(n)} of ${figure(all)} students`,
+    cmOf: (courses, pairs) => IS_AR ? `المقررات: ${courses}، الأزواج: ${figure(pairs)}` : `${courses} course${courses === 1 ? '' : 's'}, ${figure(pairs)} pair${pairs === 1 ? '' : 's'}`,
+    cmTip: (n) => IS_AR ? `الطلاب المشتركون: ${figure(n)}` : `${figure(n)} student${n === 1 ? '' : 's'} in both`,
+    cmBoth: (one, other, n) => IS_AR ? `${one} و ${other}، الطلاب المشتركون: ${figure(n)}` : `${one} and ${other}: ${figure(n)} student${n === 1 ? '' : 's'} in both`,
+    cmOwn: (code, n) => IS_AR ? `${code}\u200F، الطلاب: ${figure(n)}` : `${code}: ${figure(n)} student${n === 1 ? '' : 's'}`,
+    cmMore: (n) => IS_AR ? `عرض الباقي: ${figure(n)}` : `${figure(n)} more`,
+    cmAll: (n) => IS_AR ? `عرض كل الأزواج: ${figure(n)}` : `All ${figure(n)} pairs`,
     cmNobody: IS_AR ? 'لا يوجد طالب بهذه الخيارات.' : 'There is no student with these choices.',
     cmNoCourse: IS_AR ? 'لا يوجد مقرر موصى به لهؤلاء الطلاب.' : 'No course is recommended to these students.',
 
     // ── Who may take a course ──
-    elCount: (n) => IS_AR ? `المؤهلون: ${n}` : `${n} eligible`,
-    elOf: (n) => IS_AR ? `من أصل ${n}` : `of ${n} student${n === 1 ? '' : 's'}`,
-    elOfPlan: (n, all) => IS_AR ? `${n} من ${all}` : `${n} of ${all}`,
+    elCount: (n) => IS_AR ? `المؤهلون: ${figure(n)}` : `${figure(n)} eligible`,
+    elOf: (n) => IS_AR ? `من أصل ${figure(n)}` : `of ${figure(n)} student${n === 1 ? '' : 's'}`,
+    elOfPlan: (n, all) => IS_AR ? `${figure(n)} من ${figure(all)}` : `${figure(n)} of ${figure(all)}`,
     elNobody: IS_AR ? 'لا يوجد طلاب مؤهلون بهذه الخيارات.' : 'Nobody may take it with these choices.',
     elNotInPlan: (code, program) => IS_AR
       ? (program ? `المقرر ${code} ليس في خطة ${program}.` : `المقرر ${code} ليس في أي خطة.`)
@@ -178,7 +179,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     failedLoadEligibility: IS_AR ? 'تعذّر تحميل تقرير الأهلية.' : 'Failed to load eligibility report.',
     elGpa: IS_AR ? 'المعدل' : 'GPA',
     elJoined: IS_AR ? 'الالتحاق' : 'Joined',
-    idsCopied: (n) => IS_AR ? `نُسخت أرقام الطلاب: ${n}. الصقها في صفحة التوافر الجماعي.` : `Copied ${n} student ID${n === 1 ? '' : 's'}. Paste ${n === 1 ? 'it' : 'them'} into Group Availability.`,
+    idsCopied: (n) => IS_AR ? `نُسخت أرقام الطلاب: ${figure(n)}. الصقها في صفحة التوافر الجماعي.` : `Copied ${figure(n)} student ID${n === 1 ? '' : 's'}. Paste ${n === 1 ? 'it' : 'them'} into Group Availability.`,
 
     // ── Advisors ──
     aaMissing: IS_AR
@@ -190,9 +191,9 @@ const IS_AR = document.documentElement.lang === 'ar';
     aaEmail: IS_AR ? 'اكتب البريد كاملًا، مثل advisor@uni.edu.' : 'Type the whole address, like advisor@uni.edu.',
     advisorSaved: (id, name) => IS_AR ? `تم حفظ المرشد: ${id} • ${name}` : `Advisor saved: ${id} • ${name}`,
     failedSaveAdvisor: IS_AR ? 'تعذّر حفظ المرشد.' : 'Failed to save advisor.',
-    seedPreviewFailed: IS_AR ? 'فشلت معاينة البذر.' : 'Seed preview failed.',
+    seedPreviewFailed: IS_AR ? 'تعذّرت المعاينة.' : 'The preview did not work.',
     seedPreviewReady: IS_AR ? 'راجع المعاينة ثم أكّد. لم يتغير شيء بعد.' : 'Check the preview, then confirm. Nothing has changed yet.',
-    seedNothingToDo: IS_AR ? 'لا شيء للبذر. التفاصيل في المعاينة.' : 'Nothing to seed. The preview has the details.',
+    seedNothingToDo: IS_AR ? 'لا شيء لإضافته. التفاصيل في المعاينة.' : 'Nothing to add. The preview has the details.',
     seedSummaryAccounts: (n) => IS_AR
       ? `حسابات دخول جديدة للمرشدين: ${n}. تأخذ جميعها كلمة المرور الأولى التي تكتبها أدناه، وعلى كل مرشد تغييرها عند أول تسجيل دخول.`
       : `New advisor sign-ins: ${n}. They all get the first password you type below, and each advisor must change it at first sign-in.`,
@@ -200,14 +201,14 @@ const IS_AR = document.documentElement.lang === 'ar';
     seedTypePassword: IS_AR ? 'اكتب كلمة المرور الأولى المشتركة مرتين.' : 'Type the shared first password twice.',
     seedPasswordsDiffer: IS_AR ? 'كلمتا المرور غير متطابقتين. اكتبهما مرة أخرى.' : 'The two passwords differ. Type them again.',
     seedStale: IS_AR ? 'تغيّرت البيانات بعد المعاينة، فلم يتغير شيء. اعرض المعاينة مرة أخرى.' : 'The data changed after the preview, so nothing was changed. Preview again.',
-    seedCancelled: IS_AR ? 'أُلغي البذر. لم يتغير شيء.' : 'Seed cancelled. Nothing was changed.',
-    seedSeeding: IS_AR ? 'جاري البذر...' : 'Seeding...',
-    seedSucceeded: IS_AR ? 'تم بذر المرشدين بنجاح' : 'Advisors seeded successfully',
-    seedFailedMeta: IS_AR ? 'فشل بذر المرشدين.' : 'Seed advisors failed.',
+    seedCancelled: IS_AR ? 'أُلغيت الإضافة. لم يتغير شيء.' : 'Cancelled. Nothing was changed.',
+    seedSeeding: IS_AR ? 'جاري إضافة المرشدين...' : 'Adding the advisors...',
+    seedSucceeded: IS_AR ? 'أُضيف المرشدون' : 'Advisors added',
+    seedFailedMeta: IS_AR ? 'لم يُضف المرشدون.' : 'The advisors were not added.',
     done: IS_AR ? 'تم' : 'Done',
 
     // ── Missing high priority ──
-    hpCount: (n) => IS_AR ? `الطلاب: ${n}` : `${n} student${n === 1 ? '' : 's'}`,
+    hpCount: (n) => IS_AR ? `الطلاب: ${figure(n)}` : `${figure(n)} student${n === 1 ? '' : 's'}`,
     hpThis: IS_AR ? 'النواقص لهذا النمط' : 'Missing this parity',
     hpOther: IS_AR ? 'النواقص للنمط الآخر' : 'Missing other',
     hpTotal: IS_AR ? 'الإجمالي' : 'Total',
@@ -1211,7 +1212,7 @@ const IS_AR = document.documentElement.lang === 'ar';
         <td role="cell" class="ba-code is-main"><bdi dir="ltr">${one.course_code}</bdi></td>
         <td role="cell" class="ba-name is-main"><bdi>${one.name}</bdi></td>
         <td role="cell" class="ba-programs">${codesOf(one.programs)}</td>
-        <td role="cell" class="num ba-n" data-label="${T.students}">${barOf(one.count / courses[0].count)}<b>${one.count}</b></td></tr>`)}`;
+        <td role="cell" class="num ba-n" data-label="${T.students}">${barOf(one.count / courses[0].count)}<b>${figure(one.count)}</b></td></tr>`)}`;
       clearTableSort(q('batchTable'));
     },
   });
@@ -1240,7 +1241,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     const part = (name, codes, body) => safeHtml`<section class="side-sec"><h3 class="side-h">${name} <span class="n">${codes.length}</span></h3>${codes.length ? body : safeHtml`<p class="db-quiet">${T.none}</p>`}</section>`;
     q('dbgTrace').innerHTML = safeHtml`<section class="side-sec">
         <h2 id="dbgWho" class="db-code"><bdi>${one.name}</bdi></h2>
-        <dl class="db-facts"><div><dt>${T.daId}</dt><dd>${one.student_id}</dd></div><div><dt>${T.daProgram}</dt><dd>${one.program}</dd></div>
+        <dl class="facts at-end"><div><dt>${T.daId}</dt><dd>${one.student_id}</dd></div><div><dt>${T.daProgram}</dt><dd>${one.program}</dd></div>
           <div><dt>${T.daTerm}</dt><dd>${one.real_term}</dd></div><div><dt>${T.daNext}</dt><dd>${one.next_term}</dd></div></dl>
         <button type="button" class="btn btn-sm btn-export da-copy" data-copy="${at}">${uiIcon('copy', 14)}${T.copySummary}</button></section>
       ${part(T.daRecommended, one.recommended_courses, safeHtml`<ul class="da-why">${one.recommendation_details.map((course) => safeHtml`<li><bdi dir="ltr" class="row-code">${course.course_code}</bdi>${course.prerequisite_status.length
@@ -1327,11 +1328,11 @@ const IS_AR = document.documentElement.lang === 'ar';
       cmStudents = students;
       const rows = order.map((i, at) => safeHtml`<tr role="row"><th role="rowheader" scope="row"><bdi dir="ltr">${courses[i]}</bdi></th>${order.slice(0, at + 1).map((j) => {
         const n = matrix[i][j];
-        if (i === j) return safeHtml`<td role="gridcell" class="cx-own" title="${T.cmOwn(courses[i], n)}">${n}</td>`;
+        if (i === j) return safeHtml`<td role="gridcell" class="cx-own" title="${T.cmOwn(courses[i], n)}">${figure(n)}</td>`;
         if (!n) return safeHtml`<td role="gridcell"></td>`;
         cmPairs.push([courses[i], courses[j], n]);
         const step = [1, 6, 11, 21, 31, 46].filter((from) => n >= from).length;
-        return safeHtml`<td role="gridcell"><button type="button" tabindex="-1" data-step="${step}" data-pair="${cmPairs.length - 1}" aria-label="${T.cmBoth(courses[i], courses[j], n)}">${n}</button></td>`;
+        return safeHtml`<td role="gridcell"><button type="button" tabindex="-1" data-step="${step}" data-pair="${cmPairs.length - 1}" aria-label="${T.cmBoth(courses[i], courses[j], n)}">${figure(n)}</button></td>`;
       })}</tr>`);
       q('cmGrid').style.setProperty('--n', order.length);
       q('cmGrid').innerHTML = safeHtml`<tbody role="rowgroup">${rows}<tr role="row" class="cx-foot" aria-hidden="true"><td></td>${order.map((i) => safeHtml`<th><bdi dir="ltr">${courses[i]}</bdi></th>`)}</tr></tbody>`;
@@ -1410,7 +1411,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     q('elSide').innerHTML = safeHtml`
       <section class="side-sec"><h2 class="db-code"><bdi dir="ltr">${data.course_code}</bdi></h2>
         ${names.size === 1 ? safeHtml`<p class="db-name"><bdi>${plans[0].course.name}</bdi></p>` : ''}
-        ${only ? safeHtml`<dl class="db-facts"><div><dt>${T.sdHours}</dt><dd>${only.course.hours ?? '–'}</dd></div><div><dt>${T.sdPlanTerm}</dt><dd>${only.course.term || '–'}</dd></div></dl>` : ''}</section>
+        ${only ? safeHtml`<dl class="facts at-end"><div><dt>${T.sdHours}</dt><dd>${only.course.hours ?? '–'}</dd></div><div><dt>${T.sdPlanTerm}</dt><dd>${only.course.term || '–'}</dd></div></dl>` : ''}</section>
       ${only ? safeHtml`<section class="side-sec"><h2 class="side-h">${T.sdNeedsTitle}</h2>${needs.length || hours
         ? safeHtml`<ul class="rows">${elRows(needs)}${hours ? safeHtml`<li><span class="row-in"><span class="row-name">${T.sdEarnedHours(hours)}</span></span></li>` : ''}</ul>`
         : safeHtml`<p class="db-quiet">${T.sdNeedsNothing}</p>`}</section>
@@ -1665,7 +1666,7 @@ const IS_AR = document.documentElement.lang === 'ar';
       found.set(key, course);
     }));
     const most = [...found.values()].sort((a, b) => b.students - a.students).slice(0, 15);
-    q('hpMost').innerHTML = safeHtml`${most.map((one) => safeHtml`<li><span><bdi dir="ltr">${hpNames([...one.names])}</bdi>${one.place ? safeHtml` <small>${T.hpElective(one.place)}</small>` : ''}</span>${barOf(one.students / most[0].students)}<b>${one.students}</b></li>`)}`;
+    q('hpMost').innerHTML = safeHtml`${most.map((one) => safeHtml`<li><span><bdi dir="ltr">${hpNames([...one.names])}</bdi>${one.place ? safeHtml` <small>${T.hpElective(one.place)}</small>` : ''}</span>${barOf(one.students / most[0].students)}<b>${figure(one.students)}</b></li>`)}`;
   }
 
   wireReport('highpriority', {
@@ -1686,7 +1687,7 @@ const IS_AR = document.documentElement.lang === 'ar';
         <td role="cell" class="num hp-total" data-label="${T.hpTotal}">${one.missing_total}</td></tr>`)}`;
       hpPages();
       if (items.length) hpMost(items);
-      document.querySelectorAll('.sb-badge-hp').forEach((one) => { one.textContent = items.length || ''; });
+      document.querySelectorAll('.sb-badge-hp').forEach((one) => { one.textContent = items.length ? figure(items.length) : ''; });
     },
   });
 

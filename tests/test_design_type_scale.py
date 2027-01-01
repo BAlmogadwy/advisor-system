@@ -35,8 +35,6 @@ SHEETS = (
     "page-sections-import.css",
     "group-availability.css",
     "timetable-graph.css",
-    "page-student-feedback.css",
-    "page-staff-feedback.css",
     "page-student-planner.css",
     "plan-week.css",
     "page-timetable-request.css",

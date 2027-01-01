@@ -188,21 +188,21 @@ class ScrapeDashboardBrowserTests(StaticLiveServerTestCase):
         page.select_option("#scrapeSource", "database")
         page.wait_for_function(
             """() => document.querySelector('#scrapeSourceMeta')?.textContent
-                === '1396 students, 131 left out'"""
+                === '1,396 students, 131 left out'"""
         )
         assert start.is_disabled(), "database readiness must not override an unknown scraper status"
 
         state["status"] = "ok"
         page.click("#scrapeRefresh")
         page.wait_for_function("() => !document.querySelector('#scrapeStart')?.disabled")
-        assert "1396" in page.inner_text("#scrapeSourceMeta")
+        assert "1,396" in page.inner_text("#scrapeSourceMeta")
         assert "131" in page.inner_text("#scrapeSourceMeta")
 
         page.click("#scrapeStart")
         dialog = page.locator(".dlg-backdrop[aria-labelledby='dlg-title-text']")
         dialog.wait_for(state="visible")
         confirmation = dialog.locator(".dlg-body").inner_text()
-        assert "1396 students, 131 left out" in confirmation
+        assert "1,396 students, 131 left out" in confirmation
 
         with page.expect_response(
             lambda response: urlsplit(response.url).path == "/ops/scrape/start/"

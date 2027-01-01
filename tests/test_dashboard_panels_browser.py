@@ -479,7 +479,7 @@ class EligibilityTests(_OfThePlan):
         self._check(page, "CS242")
         expect(side.locator(".db-code")).to_have_text("CS242")
         expect(side.locator(".db-name")).to_have_text("Artificial Intelligence Programming")
-        expect(side.locator(".db-facts dd")).to_have_text(["3", "2"])
+        expect(side.locator(".facts dd")).to_have_text(["3", "2"])
         needs, opens = side.locator(".rows").all()
         expect(needs.locator("li")).to_have_text(
             ["CS141Term 1Probability and Statistics for Engineers"]
@@ -903,6 +903,15 @@ class ConflictMatrixTests(_OfThePlan):
             expect(tip).to_be_hidden()
             self._close()
 
+    def test_a_count_of_thousands_has_its_comma(self):
+        for language, said in (("en", "1,204 students"), ("ar", "الطلاب: 1,204")):
+            page = self._open(self.PATH, language=language)
+            self._told(page, [[1500, 1204], [1204, 1300]])
+            self._run(page)
+            expect(page.locator("#cmGrid .cx-own")).to_have_text(["1,500", "1,300"])
+            expect(page.locator("#cmGrid button")).to_have_text("1,204")
+            expect(page.locator("#cmPair h2 .n")).to_have_text(said)
+
     def test_a_large_matrix_keeps_the_names_of_its_courses_in_sight(self):
         """However far it is scrolled, a row begins with its course, and the line under the cells
         names the other one: both at the edge, so that no cell passes beside them."""
@@ -1131,6 +1140,10 @@ class BatchTests(_OfThePlan):
         # One programme needs no column of its own.
         expect(page.locator("#batchTable th.ba-programs")).to_be_hidden()
         self.assertEqual(self.trouble, [])
+        self._of_every_plan(page)
+        self._run(page)
+        expect(page.locator("#batchCount")).to_have_text("3,971 students")
+        expect(rows.locator(".ba-n b").first).to_have_text("1,200")
 
     def test_the_files_are_of_what_the_bar_says(self):
         page = self._open(self.PATH)
@@ -1308,7 +1321,7 @@ class DebugTests(_OfThePlan):
         expect(rows.first).to_have_class("db-go")
         expect(side.locator("h2")).to_have_text(person_name(PEOPLE[2]))
         one = told[FAILED]
-        expect(side.locator(".db-facts dd")).to_have_text(
+        expect(side.locator(".facts dd")).to_have_text(
             [str(FAILED), "CS", str(one["real_term"]), str(one["real_term"] + 1)]
         )
         said = {"PASSED": "Passed", "STUDYING": "Studying", "MISSING": "Missing"}
@@ -1340,6 +1353,7 @@ class DebugTests(_OfThePlan):
     def test_hours_are_a_need_without_a_state(self):
         page = self._open(self.PATH)
         self._many(page)
+        expect(page.locator("#dbgCount")).to_have_text("130 of 3,971 students")
         page.locator("#dbgTable tbody tr").nth(5).click()
         courses = page.locator("#dbgTrace .da-why > li")
         expect(courses.nth(0)).to_contain_text("No prerequisites")
@@ -1696,7 +1710,7 @@ class ScrapeTests(_OfThePlan):
 
     def test_a_run_is_told_by_its_log(self):
         page = self._open(self.PATH)
-        expect(page.locator("#scDone")).to_have_text("2418 of 3971 students")
+        expect(page.locator("#scDone")).to_have_text("2,418 of 3,971 students")
         expect(page.locator("#scLeft")).to_have_text("about 11 minutes left")
         bar = page.locator("#scBar")
         expect(bar).to_have_attribute("aria-valuenow", "60")
@@ -1731,7 +1745,7 @@ class ScrapeTests(_OfThePlan):
         slow = a_run_of_the_scraper()
         slow["log_tail"] = a_count(3, "?", "2.50s/it")
         self._look(page, slow)
-        expect(page.locator("#scDone")).to_have_text("3 of 3971 students")
+        expect(page.locator("#scDone")).to_have_text("3 of 3,971 students")
         expect(page.locator("#scLeft")).to_have_text("")
         expect(facts).to_have_text("Each second0.4Started09:04Process4242")
         slow["log_tail"] = a_count(3970, "00:02")
@@ -1741,7 +1755,7 @@ class ScrapeTests(_OfThePlan):
         self._look(page, "failed")
         expect(page.locator("#scrapeState")).to_have_text("Failed")
         expect(page.locator("#scrapeState")).to_have_attribute("data-tone", "critical")
-        expect(page.locator("#scDone")).to_have_text("3971 of 3971 students")
+        expect(page.locator("#scDone")).to_have_text("3,971 of 3,971 students")
         expect(page.locator("#scLeft")).to_have_text("")
         expect(facts).to_have_text("Read3957Not read14Started09:04Ended09:33Process4242")
         expect(facts.locator(".is-bad")).to_have_text("Not read14")
@@ -1808,7 +1822,7 @@ class ScrapeTests(_OfThePlan):
             )
             for one in runs.all()
         ]
-        four = ["3971 current students", "Term 1, 1448", "4 at the same time"]
+        four = ["3,971 current students", "Term 1, 1448", "4 at the same time"]
         self.assertEqual(
             said,
             [
@@ -1845,7 +1859,7 @@ class ScrapeTests(_OfThePlan):
         ).evaluate_all(wide)
         self.assertEqual({column, *fields}, {column})
         expect(page.locator("#scrapeSource")).to_be_focused()
-        expect(page.locator("#scrapeSourceMeta")).to_have_text("1396 students, 131 left out")
+        expect(page.locator("#scrapeSourceMeta")).to_have_text("1,396 students, 131 left out")
         page.select_option("#scrapeTerm", "1448/2")
         for wrong in ("9", "0", "x"):
             page.fill("#scrapeConcurrency", wrong)
@@ -1857,7 +1871,7 @@ class ScrapeTests(_OfThePlan):
         page.press("#scrapeConcurrency", "Enter")
         question = page.locator(".dlg-body dl")
         expect(question).to_have_text(
-            "Students1396 students, 131 left outTermTerm 2, 1448At the same time3"
+            "Students1,396 students, 131 left outTermTerm 2, 1448At the same time3"
         )
         page.locator(".dlg-backdrop").get_by_text("Cancel", exact=True).click()
         expect(question).to_have_count(0)
@@ -2000,7 +2014,7 @@ class ScrapeTests(_OfThePlan):
         page.wait_for_timeout(200)
         self.assertEqual(len(held), 1)
         self._answer(held[0])
-        expect(result).to_have_text("1204 students in data/students_list.csv, 3 lines skipped")
+        expect(result).to_have_text("1,204 students in data/students_list.csv, 3 lines skipped")
         expect(result).not_to_have_attribute("data-tone", "critical")
         sent = self._asked("oracle-students-csv")[1]
         for name, value in (("program", "CS"), ("section", "F")):
@@ -2388,7 +2402,7 @@ class AdvisorAdminTests(_OfThePlan):
         self.assertTrue(output.evaluate("el => el.scrollHeight > el.clientHeight + 200"))
         expect(page.locator("#advSeedCancelBtn")).to_be_in_viewport(ratio=1)
         page.click("#advSeedCancelBtn")
-        expect(note).to_have_text("Seed cancelled. Nothing was changed.")
+        expect(note).to_have_text("Cancelled. Nothing was changed.")
         expect(page.locator("#advSeedBtn")).to_be_focused()
         for gone in (output, confirm):
             expect(gone).to_be_hidden()
@@ -2408,7 +2422,7 @@ class AdvisorAdminTests(_OfThePlan):
         page.unroute(self.PREVIEW)
         page.route(self.PREVIEW, lambda route: route.fulfill(json=nothing))
         page.click("#advSeedBtn")
-        expect(note).to_have_text("Nothing to seed. The preview has the details.")
+        expect(note).to_have_text("Nothing to add. The preview has the details.")
         expect(output).to_have_text("No advisors found in student data.")
         expect(confirm).to_be_hidden()
         self.assertEqual(self.trouble, [])
