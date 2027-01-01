@@ -14,7 +14,6 @@ from bs4 import BeautifulSoup
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     Prerequisite,
     ProgrammeRequirement,
     Student,
@@ -26,6 +25,7 @@ from core.models import (
 )
 from core.services import graduation_page
 from core.services.academic_settings import save_defaults
+from tests.electives_support import map_elective
 from tests.student_planner_support import student_client
 
 pytestmark = pytest.mark.django_db
@@ -102,7 +102,7 @@ def _register(*sections: TermSection) -> None:
 
 def _map(slot: str, *codes: str, needs: str = "", year: str = "1448", term: int = 1) -> None:
     for code in codes:
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year=year, term=term, programme=PROG, placeholder_code=slot,
             elective=ElectiveCourse.objects.get_or_create(
                 programme=PROG, course_code=code,

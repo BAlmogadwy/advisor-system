@@ -5,7 +5,6 @@ import pytest
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -18,6 +17,7 @@ from core.services.elective_resolver import (
     _get_timetable_courses,
     resolve_elective_placeholders,
 )
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -215,7 +215,7 @@ def test_exact_term_mapping_resolves_versioned_programme_placeholder() -> None:
         programme="CS",
         credit_hours=3,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="CS",
@@ -280,7 +280,7 @@ def test_a_course_that_is_over_stands_for_no_row() -> None:
         ProgrammeRequirement.objects.create(
             program="CS2", course_code=row, programme_term=term, credit_hours=3
         )
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year="1448",
             term=1,
             programme="CS",
@@ -340,7 +340,7 @@ def test_without_a_named_snapshot_the_next_term_does_not_undo_what_is_being_stud
         program="CS2", course_code="CS1", programme_term=7, credit_hours=3
     )
     StudentCourse.objects.create(student_id=student_id, course=placeholder, status="studying")
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="CS",

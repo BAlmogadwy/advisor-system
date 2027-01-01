@@ -34,7 +34,7 @@ import random
 # (the providing college supplies its own staff).
 import re as _re
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Protocol
@@ -60,6 +60,7 @@ from core.services.exam_plan_buckets import (
     PlanTermBucket,
     mates_of,
     part_of,
+    slot_label,
     summary_row,
 )
 from core.services.exam_progress import Counter
@@ -104,6 +105,7 @@ from core.services.student_sections import (
     _section_course_key,
     section_gender,
 )
+from core.services.term_electives import sides_of
 
 logger = logging.getLogger(__name__)
 
@@ -568,15 +570,20 @@ def build_plan_term_buckets(
     running_courses: set[str],
     course_meta: dict[str, dict] | None = None,
     programs: list[str] | None = None,
+    *,
+    sides: Collection[str],
 ) -> tuple[dict[tuple[str, int], set[str]], dict[str, list[tuple[str, int]]]]:
     """Map running courses to (program, programme_term) buckets.
+
+    ``sides`` are those whose students the exams are for (``term_electives.sides_of``).
 
     A course's term in a plan is its own row's term. A real elective (AI481) has
     no row: the plan lists only the slots it fills (AI1, AI2, AI3). It counts at
     the term of each slot the department mapped it to for the academic term the
     enrolments come from (``course_meta``'s ``academic_year``/``term``), read by
     :func:`plan_elective_slots` exactly as the per-plan export reads them. An
-    elective with no mapping for that term has no term, and is in no bucket.
+    elective with no mapping for that term and these sides has no term, and is in
+    no bucket.
 
     Two or more courses filling the same ONE slot of a bucket are alternatives
     there - a student takes one of them - and may share a day with each other
@@ -633,8 +640,10 @@ def build_plan_term_buckets(
 
     # Each bucket's own rows: never an alternative, whatever slot also names them.
     own_rows = {key: set(members) for key, members in buckets.items()}
-    # bucket -> course -> the slots of that bucket it fills.
-    slots_filled: dict[tuple[str, int], dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    # bucket -> course -> side -> the slots of that bucket it fills.
+    slots_filled: dict[tuple[str, int], dict[str, dict[str, set[str]]]] = defaultdict(
+        lambda: defaultdict(lambda: defaultdict(set))
+    )
 
     academic_term = _enrolment_academic_term(meta, running_courses)
     if academic_term is not None:
@@ -646,9 +655,14 @@ def build_plan_term_buckets(
         displays_by_code: dict[str, list[str]] = defaultdict(list)
         for source, displays in source_to_display.items():
             displays_by_code[normalize_code(source)].extend(displays)
-        for slot in plan_elective_slots(
-            plans, academic_year=academic_term[0], term=academic_term[1]
-        ):
+        mapped = [
+            (side, slot)
+            for side in sides
+            for slot in plan_elective_slots(
+                plans, academic_year=academic_term[0], term=academic_term[1], sides=[side]
+            )
+        ]
+        for side, slot in mapped:
             key = (slot.program, slot.programme_term)
             for code, name in slot.courses.items():
                 # The mapping names a course by its code, as the export reads
@@ -672,16 +686,16 @@ def build_plan_term_buckets(
                         buckets[key].add(display)
                         course_buckets[display].append(key)
                     if display not in own_rows.get(key, ()):
-                        slots_filled[key][display].add(slot.code)
+                        slots_filled[key][display][side].add(slot.code)
 
     return (
         {
             key: PlanTermBucket(
                 members,
                 {
-                    display: ("slot", *filled)
+                    display: label
                     for display, filled in slots_filled.get(key, {}).items()
-                    if len(filled) == 1
+                    if (label := slot_label(filled)) is not None
                 },
             )
             for key, members in buckets.items()
@@ -2873,7 +2887,9 @@ def build_exam_timetable(
     )
 
     # 3. Programme-plan term buckets
-    ptb, cb = build_plan_term_buckets(set(course_list), course_meta=course_meta, programs=programs)
+    ptb, cb = build_plan_term_buckets(
+        set(course_list), course_meta=course_meta, programs=programs, sides=sides_of(sections)
+    )
 
     # 4. Feasibility pre-check (a link needs one day, not one per member; a
     # locked exam holds its day, and a fully locked day takes no new exam)

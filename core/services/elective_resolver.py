@@ -21,17 +21,19 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
 from core.models import (
-    ElectiveTermMapping,
     ProgrammeRequirement,
+    Student,
     StudentCourse,
 )
 from core.services import real_sections
 from core.services.reporting import get_student_ids
 from core.services.student_helpers import normalize_code
+from core.services.student_sections import cohort_of_student_section
+from core.services.term_electives import SIDES, has_a_list, offered
 
 logger = logging.getLogger(__name__)
 
@@ -157,43 +159,26 @@ def _mapping_programmes(program: str) -> set[str]:
     return mapping_programs
 
 
-def _get_elective_mapped_courses(
-    program: str,
-    *,
-    academic_year: str,
-    term: str,
-) -> dict[str, set[str]]:
-    """Return authoritative placeholder mappings for one verified term."""
-    mapping_programs = _mapping_programmes(program)
-    try:
-        term_number = int(term)
-    except (TypeError, ValueError):
-        return {}
-
-    result: dict[str, set[str]] = defaultdict(set)
-    mappings = ElectiveTermMapping.objects.filter(
-        programme__in=mapping_programs,
-        academic_year=str(academic_year),
-        term=term_number,
-    ).select_related("elective")
-    for m in mappings:
-        result[m.placeholder_code].add(m.elective.course_code)
-    return dict(result)
-
-
 def elective_courses_by_placeholder(
     program: str,
     *,
     academic_year: str,
     term: str | int,
+    side: str,
 ) -> dict[str, set[str]]:
-    """``{placeholder code: {elective course codes}}`` for one programme and term.
+    """``{placeholder code: {elective course codes}}`` for one programme, term and side.
 
-    The department's ElectiveTermMapping rows, read the way the resolver reads
-    them: a second-cohort programme (AI2, CS2, DS2) also uses the mappings
-    filed under its base programme code.
+    The department's list, read the way the resolver reads it: a second-cohort programme
+    (AI2, CS2, DS2) also uses the rows filed under its base programme code.
     """
-    return _get_elective_mapped_courses(program, academic_year=academic_year, term=str(term))
+    result: dict[str, set[str]] = defaultdict(set)
+    for slot, code in (
+        offered(academic_year, term, side)
+        .filter(programme__in=_mapping_programmes(program))
+        .values_list("placeholder_code", "elective__course_code")
+    ):
+        result[slot].add(code)
+    return dict(result)
 
 
 @dataclass(frozen=True)
@@ -207,7 +192,7 @@ class PlanElectiveSlot:
     #: The plan term the slot sits at, and so the term of every course filling it.
     programme_term: int
     #: ``{course code: catalogue name}`` of the courses mapped onto the slot for
-    #: the term, leaving out any the plan lists as a row of its own.
+    #: the term and the sides asked about, leaving out any the plan lists as a row of its own.
     courses: Mapping[str, str]
 
 
@@ -216,12 +201,16 @@ def plan_elective_slots(
     *,
     academic_year: str,
     term: str | int,
+    sides: Collection[str],
 ) -> list[PlanElectiveSlot]:
     """Every elective slot of these plans with the courses mapped onto it for a term.
 
+    ``sides`` are those of the timetable it is for (``term_electives.sides_of``): a
+    timetable of men and women together has the courses of both lists.
+
     This is where a real elective's study term comes from. A plan lists its
     elective *slots* (AI1, AI2, ...), never the courses; each term the department
-    maps real courses onto those slots (``ElectiveTermMapping``, read as
+    maps real courses onto those slots (``term_electives``, read as
     :func:`elective_courses_by_placeholder` reads it, so AI2 also uses the AI
     mappings). A mapped course belongs to its slot's plan term, and to each of
     them when it fills slots at two terms (DS482 for DS1 at term 8 and DS3 at
@@ -233,26 +222,20 @@ def plan_elective_slots(
     whatever its type (the per-plan export has always read slots so). A term of
     0 is not a term, as Generate decides it.
     """
-    try:
-        term_number = int(term)
-    except (TypeError, ValueError):
-        return []
     plans = sorted({str(program or "").strip() for program in programs} - {""})
     if not plans:
         return []
     reads = {plan: _mapping_programmes(plan) for plan in plans}
 
     mapped: dict[tuple[str, str], dict[str, str]] = defaultdict(dict)
-    for row in ElectiveTermMapping.objects.filter(
-        programme__in=set().union(*reads.values()),
-        academic_year=str(academic_year),
-        term=term_number,
-    ).select_related("elective"):
-        code = normalize_code(row.elective.course_code)
-        if code:
-            mapped[(str(row.programme), normalize_code(row.placeholder_code))].setdefault(
-                code, str(row.elective.course_name or "").strip()
-            )
+    for side in sides:
+        rows = offered(academic_year, term, side).filter(programme__in=set().union(*reads.values()))
+        for owner, placeholder, course, name in rows.values_list(
+            "programme", "placeholder_code", "elective__course_code", "elective__course_name"
+        ):
+            if code := normalize_code(course):
+                courses_of = mapped[(str(owner), normalize_code(placeholder))]
+                courses_of.setdefault(code, str(name or "").strip())
     if not mapped:
         return []
 
@@ -347,9 +330,11 @@ def resolve_elective_placeholders(
       4. Update StudentCourse status to "studying"
 
     Matching rules:
-      - Every placeholder requires an exact ElectiveTermMapping for the
-        verified academic year and term
+      - Every placeholder requires an exact mapping for the verified academic
+        year and term, in the list of the student's own side
       - Fill in ascending term order (lowest unfulfilled first)
+      - Where only the other side has a list, this one's is still to be typed:
+        nothing can be said about its students, and their marks stay
 
     Parameters
     ----------
@@ -381,6 +366,24 @@ def resolve_elective_placeholders(
     updates: list[dict] = []
     reconciliations: list[dict] = []
     resolved_count = 0
+    side_of = {
+        student_id: cohort_of_student_section(section_on_file)
+        for student_id, section_on_file in Student.objects.filter(
+            student_id__in=student_ids
+        ).values_list("student_id", "section")
+    }
+    #: What is mapped in each term for each side; None while only the other side has a list.
+    lists: dict[tuple[str, str, str], dict[str, set[str]] | None] = {}
+
+    def list_for(sid: int, year: str, term: str) -> dict[str, set[str]] | None:
+        side = side_of.get(int(sid), "")
+        if (year, term, side) not in lists:
+            own = elective_courses_by_placeholder(program, academic_year=year, term=term, side=side)
+            missing = not own and any(
+                has_a_list(year, term, one, _mapping_programmes(program)) for one in SIDES
+            )
+            lists[year, term, side] = None if missing else own
+        return lists[year, term, side]
 
     for sid in student_ids:
         if student_snapshots is not None:
@@ -398,11 +401,9 @@ def resolve_elective_placeholders(
         )
         if not timetable_codes:
             continue
-        mapped_courses = _get_elective_mapped_courses(
-            program,
-            academic_year=snapshot[0],
-            term=snapshot[1],
-        )
+        mapped_courses = list_for(sid, *snapshot)
+        if mapped_courses is None:
+            continue
         reconciliations.extend(
             _reconcile_unmapped_studying_placeholders(
                 sid,

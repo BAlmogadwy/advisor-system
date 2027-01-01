@@ -7,7 +7,6 @@ from django.test.utils import CaptureQueriesContext
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -22,6 +21,7 @@ from core.services.academic_state import (
     TranscriptStatus,
     build_student_academic_state,
 )
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -187,7 +187,7 @@ def test_term_mapping_reconciles_ai1_with_registered_ai463_without_renaming_evid
         category="Program Elective",
         credit_hours=3,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="AI",
@@ -196,7 +196,7 @@ def test_term_mapping_reconciles_ai1_with_registered_ai463_without_renaming_evid
     )
     # Same catalogue course in another term is not evidence for the requested
     # term; the exact 1448/1 mapping above is what authorizes the relationship.
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=2,
         programme="AI",
@@ -216,7 +216,7 @@ def test_term_mapping_reconciles_ai1_with_registered_ai463_without_renaming_evid
         credit_hours=4,
     )
     for invalid in (wrong_programme, wrong_credits):
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year="1448",
             term=1,
             programme="AI",
@@ -266,7 +266,7 @@ def test_registered_placeholder_suppresses_mapped_concrete_alias() -> None:
         programme="AI",
         credit_hours=3,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="AI",
@@ -414,7 +414,7 @@ def test_a_mapping_written_for_another_term_or_year_is_not_evidence_for_this_one
         category="Program Elective",
         credit_hours=3,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="AI",
@@ -423,14 +423,14 @@ def test_a_mapping_written_for_another_term_or_year_is_not_evidence_for_this_one
     )
     # Same placeholder, different term and different year: neither authorises
     # anything about 1448/1.
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=2,
         programme="AI",
         placeholder_code="AI1",
         elective=other_term,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1447",
         term=1,
         programme="AI",
@@ -478,7 +478,7 @@ def test_a_lowercase_mapping_row_still_resolves_the_equivalence() -> None:
         category="Program Elective",
         credit_hours=3,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="ai",

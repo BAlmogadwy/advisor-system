@@ -29,7 +29,6 @@ from core.models import (
     AuditLog,
     Course,
     DeliveryBoard,
-    ElectiveTermMapping,
     Programme,
     ProgrammeRequirement,
     Room,
@@ -39,6 +38,7 @@ from core.models import (
     ScenarioStudentMap,
     SectionPlacement,
     Student,
+    TermElective,
     TermSection,
     TimetableScenario,
 )
@@ -373,7 +373,7 @@ def test_ds3c_the_first_section_of_a_department_has_a_limit_it_declares(
     if slot_declares:
         _slot("CS", "CSE1", slot_declares)
         _publish("CS", "CSE1", "IS201")
-        ElectiveTermMapping.objects.update(term=2)
+        TermElective.objects.update(term=2)
     scenario = build()
     open_for_department(scenario, OWN, ["S2", "S3"], "CS")
     chairs = chairs_by_section(scenario.pk)

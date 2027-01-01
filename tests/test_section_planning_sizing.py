@@ -36,9 +36,9 @@ from core.authz import _rate_buckets
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
+    TermElective,
 )
 from core.services.rbac import (
     ROLE_GENERAL_ADVISOR,
@@ -53,6 +53,7 @@ from core.services.section_planning import (
     compute_section_plan,
     lowest_declared_capacities,
 )
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -904,7 +905,7 @@ def _publish(program: str, slot: str, code: str, *, prerequisites: str = "") -> 
         credit_hours=3,
         prerequisites_csv=prerequisites,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448", term=1, programme=program, placeholder_code=slot, elective=elective
     )
 
@@ -988,7 +989,7 @@ def test_a_slot_whose_only_course_fills_the_students_other_slot_is_reported(
 ) -> None:
     """Nobody takes one course for two slots: 70 men need AI1 and AI4, and both offer AI463."""
     _slot("AI", "AI4", None)
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="AI",
@@ -1011,10 +1012,15 @@ def test_a_slot_whose_only_course_fills_the_students_other_slot_is_reported(
 
 
 def test_the_panel_lists_the_elective_under_its_slot(planner: Client, electives) -> None:
-    response = planner.get(
-        "/ops/section-planning/courses/", {"program": "AI", "year": 1448, "semester": 1}
-    )
-    courses = {c["course_code"]: c for c in response.json()["courses"]}
+    """Of the side that is planned: the women have another course for this slot."""
+    TermElective.objects.filter(side="F").delete()
+    asked = {"program": "AI", "year": 1448, "semester": 1, "section": "M"}
+
+    def listed(**changes) -> dict[str, dict]:
+        response = planner.get("/ops/section-planning/courses/", {**asked, **changes})
+        return {c["course_code"]: c for c in response.json()["courses"]}
+
+    courses = listed()
 
     assert courses["AI1"]["slot_electives"] == [
         {"program": "AI", "status": "ready", "courses": ["AI463"]}
@@ -1022,8 +1028,13 @@ def test_the_panel_lists_the_elective_under_its_slot(planner: Client, electives)
     assert courses["AI2"]["slot_electives"] == [
         {"program": "AI", "status": "not_published", "courses": []}
     ]
-    without_term = planner.get("/ops/section-planning/courses/", {"program": "AI"}).json()
-    assert {c["course_code"]: c["slot_electives"] for c in without_term["courses"]}["AI1"] == []
+    assert listed(section="F")["AI1"]["slot_electives"] == [
+        {"program": "AI", "status": "not_published", "courses": []}
+    ]
+    for nothing_chosen in ({"section": ""}, {"year": "", "semester": ""}):
+        assert listed(**nothing_chosen)["AI1"]["slot_electives"] == []
+    refused = planner.get("/ops/section-planning/courses/", {**asked, "section": "X"})
+    assert refused.status_code == 400
 
 
 def test_the_export_names_the_slot_and_the_limits_source(planner: Client, electives) -> None:

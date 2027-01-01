@@ -10,7 +10,6 @@ from django.db.models import Q, QuerySet
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -30,6 +29,7 @@ from core.services.section_programmes import (
 )
 from core.services.student_helpers import normalize_code
 from core.services.student_plan import is_online
+from core.services.term_electives import offered_in_any_term
 from core.services.timetable_snapshots import (
     EXPECTED_TIMETABLE_SOURCE_PREFIX,
     REGISTRAR_SOURCES,
@@ -833,8 +833,9 @@ def _slots_carried_by_their_course(
     uses its base programme's rows; a course the plan lists as a row of its own
     is that row and never a slot's filler; and one course fills one slot, so two
     studying slots that name the same course do not both lose their hours.
-    Mappings of every term are read: the studying mark carries no term, and the
-    resolver withdraws it when the timetable stops backing it.
+    The mappings of the student's side are read, and those of every term: the
+    studying mark carries no term, and the resolver withdraws it when the timetable
+    stops backing it.
     """
     if not appended:
         return set()
@@ -849,7 +850,7 @@ def _slots_carried_by_their_course(
     # Matched here, not in the query: these legacy text columns hold case and
     # spacing variants (``elective_validation.ElectiveSelection``). The table is
     # one row per offered elective per term.
-    for owner, slot, elective in ElectiveTermMapping.objects.values_list(
+    for owner, slot, elective in offered_in_any_term(student_gender(student_id)).values_list(
         "programme", "placeholder_code", "elective__course_code"
     ):
         slot, course = normalize_code(slot), normalize_code(elective)

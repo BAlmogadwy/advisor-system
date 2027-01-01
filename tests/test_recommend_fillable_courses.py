@@ -30,13 +30,13 @@ from django.test.utils import CaptureQueriesContext
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     Prerequisite,
     ProgrammeRequirement,
     Room,
     ScenarioStudentCourseRequest,
     Student,
     StudentCourse,
+    TermElective,
 )
 from core.services.credit_shortfall_analysis import run_shortfall_analysis
 from core.services.elective_slots import leave_out_unfillable_slots
@@ -56,6 +56,7 @@ from core.services.reporting import (
     get_student_ids,
     resolve_elective_recommendations,
 )
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -109,7 +110,7 @@ def _publish(
             course_code=code,
             defaults={"course_name": f"{code} NAME", "prerequisites_csv": needs},
         )
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year=str(year),
             term=term,
             programme=program,
@@ -770,7 +771,7 @@ def test_a_slot_without_a_course_for_the_student_is_no_hours_in_the_report() -> 
     assert student["blocked_courses"] == [("QX1", "no eligible elective courses")]
     assert student["recoverable_courses"] == []
 
-    this_term = ElectiveTermMapping.objects.filter(term=2)
+    this_term = TermElective.objects.filter(term=2)
     _publish("QX1", "QX483", term=2)
     assert run_shortfall_analysis(YEAR, 2, ["QX"])["shortfall_count"] == 0, "a course of 3 hours"
     this_term.delete()

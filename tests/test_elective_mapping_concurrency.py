@@ -12,10 +12,11 @@ from django.db import connection, connections
 from core.models import (
     ElectiveCourse,
     ElectiveMappingScope,
-    ElectiveTermMapping,
     ProgrammeRequirement,
+    TermElective,
 )
 from core.services import elective_validation as service
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -52,7 +53,7 @@ def replace(code):
 def test_concurrent_replacements_are_complete_and_serialized(world, monkeypatch, existing_scope):
     if existing_scope:
         ElectiveMappingScope.objects.create(academic_year="1448", term=1, programme="LOCK")
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year="1448",
             term=1,
             programme="LOCK",
@@ -90,9 +91,7 @@ def test_concurrent_replacements_are_complete_and_serialized(world, monkeypatch,
         assert first.result(timeout=10)["ok"]
         assert later.result(timeout=10)["ok"]
     assert second_inside.is_set()
-    assert list(ElectiveTermMapping.objects.values_list("elective__course_code", flat=True)) == [
-        "LX402"
-    ]
+    assert list(TermElective.objects.values_list("elective__course_code", flat=True)) == ["LX402"]
     assert ElectiveMappingScope.objects.count() == 1
 
 

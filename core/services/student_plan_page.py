@@ -131,12 +131,14 @@ def _unnamed_electives(
     return unnamed & {normalize_code(code) for code in due or []}
 
 
-def _elective_choices(program: str, academic_year: str, term: str) -> dict[str, set[str]]:
-    """Approved elective -> the slots of the plan it may be taken for this term."""
+def _elective_choices(
+    program: str, side: str, academic_year: str, term: str
+) -> dict[str, set[str]]:
+    """Elective approved for that side -> the slots of the plan it may be taken for this term."""
     from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
 
     try:
-        selection = ElectiveSelection(program, academic_year, term)
+        selection = ElectiveSelection(program, academic_year, term, side=side)
     except ElectiveMappingError:
         return {}
     choices: dict[str, set[str]] = {}
@@ -181,11 +183,11 @@ def catalogue(plan: StudentPlan, draft: Any, open_to: OpenSections) -> list[dict
 
     year, term = str(draft.academic_year), str(draft.term)
     permitted = (
-        _permitted_course_credits(plan.program, academic_year=year, term=term)
+        _permitted_course_credits(plan.program, side=plan.side, academic_year=year, term=term)
         if plan.program
         else {}
     )
-    choices = _elective_choices(plan.program, year, term) if plan.program else {}
+    choices = _elective_choices(plan.program, plan.side, year, term) if plan.program else {}
     passed, studying = (
         {normalize_code(code) for code in codes}
         for codes in get_student_passed_and_studying(plan.student_id)

@@ -1,5 +1,7 @@
 """Term-scoped elective publication and selection rules.
 
+Each side has a list of its own (``term_electives``), so every question here names the side.
+
 These rules govern new choices. Historical academic evidence has a separate
 reader in academic_state and is deliberately not rewritten by this service.
 """
@@ -7,8 +9,10 @@ reader in academic_state and is deliberately not rewritten by this service.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Collection, Iterable, Mapping
+from copy import copy
 from dataclasses import asdict, dataclass
+from hashlib import sha256
 from typing import Any
 
 from django.db import connection, transaction
@@ -16,10 +20,11 @@ from django.db import connection, transaction
 from core.models import (
     ElectiveCourse,
     ElectiveMappingScope,
-    ElectiveTermMapping,
     ProgrammeRequirement,
+    TermElective,
 )
 from core.services.student_helpers import is_elective_slot, normalize_code
+from core.services.term_electives import SIDES, offered, replace_rows
 
 
 @dataclass(frozen=True)
@@ -35,7 +40,21 @@ class ElectiveMappingError(ValueError):
         super().__init__("; ".join(problem.message for problem in problems))
 
     def as_dict(self) -> dict[str, Any]:
-        return {"ok": False, "error": str(self), "errors": [asdict(p) for p in self.problems]}
+        return {
+            "ok": False,
+            "code": self.problems[0].code,
+            "error": str(self),
+            "errors": [asdict(p) for p in self.problems],
+        }
+
+
+class ElectiveListChanged(ElectiveMappingError):
+    """Somebody else has saved the list since the person who is saving it now has read it."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            [MappingProblem("LIST_CHANGED", "Somebody else has changed this list meanwhile.")]
+        )
 
 
 def programme_variants(program: str) -> tuple[str, ...]:
@@ -125,17 +144,20 @@ def option_problems(
 class ElectiveSelection:
     """One fresh, bounded set of catalogue/requirements/mappings for a request.
 
+    ``side`` is whose list it is, "M" or "F"; "" for a student without a side on file, for
+    whom nothing is published.
+
     Canonical matching happens in Python because the legacy TextFields allow
     whitespace and case variants. Never let a dict silently pick one ambiguous
     identity. This is three queries for all slots, rather than three per slot.
     """
 
-    def __init__(self, program: str, year: str, term: int | str) -> None:
+    def __init__(self, program: str, year: str, term: int | str, *, side: str) -> None:
         self.year, self.term, self.program = validate_scope(year, term, program)
         self.variants = programme_variants(self.program)
         self.requirements: dict[str, list[dict]] = defaultdict(list)
         for row in ProgrammeRequirement.objects.values(
-            "id", "program", "course_code", "type", "credit_hours"
+            "id", "program", "course_code", "type", "credit_hours", "programme_term"
         ):
             if normalize_code(row["program"]) == self.program:
                 self.requirements[normalize_code(row["course_code"])].append(row)
@@ -148,12 +170,32 @@ class ElectiveSelection:
             self.catalogue[
                 (normalize_code(row["programme"]), normalize_code(row["course_code"]))
             ].append(row)
+        self._read_list(side)
+
+    def _read_list(self, side: str) -> None:
+        self.side = side
         self.mappings: dict[str, list[dict]] = defaultdict(list)
-        for row in ElectiveTermMapping.objects.filter(
-            academic_year=self.year, term=self.term
-        ).values("id", "programme", "placeholder_code", "elective_id"):
+        for row in offered(self.year, self.term, side).values(
+            "id", "programme", "placeholder_code", "elective_id"
+        ):
             if normalize_code(row["programme"]) in self.variants:
                 self.mappings[normalize_code(row["placeholder_code"])].append(row)
+
+    def for_side(self, side: str) -> ElectiveSelection:
+        """The same plan and catalogue with the list of another side."""
+        other = copy(self)
+        other._read_list(side)
+        return other
+
+    def rows_under(self, owner: str) -> list[dict]:
+        """The rows that stand under one programme: this very one, whose rows a save replaces,
+        or the one it is a later version of."""
+        return [
+            row
+            for rows in self.mappings.values()
+            for row in rows
+            if normalize_code(row["programme"]) == owner
+        ]
 
     def requirement(self, code: str) -> tuple[dict | None, list[str]]:
         rows = self.requirements.get(normalize_code(code), [])
@@ -292,8 +334,28 @@ def _lock_validation_inputs() -> None:
             cursor.execute(f"LOCK TABLE {tables} IN SHARE MODE")
 
 
-def replace_mappings(year: Any, term: Any, program: Any, mappings: Any) -> dict[str, Any]:
+def pairs_in(rows: Iterable[Mapping[str, Any]]) -> list[tuple[str, int]]:
+    """The slot and the catalogue entry of each row, in order."""
+    return sorted((normalize_code(row["placeholder_code"]), row["elective_id"]) for row in rows)
+
+
+def list_version(pairs: Iterable[tuple[str, int]]) -> str:
+    """Changes with every change of a list. Who reads a list to edit it gets it, and sends it
+    back with the edited one."""
+    return sha256(repr(sorted(pairs)).encode()).hexdigest()[:16]
+
+
+def replace_mappings(
+    year: Any, term: Any, program: Any, mappings: Any, *, side: str, seen: str
+) -> dict[str, Any]:
+    """Save the whole list of one side; the other side's stays as it is.
+
+    ``seen`` is the ``list_version`` of the list that was edited. When the list on file is
+    another one by now, ``ElectiveListChanged`` is raised and nothing is saved.
+    """
     year, term, program = validate_scope(year, term, program)
+    if side not in SIDES:
+        raise ElectiveMappingError([MappingProblem("BAD_SIDE", "section must be M or F")])
     if not isinstance(mappings, list):
         raise ElectiveMappingError(
             [MappingProblem("BAD_MAPPINGS", "mappings must be an explicit array")]
@@ -304,45 +366,53 @@ def replace_mappings(year: Any, term: Any, program: Any, mappings: Any) -> dict[
         )
         ElectiveMappingScope.objects.select_for_update().get(pk=scope.pk)
         _lock_validation_inputs()
-        selection = ElectiveSelection(program, year, term)
+        selection = ElectiveSelection(program, year, term, side=side)
         planned = selection.replacement(mappings)
-        current = [
-            row
-            for rows in selection.mappings.values()
-            for row in rows
-            if normalize_code(row["programme"]) == program
-        ]
-        current_ids = [row["id"] for row in current]
-        old = {(normalize_code(row["placeholder_code"]), row["elective_id"]) for row in current}
-        new = set(planned)
-        unchanged = old == new and len(current) == len(new)
+        current = selection.rows_under(program)
+        old = pairs_in(current)
+        unchanged = old == sorted(planned)
         if not unchanged:
-            ElectiveTermMapping.objects.filter(id__in=current_ids).delete()
-            ElectiveTermMapping.objects.bulk_create(
+            if seen != list_version(old):
+                raise ElectiveListChanged
+            replace_rows(
+                [row["id"] for row in current],
                 [
-                    ElectiveTermMapping(
+                    TermElective(
                         academic_year=year,
                         term=term,
+                        side=side,
                         programme=program,
                         placeholder_code=slot,
                         elective_id=elective_id,
                     )
                     for slot, elective_id in planned
-                ]
+                ],
             )
         from core.services.reporting import clear_aggregate_cache
         from core.services.section_programmes import give_electives_their_sections
 
-        give_electives_their_sections(year, term, program)
+        give_electives_their_sections(year, term, program, side=side)
         transaction.on_commit(clear_aggregate_cache)
+
+        def courses(pairs: Iterable[tuple[str, int]]) -> dict[str, list[str]]:
+            found: dict[str, list[str]] = {}
+            for slot, elective_id in sorted(pairs):
+                code = normalize_code(selection.by_id[elective_id]["course_code"])
+                found.setdefault(slot, []).append(code)
+            return found
+
         return {
             "ok": True,
             "programme": program,
             "academic_year": year,
             "term": term,
-            "cleared": 0 if unchanged else len(current),
+            "section": side,
+            "version": list_version(planned),
+            "cleared": 0 if unchanged else len(old),
             "created": 0 if unchanged else len(planned),
             "retained": len(planned) if unchanged else 0,
             "total": len(planned),
+            "before": courses(old),
+            "after": courses(planned),
             "errors": [],
         }

@@ -18,7 +18,6 @@ from django.utils import timezone
 from core.models import (
     AcademicSettings,
     ElectiveCourse,
-    ElectiveTermMapping,
     Instructor,
     Person,
     ProgrammeRequirement,
@@ -31,10 +30,10 @@ from core.models import (
     TimetableScenario,
 )
 from core.services import college_page, people_names
-from core.services.db_admin_ops import set_elective_term_mapping
 from core.services.open_sections import seats_uploaded
 from core.services.real_sections import Term
 from core.services.student_timetable_ingest import _ensure_term_section
+from tests.electives_support import map_elective, save_electives
 from tests.section_terms import term_of
 from tests.test_section_instructor_import import _row
 
@@ -468,7 +467,7 @@ def test_programmes_come_from_the_plans_that_mean_this_course():
 
 def test_an_elective_of_this_term_gets_its_programme_and_old_links_stay():
     course = ElectiveCourse.objects.create(course_code="AI461", course_name="X", programme="AI")
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448", term=1, programme="AI", placeholder_code="AI1", elective=course
     )
     raw = page(section(dept="AI", number="461"))
@@ -493,8 +492,8 @@ def test_an_elective_gets_its_sections_whichever_comes_first_the_page_or_the_dep
         )
     TermSection.objects.create(academic_year="1448", term="1", course_key="AI461", section="M1")
     steps = [
-        lambda: set_elective_term_mapping(
-            "1448", 2, "AI", [{"placeholder_code": "AI1", "course_code": "AI461"}]
+        lambda: save_electives(
+            "AI", [{"placeholder_code": "AI1", "course_code": "AI461"}], year="1448", term=2
         ),
         lambda: read(page(section(dept="AI", number="461"), header=head(term="الثاني"))),
     ]
@@ -519,7 +518,7 @@ def test_mapping_an_elective_gives_it_the_sections_of_that_course_alone():
         ProgrammeRequirement.objects.create(
             program=program, course_code=f"{program}1", type="Program Elective", credit_hours=3
         )
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year="1448",
             term=1,
             programme=program,
@@ -544,9 +543,7 @@ def test_mapping_an_elective_gives_it_the_sections_of_that_course_alone():
     }
     for program in ("AI", "CS"):
         TermSectionProgram.objects.create(term_section=made["M1"], program=program)
-    set_elective_term_mapping(
-        "1448", 1, "AI", [{"placeholder_code": "AI1", "course_code": "CS111"}]
-    )
+    save_electives("AI", [{"placeholder_code": "AI1", "course_code": "CS111"}], year="1448", term=1)
     links = TermSectionProgram.objects.values_list(
         "term_section__section", "program", "assignment_source"
     )

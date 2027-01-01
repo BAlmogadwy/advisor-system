@@ -16,7 +16,6 @@ from django.test import Client
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -38,6 +37,7 @@ from core.services.mapped_electives import (
     name_electives,
 )
 from core.services.rbac import ROLE_STUDENT, ROLE_SUPER_ADMIN, ensure_role_groups
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -60,7 +60,7 @@ def make_plan() -> None:
         )  # fmt: skip
         Course.objects.create(course_code=code, description=code, credit_hours=3)
     for code, needs, term in (("Q7", "", 1), ("Q8", "CORE1", 1), ("Q9", "", 2)):
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year="1448", term=term, programme="MAP", placeholder_code="M1",
             elective=ElectiveCourse.objects.create(
                 programme="MAP", course_code=code, course_name=f"{code} name", credit_hours=3,
@@ -106,7 +106,7 @@ def _codes(row: dict) -> list[str]:
 
 
 def test_a_term_has_its_own_mapping() -> None:
-    first = mapped_electives("MAP2", 1448, 1)
+    first = mapped_electives("MAP2", 1448, 1, side="M")
     assert {slot: [o["course_code"] for o in found] for slot, found in first.items()} == {
         "M1": ["Q7", "Q8"],
         "M2": [],
@@ -114,8 +114,12 @@ def test_a_term_has_its_own_mapping() -> None:
     assert first["M1"][1] == {
         "course_code": "Q8", "course_name": "Q8 name", "credit_hours": 3, "prerequisites": ["CORE1"]
     }  # fmt: skip
-    assert [o["course_code"] for o in mapped_electives("MAP2", "1448", "2")["M1"]] == ["Q9"]
-    assert mapped_electives("MAP2", 1448, 9) == mapped_electives("", 1448, 1) == {}
+    assert [o["course_code"] for o in mapped_electives("MAP2", "1448", "2", side="M")["M1"]] == [
+        "Q9"
+    ]
+    assert (
+        mapped_electives("MAP2", 1448, 9, side="M") == mapped_electives("", 1448, 1, side="M") == {}
+    )
 
 
 @pytest.mark.parametrize(
@@ -131,7 +135,7 @@ def test_where_the_student_stands_in_each(
     passed: set, studying: set, strict: bool, expected: list
 ) -> None:
     found = electives_for_student(
-        mapped_electives("MAP2", 1448, 1)["M1"],
+        mapped_electives("MAP2", 1448, 1, side="M")["M1"],
         passed=passed,
         studying=studying,
         strict_passed_only=strict,
@@ -264,7 +268,7 @@ def test_an_elective_is_no_longer_what_the_student_has_passed() -> None:
 
 
 def _also_map(slot: str, code: str) -> None:
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448", term=1, programme="MAP", placeholder_code=slot,
         elective=ElectiveCourse.objects.get(course_code=code),
     )  # fmt: skip
@@ -275,6 +279,7 @@ def _stands_for(**student: set) -> dict[str, tuple]:
         "MAP2",
         1448,
         1,
+        side="M",
         passed=student.get("passed", set()),
         studying=student.get("studying", set()),
     )
@@ -322,7 +327,7 @@ def test_a_course_that_is_passed_is_not_what_another_elective_is() -> None:
 
 def test_what_is_taken_now_is_over_in_a_later_term() -> None:
     later = ElectiveCourse.objects.get(course_code="Q9")
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448", term=1, programme="MAP", placeholder_code="M2", elective=later
     )
     _take("Q9", "studying")
@@ -351,7 +356,7 @@ def test_the_names_are_arabic_on_an_arabic_page() -> None:
 
 
 def test_a_map_has_room_for_one_code() -> None:
-    options = mapped_electives("MAP2", 1448, 1)["M1"]
+    options = mapped_electives("MAP2", 1448, 1, side="M")["M1"]
     assert elective_label(options) == "Q7 +1"
     assert elective_label(options[:1]) == "Q7"
     assert elective_label([]) == ""

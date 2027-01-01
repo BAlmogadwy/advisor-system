@@ -8,10 +8,10 @@ from django.test.utils import CaptureQueriesContext
 
 from core.models import (
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
     StudentTermSection,
+    TermElective,
     TermSection,
 )
 from core.services import advisor_electives
@@ -22,6 +22,7 @@ from core.services.llm_remote_privacy import RemoteIdentityMap, project_tool_res
 from core.services.rbac import ROLE_STUDENT
 from core.services.student_advisor_v2 import _prefer_arabic_course_names_in_payload
 from core.services.virtual_advisor_capabilities import build_default_registry
+from tests.electives_support import map_elective
 from tests.test_mapped_electives import SID, _take, make_plan
 
 pytestmark = pytest.mark.django_db
@@ -144,7 +145,7 @@ def test_state_b_each_of_the_two_weeks_names_an_elective_in_its_own_term() -> No
 
 
 def test_state_b_a_course_registered_for_the_next_term_is_not_offered_after_it() -> None:
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1449",
         term=1,
         programme="MAP",
@@ -214,7 +215,7 @@ def _real_codes() -> None:
     for old, new in (("Q7", "AI463"), ("Q8", "AI464")):
         ElectiveCourse.objects.filter(course_code=old).update(course_code=new)
     ElectiveCourse.objects.filter(course_code="AI464").update(prerequisites_csv="CS111")
-    ElectiveTermMapping.objects.update(placeholder_code="AI1")
+    TermElective.objects.update(placeholder_code="AI1")
 
 
 def _register(code: str, term: str = "1") -> None:
@@ -302,7 +303,7 @@ def test_a_registration_under_the_electives_own_code_offers_nothing() -> None:
 
 def test_a_registration_counts_for_one_of_two_electives() -> None:
     _real_codes()
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448",
         term=1,
         programme="MAP",

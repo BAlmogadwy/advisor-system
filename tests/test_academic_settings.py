@@ -10,6 +10,8 @@ import pytest
 from django.db import connection
 from django.urls import reverse
 
+from tests.electives_support import map_elective
+
 
 # Nothing of `core` is imported up here: the worker below is a process of its own that
 # loads this file before its Django is set up.
@@ -129,7 +131,6 @@ def test_a_term_that_is_over_cannot_be_planned(admin_client):
 def test_db_admin_shows_what_is_on_file_for_each_term(admin_client):
     from core.models import (
         ElectiveCourse,
-        ElectiveTermMapping,
         StudentTermSection,
         TermSection,
         TermSectionMeeting,
@@ -150,11 +151,15 @@ def test_db_admin_shows_what_is_on_file_for_each_term(admin_client):
 
     def rows():
         page = admin_client.get("/db-admin/")
-        return [tuple(one.values()) for one in page.context["here_for_terms"]]
+        counts = ("term", "sections", "timed", "students")
+        return [
+            (*(one[name] for name in counts), one["electives"]["M"], one["electives"]["F"])
+            for one in page.context["here_for_terms"]
+        ]
 
     save_defaults(1448, 1, 1448, 1)
     # The term after the running one is always there: its page is looked for before a change.
-    assert rows() == [("1448/1", 0, 0, 0, 0), ("1448/2", 0, 0, 0, 0)]
+    assert rows() == [("1448/1", 0, 0, 0, 0, 0), ("1448/2", 0, 0, 0, 0, 0)]
 
     draft = TimetableScenario.objects.create(name="Draft", academic_year="1448", term="2")
     timed, untimed = section("M1", "2"), section("M2", "2")
@@ -177,11 +182,18 @@ def test_db_admin_shows_what_is_on_file_for_each_term(admin_client):
             student_id=number, term_section=one, academic_year="1448", term=term, source=source
         )
     elective = ElectiveCourse.objects.create(course_code="CS481", course_name="Mining")
-    ElectiveTermMapping.objects.create(
-        academic_year="1448", term=2, programme="CS", placeholder_code="CS1", elective=elective
-    )
+    for slot, sides in (("CS1", "MF"), ("CS2", "F")):
+        map_elective(
+            academic_year="1448",
+            term=2,
+            programme="CS",
+            placeholder_code=slot,
+            elective=elective,
+            sides=sides,
+        )
 
-    assert rows() == [("1448/1", 1, 1, 1, 0), ("1448/2", 2, 1, 1, 1)]
+    # Sections, those with times, students, and the electives of the men and of the women.
+    assert rows() == [("1448/1", 1, 1, 1, 0, 0), ("1448/2", 2, 1, 1, 1, 2)]
     # A term that is over stays in the table as long as its sections are here.
     save_defaults(1449, 1, 1448, 2)
     assert [row[0] for row in rows()] == ["1448/1", "1448/2", "1449/1"]

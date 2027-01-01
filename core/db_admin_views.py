@@ -8,9 +8,11 @@ from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required, throttle
-from core.models import ElectiveTermMapping, ProgrammeRequirement, TermSectionProgram
+from core.models import ProgrammeRequirement, TermSectionProgram
 from core.services import real_sections, registration_day
+from core.services.access.catalogue import ELECTIVES_EDIT
 from core.services.access.refusals import is_arabic
+from core.services.access.resolver import access_of, enabled, pairs_of
 from core.services.audit import audit_actor, log_audit_event
 from core.services.caretaker_marks import needs_backup
 from core.services.db_admin_ops import (
@@ -32,10 +34,15 @@ from core.services.db_admin_ops import (
     preview_delete_students,
     preview_oracle_plan,
     run_integrity_checks,
-    set_elective_term_mapping,
 )
-from core.services.elective_validation import ElectiveMappingError, programme_variants
-from core.services.rbac import ROLE_ADVISOR, ROLE_SUPER_ADMIN
+from core.services.elective_lists import lists_to_edit
+from core.services.elective_validation import (
+    ElectiveListChanged,
+    ElectiveMappingError,
+    programme_variants,
+    replace_mappings,
+)
+from core.services.rbac import ROLE_ADVISOR, ROLE_SUPER_ADMIN, get_user_role
 from core.services.section_limits import (
     SOURCE_DB_ADMIN,
     LimitSaveContext,
@@ -45,6 +52,7 @@ from core.services.section_limits import (
 from core.services.section_programmes import normalize_section_program
 from core.services.student_helpers import is_elective_slot, normalize_code
 from core.services.student_sections import snapshot_class_filter
+from core.services.term_electives import SIDES, numbers
 from core.services.timetable_request_copy import last_day_text
 from core.services.timetable_snapshots import SnapshotClass
 from core.sidebar_context import get_sidebar_context
@@ -97,13 +105,12 @@ def _here_for(one: real_sections.Term) -> dict[str, Any]:
     registered = real_sections.links_of_term(*one).filter(
         snapshot_class_filter(SnapshotClass.REGISTRAR)
     )
-    electives = ElectiveTermMapping.objects.filter(academic_year=one.year, term=int(one.term))
     return {
         "term": str(one),
         "sections": sections.count(),
         "timed": sections.filter(meetings__isnull=False).distinct().count(),
         "students": registered.values("student_id").distinct().count(),
-        "electives": electives.count(),
+        "electives": numbers(*one),
     }
 
 
@@ -815,24 +822,32 @@ def elective_catalogue_list_view(request: HttpRequest) -> JsonResponse:
 @role_required(ROLE_SUPER_ADMIN)  # destructive: replaces a programme/term's elective mappings
 @require_POST
 def elective_mapping_set_view(request: HttpRequest) -> JsonResponse:
-    """Set elective-to-placeholder mappings for a term.
+    """Save the electives of one programme and one side for a term.
 
-    Expects JSON: ``{"academic_year": "1448", "term": 1, "programme": "AI",
+    Expects JSON: ``{"academic_year": "1448", "term": 1, "programme": "AI", "section": "M",
+    "seen": the version of the list that was edited,
     "mappings": [{"placeholder_code": "AI1", "course_code": "AI461"}, ...]}``
     """
     payload, err = _parse_json_body(request)
     if err:
         return err
 
+    if "section" not in payload or "seen" not in payload:
+        # A page opened before each side had a list of its own names neither.
+        words = "Men and women now have their own elective courses. Reload the page, then save."
+        return JsonResponse({"ok": False, "code": "PAGE_TOO_OLD", "error": words}, status=400)
     try:
-        result = set_elective_term_mapping(
+        result = replace_mappings(
             payload.get("academic_year"),
             payload.get("term"),
             payload.get("programme"),
             payload.get("mappings"),
+            side=payload["section"],
+            seen=payload["seen"],
         )
     except ElectiveMappingError as exc:
-        return JsonResponse(exc.as_dict(), status=400)
+        status = 409 if isinstance(exc, ElectiveListChanged) else 400
+        return JsonResponse(exc.as_dict(), status=status)
 
     transaction.on_commit(
         lambda: log_audit_event(
@@ -849,67 +864,33 @@ def elective_mapping_set_view(request: HttpRequest) -> JsonResponse:
 @role_required(ROLE_ADVISOR)  # curriculum config: not for students
 @require_GET
 def elective_mapping_list_view(request: HttpRequest) -> JsonResponse:
-    """List current elective mappings for a term/programme."""
-    from core.models import ElectiveTermMapping
+    """The electives of one programme in a term, each side's, with what may be put on them.
 
-    year = (request.GET.get("academic_year") or "").strip()
-    term = request.GET.get("term")
-    programme = (request.GET.get("programme") or "").strip().upper()
-
-    qs = ElectiveTermMapping.objects.select_related("elective").all()
-    if year:
-        qs = qs.filter(academic_year=year)
-    if term:
-        if term not in {"1", "2", "3"}:
-            return JsonResponse({"ok": False, "error": "term must be 1, 2 or 3"}, status=400)
-        qs = qs.filter(term=int(term))
-
-    data = []
-    for m in qs.order_by("programme", "placeholder_code", "elective__course_code"):
-        owner = normalize_code(m.programme)
-        # This is an editor of one publication scope, so base publications stay
-        # separate. Catalogue fallback does not make their rows part of a clear.
-        if programme and owner != programme:
-            continue
-        data.append(
-            {
-                "id": m.id,
-                "academic_year": m.academic_year,
-                "term": m.term,
-                "programme": owner,
-                "placeholder_code": normalize_code(m.placeholder_code),
-                "elective_id": m.elective_id,
-                "course_code": normalize_code(m.elective.course_code),
-                "course_name": m.elective.course_name,
-                "prerequisites_csv": m.elective.prerequisites_csv,
-            }
-        )
-    return JsonResponse({"ok": True, "items": data, "count": len(data)})
-
-
-@login_required(login_url="login")
-@role_required(ROLE_ADVISOR)  # curriculum config: not for students
-@require_GET
-def elective_placeholders_view(request: HttpRequest) -> JsonResponse:
-    """List elective placeholder codes from ProgrammeRequirement for a programme.
-
-    Only actual programme elective slots; Free/University Elective courses are
-    ordinary courses, not placeholders.
+    ``programmes`` are all that have elective slots, each with the sides whose list this person
+    may save. The one not named, or without any slot, is the first of them.
     """
-    programme = (request.GET.get("programme") or "").strip().upper()
-    if not programme:
-        return JsonResponse({"error": "programme required"}, status=400)
+    programmes = _sides_to_save(request)
+    programme = normalize_code(request.GET.get("programme"))
+    if programme not in programmes:
+        programme = next(iter(programmes), programme)
+    try:
+        lists = lists_to_edit(programme, request.GET.get("academic_year"), request.GET.get("term"))
+    except ElectiveMappingError as exc:
+        return JsonResponse(exc.as_dict(), status=400)
+    return JsonResponse({"ok": True, "programmes": programmes, **lists})
 
-    qs = ProgrammeRequirement.objects.order_by("programme_term", "course_code")
 
-    items = [
-        {
-            "course_code": normalize_code(pr.course_code),
-            "type": pr.type,
-            "programme_term": pr.programme_term,
-            "credit_hours": pr.credit_hours,
+def _sides_to_save(request: HttpRequest) -> dict[str, list[str]]:
+    plans = {
+        normalize_code(program)
+        for program, kind in ProgrammeRequirement.objects.values_list("program", "type")
+        if is_elective_slot(kind)
+    }
+    if enabled():
+        mine = access_of(request.user)
+        return {
+            plan: [one for one in SIDES if mine.covers(ELECTIVES_EDIT, pairs_of([plan], one))]
+            for plan in sorted(plans)
         }
-        for pr in qs
-        if normalize_code(pr.program) == programme and is_elective_slot(pr.type)
-    ]
-    return JsonResponse({"ok": True, "items": items, "count": len(items)})
+    sides = SIDES if get_user_role(request.user) == ROLE_SUPER_ADMIN else ()
+    return {plan: list(sides) for plan in sorted(plans)}

@@ -625,7 +625,7 @@ def test_sections_are_planned_from_demand_and_capacity():
 # must be exercised on offerings that definitely exist, not on whatever demand
 # happens to produce, or the assertions quietly stop running.
 
-from core.models import CourseInstructor, ElectiveCourse, ElectiveTermMapping  # noqa: E402
+from core.models import CourseInstructor, ElectiveCourse  # noqa: E402
 from core.models import Instructor as InstructorRow  # noqa: E402
 from scheduler.domain import (  # noqa: E402
     MeetingRequirement,
@@ -644,7 +644,7 @@ def _map(code, placeholder, programme="AI", year="1448", term=1):
         category="program",
         credit_hours=3,
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=year,
         term=term,
         programme=programme,
@@ -778,6 +778,7 @@ def test_staffing_for_a_real_elective_counts_towards_its_placeholder():
 from scheduler.domain.board import Board, Placement  # noqa: E402
 from scheduler.models import SchedulerPlacement, SchedulerPlan  # noqa: E402
 from scheduler.persist import config_fingerprint, save_plan  # noqa: E402
+from tests.electives_support import map_elective  # noqa: E402
 
 
 def _tiny_plan_inputs():

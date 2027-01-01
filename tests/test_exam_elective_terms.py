@@ -6,7 +6,7 @@ courses, so AI481 had no plan row and no term: the exam page's term view said
 2026-11-13), and the same-plan-same-day rule and its spacing never saw it.
 
 The department maps real courses onto slots per academic term
-(``ElectiveTermMapping``). The per-plan export and Generate already place a
+(``TermElective``). The per-plan export and Generate already place a
 mapped elective on its slot's term; these tests pin the exam timetable reading
 the same mappings through the same helper, for the academic term its
 enrolments come from, and guessing nothing for an elective nobody mapped.
@@ -20,7 +20,6 @@ from core.exam_views import _loaded_solver_inputs
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     Student,
 )
@@ -31,6 +30,7 @@ from core.services.exam_timetable import (
     build_exam_timetable,
     build_plan_term_buckets,
 )
+from tests.electives_support import map_elective
 from tests.exam_source_factory import EXAM_TERM, scraped_exam_registration
 
 pytestmark = pytest.mark.django_db
@@ -49,7 +49,7 @@ def _map(slot: str, code: str, *, programme: str = "AI", year: str = "1448", ter
     elective, _ = ElectiveCourse.objects.get_or_create(
         programme=programme, course_code=code, defaults={"course_name": IOT}
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=year, term=term, programme=programme, placeholder_code=slot, elective=elective
     )
 
@@ -94,7 +94,7 @@ def test_a_mapped_elective_sits_at_its_slots_term_and_nothing_else_is_returned()
     _plans()
     _map("AI1", "AI481")
 
-    slots = plan_elective_slots(["AI"], academic_year="1448", term=1)
+    slots = plan_elective_slots(["AI"], academic_year="1448", term=1, sides="MF")
 
     assert [(s.program, s.code, s.programme_term, dict(s.courses)) for s in slots] == [
         ("AI", "AI1", 9, {"AI481": IOT})
@@ -105,7 +105,7 @@ def test_a_second_cohort_plan_reads_its_base_mapping_at_its_own_slot_term():
     _plans()
     _map("AI1", "AI481")
 
-    slots = plan_elective_slots(["AI2"], academic_year="1448", term="1")
+    slots = plan_elective_slots(["AI2"], academic_year="1448", term="1", sides="MF")
 
     assert [(s.program, s.code, s.programme_term) for s in slots] == [("AI2", "AI1", 8)]
 
@@ -115,7 +115,7 @@ def test_a_mapping_for_another_academic_term_fills_nothing():
     _map("AI1", "AI481", term=2)
     _map("AI1", "AI463", year="1447")
 
-    assert plan_elective_slots(["AI"], academic_year="1448", term=1) == []
+    assert plan_elective_slots(["AI"], academic_year="1448", term=1, sides="MF") == []
 
 
 def test_a_course_the_plan_lists_itself_keeps_its_own_row():
@@ -123,7 +123,7 @@ def test_a_course_the_plan_lists_itself_keeps_its_own_row():
     _map("AI2", "AI482")
     _map("AI2", "AI441")
 
-    (slot,) = plan_elective_slots(["AI"], academic_year="1448", term=1)
+    (slot,) = plan_elective_slots(["AI"], academic_year="1448", term=1, sides="MF")
 
     assert dict(slot.courses) == {"AI441": IOT}
 
@@ -134,7 +134,7 @@ def test_a_slot_at_term_0_has_no_term_to_give():
     _map("DS1", "DS482", programme="DS")
     _map("DS2", "DS482", programme="DS")
 
-    slots = plan_elective_slots(["DS"], academic_year="1448", term=1)
+    slots = plan_elective_slots(["DS"], academic_year="1448", term=1, sides="MF")
 
     assert [(s.code, s.programme_term) for s in slots] == [("DS1", 8)]
 
@@ -145,11 +145,11 @@ def test_the_plans_own_mapping_names_a_course_before_its_base_programmes():
     own = ElectiveCourse.objects.create(
         programme="AI2", course_code="AI481", course_name="Smart Cities (AI2)"
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448", term=1, programme="AI2", placeholder_code="AI1", elective=own
     )
 
-    (slot,) = plan_elective_slots(["AI2"], academic_year="1448", term=1)
+    (slot,) = plan_elective_slots(["AI2"], academic_year="1448", term=1, sides="MF")
 
     assert dict(slot.courses) == {"AI481": "Smart Cities (AI2)"}
 
@@ -161,7 +161,7 @@ def test_a_mapped_elective_joins_its_slots_term_bucket(running):
     enrolled, meta = running
     _map("AI1", "AI481")
 
-    buckets, course_buckets = build_plan_term_buckets(set(enrolled), meta)
+    buckets, course_buckets = build_plan_term_buckets(set(enrolled), meta, sides="MF")
 
     assert buckets[("AI", 9)] == {"AI433", "AI481"}
     assert course_buckets["AI481"] == [("AI", 9), ("AI2", 8)]
@@ -170,7 +170,7 @@ def test_a_mapped_elective_joins_its_slots_term_bucket(running):
 def test_an_unmapped_elective_gets_no_term_rather_than_a_guess(running):
     enrolled, meta = running
 
-    buckets, course_buckets = build_plan_term_buckets(set(enrolled), meta)
+    buckets, course_buckets = build_plan_term_buckets(set(enrolled), meta, sides="MF")
 
     assert "AI481" not in course_buckets
     assert buckets == {("AI", 9): {"AI433"}}
@@ -180,11 +180,14 @@ def test_the_mapping_for_the_enrolments_academic_term_decides(running):
     enrolled, meta = running
     _map("AI1", "AI481", term=2)
 
-    assert "AI481" not in build_plan_term_buckets(set(enrolled), meta)[1]
+    assert "AI481" not in build_plan_term_buckets(set(enrolled), meta, sides="MF")[1]
 
     _map("AI2", "AI481", term=1)
 
-    assert build_plan_term_buckets(set(enrolled), meta)[1]["AI481"] == [("AI", 10), ("AI2", 9)]
+    assert build_plan_term_buckets(set(enrolled), meta, sides="MF")[1]["AI481"] == [
+        ("AI", 10),
+        ("AI2", 9),
+    ]
 
 
 def test_an_elective_filling_slots_at_two_terms_counts_at_both_and_each_term_once(running):
@@ -192,7 +195,9 @@ def test_an_elective_filling_slots_at_two_terms_counts_at_both_and_each_term_onc
     for slot in ("AI1", "AI2", "AI3"):
         _map(slot, "AI481")
 
-    buckets, course_buckets = build_plan_term_buckets(set(enrolled), meta, programs=["AI"])
+    buckets, course_buckets = build_plan_term_buckets(
+        set(enrolled), meta, programs=["AI"], sides="MF"
+    )
 
     assert course_buckets["AI481"] == [("AI", 9), ("AI", 10)]
     assert buckets == {("AI", 9): {"AI433", "AI481"}, ("AI", 10): {"AI481"}}
@@ -202,7 +207,7 @@ def test_the_selected_plans_bound_an_electives_buckets(running):
     enrolled, meta = running
     _map("AI1", "AI481")
 
-    assert build_plan_term_buckets(set(enrolled), meta, programs=["AI2"])[1] == {
+    assert build_plan_term_buckets(set(enrolled), meta, programs=["AI2"], sides="MF")[1] == {
         "AI481": [("AI2", 8)]
     }
 
@@ -215,7 +220,10 @@ def test_the_one_running_course_with_the_code_is_the_elective_whatever_its_name(
     enrolled, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
     assert meta["AI481"]["course_identity"] == "AI481::INTERNET_OF_THINGS"
 
-    assert build_plan_term_buckets(set(enrolled), meta)[1]["AI481"] == [("AI", 9), ("AI2", 8)]
+    assert build_plan_term_buckets(set(enrolled), meta, sides="MF")[1]["AI481"] == [
+        ("AI", 9),
+        ("AI2", 8),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -239,7 +247,7 @@ def test_when_two_courses_share_the_code_only_the_elective_takes_its_term(
     display = {m["course_identity"]: code for code, m in meta.items()}
     elective, robotics = display[elective_identity], display["AI481::ROBOTICS_WORKSHOP"]
 
-    course_buckets = build_plan_term_buckets(set(enrolled), meta)[1]
+    course_buckets = build_plan_term_buckets(set(enrolled), meta, sides="MF")[1]
 
     assert course_buckets[elective] == [("AI", 9), ("AI2", 8)]
     assert course_buckets[robotics] == [("CS", 5)]
@@ -252,9 +260,9 @@ def test_without_the_enrolments_term_no_elective_is_placed(running):
 
     mixed = {**meta, "AI433": {**meta["AI433"], "term": "2"}}
 
-    assert "AI481" not in build_plan_term_buckets(set(enrolled), no_term)[1]
-    assert "AI481" not in build_plan_term_buckets(set(enrolled), mixed)[1]
-    assert "AI481" not in build_plan_term_buckets(set(enrolled))[1]
+    assert "AI481" not in build_plan_term_buckets(set(enrolled), no_term, sides="MF")[1]
+    assert "AI481" not in build_plan_term_buckets(set(enrolled), mixed, sides="MF")[1]
+    assert "AI481" not in build_plan_term_buckets(set(enrolled), sides="MF")[1]
 
 
 # ── what Build, Check and the loaded actions now see ─────────────

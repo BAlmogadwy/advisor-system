@@ -59,6 +59,7 @@ from core.services.exam_timetable import (
 )
 from core.services.linked_exams import linked_exams_qa, resolve_linked_exams
 from core.services.real_sections import Term
+from core.services.term_electives import sides_of
 
 
 def _course_identity_for_entry(entry: dict) -> str:
@@ -282,7 +283,7 @@ def evaluate_exam_schedule(
     conflicts, full_adj = build_conflict_graph(enrolled_sets)
     adj, thin_courses = apply_thin_conflict_policy(enrolled_sets, full_adj, thin_conflict_threshold)
     plan_term_buckets, course_buckets = build_plan_term_buckets(
-        set(course_list), course_meta, programs=programs
+        set(course_list), course_meta, programs=programs, sides=sides_of(sections)
     )
 
     student_attribution = list(

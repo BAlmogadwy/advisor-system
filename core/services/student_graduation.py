@@ -54,6 +54,7 @@ from core.services.student_plan import current_courses_will_be_done
 from core.services.student_sections import (
     append_unmapped_studying_courses,
     get_student_term_baseline,
+    student_gender,
 )
 from core.services.student_unlock import build_unlock_report
 from core.services.timetable_snapshots import Snapshot
@@ -805,6 +806,18 @@ class TakenNow(NamedTuple):
     ended: set[str]
 
 
+def side_of(student_id: int, query_cache: dict[object, object] | None = None) -> str:
+    """The student's side, whose electives are theirs: "M", "F", or "" where none is on file."""
+    key = ("student_side", int(student_id))
+    known = query_cache.get(key) if query_cache is not None else None
+    if isinstance(known, str):
+        return known
+    side = student_gender(student_id)
+    if query_cache is not None:
+        query_cache[key] = side
+    return side
+
+
 def taken_now(
     student_id: int,
     *,
@@ -843,6 +856,7 @@ def taken_now(
             program,
             now.year,
             now.term,
+            side=side_of(student_id, query_cache),
             current=_hours_by_code(courses),
             plan_rows=plan_rows,
             passed=passed,
@@ -1001,6 +1015,7 @@ def registered_elective_rows_filled(
         str(program),
         year,
         term,
+        side=side_of(student_id, query_cache),
         current=_hours_by_code(current_courses),
         plan_rows=plan_rows,
         passed=passed,
@@ -1199,6 +1214,7 @@ def build_graduation_report(
         str(program),
         year,
         term,
+        side=side_of(student_id, _query_cache),
         current=current_hours,
         plan_rows=plan_rows,
         passed=passed_by_then,

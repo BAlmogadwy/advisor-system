@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 
 import pytest
@@ -14,16 +15,15 @@ from core.models import (
     Course,
     ElectiveCourse,
     ElectiveMappingScope,
-    ElectiveTermMapping,
     PlannerDraft,
     ProgrammeRequirement,
     Student,
     StudentCourse,
     StudentTermSection,
+    TermElective,
 )
 from core.services import planner_drafts
 from core.services.academic_state import _load_elective_options
-from core.services.db_admin_ops import set_elective_term_mapping
 from core.services.elective_readiness import slot_status
 from core.services.elective_validation import ElectiveMappingError
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
@@ -38,6 +38,7 @@ from core.services.virtual_advisor_capabilities import (
     _exec_course_prerequisites,
     _resolve_elective_slot,
 )
+from tests.electives_support import map_elective, save_electives, version_now
 
 pytestmark = pytest.mark.django_db
 PROG, SLOT, YEAR, TERM, SID = "EVA", "VE1", "1448", "1", 9700801
@@ -72,24 +73,24 @@ def rows(*codes):
     return [{"placeholder_code": SLOT, "course_code": code} for code in codes]
 
 
-def publish(*codes):
-    return set_elective_term_mapping(YEAR, TERM, PROG, rows(*codes))
+def publish(*codes, side="M"):
+    return save_electives(PROG, rows(*codes), year=YEAR, term=TERM, side=side)
 
 
-def stored():
-    return set(
-        ElectiveTermMapping.objects.filter(
-            programme=PROG, academic_year=YEAR, term=TERM
-        ).values_list("placeholder_code", "elective__course_code")
-    )
+def stored(side="M"):
+    of_side = TermElective.objects.filter(programme=PROG, academic_year=YEAR, term=TERM, side=side)
+    return set(of_side.values_list("placeholder_code", "elective__course_code"))
 
 
 def post(client, mappings, **scope):
+    """What the window sends for the men, unless the test says otherwise."""
+    body = {"academic_year": YEAR, "term": TERM, "programme": PROG, "section": "M", **scope}
+    with contextlib.suppress(ElectiveMappingError):
+        seen = version_now(body["programme"], year=body["academic_year"], term=body["term"])
+        body = {"seen": seen, **body}
     return client.post(
         URL,
-        json.dumps(
-            {"academic_year": YEAR, "term": TERM, "programme": PROG, "mappings": mappings, **scope}
-        ),
+        json.dumps({"seen": "", "mappings": mappings, **body}),
         content_type="application/json",
     )
 
@@ -112,11 +113,11 @@ def post(client, mappings, **scope):
 def test_invalid_replacement_does_not_erase_existing_rows(world, invalid):
     _, client = world
     publish("VX401")
-    original = list(ElectiveTermMapping.objects.values())
+    original = list(TermElective.objects.values())
     response = post(client, invalid)
     assert response.status_code == 400
     assert response.json()["ok"] is False and response.json()["errors"]
-    assert list(ElectiveTermMapping.objects.values()) == original
+    assert list(TermElective.objects.values()) == original
 
 
 @pytest.mark.parametrize(
@@ -142,7 +143,9 @@ def test_missing_array_is_not_clear_but_explicit_empty_is(world):
     publish("VX401")
     response = client.post(
         URL,
-        json.dumps({"academic_year": YEAR, "term": TERM, "programme": PROG}),
+        json.dumps(
+            {"academic_year": YEAR, "term": TERM, "programme": PROG, "section": "M", "seen": ""}
+        ),
         content_type="application/json",
     )
     assert response.status_code == 400 and stored()
@@ -168,13 +171,15 @@ def test_invalid_option_is_withheld_by_every_actionable_reader_and_http(world, o
     publish("VX401")
     assert post(admin, rows("VX402")).status_code == 400
     # Simulate an old/admin-shell mapping that predates publication validation.
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG, academic_year=YEAR, term=TERM, placeholder_code=SLOT, elective=option
     )
-    assert slot_status(PROG, SLOT, YEAR, TERM)[0] == "INVALID_MAPPING"
-    assert _resolve_elective_slot(SLOT, PROG, academic_year=YEAR, term=TERM) == []
-    assert "VX401" not in permitted_course_codes(PROG)  # invalid sibling closes the whole slot
-    assert "VX402" not in permitted_course_codes(PROG)
+    assert slot_status(PROG, SLOT, YEAR, TERM, side="M")[0] == "INVALID_MAPPING"
+    assert _resolve_elective_slot(SLOT, PROG, side="M", academic_year=YEAR, term=TERM) == []
+    assert "VX401" not in permitted_course_codes(
+        PROG, side="M"
+    )  # invalid sibling closes the whole slot
+    assert "VX402" not in permitted_course_codes(PROG, side="M")
     assert resolve_elective_recommendations(
         {SID: [SLOT, "MAND"]}, year=int(YEAR), semester=int(TERM), program=PROG
     ) == {SID: ["MAND"]}
@@ -213,7 +218,7 @@ def test_unverified_slot_credits_cannot_be_published(world, credits):
     ProgrammeRequirement.objects.filter(program=PROG, course_code=SLOT).update(credit_hours=credits)
     with pytest.raises(ElectiveMappingError):
         publish("VX401")
-    assert not ElectiveTermMapping.objects.exists()
+    assert not TermElective.objects.exists()
 
 
 def test_atomic_failure_after_delete_restores_existing_rows(world, monkeypatch):
@@ -222,7 +227,7 @@ def test_atomic_failure_after_delete_restores_existing_rows(world, monkeypatch):
     def fail(*args, **kwargs):
         raise IntegrityError("injected bulk insert failure")
 
-    monkeypatch.setattr(ElectiveTermMapping.objects, "bulk_create", fail)
+    monkeypatch.setattr(TermElective.objects, "bulk_create", fail)
     with pytest.raises(IntegrityError):
         publish("VX402")
     assert stored() == {(SLOT, "VX401")}
@@ -232,7 +237,7 @@ def test_replacement_scope_idempotence_and_commit_notifications(
     world, monkeypatch, django_capture_on_commit_callbacks
 ):
     options, client = world
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code=SLOT,
         elective=options["VX401"],
@@ -250,10 +255,10 @@ def test_replacement_scope_idempotence_and_commit_notifications(
         response = post(client, rows("VX402"))
         assert not cache_events and not audits
     assert response.status_code == 200 and cache_events and audits[0]["details"]["created"] == 1
-    mapping_ids = list(ElectiveTermMapping.objects.values_list("id", flat=True))
+    mapping_ids = list(TermElective.objects.values_list("id", flat=True))
     result = publish("VX402")
     assert result["created"] == result["cleared"] == 0 and result["retained"] == 1
-    assert list(ElectiveTermMapping.objects.values_list("id", flat=True)) == mapping_ids
+    assert list(TermElective.objects.values_list("id", flat=True)) == mapping_ids
     assert (
         ElectiveMappingScope.objects.filter(programme=PROG, academic_year=YEAR, term=TERM).count()
         == 1
@@ -266,12 +271,12 @@ def test_canonical_codes_and_versioned_programme_fallback(world):
     ProgrammeRequirement.objects.create(
         program="EVA2", course_code=SLOT, type="Program Elective", credit_hours=3
     )
-    assert slot_status("eva2", " ve1 ", YEAR, TERM)[1][0]["course_code"] == "VX401"
+    assert slot_status("eva2", " ve1 ", YEAR, TERM, side="M")[1][0]["course_code"] == "VX401"
     exact = ElectiveCourse.objects.create(
         programme="EVA2", course_code="VX401", course_name="Exact variant", credit_hours=3
     )
-    set_elective_term_mapping(YEAR, TERM, " eva2 ", rows("vx401"))
-    actual = slot_status("EVA2", SLOT, YEAR, TERM)[1]
+    save_electives(" eva2 ", rows("vx401"), year=YEAR, term=TERM)
+    actual = slot_status("EVA2", SLOT, YEAR, TERM, side="M")[1]
     assert len(actual) == 1 and actual[0]["id"] == exact.id
     assert options["VX401"].id != exact.id
 
@@ -281,36 +286,36 @@ def test_ambiguous_canonical_catalogue_identity_is_not_guessed(world):
     ElectiveCourse.objects.create(programme=PROG.lower(), course_code="vx401", credit_hours=3)
     with pytest.raises(ElectiveMappingError, match="ambiguous"):
         publish("VX401")
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code=SLOT,
         elective=options["VX401"],
         academic_year=YEAR,
         term=TERM,
     )
-    assert slot_status(PROG, SLOT, YEAR, TERM)[0] == "INVALID_MAPPING"
+    assert slot_status(PROG, SLOT, YEAR, TERM, side="M")[0] == "INVALID_MAPPING"
 
 
 def test_old_term_does_not_authorize_a_current_draft(world):
     options, _ = world
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG,
         placeholder_code=SLOT,
         elective=options["VX401"],
         academic_year="1447",
         term=2,
     )
-    assert "VX401" not in permitted_course_codes(PROG)
+    assert "VX401" not in permitted_course_codes(PROG, side="M")
     with pytest.raises(ValueError):
         planner_drafts.create_draft(student_id=SID, course_codes=["VX401"])
-    assert "VX401" in permitted_course_codes(PROG, academic_year="1447", term=2)
+    assert "VX401" in permitted_course_codes(PROG, side="M", academic_year="1447", term=2)
 
 
 @pytest.mark.parametrize("action", ["edit", "generate"])
 def test_withdrawal_invalidates_an_existing_draft(world, action):
     publish("VX401")
     draft = planner_drafts.create_draft(student_id=SID, course_codes=["VX401"])
-    set_elective_term_mapping(YEAR, TERM, PROG, [])
+    publish()
     with pytest.raises(ValueError):
         if action == "edit":
             planner_drafts.edit_draft(draft, course_codes=["VX401"])
@@ -325,11 +330,11 @@ def test_historical_evidence_and_passed_placeholder_are_not_rewritten(world):
     option = options["VX401"]
     option.credit_hours = 0
     option.save()
-    ElectiveTermMapping.objects.create(
+    map_elective(
         programme=PROG, placeholder_code=SLOT, elective=option, academic_year=YEAR, term=TERM
     )
-    assert _load_elective_options(PROG, YEAR, TERM)[0].course_code == "VX401"
-    assert slot_status(PROG, SLOT, YEAR, TERM)[0] == "INVALID_MAPPING"
+    assert _load_elective_options(PROG, YEAR, TERM, "M")[0].course_code == "VX401"
+    assert slot_status(PROG, SLOT, YEAR, TERM, side="M")[0] == "INVALID_MAPPING"
     course = Course.objects.create(course_code=SLOT, description="Slot", credit_hours=3)
     StudentCourse.objects.create(student_id=SID, course=course, status="passed")
     from core.services.course_detail import build_course_detail
@@ -343,13 +348,13 @@ def test_students_cannot_publish(world):
     client = Client()
     client.force_login(provision_student_user(SID))
     assert post(client, rows("VX401")).status_code == 403
-    assert not ElectiveTermMapping.objects.exists()
+    assert not TermElective.objects.exists()
 
 
 def test_recommendations_require_a_declared_current_slot(world):
     options, _ = world
     for slot, year in ((SLOT, "1447"), ("UNKNOWN", YEAR)):
-        ElectiveTermMapping.objects.create(
+        map_elective(
             programme=PROG,
             placeholder_code=slot,
             elective=options["VX401"],
@@ -406,31 +411,26 @@ def test_admin_dialog_round_trip_retains_every_valid_choice(world, base_owner, l
     ]
     assert post(client, submitted, programme=programme).status_code == 200
     if legacy_spelling:
-        for mapping in ElectiveTermMapping.objects.filter(programme=programme):
+        for mapping in TermElective.objects.filter(programme=programme):
             mapping.programme = stored_identity(programme)
             mapping.placeholder_code = stored_identity(mapping.placeholder_code)
             mapping.save()
-    before = list(ElectiveTermMapping.objects.order_by("id").values())
+    before = list(TermElective.objects.order_by("id").values())
     scope = {"academic_year": YEAR, "term": TERM, "programme": programme.lower()}
-    responses = {
-        kind: client.get(f"/ops/electives/{kind}/", scope)
-        for kind in ("catalogue", "mapping", "placeholders")
-    }
-    assert all(response.status_code == 200 for response in responses.values())
-    data = {kind: response.json()["items"] for kind, response in responses.items()}
-    slots = {row["course_code"] for row in data["placeholders"]}
-    catalogue = {row["course_code"] for row in data["catalogue"]}
-    # Both dialogs render the Cartesian slot/catalogue checkboxes and check
-    # only those whose canonical pair appears in the loaded mapping rows.
+    response = client.get("/ops/electives/mapping/", scope)
+    assert response.status_code == 200
+    data = response.json()
+    fits = {slot["code"]: slot["fits"] for slot in data["slots"]}
+    # The window ticks the pairs of the list that it can show, and sends those back.
     checked = [
-        {"placeholder_code": row["placeholder_code"], "course_code": row["course_code"]}
-        for row in data["mapping"]
-        if row["placeholder_code"] in slots and row["course_code"] in catalogue
+        {"placeholder_code": slot, "course_code": code}
+        for slot, code in data["lists"]["M"]["own"]
+        if code in fits.get(slot, ())
     ]
     assert checked == submitted
     unchanged = post(client, checked, programme=programme)
     assert unchanged.status_code == 200 and unchanged.json()["retained"] == 2
-    assert list(ElectiveTermMapping.objects.order_by("id").values()) == before
+    assert list(TermElective.objects.order_by("id").values()) == before
 
 
 def test_builder_uses_validated_elective_credits_and_keeps_historical_baseline(world, monkeypatch):
@@ -457,7 +457,7 @@ def test_builder_uses_validated_elective_credits_and_keeps_historical_baseline(w
         )
     )
     assert calls[0]["shortlist"][0]["credits"] == 4
-    set_elective_term_mapping(YEAR, TERM, PROG, [])
+    publish()
     result = build_student_options(
         PlannerRequest(
             student_id=SID,

@@ -18,7 +18,6 @@ from openpyxl import load_workbook
 from core.models import (
     DeliveryBoard,
     ElectiveCourse,
-    ElectiveTermMapping,
     ProgrammeRequirement,
     ScenarioSectionBudget,
     SectionPlacement,
@@ -30,6 +29,7 @@ from core.services.timetable_per_plan_export import (
     get_plan_elective_terms,
     get_plan_term_map,
 )
+from tests.electives_support import map_elective
 
 pytestmark = pytest.mark.django_db
 
@@ -48,7 +48,7 @@ def _map(slot: str, code: str, *, programme: str = "AI", year: str = "1448", ter
     elective, _ = ElectiveCourse.objects.get_or_create(
         programme=programme, course_code=code, defaults={"course_name": f"{code} name"}
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year=year, term=term, programme=programme, placeholder_code=slot, elective=elective
     )
 

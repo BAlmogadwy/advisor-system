@@ -96,6 +96,8 @@ def test_scheduler_total_budget_includes_shared_confirmation(generation_client):
         {"total_seconds": 10},
         {"engine": "unknown"},
         {"section": ""},
+        {"section": "", "engine": "classic"},
+        {"section": "MF", "engine": "classic"},
     ],
 )
 @pytest.mark.django_db

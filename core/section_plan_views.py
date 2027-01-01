@@ -343,7 +343,8 @@ def section_plan_courses_view(request: HttpRequest) -> HttpResponse:
     """Return all courses with their computed default capacities.
 
     Query params (optional): max_local_4cr, max_local_other, max_external
-    — so the list reflects the current global settings.
+    — so the list reflects the current global settings; year, semester and section
+    — so an elective slot lists the courses it is in that plan.
     """
     try:
         max_local_4cr = int(request.GET.get("max_local_4cr", DEFAULT_MAX_LOCAL_4CR))
@@ -373,6 +374,11 @@ def section_plan_courses_view(request: HttpRequest) -> HttpResponse:
         semester: int | None = int(request.GET.get("semester", ""))
     except (ValueError, TypeError):
         year = semester = None
+    section = request.GET.get("section", "").strip().upper()
+    if section and section not in SECTION_LABELS:
+        return JsonResponse(
+            {"ok": False, "code": "section_invalid", "error": "section must be M or F"}, status=400
+        )
     courses = get_all_courses_with_defaults(
         max_local_4cr,
         max_local_other,
@@ -380,6 +386,7 @@ def section_plan_courses_view(request: HttpRequest) -> HttpResponse:
         program=program,
         year=year,
         semester=semester,
+        section=section,
     )
     return JsonResponse({"ok": True, "courses": courses})
 

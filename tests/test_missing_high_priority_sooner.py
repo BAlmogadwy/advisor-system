@@ -10,7 +10,6 @@ from openpyxl import load_workbook
 from core.models import (
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
     Prerequisite,
     ProgrammeRequirement,
     Student,
@@ -25,6 +24,7 @@ from core.services.graduation_gain import GraduationGain, graduation_gains
 from core.services.high_priority_missing import run_missing_high_priority_report
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.student_graduation import REGISTERED_TIMETABLE, build_graduation_report
+from tests.electives_support import map_elective
 from tests.section_terms import term_of
 
 pytestmark = pytest.mark.django_db
@@ -269,7 +269,7 @@ def _elective(slots: tuple[str, ...], term: int = 1, needs: str = "", code: str 
         prerequisites_csv=needs,
     )
     for slot in slots:
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year="1448",
             term=term,
             programme="GAIN",
@@ -333,7 +333,7 @@ def test_one_course_does_not_open_a_second_elective() -> None:
         programme="GAIN", course_code="Q8", course_name="Q8", credit_hours=3
     )
     for slot in ("E2", "E4"):
-        ElectiveTermMapping.objects.create(
+        map_elective(
             academic_year="1448", term=1, programme="GAIN", placeholder_code=slot, elective=other
         )
     _section("Q8")
