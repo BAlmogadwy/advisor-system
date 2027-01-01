@@ -3593,9 +3593,10 @@ html[dir="rtl"] .fb-search select { background-position: left center; }
 /* A bar of a few selects, each with its name: on a phone two in a row, the name over the choice. */
 @media (max-width: 768px) {
   .fb-fit.fb-pairs { display: grid; grid-template-columns: 1fr 1fr; }
-  .fb-fit.fb-pairs > .fb-search { flex-direction: column; align-items: stretch; justify-content: center; gap: 0; min-block-size: 52px; }
-  .fb-fit.fb-pairs > .fb-search > .fb-lbl { font-size: var(--text-xs); line-height: 1.35; }
-  .fb-fit.fb-pairs > .fb-search > select { flex: none; inline-size: 100%; }
+  /* The choice fills its frame, also behind its name: a finger anywhere in it opens the list. */
+  .fb-fit.fb-pairs > .fb-search { position: relative; flex-direction: column; align-items: stretch; justify-content: center; gap: 0; min-block-size: 52px; }
+  .fb-fit.fb-pairs > .fb-search > .fb-lbl { position: absolute; inset-block-start: 5px; pointer-events: none; font-size: var(--text-xs); line-height: 1.35; }
+  .fb-fit.fb-pairs > .fb-search > select { flex: 1; inline-size: 100%; padding-block: 24px 5px; }
   .fb-fit.fb-pairs > .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
