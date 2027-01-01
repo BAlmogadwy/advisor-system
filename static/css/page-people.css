@@ -113,6 +113,7 @@ html body .pp-more { display: none; }
 .pp-secret > .form-control { flex: 1 1 180px; min-inline-size: 0; }
 .pp-label { display: flex; align-items: center; gap: 2px; }
 .pp-label > .ux-info { margin-block: -6px; }
+@media (max-width: 768px), (pointer: coarse) { .pp-label > .ux-info { margin-inline-start: -9px; } }
 
 /* ── Its own page ── */
 .pp-username { min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }

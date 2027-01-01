@@ -2990,8 +2990,11 @@ html body .ux-dialog-head .btn.btn-icon.btn-neutral:not(:hover) { border-color: 
 .ux-info-words[hidden] { display: none; }
 .ux-info-words:lang(ar) { font-size: var(--text-sm); line-height: 1.7; }
 @media (max-width: 768px), (pointer: coarse) {
-  /* As large as a finger, and the sign in its middle stands as near to its word as on a computer. */
-  .ux-info { inline-size: 44px; block-size: 44px; }
+  /* As large as a finger, and the sign in its middle stands as near to its word as on a computer.
+     What is painted of it stays as small as there: it would cover the word's last letter. */
+  .ux-info { inline-size: 44px; block-size: 44px; padding: 9px; }
+  .ux-info:is(:hover, :focus-visible) { background-clip: content-box; }
+  .ux-info:focus-visible { outline-offset: -9px !important; box-shadow: none !important; }
   .side-h > .ux-info { margin-inline-start: -14px; }
   :is(.fig-line, .facts) dt > .ux-info { margin-inline-start: -8px; }
   .ux-info-words { font-size: var(--text-sm); }

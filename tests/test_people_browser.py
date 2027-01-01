@@ -231,6 +231,20 @@ class ThePeoplePagesTests(_People):
                 self._close()
         self.assertEqual(self.trouble, [])
 
+    def test_on_a_phone_a_pressed_sign_leaves_its_word_whole(self) -> None:
+        for language in ("en", "ar"):
+            page = self._open(self.at[TWO], language, viewport=PHONE, touch=True)
+            page.add_style_tag(content=STILL)
+            self._drawn(page)
+            word, sign = page.locator("#ppRolesTitle"), page.locator("#ppRolesTitle + .ux-info")
+            before = word.screenshot()
+            sign.tap()
+            expect(page.locator(".ux-info-words")).to_be_visible()
+            sign.tap()
+            expect(page.locator(".ux-info-words")).to_be_hidden()
+            self.assertEqual(word.screenshot(), before, language)
+            self._close()
+
     def test_every_text_can_be_read_in_light_and_dark(self) -> None:
         for theme in ("light", "dark"):
             page = self._open(theme=theme)

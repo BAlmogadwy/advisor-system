@@ -3,13 +3,14 @@
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}فتح صفحات طالب{% else %}Open as a student{% endif %}{% endblock %}
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}فتح صفحات طالب{% else %}Open as a student{% endif %}{% endblock %}
+{% block page_chips %}{% info "studentTestAbout" %}{% if LANGUAGE_CODE == 'ar' %}ترى الموقع كما يراه هذا الطالب، دون رمز بالبريد. لاختيار طالب آخر استخدم «اختيار طالب آخر» في القائمة. وللعودة إلى صفحات الإدارة سجّل الخروج ثم ادخل بحسابك.{% else %}You see the site as this student sees it, without an emailed code. For the next student, use "Choose another student" in the menu. To return to the staff pages, log out and sign in with your own account.{% endif %}{% endinfo %}{% endblock %}
 
 {% block content %}
 <div class="page-note" data-tone="warning" role="note">{% icon "warning" 18 %}<div class="page-note-words"><p>{% if LANGUAGE_CODE == 'ar' %}هذا حساب طالب حقيقي: كل ما تحفظه أو ترسله يُحفظ باسمه، وطلب الجدول يصل إلى مرشده.{% else %}This is a real student's account: what you save or send is kept in their name, and a timetable request goes to their advisor.{% endif %}</p></div></div>
 <form method="post" class="ux-field-row mt-3" autocomplete="off">
   {% csrf_token %}
   <div class="ux-field">
-    <div class="ux-field-label"><label for="studentTestId">{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}University ID{% endif %}</label>{% info "studentTestAbout" %}{% if LANGUAGE_CODE == 'ar' %}ترى الموقع كما يراه هذا الطالب، دون رمز بالبريد. لاختيار طالب آخر استخدم «اختيار طالب آخر» في القائمة. وللعودة إلى صفحات الإدارة سجّل الخروج ثم ادخل بحسابك.{% else %}You see the site as this student sees it, without an emailed code. For the next student, use "Choose another student" in the menu. To return to the staff pages, log out and sign in with your own account.{% endif %}{% endinfo %}</div>
+    <label class="ux-field-label" for="studentTestId">{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}University ID{% endif %}</label>
     <input class="form-control" id="studentTestId" name="student_id" type="text" dir="ltr" inputmode="numeric" maxlength="20" value="{{ typed }}" required autofocus{% if error %} aria-invalid="true" aria-describedby="studentTestError"{% endif %}>
   </div>
   <button class="btn btn-primary" type="submit">{% if LANGUAGE_CODE == 'ar' %}فتح صفحات الطالب{% else %}Open as this student{% endif %}</button>

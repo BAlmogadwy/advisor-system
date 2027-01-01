@@ -10,6 +10,7 @@
 .pf-in .ux-field-hint { line-height: 1.5; }
 .pf-label { display: flex; align-items: center; gap: 2px; }
 .pf-label > .ux-info { margin-block: -6px; }
+@media (max-width: 768px), (pointer: coarse) { .pf-label > .ux-info { margin-inline-start: -9px; } }
 
 /* A password, and the button that shows it. It is typed from the left, and in Arabic it begins at
    the start of its field all the same. The shared fields insist on their padding, so this does too:
