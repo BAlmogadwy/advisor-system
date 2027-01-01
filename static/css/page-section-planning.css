@@ -102,10 +102,12 @@
 .sp-sum-table { inline-size: 100%; }
 .sp-sum-table :is(td, thead th:not(:first-child)) { inline-size: 128px; text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sp-sum-table tr > th:first-child { inline-size: 190px; text-align: start; }
-/* What is left of the width stays at the end of the row, not between a name and its numbers. */
+/* What is left of the width stays at the end of the row, not between a name and its numbers, and has
+   the row's line. */
 .sp-sum-table tr::after { content: ''; display: table-cell; border-block-end: 1px solid var(--line-soft); }
-.sp-sum-table thead tr::after { border-color: var(--line); }
+.sp-sum-table :is(thead tr, .table-group-row)::after { border-color: var(--line); }
 .sp-sum-table .table-group-row::after { background: var(--surface); }
+.sp-sum-table tbody tr:last-child::after { border-block-end: 0; }
 .sp-sum-table tbody th[scope="row"] { color: var(--t0); font-weight: 600; }
 @media (hover: hover) { .sp-sum-table tbody tr:hover > th[scope="row"] { background: var(--surface); } }
 .sp-sum-table tbody [data-col="sections"] { color: var(--t0); font-weight: 600; }
