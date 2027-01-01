@@ -46,6 +46,11 @@
     if (count) count.hidden = false;
     all.addEventListener('change', () => { for (const box of picks) box.checked = all.checked; sync(); });
     for (const box of picks) box.addEventListener('change', sync);
+    // Closing needs the comment: without it the browser asks for it here, and the ticks stay.
+    const note = document.getElementById('ttfsBulkNote');
+    for (const send of document.querySelectorAll('#ttfsBulk button[name="bulk"]')) {
+      send.addEventListener('click', () => { note.required = send.value === 'close'; });
+    }
     sync();
   }
 
