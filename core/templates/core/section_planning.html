@@ -68,24 +68,28 @@
       </div></div>
     </div>
 
+    {# The plan, over whatever is open of it. data-of: the tabs a part belongs to. #}
+    <div id="spPlanHead" hidden>
+      <div class="sp-top" data-of="courses programs">
+        <dl class="fig-line" data-of="courses">
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd id="spKpiStudents">0</dd></div>
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</dt><dd id="spKpiCourses">0</dd></div>
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}المقاعد المطلوبة{% else %}Places needed{% endif %}</dt><dd id="spKpiPlaces">0</dd></div>
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}الشعب في الجدول{% else %}Sections on the timetable{% endif %}</dt><dd id="spKpiSections">0</dd></div>
+          <div id="spKpiOffTile" class="d-none"><dt>{% if LANGUAGE_CODE == 'ar' %}خارج الجدول{% else %}Not on the timetable{% endif %}{% info "spKpiOffMeans" %}{% if LANGUAGE_CODE == 'ar' %}شعب المشاريع والتدريب والمقررات المنتهية بالرقم 101. تُفتح هذه الشعب ولا يعطيها أي جدول وقتاً.{% else %}Sections of projects, training and the courses numbered 101. They are opened too, but no timetable gives them a time.{% endif %}{% endinfo %}</dt><dd id="spKpiOff">0</dd></div>
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}الإشغال{% else %}Fill{% endif %}</dt><dd id="spKpiFill">0%</dd></div>
+        </dl>
+        {# The codes that courses begin with. While it is in sight it narrows the tables of courses, and the two files. #}
+        <label class="fb-search sp-find">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}رمز المقرر{% else %}Course code{% endif %}</span><input id="spDeptFilter" type="search" autocomplete="off" spellcheck="false" placeholder="{% if LANGUAGE_CODE == 'ar' %}رمز المقرر{% else %}Course code{% endif %}"></label>
+      </div>
+      {# What the plan on screen is for, said only once the fields at the side name another one. #}
+      <p id="spResultsScope" class="sp-note" hidden></p>
+    </div>
+
     <section id="spCourses" class="sp-view" role="tabpanel" aria-labelledby="spTabCourses">
       <div id="spNone" class="empty-state">{% icon "layers" 28 "empty-icon" %}<p class="empty-title" id="spNoneSaid">{% if LANGUAGE_CODE == 'ar' %}لا توجد خطة بعد{% else %}No plan yet{% endif %}</p></div>
 
       <div id="spResults" class="sp-view d-none">
-        <div class="sp-top">
-          <dl class="fig-line">
-            <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd id="spKpiStudents">0</dd></div>
-            <div><dt>{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</dt><dd id="spKpiCourses">0</dd></div>
-            <div><dt>{% if LANGUAGE_CODE == 'ar' %}المقاعد المطلوبة{% else %}Places needed{% endif %}</dt><dd id="spKpiPlaces">0</dd></div>
-            <div><dt>{% if LANGUAGE_CODE == 'ar' %}الشعب في الجدول{% else %}Sections on the timetable{% endif %}</dt><dd id="spKpiSections">0</dd></div>
-            <div id="spKpiOffTile" class="d-none"><dt>{% if LANGUAGE_CODE == 'ar' %}خارج الجدول{% else %}Not on the timetable{% endif %}{% info "spKpiOffMeans" %}{% if LANGUAGE_CODE == 'ar' %}شعب المشاريع والتدريب والمقررات المنتهية بالرقم 101. تُفتح هذه الشعب ولا يعطيها أي جدول وقتاً.{% else %}Sections of projects, training and the courses numbered 101. They are opened too, but no timetable gives them a time.{% endif %}{% endinfo %}</dt><dd id="spKpiOff">0</dd></div>
-            <div><dt>{% if LANGUAGE_CODE == 'ar' %}الإشغال{% else %}Fill{% endif %}</dt><dd id="spKpiFill">0%</dd></div>
-          </dl>
-          {# The codes the rows begin with; the two files hold the same courses. #}
-          <label class="fb-search sp-find">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}رمز المقرر{% else %}Course code{% endif %}</span><input id="spDeptFilter" type="search" autocomplete="off" spellcheck="false" placeholder="{% if LANGUAGE_CODE == 'ar' %}رمز المقرر{% else %}Course code{% endif %}"></label>
-        </div>
-        {# What the plan on screen is for, said only once the fields at the side name another one. #}
-        <p id="spResultsScope" class="sp-note" hidden></p>
         <p id="spNoSectionNote" class="sp-note d-none" role="status"></p>
         <details id="spElectiveNote" class="sp-note d-none"><summary><span id="spElectiveSaid"></span>{% icon "chevron-down" 16 %}</summary><ul id="spElectiveList"></ul></details>
         <div class="table-wrap bleed">
@@ -102,7 +106,7 @@
             </tr></thead>
             <tbody role="rowgroup"></tbody>
           </table>
-          <p id="spNoMatch" class="sp-no-match" hidden>{% if LANGUAGE_CODE == 'ar' %}لا مقرر في الخطة بهذا الرمز.{% else %}No course of the plan has this code.{% endif %}</p>
+          <p id="spNoMatch" class="sp-no-match" hidden>{% if LANGUAGE_CODE == 'ar' %}لا مقرر بهذا الرمز.{% else %}No course has this code.{% endif %}</p>
         </div>
       </div>
     </section>

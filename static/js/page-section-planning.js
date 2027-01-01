@@ -105,6 +105,7 @@ function showTab(tab) {
     panelOf(each).hidden = each !== tab;
   });
   $('spPane').dataset.view = tab.dataset.view;
+  $('spPlanHead').querySelectorAll('[data-of]').forEach(part => { part.hidden = !part.dataset.of.split(' ').includes(tab.dataset.view); });
   if (tab === LIMITS_TAB) readLimits();
   if (tab === MEETINGS_TAB) readMeetings();
 }
@@ -1603,12 +1604,12 @@ function renderPlan(data, payload) {
   const programs = many ? data.programs || [] : [];
   $('spNone').hidden = true;
   $('spResults').classList.remove('d-none');
+  $('spPlanHead').hidden = false;
   $('spResultsScope').innerHTML = planScopeHtml(payload, data);
   $('spResultsScope').hidden = !scopeMoved();
   renderKpis(data, summary);
   $('spTable').tBodies[0].innerHTML = planRowsHtml(plan, { editable: true });
   keepSort($('spTable'));
-  applyDeptFilter();
   showPlanLimits();
   const departments = plan.length ? buildDeptSummaryHtml(summary) : '';
   $('spDeptSummary').innerHTML = safeHtml`${departments}`;
@@ -1616,6 +1617,7 @@ function renderPlan(data, payload) {
   offerTab(DEPARTMENTS_TAB, departments ? new Set(counted.map(d => d.department)).size : 0);
   $('spMultiPrograms').replaceChildren(...programs.map(programBlock));
   $('spMultiPrograms').querySelectorAll('.sp-plan-table').forEach(wireSortOnce);
+  applyDeptFilter();
   offerTab(PROGRAMS_TAB, programs.length);
   $('spExport').disabled = $('spExportRosters').disabled = false;
 }
@@ -1630,7 +1632,7 @@ function programBlock(prog) {
   block.innerHTML = safeHtml`<summary><h2><bdi>${prog.program}</bdi></h2><span class="sp-prog-count">${countHtml(prog.student_count, 'student')}
       · ${countHtml(summary.total_courses, 'course')}
       · ${countHtml(summary.total_sections, 'section')}</span></summary>
-    <div class="table-wrap bleed"><table class="table mobile-cards sp-plan-table" id="spProgram${++_programTables}" role="table"><tbody role="rowgroup">${planRowsHtml(plan)}</tbody></table></div>
+    <div class="table-wrap bleed"><table class="table mobile-cards sp-plan-table" id="spProgram${++_programTables}" role="table"><tbody role="rowgroup">${planRowsHtml(plan)}</tbody></table><p class="sp-no-match" hidden>${$('spNoMatch').textContent}</p></div>
     ${departments && safeHtml`<section class="table-wrap bleed" aria-label="${T.departmentsOf(prog.program)}">${departments}</section>`}`;
   block.querySelector('.sp-plan-table').prepend(PLAN_HEAD.cloneNode(true));
   return block;
@@ -1723,8 +1725,8 @@ async function runExport(button, { url, stem }) {
 
   try {
     const exportPayload = { ..._lastPayload };
-    const deptFilter = ($('spDeptFilter').value || '').trim().toUpperCase();
-    if (deptFilter) exportPayload.dept_filter = deptFilter;
+    const codes = codesInSight();
+    if (codes) exportPayload.dept_filter = codes;
 
     const res = await fetch(url, {
       method: 'POST',
@@ -1785,6 +1787,7 @@ $('spReset').onclick = () => {
   _lastPayload = null;
   $('spNone').hidden = false;
   $('spResults').classList.add('d-none');
+  $('spPlanHead').hidden = true;
   $('spTable').tBodies[0].replaceChildren();
   $('spDeptSummary').replaceChildren();
   $('spMultiPrograms').replaceChildren();
@@ -1801,14 +1804,19 @@ $('spReset').onclick = () => {
   if (_meetState !== 'idle') loadMeetingPatterns();
 };
 
-/* ── The courses of the plan by the beginning of their codes ("CS", "CS, AI"). The two files take the
- * same codes, so they hold the courses that are on screen. ── */
+/* ── The courses by the beginning of their codes ("CS", "CS, AI"), in the table of the plan and in that
+ * of each program ── */
 function applyDeptFilter() {
   const wanted = codesOf($('spDeptFilter').value);
-  const rows = [...$('spTable').tBodies[0].querySelectorAll('tr[data-code]')];
-  rows.forEach(tr => { tr.hidden = wanted.length > 0 && !wanted.some(code => tr.dataset.code.toUpperCase().startsWith(code)); });
-  $('spNoMatch').hidden = !rows.length || rows.some(tr => !tr.hidden);
+  document.querySelectorAll('.sp-plan-table').forEach(table => {
+    const rows = [...table.tBodies[0].querySelectorAll('tr[data-code]')];
+    rows.forEach(tr => { tr.hidden = wanted.length > 0 && !wanted.some(code => tr.dataset.code.toUpperCase().startsWith(code)); });
+    table.nextElementSibling.hidden = !rows.length || rows.some(tr => !tr.hidden);   // "No course …"
+  });
 }
+/* What the two files take of them: what is typed, while the open tab shows the field. On the others
+ * nothing is narrowed, and the files hold the whole plan. */
+const codesInSight = () => ($('spDeptFilter').closest('[data-of]').hidden ? '' : $('spDeptFilter').value.trim().toUpperCase());
 $('spDeptFilter').addEventListener('input', applyDeptFilter);
 
 /* "/" goes to the field that finds a course. */
