@@ -91,6 +91,8 @@
 .pp-switch:checked { border-color: var(--btn-primary-bg); background: var(--btn-primary-bg); }
 .pp-switch:checked::before { inset-inline-start: 21px; background: var(--btn-primary-ink); }
 .pp-switch:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.pp-switch:disabled { opacity: 0.5; cursor: default; }
+.pp-role-head:has(:disabled) { cursor: default; }
 @media (forced-colors: active) {
   .pp-switch { forced-color-adjust: none; border-color: ButtonText; }
   .pp-switch::before { background: ButtonText; }
@@ -104,11 +106,12 @@
 .pp-area .pp-area-place { flex-grow: 2; flex-basis: 220px; }
 .pp-area [data-part="remove"] { flex: none; }
 .pp-link { width: 100%; }
+.pp-advises { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.pp-advises .pp-chip { margin: 0; }
 .pp-until .form-control { width: 180px; }
 .pp-ended { color: var(--sev-warning); }
 .pp-secret { display: flex; flex-wrap: wrap; gap: 8px; }
-.pp-secret > .form-control,
-.pp-secret > .im-ac { flex: 1 1 200px; min-width: 0; }
+.pp-secret > .form-control { flex: 1 1 200px; min-width: 0; }
 
 .pp-can-list { margin: 0; }
 .pp-can-row { padding: 10px 0; border-block-start: 1px solid var(--rule); }

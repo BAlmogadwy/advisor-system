@@ -521,7 +521,7 @@ def test_an_account_and_the_advisor_it_did_not_know():
     assert (told.accounts, told.account, told.needs_password) == ((), None, False)
 
 
-def test_an_account_without_the_advisor_role_is_linked_and_that_is_said():
+def test_an_account_with_another_role_becomes_the_advisors_and_that_is_said():
     goes = entry(SAMI, "account")
     user = account("sami", role("head", department("CS")), of=goes)
     stays = advisor("7", SAMI_LONG)
@@ -530,7 +530,8 @@ def test_an_account_without_the_advisor_role_is_linked_and_that_is_said():
     assert Person.objects.get().user_id == user.pk
     said = english(told)
     assert "The account sami belongs to this person from now on." in said
-    assert "sami does not have the role Advisor, so it does not show the students yet." in said
+    assert "sami gets the role Advisor and is linked to advisor no. 7." in said
+    assert sorted(one.role for one in writer.specs_of(user.pk)) == ["advisor", "head"]
 
 
 def test_an_account_that_sees_somebody_elses_students_is_not_taken_from_them():
@@ -584,19 +585,21 @@ def test_two_advisors_who_both_sign_in():
 
 
 @pytest.mark.parametrize("number", ["5", "99", ""])
-def test_an_advisor_role_for_somebody_elses_students_does_not_go_along(number):
+def test_somebody_elses_students_do_not_go_along(number):
     advisor("5", MONA)
     stays, goes = advisor("7", SAMI), entry(SAMI_LONG)
     first = account("sami", role("head", department("CS")), of=stays)
     second = account("s.alpha", role("advisor"), link=number, of=goes)
     said = english(join(stays, goes))
-    assert [one.role for one in writer.specs_of(first.pk)] == ["head"]
-    assert "sami does not have the role Advisor" in said
+    assert sorted(one.role for one in writer.specs_of(first.pk)) == ["advisor", "head"]
+    assert UserScope.objects.get(user=first).advisor_id == "7"
+    assert "sami gets the role Advisor and is linked to advisor no. 7." in said
     assert UserScope.objects.get(user=second).advisor_id == ""
     somebodys = number == "5"  # nobody has the other number
     assert ("s.alpha was linked to advisor no. 5, who is somebody else" in said) is somebodys
     assert ("who is somebody else" in said) is somebodys
-    assert ("s.alpha also had: Advisor." in said) is not somebodys
+    # Nothing for the superuser to give again: sami has the role by now.
+    assert "also had" not in said
 
 
 def test_other_accounts_that_get_the_students_are_named():
@@ -605,29 +608,11 @@ def test_other_accounts_that_get_the_students_are_named():
     account("s.alpha", role("advisor"), link="9", of=goes)
     account("office", role("advisor"), link="7")
     account("office.9", role("advisor"), link="9")
-    account("sees.nobody", role("head", department("CS")), link="7")
     off = account("off", role("advisor"), link="7")
     User.objects.filter(pk=off.pk).update(is_active=False)
     said = english(join(stays, goes))
     assert "Other accounts linked to no. 7, which get these students too: office." in said
     assert "Linked to no. 7 instead of 9: office.9." in said
-
-
-@pytest.mark.parametrize(
-    ("own", "other", "told"),
-    [(2, None, True), (2, 5, True), (2, 2, False), (5, 2, False), (None, 2, False)],
-)
-def test_an_advisor_role_that_ends_sooner_than_the_others_is_told(own, other, told):
-    def until(days: int | None) -> Any:
-        return role("advisor", ends_on=days and today() + timedelta(days=days))
-
-    stays, goes = advisor("7", SAMI), advisor("9", SAMI_LONG)
-    first = account("sami", until(own), link="7", of=stays)
-    account("s.alpha", until(other), link="9", of=goes)
-    said = english(join(stays, goes))
-    ends = today() + timedelta(days=2)
-    assert (f"The role Advisor of sami ends on {ends}. The other account had" in said) is told
-    assert [one.ends_on for one in writer.specs_of(first.pk)] == [until(own).ends_on]
 
 
 def test_the_other_account_can_be_the_one_that_stays():

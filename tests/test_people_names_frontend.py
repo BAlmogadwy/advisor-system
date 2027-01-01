@@ -1,6 +1,6 @@
 """The pages that ask about a person, in both languages: "is it the same person?"
-(tests/frontend/name-question.test.cjs), and one person's names
-(tests/frontend/person-names.test.cjs)."""
+(tests/frontend/name-question.test.cjs), one person's names
+(tests/frontend/person-names.test.cjs) and roles (tests/frontend/person-roles.test.cjs)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from django.urls import reverse
 
 from core.services import people_names
 from tests.access_kit import department, role
-from tests.test_people_repair import account, advisor, entry, teacher
+from tests.test_people_repair import account, advisor, entry, students, teacher
 
 ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.django_db
@@ -74,3 +74,19 @@ def test_the_names_of_one_person(language: str, settings, tmp_path: Path) -> Non
     alike = entry("احمد فهد").name
     pages = {"person-names": reverse("person_names", args=[one.pk])}
     run("person-names", pages, language, tmp_path, NAMES_TEST_ALIKE=alike)
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_the_roles_of_one_person(language: str, settings, tmp_path: Path) -> None:
+    """A head who is an advisor of two students, and one who is nobody's advisor."""
+    settings.ACCESS_ROLES_ENABLED = True
+    theirs = advisor("7", "سامي علي")
+    students("7", 2)
+    linked = account("sami", role("head", department("CS")), link="7", of=theirs)
+    nobodys = account("mona", role("head", department("CS")))
+    advisor("9", "منى عمر")
+    pages = {
+        "person-linked": reverse("person_page", args=[linked.pk]),
+        "person-nobody": reverse("person_page", args=[nobodys.pk]),
+    }
+    run("person-roles", pages, language, tmp_path, NAMES_TEST_ALIKE="منى عمر")

@@ -25,8 +25,6 @@ from .advisor_inbox_views import inbox_case_action_view, inbox_case_view, inbox_
 from .advisor_views import (
     advisor_upsert_view,
     advisors_list_view,
-    assign_students_advisors_view,
-    ensure_students_advisor_column_view,
     seed_advisors_preview_view,
     seed_advisors_view,
     students_by_advisor_view,
@@ -899,16 +897,6 @@ urlpatterns = [
     path("report/advisors/", advisors_list_view, name="advisors_list"),
     path("report/students-by-advisor/", students_by_advisor_view, name="students_by_advisor"),
     path("ops/advisors/upsert/", advisor_upsert_view, name="advisor_upsert"),
-    path(
-        "ops/advisors/ensure-students-column/",
-        ensure_students_advisor_column_view,
-        name="ensure_students_advisor_column",
-    ),
-    path(
-        "ops/advisors/assign-students/",
-        assign_students_advisors_view,
-        name="assign_students_advisors",
-    ),
     path("ops/advisors/seed/", seed_advisors_view, name="seed_advisors"),
     path(
         "ops/advisors/seed/preview/",

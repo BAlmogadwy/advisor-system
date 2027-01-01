@@ -112,7 +112,6 @@ NEUTRAL_TEMPLATE_SITES = {
     ("core/templates/core/training_settings.html", "link:extensions_page"),
     ("core/templates/core/training_example.html", "link:extensions_page"),
     ("static/js/page-person.js", '<button type="button" class="btn btn-neutral btn-icon" data-'),
-    ("static/js/page-person.js", '<button type="button" class="btn btn-neutral" data-part="unl'),
     ("static/js/page-person.js", '<button type="button" class="btn btn-sm btn-neutral" data-pa'),
     # ... and one person's names: the ways there and back, "Take apart", the dialog's Back,
     # and "Same person" beside each entry that was found.

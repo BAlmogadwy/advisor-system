@@ -16,7 +16,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, TypeVar
 
@@ -114,6 +114,8 @@ class Review:
     after: tuple[RoleSpec, ...]
     #: It gives, changes or ends the superuser role: the password is asked again.
     needs_password: bool
+    #: The number of the advisor whose account it is, before and after; "" for nobody's.
+    advisor: tuple[str, str]
 
 
 @dataclass(frozen=True)
@@ -323,6 +325,29 @@ def _checked(specs: Iterable[RoleSpec], held: dict[str, RoleSpec]) -> dict[str, 
     return wanted
 
 
+def _link(scope: UserScope) -> str:
+    """The number of the advisor whose account this is, "" for nobody's."""
+    return (scope.advisor_id or "").strip()
+
+
+def _stays(link: str, chosen: str | None) -> str:
+    """The link after a change of roles: an advisor's account stays theirs. Who advises whom is
+    what the university's portal says, so ``chosen`` counts only for an account of nobody."""
+    return link or (chosen or "").strip()
+
+
+def _wanted(
+    specs: Iterable[RoleSpec], held: dict[str, RoleSpec], linked: str
+) -> dict[str, RoleSpec]:
+    """``specs``, checked. An advisor's account has the role Advisor whatever else it is given,
+    and without a last day: without that role their students would have no advisor here."""
+    wanted = _checked(specs, held)
+    if linked:
+        advises = wanted.get(Role.ADVISOR) or held.get(Role.ADVISOR)
+        wanted[Role.ADVISOR.value] = replace(advises or RoleSpec(Role.ADVISOR.value), ends_on=None)
+    return wanted
+
+
 def _places(specs: Iterable[RoleSpec]) -> tuple[dict[str, Department], dict[str, Programme]]:
     departments = {row.code: row for row in Department.objects.filter(is_active=True)}
     programmes = {row.code: row for row in Programme.objects.filter(is_active=True)}
@@ -397,19 +422,19 @@ def _apply(
     specs: Sequence[RoleSpec],
     actor: Actor,
     *,
-    advisor_id: str | None = None,
+    linked: str,
 ) -> RoleChange:
-    """Make the account hold exactly ``specs``. Inside ``alone``, the row held."""
+    """Make the account hold ``specs`` and be that of the advisor ``linked``. Inside ``alone``,
+    the row held."""
     held = {spec.role: spec for spec in specs_of(user.pk)}
-    wanted = _checked(specs, held)
+    wanted = _wanted(specs, held, linked)
     departments, programmes = _places(
         spec for role, spec in wanted.items() if held.get(role) != spec
     )
     gone = [role for role in held if held[role] != wanted.get(role)]
     new = [spec for role, spec in wanted.items() if held.get(role) != spec]
     before = [spec.words() for spec in held_by(user)]
-    link = (scope.advisor_id or "").strip()
-    linked = link if advisor_id is None else advisor_id.strip()
+    link = _link(scope)
     if gone or new or linked != link:
         current = RoleAssignment.objects.filter(user_id=user.pk, ended_at__isnull=True)
         _end(current.filter(role__in=gone), actor)
@@ -444,20 +469,22 @@ def _expect(scope: UserScope, version: int | None) -> None:
         )
 
 
-def review(user_id: int, specs: Sequence[RoleSpec]) -> Review:
+def review(user_id: int, specs: Sequence[RoleSpec], *, advisor_id: str | None = None) -> Review:
     """Check ``specs`` as ``set_roles`` would, and change nothing."""
     user = User.objects.filter(pk=user_id).first()
     if user is None:
         raise _refused("NOT_FOUND", "Account not found.", "الحساب غير موجود.", status=404)
-    _no_student(user, UserScope.objects.filter(user_id=user_id).first() or UserScope())
+    scope = UserScope.objects.filter(user_id=user_id).first() or UserScope()
+    _no_student(user, scope)
     before = held_by(user)
     held = {spec.role: spec for spec in before}
-    wanted = _checked(specs, held)
+    linked = _stays(_link(scope), advisor_id)
+    wanted = _wanted(specs, held, linked)
     _places(spec for role, spec in wanted.items() if held.get(role) != spec)
     was, will = held.get(Role.SUPERUSER), wanted.get(Role.SUPERUSER)
     if was != will and not (user.is_active and will and will.ends_on is None):
         _others_stay(user_id)
-    return Review(before, tuple(wanted.values()), was != will)
+    return Review(before, tuple(wanted.values()), was != will, (_link(scope), linked))
 
 
 def _others_stay(user_id: int) -> None:
@@ -477,17 +504,42 @@ def set_roles(
 ) -> RoleChange:
     """Make this account hold exactly these roles, from its next click on.
 
+    ``advisor_id``: the advisor whose account it is, where it is nobody's yet. An advisor's
+    account stays theirs and keeps the role Advisor, whatever ``specs`` say.
     ``confirmed``: the actor has just entered their own password.
     """
+    return _set(
+        actor,
+        user_id,
+        specs,
+        lambda link: _stays(link, advisor_id),
+        expected_version=expected_version,
+        confirmed=confirmed,
+    )
+
+
+def _set(
+    actor: Actor,
+    user_id: int,
+    specs: Sequence[RoleSpec] | None,
+    whose: Callable[[str], str],
+    *,
+    expected_version: int | None = None,
+    confirmed: bool = False,
+) -> RoleChange:
+    """``specs``: None for the roles it has. ``whose``: the advisor number it gets, from the
+    one it has."""
 
     def work() -> RoleChange:
         user, scope = _hold(user_id)
         superusers = permanent_superusers()
         _no_student(user, scope)
         _expect(scope, expected_version)
-        if _superuser_part(held_by(user)) != _superuser_part(specs):
+        held = held_by(user)
+        roles = held if specs is None else specs
+        if _superuser_part(held) != _superuser_part(roles):
             _needs_password(actor, confirmed)
-        change = _apply(user, scope, specs, actor, advisor_id=advisor_id)
+        change = _apply(user, scope, roles, actor, linked=whose(_link(scope)))
         _one_superuser_stays(superusers)
         if change.changed or change.details:
             audit(
@@ -506,9 +558,11 @@ def set_roles(
 
 
 def link_advisor(actor: Actor, user_id: int, advisor_id: str) -> RoleChange:
-    """The same roles, for the students of this advisor record."""
-    user = User.objects.get(pk=user_id)
-    return set_roles(actor, user_id, held_by(user), advisor_id=advisor_id)
+    """This is the account of that advisor ("": of none), and was of another or of none.
+
+    The portal's data and the repairs of the list of people say that. No change of roles does.
+    """
+    return _set(actor, user_id, None, lambda _link: advisor_id.strip())
 
 
 def renumber_advisor(actor: Actor, user_id: int, advisor_id: str) -> None:
@@ -626,7 +680,8 @@ def restore_superuser(user_id: int, *, actor: Actor = SERVER) -> RoleChange:
         kept = [spec for spec in kept if spec.ends_on is None or spec.ends_on >= today()]
         user.is_active = True
         user.save(update_fields=["is_active"])
-        change = _apply(user, scope, [*kept, RoleSpec(Role.SUPERUSER)], actor)
+        superuser = RoleSpec(Role.SUPERUSER)
+        change = _apply(user, scope, [*kept, superuser], actor, linked=_link(scope))
         audit(
             actor,
             "access.superuser_restored",

@@ -135,8 +135,8 @@ _USERS = (
     "person_set_password person_set_active person_delete "
     "person_names person_search person_same person_apart "
     "users_list users_create users_update_role users_set_password "
-    "users_set_active users_delete advisor_upsert ensure_students_advisor_column "
-    "assign_students_advisors seed_advisors seed_advisors_preview dev_role_switch"
+    "users_set_active users_delete advisor_upsert "
+    "seed_advisors seed_advisors_preview dev_role_switch"
 )
 #: Read by whoever sees the timetable. They name no student; the clashes of a board do,
 #: only to who may see all of them (``guards.sees_students``).

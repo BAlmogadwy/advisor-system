@@ -5,6 +5,7 @@ manage.py access convert [--role USERNAME=head]
 manage.py access who [USERNAME]
 manage.py access old-groups [--apply]
 manage.py access restore-superuser USERNAME
+manage.py access link USERNAME NUMBER|none [--apply]
 manage.py access move-programme CODE DEPARTMENT [--apply]
 manage.py access exam-areas
 
@@ -19,9 +20,10 @@ from typing import Any
 from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand, CommandError
 
-from core.models import Department, Programme
-from core.services.access import convert, writer
+from core.models import AcademicAdvisor, Department, Programme, Student, UserScope
+from core.services.access import convert, people, writer
 from core.services.access.exam_area import refresh_exam_areas
+from core.services.access.resolver import enabled
 from core.services.access.writer import RoleChangeRefused
 from core.services.rbac import ROLE_SUPER_ADMIN
 
@@ -37,6 +39,10 @@ class Command(BaseCommand):
         actions.add_parser("who").add_argument("username", nargs="?")
         actions.add_parser("old-groups").add_argument("--apply", action="store_true")
         actions.add_parser("restore-superuser").add_argument("username")
+        link = actions.add_parser("link")
+        link.add_argument("username")
+        link.add_argument("number")
+        link.add_argument("--apply", action="store_true")
         actions.add_parser("exam-areas")
         move = actions.add_parser("move-programme")
         move.add_argument("programme")
@@ -111,6 +117,39 @@ class Command(BaseCommand):
             raise CommandError(f"No account named {options['username']}")
         writer.restore_superuser(user.pk)
         self.stdout.write(self.style.SUCCESS(f"{user.username} is a superuser again"))
+
+    def _link(self, options: dict[str, Any]) -> None:
+        """Whose account it is, where that is wrong: no page takes an advisor's account away
+        from them. Which students an advisor has comes from the portal, and stays."""
+        if not enabled():
+            raise CommandError(
+                "The roles are switched off. An account gets its advisor then with: manage.py "
+                "rbac_seed USERNAME --role ROLE --advisor-id NUMBER --departments CODES"
+            )
+        user = User.objects.filter(username=options["username"]).first()
+        if user is None:
+            raise CommandError(f"No account named {options['username']}")
+        links = UserScope.objects.filter(user=user).values_list("advisor_id", flat=True)
+        number = "" if options["number"] == "none" else options["number"]
+        if number and not AcademicAdvisor.objects.filter(advisor_id=number).exists():
+            raise CommandError(f"No advisor has the number {number}")
+        was = self._advisor((links.first() or "").strip())
+        words = f"{options['username']}: {was} -> {self._advisor(number)}"
+        for username in people.also_linked(number, user.pk):
+            self.stdout.write(f"linked to the same advisor: {username}")
+        if not options["apply"]:
+            self.stdout.write(f"{words}. Nothing changed; add --apply to save it.")
+            return
+        writer.link_advisor(writer.SERVER, user.pk, number)
+        self.stdout.write(self.style.SUCCESS(f"{words}. Saved."))
+
+    @staticmethod
+    def _advisor(number: str) -> str:
+        if not number:
+            return "no advisor"
+        name = people.advisor_names([number]).get(number, "not on the list")
+        students = Student.objects.filter(advisor_id=number).count()
+        return f"advisor no. {number} ({name}, students: {students})"
 
     def _move_programme(self, options: dict[str, Any]) -> None:
         """Access follows the programme, so say first whose access that is."""

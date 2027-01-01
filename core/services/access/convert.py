@@ -62,6 +62,7 @@ def plan(roles: Mapping[str, str] | None = None) -> list[Line]:
     for user in User.objects.prefetch_related("groups").order_by("username"):
         groups = {group.name for group in user.groups.all()}
         old, scope = _old_role(user, groups), scopes.get(user.pk)
+        linked = bool(scope and str(scope.advisor_id or "").strip())
 
         def line(
             new: RoleSpec | None,
@@ -70,7 +71,10 @@ def plan(roles: Mapping[str, str] | None = None) -> list[Line]:
             *,
             _user: User = user,
             _old: str = old,
+            _linked: bool = linked,
         ) -> Line:
+            if _linked and new is not None and new.role != Role.ADVISOR:
+                note = "; ".join(filter(None, [note, "an advisor's account: also Advisor"]))
             return Line(_user.username, _user.is_active, _old, new, change, note)
 
         if user.pk in done:
@@ -80,7 +84,6 @@ def plan(roles: Mapping[str, str] | None = None) -> list[Line]:
         elif old == ROLE_SUPER_ADMIN:
             lines.append(line(RoleSpec(Role.SUPERUSER), "same"))
         elif old == ROLE_ADVISOR:
-            linked = bool(scope and str(scope.advisor_id or "").strip())
             note = "" if linked else "no advisor link: sees no student, as before"
             lines.append(line(RoleSpec(Role.ADVISOR), "same", note))
         elif old == ROLE_EXAM_COMMITTEE:

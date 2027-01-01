@@ -119,7 +119,7 @@ def _check_critical_alerts(
     if action == "security.alert":
         return
 
-    # 1) repeated failed admin mutations
+    # repeated failed admin mutations
     if status == "error" and (action.startswith("db.") or action.startswith("advisor.")):
         try:
             cutoff = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
@@ -146,22 +146,6 @@ def _check_critical_alerts(
                 )
         except Exception:
             logger.warning("Security alert check failed", exc_info=True)
-
-    # 2) unusual bulk assignment patterns
-    if action == "advisor.assign_students" and status == "success":
-        d = details or {}
-        updated = int(d.get("updated", 0) or 0)
-        received = int(d.get("received", 0) or 0)
-        if updated >= 200 or received >= 500:
-            _emit_security_alert(
-                request,
-                rule="UNUSUAL_BULK_ASSIGNMENT",
-                details={
-                    "actor_username": actor_username,
-                    "updated": updated,
-                    "received": received,
-                },
-            )
 
 
 def models_Q_action_db_or_advisor() -> object:

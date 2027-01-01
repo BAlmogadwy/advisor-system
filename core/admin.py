@@ -194,7 +194,13 @@ class TermSectionAdmin(admin.ModelAdmin):
     search_fields = ("course_key", "section")
 
 
-admin.site.register(Student)
+@admin.register(Student)
+class StudentAdmin(admin.ModelAdmin):
+    """Who advises a student is what the university's portal says: shown, never changed here."""
+
+    readonly_fields = ("advisor_id",)
+
+
 admin.site.register(Course)
 admin.site.register(StudentCourse)
 admin.site.register(Prerequisite)

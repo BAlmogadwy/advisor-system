@@ -104,8 +104,8 @@ def _actor(request: HttpRequest) -> writer.Actor:
 @dataclass(frozen=True)
 class _Wanted:
     specs: tuple[RoleSpec, ...]
-    #: None: the link stays as it is.
-    advisor_id: str | None
+    #: The advisor whose account this is, chosen for one of nobody; "" for none.
+    advisor_id: str
 
 
 def _text(value: object, most: int) -> str:
@@ -157,15 +157,15 @@ def _wanted(payload: dict[str, Any]) -> _Wanted:
         )
         for one in _list(payload.get("roles"), _MOST_ROLES)
     )
-    link = payload.get("advisor_id")
-    return _Wanted(specs, None if link is None else _text(link, 64))
+    return _Wanted(specs, _text(payload.get("advisor_id"), 64))
 
 
-def _known_link(request: HttpRequest, user_id: int, link: str | None) -> JsonResponse | None:
-    """An advisor link must name a real advisor, unless it stays what it was."""
-    if not link or UserScope.objects.filter(user_id=user_id, advisor_id=link).exists():
+def _not_to_choose(request: HttpRequest, user_id: int, chosen: str) -> JsonResponse | None:
+    """The refusal of an advisor who is not on the page's list. An account that has its advisor
+    keeps them, so what is chosen for it counts for nothing (``writer.set_roles``)."""
+    if not chosen or UserScope.objects.filter(user_id=user_id).exclude(advisor_id="").exists():
         return None
-    if AcademicAdvisor.objects.filter(advisor_id=link).exists():
+    if people.without_their_account(user_id).filter(advisor_id=chosen).exists():
         return None
     return _bad(
         request, "Choose an advisor from the list.", "اختر مرشدًا من القائمة.", "ADVISOR_UNKNOWN"
@@ -312,10 +312,15 @@ def person_page(request: HttpRequest, user_id: int) -> HttpResponse:
     editor = {
         "version": scope.access_version,
         "held": people.as_payload(held),
-        "advisor_id": link,
+        "advisor": people.advisor_of(link, arabic=arabic),
         "roles": people.role_choices(arabic=arabic),
         **people.places_to_choose(arabic=arabic),
-        "advisors": [] if student else people.advisor_records(),
+        "advisors": []
+        if student or link
+        else [
+            {"id": one.advisor_id, "name": one.full_name, "department": one.department}
+            for one in people.without_their_account(user_id)
+        ],
         "username": user.username,
         "own": user.pk == request.user.pk,
         "superuser": any(spec.role == writer.Role.SUPERUSER for spec in held),
@@ -351,40 +356,41 @@ def person_page(request: HttpRequest, user_id: int) -> HttpResponse:
 def person_preview(request: HttpRequest, payload: dict[str, Any], user_id: int) -> HttpResponse:
     """What the roles on the screen would allow, and what a save would change."""
     wanted = _wanted(payload)
-    bad_link = _known_link(request, user_id, wanted.advisor_id)
-    if bad_link:
-        return bad_link
-    checked = writer.review(user_id, wanted.specs)
+    refusal = _not_to_choose(request, user_id, wanted.advisor_id)
+    if refusal:
+        return refusal
+    checked = writer.review(user_id, wanted.specs, advisor_id=wanted.advisor_id)
     arabic = is_arabic(request)
-    was = UserScope.objects.filter(user_id=user_id).values_list("advisor_id", flat=True).first()
-    was = (was or "").strip()
-    link = was if wanted.advisor_id is None else wanted.advisor_id
+    was, link = checked.advisor
     access = people.access_of_specs(checked.after, link)
-    names = people.advisor_names([was, link])
     return JsonResponse(
         {
             "ok": True,
             "can": people.what_they_can_do(access, arabic=arabic),
             "changes": people.changes(checked, arabic=arabic),
-            "link": {"before": names.get(was, was), "after": names.get(link, link)}
-            if link != was
-            else None,
+            "advisor": people.advisor_names([link]).get(link, link) if link != was else "",
             "needs_password": checked.needs_password,
-            "warnings": _warnings(request, user_id, checked.after, link),
+            "warnings": _warnings(request, user_id, checked),
         }
     )
 
 
-def _warnings(
-    request: HttpRequest, user_id: int, after: tuple[RoleSpec, ...], link: str
-) -> list[str]:
-    roles = {spec.role for spec in after}
+def _warnings(request: HttpRequest, user_id: int, checked: writer.Review) -> list[str]:
+    roles = {spec.role for spec in checked.after}
+    was, link = checked.advisor
     found = []
     if not roles:
         found.append(
             (
                 "Without a role this person can sign in but open nothing.",
                 "من دون دور يستطيع هذا الشخص الدخول لكنه لا يفتح أي صفحة.",
+            )
+        )
+    if link != was:
+        found.append(
+            (
+                "Check the name: once it is saved, it cannot be changed here.",
+                "تحقق من الاسم: لا يمكن تغييره من هنا بعد الحفظ.",
             )
         )
     if writer.Role.ADVISOR in roles:
@@ -419,9 +425,9 @@ def person_save(request: HttpRequest, payload: dict[str, Any], user_id: int) -> 
     if not isinstance(version, int) or isinstance(version, bool):
         raise _Bad
     wanted = _wanted(payload)
-    bad_link = _known_link(request, user_id, wanted.advisor_id)
-    if bad_link:
-        return bad_link
+    unknown = _not_to_choose(request, user_id, wanted.advisor_id)
+    if unknown:
+        return unknown
     confirmed, refusal = _own_password(request, payload)
     if refusal:
         return refusal

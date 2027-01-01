@@ -1,6 +1,7 @@
 /* One person's roles: a switch for each role, the places it works in, an end date, and
    beside them what all of it allows. The server says what that is and what a save would
-   change (`preview`); this page only asks and shows. */
+   change (`preview`); this page only asks and shows. Whose advisor somebody is comes from
+   the university's portal: the page shows it, and no switch or button takes it away. */
 (() => {
   'use strict';
   const { send, say } = window.PeopleForms;
@@ -21,10 +22,9 @@
     until: IS_AR ? 'آخر يوم (اختياري)' : 'Last day (optional)',
     ended: IS_AR ? 'انتهى هذا الدور. غيّر التاريخ ليعود، أو أوقفه.' : 'This role has ended. Change the date to give it again, or switch it off.',
     advisor: IS_AR ? 'المرشد' : 'Advisor',
-    advisorHint: IS_AR ? 'يرى صاحب الحساب طلاب هذا المرشد.' : "The account sees this advisor's students.",
-    advisorSearch: IS_AR ? 'ابحث بالاسم…' : 'Search by name…',
-    noAdvisor: IS_AR ? 'لا يوجد مرشد بهذا الاسم' : 'No advisor matches',
-    unlink: IS_AR ? 'بلا مرشد' : 'No advisor',
+    allHaveOne: IS_AR ? 'لكل مرشد حساب.' : 'Every advisor has an account.',
+    stays: IS_AR ? 'لماذا يبقى هذا الدور' : 'Why this role stays',
+    staysWhy: IS_AR ? 'تحدد بوابة الجامعة طلاب كل مرشد، فيبقى هذا الدور مهما أضفت من أدوار أخرى.' : 'The university portal says which students an advisor has, so this role stays whatever else you give.',
     everything: IS_AR ? 'يشمل الكلية كاملة. تُطلب كلمة مرورك عند الحفظ.' : 'Covers the whole college. Your own password is asked when you save.',
     incomplete: IS_AR ? 'اختر نطاق عمل هذا الدور.' : 'Choose where this role works.',
     saved: IS_AR ? 'حسب الأدوار المحفوظة.' : 'With the saved roles.',
@@ -38,8 +38,8 @@
     endedNow: IS_AR ? 'ينتهي الآن' : 'Ends now',
     from: IS_AR ? 'كان:' : 'Was:',
     to: IS_AR ? 'يصبح:' : 'Becomes:',
-    linkTitle: IS_AR ? 'ربط المرشد' : 'Advisor link',
-    nobody: IS_AR ? 'بلا مرشد' : 'no advisor',
+    noEnd: IS_AR ? 'دون تاريخ انتهاء' : 'no last day',
+    accountOf: IS_AR ? 'حساب المرشد' : 'Account of the advisor',
     account: {
       password: {
         title: IS_AR ? 'كلمة مرور جديدة' : 'New password',
@@ -129,15 +129,21 @@
     return { kind: value.slice(0, at), code: value.slice(at + 1), side };
   };
 
-  /* What the page shows: one entry for every role, held or not. */
+  /* An advisor's account keeps the role Advisor, without a last day. One from before that rule
+     may hold it only for a time, or not at all: then its switch works like any other, and the
+     next save gives the role back. */
+  const SETTLED = Boolean(DATA.advisor) && DATA.held.some(held => held.role === 'advisor' && !held.ends_on);
+
+  /* What the page shows: one entry for every role, held or not; and the advisor chosen for an
+     account that is nobody's yet. */
   let state;
-  let link;
+  let chosen;
   function load() {
     state = new Map(DATA.roles.map(({ role }) => [role, { on: false, areas: [], ends_on: '', note: '' }]));
     DATA.held.forEach(held => state.set(held.role, {
       on: true, areas: held.areas.map(area => ({ ...area })), ends_on: held.ends_on, note: held.note,
     }));
-    link = DATA.advisor_id;
+    chosen = '';
   }
 
   const missing = role => {
@@ -148,19 +154,16 @@
   const specs = () => [...state].filter(([role, now]) => now.on && !missing(role)).map(([role, now]) => ({
     role, ends_on: now.ends_on, note: now.note, areas: now.areas.filter(area => area.kind),
   }));
-  const payload = () => ({
-    roles: specs(),
-    // The link belongs to the Advisor role; without it, it stays as it was.
-    advisor_id: state.get('advisor').on ? link : null,
-  });
+  const payload = () => ({ roles: specs(), advisor_id: chosen });
   const plain = roles => JSON.stringify(roles.map(one => ({
     ...one, areas: one.areas.map(area => `${place(area)}/${area.side}`).sort(),
   })).sort((a, b) => (a.role < b.role ? -1 : 1)));
-  const savedRoles = plain(DATA.held.map(({ role, ends_on, note, areas }) => ({ role, ends_on, note, areas })));
-  const dirty = () => plain(specs()) !== savedRoles || [...state.keys()].some(missing)
-    || (state.get('advisor').on && link !== DATA.advisor_id);
+  load();
+  const savedRoles = plain(specs());
+  const dirty = () => plain(specs()) !== savedRoles || [...state.keys()].some(missing) || Boolean(chosen);
 
   const REMOVE = safeHtml`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+  const INFO = safeHtml`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/></svg>`;
 
   const option = (value, name) => safeHtml`<option value="${value}">${name}</option>`;
   const placeOptions = area => safeHtml`${place(area) ? '' : option('', T.choose)}${option('college', T.college)}
@@ -184,29 +187,37 @@
 
   const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
 
+  /* Whose account it is: said, or for one of nobody's asked. */
+  function advisorField() {
+    if (DATA.advisor) {
+      return safeHtml`<div class="pp-advises">
+        <span class="pp-chip"><strong>${DATA.advisor.name}</strong>${DATA.advisor.places.map(words => safeHtml`<span>${words}</span>`)}</span>
+        <button type="button" class="ux-info" aria-label="${T.stays}" aria-describedby="ppStaysWhy">${INFO}</button>
+        <span id="ppStaysWhy" hidden>${T.staysWhy}</span>
+      </div>`;
+    }
+    if (!DATA.advisors.length) return safeHtml`<p class="ux-field-hint">${T.allHaveOne}</p>`;
+    return safeHtml`<div class="ux-field pp-link">
+        <label class="ux-field-label" for="ppAdvisor">${T.advisor}</label>
+        <select id="ppAdvisor" class="form-select" data-part="advisor">${option('', T.choose)}${DATA.advisors.map(one => option(one.id, one.department ? `${one.name} (${one.department})` : one.name))}</select>
+      </div>`;
+  }
+
   function roleBody(role) {
     const now = state.get(role);
     const { asks } = ROLES.get(role);
+    // An advisor's account gets that role without a last day.
+    const lasting = asks === 'advisor' && Boolean(DATA.advisor || chosen) && !now.ends_on;
     const ended = now.ends_on && now.ends_on < today();
     return safeHtml`${asks === 'areas' ? safeHtml`<div class="pp-areas">${now.areas.map((area, index) => areaRow(role, area, index))}</div>
       <button type="button" class="btn btn-sm btn-neutral" data-part="add">${T.add}</button>` : ''}
-      ${asks === 'advisor' ? safeHtml`<div class="ux-field pp-link">
-        <label class="ux-field-label" for="ppAdvisor">${T.advisor}</label>
-        <div class="pp-secret">
-          <div class="im-ac">
-            <input type="text" id="ppAdvisor" class="form-control" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ppAdvisorList" aria-autocomplete="list" aria-describedby="ppAdvisorHint" placeholder="${T.advisorSearch}">
-            <div class="im-ac-panel" id="ppAdvisorList" role="listbox" hidden></div>
-          </div>
-          <button type="button" class="btn btn-neutral" data-part="unlink">${T.unlink}</button>
-        </div>
-        <p class="ux-field-hint" id="ppAdvisorHint">${T.advisorHint}</p>
-      </div>` : ''}
+      ${asks === 'advisor' ? advisorField() : ''}
       ${asks ? '' : safeHtml`<p class="ux-field-hint">${T.everything}</p>`}
-      <div class="ux-field pp-until">
+      ${lasting ? '' : safeHtml`<div class="ux-field pp-until">
         <label class="ux-field-label" for="pp-${role}-until">${T.until}</label>
         <input id="pp-${role}-until" class="form-control" type="date" dir="ltr" data-part="until" value="${now.ends_on}">
       </div>
-      ${ended ? safeHtml`<p class="ux-field-hint pp-ended">${T.ended}</p>` : ''}
+      ${ended ? safeHtml`<p class="ux-field-hint pp-ended">${T.ended}</p>` : ''}`}
       <p class="ux-field-error" data-part="error" role="alert" hidden></p>`;
   }
 
@@ -232,7 +243,8 @@
     body.hidden = !state.get(role).on;
     body.innerHTML = String(state.get(role).on ? roleBody(role) : safeHtml``);
     fillAreas(role, body);
-    if (state.get(role).on && ROLES.get(role).asks === 'advisor') wireAdvisor();
+    const whose = body.querySelector('[data-part="advisor"]');
+    if (whose) whose.value = chosen;
     const target = focus && body.querySelector(focus);
     if (target) target.focus();
   }
@@ -245,29 +257,11 @@
       </label>
       <div class="pp-role-body" hidden></div>
     </section>`)}`);
-    DATA.roles.forEach(({ role }) => {
-      card(role).querySelector('.pp-switch').checked = state.get(role).on;
+    DATA.roles.forEach(({ role, asks }) => {
+      const mark = card(role).querySelector('.pp-switch');
+      mark.checked = state.get(role).on;
+      mark.disabled = asks === 'advisor' && SETTLED;
       drawBody(role);
-    });
-  }
-
-  const advisorName = id => (DATA.advisors.find(one => one.id === id) || { name: id }).name;
-  const folded = text => text.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u0652\u0640]/g, '')
-    .replace(/[\u0622\u0623\u0625]/g, '\u0627').replace(/\u0649/g, '\u064a').replace(/\u0629/g, '\u0647');
-
-  function wireAdvisor() {
-    const input = q('ppAdvisor');
-    input.value = link ? advisorName(link) : '';
-    wireSearchPicker(input, q('ppAdvisorList'), {
-      find: text => {
-        const words = folded(text).split(/\s+/).filter(Boolean);
-        return DATA.advisors.filter(one => words.every(word => folded(one.name).includes(word)));
-      },
-      render: one => safeHtml`<div class="im-ac-main"><strong><bdi>${one.name}</bdi></strong></div><div class="im-ac-sub"><bdi>${one.department}</bdi></div>`,
-      pick: one => { link = one.id; changed(); },
-      current: () => (link ? advisorName(link) : ''),
-      isCurrent: one => one.id === link,
-      empty: T.noAdvisor,
     });
   }
 
@@ -321,10 +315,15 @@
     const row = event.target.closest('[data-index]');
     if (part === 'on') {
       now.on = event.target.checked;
+      if (ROLES.get(role).asks === 'advisor') chosen = '';
       if (now.on && ROLES.get(role).asks === 'areas' && !now.areas.length) now.areas.push({ kind: '', code: '', side: 'B' });
       drawBody(role);
     } else if (part === 'until') {
       now.ends_on = event.target.value;
+    } else if (part === 'advisor') {
+      chosen = event.target.value;
+      if (chosen) now.ends_on = ''; // its field goes as well
+      drawBody(role, '[data-part="advisor"]');
     } else if (row) {
       const index = Number(row.dataset.index);
       const area = now.areas[index];
@@ -347,10 +346,6 @@
       const index = Number(button.closest('[data-index]').dataset.index);
       now.areas.splice(index, 1);
       drawBody(role, `[data-index="${Math.min(index, now.areas.length - 1)}"] [data-part="place"]`);
-    } else if (part === 'unlink') {
-      link = '';
-      q('ppAdvisor').value = '';
-      q('ppAdvisor').focus();
     } else {
       return;
     }
@@ -361,7 +356,7 @@
     load();
     draw();
     changed();
-    host.querySelector('[data-part="on"]').focus();
+    host.querySelector('[data-part="on"]:enabled').focus();
   });
 
   /* ── Review, then save ── */
@@ -369,18 +364,17 @@
 
   function drawReview(answer) {
     const line = one => {
+      // A role that works everywhere has only its last day to tell.
       const words = { given: T.given, ended: T.endedNow, changed: T.changed }[one.kind];
       return safeHtml`<li class="pp-change is-${one.kind}"><span class="pp-change-kind">${words}</span> <strong>${one.role}</strong>
-        ${one.kind === 'changed' ? safeHtml`<span class="pp-change-was"><b>${T.from}</b> ${one.before}</span>` : ''}
-        ${one.kind === 'changed' ? safeHtml`<span><b>${T.to}</b> ${one.after}</span>` : one.after ? safeHtml`<span>${one.after}</span>` : ''}
+        ${one.kind === 'changed' ? safeHtml`<span class="pp-change-was"><b>${T.from}</b> ${one.before || T.noEnd}</span>` : ''}
+        ${one.kind === 'changed' ? safeHtml`<span><b>${T.to}</b> ${one.after || T.noEnd}</span>` : one.after ? safeHtml`<span>${one.after}</span>` : ''}
         ${one.kind === 'ended' && one.before ? safeHtml`<span>${one.before}</span>` : ''}</li>`;
     };
-    const linked = answer.link
-      ? safeHtml`<li class="pp-change is-changed"><span class="pp-change-kind">${T.changed}</span> <strong>${T.linkTitle}</strong>
-        <span class="pp-change-was"><b>${T.from}</b> <bdi>${answer.link.before || T.nobody}</bdi></span>
-        <span><b>${T.to}</b> <bdi>${answer.link.after || T.nobody}</bdi></span></li>`
+    const whose = answer.advisor
+      ? safeHtml`<li class="pp-change is-given"><span class="pp-change-kind">${T.accountOf}</span> <strong><bdi>${answer.advisor}</bdi></strong></li>`
       : '';
-    q('ppChanges').innerHTML = String(safeHtml`${answer.changes.map(line)}${linked}`);
+    q('ppChanges').innerHTML = String(safeHtml`${answer.changes.map(line)}${whose}`);
     q('ppWarnings').innerHTML = String(safeHtml`${answer.warnings.map(text => safeHtml`<li>${text}</li>`)}`);
     q('ppWarnings').hidden = !answer.warnings.length;
     q('ppReviewPasswordField').hidden = !answer.needs_password;
@@ -401,7 +395,7 @@
     const answer = await preview();
     button.disabled = false;
     if (!answer || !answer.ok) return;
-    if (!answer.changes.length && !answer.link) {
+    if (!answer.changes.length && !answer.advisor) {
       // Changed and changed back.
       changed();
       return;
@@ -434,7 +428,6 @@
     if (!leaving && dirty()) event.preventDefault();
   });
 
-  load();
   draw();
   if (new URLSearchParams(window.location.search).has('saved')) {
     q('ppSaved').hidden = false;
