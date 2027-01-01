@@ -199,6 +199,23 @@ class MyRequestsTests(_Browsers):
                 self._close()
         self.assertEqual(self.trouble, [])
 
+    def test_on_a_phone_the_button_comes_after_the_week_under_the_form(self):
+        self._db(self._expect)
+        page = self._page(EXPECTING, "en", viewport=PHONE, touch=True)
+        self._go(page, NEW)
+        for end in (False, True):
+            page.evaluate(
+                "(y) => document.querySelector('main').scrollTo(0, y)", 99999 if end else 0
+            )
+            foot = page.locator(".pane-foot").evaluate(EDGES)
+            self.assertAlmostEqual(
+                foot["bottom"], page.locator("#tabBar").evaluate(EDGES)["top"], delta=1
+            )
+            week = page.locator("#ttfNow .wk-grid").evaluate(EDGES)
+            (self.assertLessEqual if end else self.assertGreater)(week["bottom"], foot["top"] + 1)
+        self._close()
+        self.assertEqual(self.trouble, [])
+
     # ── "New request" ──
 
     def test_on_a_phone_the_kinds_rise_from_the_foot_of_the_screen(self):
@@ -274,13 +291,16 @@ class MyRequestsTests(_Browsers):
 
     # ── on every screen ──
 
-    def _pages(self) -> list[tuple[str, int, str, str]]:
-        self._ask()
+    def _expect(self) -> None:
         sp.add_student(EXPECTING)
         held = self.world.sections["SP201", "M1"]
         times = [(one.day, one.start_time, one.end_time) for one in held.meetings.all()]
         for section in (held, sp.add_section("SP202", "M9", times)):
             sp.hold(section, sid=EXPECTING, source=sp.FORECAST)
+
+    def _pages(self) -> list[tuple[str, int, str, str]]:
+        self._ask()
+        self._expect()
         reference = self.said.reference
         case = f"/student/timetable-feedback/{reference}/"
         waits = feedback(about("SP202"), status="NEEDS_INFORMATION", academic_year="1447", term="2")
