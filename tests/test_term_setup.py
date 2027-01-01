@@ -406,6 +406,7 @@ def test_everybody_is_told_what_they_may_change(roles, name, electives, limits, 
         "electives": {"AI": electives, "AI2": electives},
         "limits": limits,
         "timetable": timetable,
+        "teachers": timetable,
     }
 
 

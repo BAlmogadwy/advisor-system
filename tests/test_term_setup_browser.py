@@ -5,8 +5,8 @@ are here and with more courses that fit its electives.
 
 * Every step reads and fits, in both languages and themes, in the wide font, on a short screen
   and on a phone: as it opens, with changes, with what is refused and with the summary at the
-  end. No line is cut, nothing stands beside the screen, and what the keyboard reaches is never
-  behind the bar.
+  end. No line is cut, nothing stands beside the screen or on the buttons of the bar, and what the
+  keyboard reaches is never behind it.
 * From the keyboard alone, through all steps: what is saved is saved for the women only, and the
   way ends in the Generate window, filled in.
 * The browser asks before a page with unsaved changes is left.
@@ -23,13 +23,15 @@ from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import override_settings
 
 from core.authz import _rate_buckets
-from core.models import ElectiveCourse, ProgrammeRequirement, TermElective
+from core.models import ElectiveCourse, Instructor, ProgrammeRequirement, TermElective
 from core.services.academic_settings import save_defaults
 from core.services.reporting import clear_aggregate_cache
 from tests.info_sign_support import ask_the_sign
 from tests.live_server_idle import live_server_paused
+from tests.one_teacher_support import instructor
 from tests.section_limits_support import limits_on_file, save_limit
 from tests.sight_support import SIGHT
+from tests.teachers_support import name_teachers, teachers_now
 from tests.term_setup_support import TERM, YEAR, build, with_plans
 from tests.test_timetable_workspace_frame_browser import CONTRAST
 from tests.timetable_workspace_browser_support import WorkspaceBrowserMixin
@@ -66,6 +68,24 @@ SECTIONS = [
     ".ts-apart",
     "#tsOff summary",
 ]
+TEACHERS = [
+    "#tsGivenFacts dt",
+    "#tsGivenFacts dd",
+    "#tsGiven thead th",
+    "#tsGivenOurs tr > *",
+    ".ts-chip bdi",
+    ".ts-chip small",
+    ".ts-add",
+    ".ts-pill",
+    "#tsGiven .ts-link",
+    ".ts-hours h3",
+    ".ts-hours li bdi",
+    ".ts-hours li > span",
+    ".ts-hours > .ts-link",
+    "#tsElsewhere summary",
+    "#tsOff summary",
+]
+CHOOSING = [".ts-one .el-name", ".ts-one .el-note", ".ts-free"]
 
 #: What is wrong with the page, or with the window over it, as short findings. (SIGHT adds what is
 #: wrong with its lines; the page is longer than the window on purpose, and its bar stands in it.)
@@ -84,12 +104,24 @@ PAGE = r"""(within) => {
   const here = () => {
     const at = box(bar);
     if (at.top > innerHeight - 30 || at.bottom > innerHeight + 1) bad.push(`the bar is out of sight: ${at.top}-${at.bottom}`);
-    bar.querySelectorAll('button:not([hidden])').forEach(el => { const a = box(el); if (!el.contains(document.elementFromPoint(a.left + a.width / 2, a.top + a.height / 2))) bad.push(`a press does not meet ${named(el)}`); });
+    bar.querySelectorAll('button:not([hidden])').forEach(el => {
+      const a = box(el), met = (x, y) => el.contains(document.elementFromPoint(a.left + x * a.width, a.top + y * a.height));
+      if (!met(.5, .5) || !met(.1, .2) || !met(.9, .2) || !met(.1, .8) || !met(.9, .8)) bad.push(`a press does not meet ${named(el)}`);
+    });
   };
   const scroller = [document.querySelector('main'), document.scrollingElement].find(one => one.scrollHeight > one.clientHeight + 1);
-  for (const to of [0, 1e6]) { scroller?.scrollTo({ top: to, behavior: 'instant' }); if (!over) here(); }
+  for (const part of [0, .5, 1]) {
+    scroller?.scrollTo({ top: part * (scroller.scrollHeight - scroller.clientHeight), behavior: 'instant' });
+    // Further down the other pages have a button that leads back to the top.
+    document.getElementById('backToTop').classList.toggle('visible', part > 0);
+    if (!over) here();
+  }
   return [...new Set(bad)];
 }"""
+
+#: Where the columns of the two tables of teachers begin.
+COLUMNS = r"""[...document.querySelectorAll('.ts-give')].map(table =>
+  [...table.querySelectorAll('thead th')].map(th => Math.round(th.getBoundingClientRect()[document.dir === 'rtl' ? 'right' : 'left'])))"""
 
 #: Of where the keyboard is now: a name for it, and how it is out of sight, if it is.
 HELD = r"""() => {
@@ -125,6 +157,23 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
                 credit_hours=3,
                 prerequisites_csv="AI331" if number % 2 else "",
             )
+        self.staff = [self._teacher(number) for number in range(12)]
+        self._name_the_men()
+
+    def _teacher(self, number: int) -> int:
+        """Every other one has a limit of hours, and the second teaches no more."""
+        one = instructor(f"PROF. FIRSTNAME SECONDNAME FAMILYNAME {number}", active=number != 1)
+        Instructor.objects.filter(pk=one.pk).update(
+            full_name_ar=f"أ. الاسم الأول الاسم الثاني العائلة {number}",
+            department="AI, AI2, DS, DS2" if number < 6 else "Department of Mathematics",
+            max_weekly_hours=None if number % 2 else 8 + number,
+        )
+        return one.pk
+
+    def _name_the_men(self) -> None:
+        for program in ("AI", "AI2"):
+            name_teachers(program, "AI331", "M", self.staff[:3])
+            name_teachers(program, "MATH205", "M", self.staff[7:8])
 
     def _open(self, language: str, theme: str, width: int, height: int, address: str, **more):
         """The page as it is when its numbers have come, if there is something to count."""
@@ -177,15 +226,43 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             page.locator("#tsNext").click()
             note("step 3, no limit", "#tsSays")
             page.locator("#tsUndo").click()
+
+            page.locator("#tsNext").click()
+            note("step 4", *STEPS, *TEACHERS)
+            page.locator('tr[data-code="AI331"] [data-open]').click()
+            page.wait_for_selector(".ts-one")
+            note("step 4, a list is open", *CHOOSING)
+            widths = "[tsPick.offsetWidth, tsGiven.querySelector('tr[data-row]').offsetWidth]"
+            its, course = page.evaluate(widths)
+            self.assertGreater(its, course - 40, look)
+            page.locator("#tsPick [data-add]").first.click()
+            page.locator("#tsElsewhere summary").click()
+            page.wait_for_function(COUNTED)
+            note("step 4, changed", *STEPS, *TEACHERS, *CHOOSING, "#tsSays", "#tsElsewhere tr > *")
+            if look[2] > 500:  # Two tables with the same columns. On a phone they are cards.
+                ours, others = page.evaluate(COLUMNS)
+                self.assertEqual(ours[:4], others, look)
+            page.locator("#tsGivenOthers [data-open]").first.click()
+            note("step 4, a list in the second table", *CHOOSING)
+            # Somebody else names another one meanwhile.
+            with live_server_paused(self.server_thread):
+                name_teachers("AI", "AI331", "M", self.staff[:5:2])
+            page.locator("#tsNext").click()
+            page.wait_for_selector("#tsSays[data-tone='warning']")
+            page.wait_for_function(COUNTED)
+            note("step 4, refused", *STEPS, "#tsSays")
+            page.locator("#tsUndo").click()
+            page.wait_for_function(COUNTED)
             page.locator("#tsNext").click()
             page.wait_for_selector(".dlg-backdrop.is-open, .dlg-backdrop .ts-sum")
             note("the summary", ".ts-sum dt", ".ts-sum dd", within=".dlg-backdrop")
 
-            saves = [one for one in sent if "/state/" not in one]
-            self.assertEqual([one.split("/ops/")[1] for one in saves], ["electives/mapping/set/"])
-            self.assertEqual(errors, [])
+            saves = [one.split("/ops/")[1] for one in sent if "/state/" not in one]
+            tried = ["electives/mapping/set/", "instructors/course-assignments/set/"]
+            self.assertEqual((saves, errors), (tried, []))
             page.context.close()
             ElectiveCourse.objects.filter(course_code="AI474").update(credit_hours=3)
+            self._name_the_men()
             _rate_buckets.clear()
         self.assertEqual(problems, {})
 
@@ -201,10 +278,13 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
     def test_the_keyboard_never_stops_behind_the_bar(self) -> None:
         hidden: dict[str, list[str]] = {}
         for width, height in ((1366, 480), (390, 640)):
-            for step in (2, 3):
+            for step in (2, 3, 4):
                 page, _sent, errors = self._open("en", "light", width, height, f"{MEN}&step={step}")
                 if step == 2:
                     page.locator('[data-board="AI"] [data-elective-open]').first.click()
+                if step == 4:
+                    page.locator("#tsGivenOurs [data-open]").first.click()
+                    page.wait_for_selector(".ts-one")
                 page.locator("#tsSteps [data-step='1']").focus()
                 there: list[str] = []
                 for key in ("Tab", "Shift+Tab"):
@@ -230,9 +310,20 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
         bad += ask_the_sign(
             page,
             page.locator('[data-board="AI"] .el-label .ux-info').first,
-            page.locator("#tsSteps [data-step='3']"),
+            page.locator("#tsSteps [data-step='4']"),
         )
         self.assertEqual((bad, errors), ([], []))
+        for width, height in ((1440, 900), (390, 844)):
+            page, _sent, errors = self._open("ar", "dark", width, height, f"{MEN}&step=4")
+            bad = ask_the_sign(
+                page,
+                page.locator("#tsGiven thead .ux-info"),
+                page.locator("#tsSteps [data-step='4']"),
+            )
+            bad += ask_the_sign(
+                page, page.locator("#tsHours .ux-info"), page.locator("#tsElsewhere summary")
+            )
+            self.assertEqual((bad, errors), ([], []), width)
 
     def test_from_the_keyboard_alone_for_the_women(self) -> None:
         page, _sent, errors = self._open("en", "light", 1440, 900, "/ops/term-setup/")
@@ -281,10 +372,24 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
         )
         tab_to("el.id === 'tsNext'")
         press("Enter")
-        page.wait_for_function(
-            "document.getElementById('tsSays').innerText.includes('for women only')"
-        )
+        page.wait_for_function("document.activeElement.id === 'tsPeopleTitle'")
+        page.wait_for_function(COUNTED)
+        self.assertIn("for women only", page.locator("#tsSays").inner_text())
+
+        # A teacher, found by their name, for both plans that have the course.
+        tab_to("el.matches('tr[data-code=\"AI331\"] [data-open]')")
+        press("Enter")
+        page.wait_for_selector(".ts-one")
+        page.keyboard.type("familyname 4")
+        press("Enter")
+        press("Escape")
+        self.assertEqual(page.evaluate("document.activeElement.innerText.trim()"), "Teacher")
+        tab_to("el.id === 'tsNext'")
+        self.assertEqual(page.evaluate("document.activeElement.innerText"), "Save")
+        press("Enter")
+        page.wait_for_function("document.getElementById('tsSays').innerText.includes('saved, for')")
         page.wait_for_function("document.getElementById('tsNext').innerText.startsWith('Generate')")
+        page.wait_for_function(COUNTED)
         self.assertEqual(page.evaluate("document.activeElement.id"), "tsNext")
 
         # The summary, and the window that generates the timetable, filled in.
@@ -308,6 +413,10 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             limits = {key: limit for key, limit in limits_on_file().items() if key[1] == "AI331"}
             # Of both plans that have the course, and nothing for the men.
             self.assertEqual(limits, {(one, "AI331", "F"): 10 for one in ("AI", "AI2")})
+            for program in ("AI", "AI2"):
+                named = {side: teachers_now(program, "AI331", side) for side in "MF"}
+                men = tuple((one, None) for one in self.staff[:3])
+                self.assertEqual(named, {"M": men, "F": ((self.staff[4], None),)})
         self.assertEqual(errors, [])
 
     def test_the_browser_asks_before_changes_are_lost(self) -> None:

@@ -114,7 +114,7 @@ test('a course is added from a list that stays open, found by its code or its na
   type(h, 'AI1', 'topics ai4');
   assert.deepEqual(offer(h, 'AI1').map(([name]) => name), ['AI487 Selected Topics in AI'], 'every word typed, in any order');
   type(h, 'AI1', 'zzz');
-  assert.deepEqual([offer(h, 'AI1'), plain(section(h, 'AI1').querySelector('[data-part="no-match"]').textContent)], [[], 'No course matches.']);
+  assert.deepEqual([offer(h, 'AI1'), plain(section(h, 'AI1').querySelector('.ux-choice-status').textContent)], [[], 'No course matches.']);
   press(h, 'Enter');
   assert.deepEqual(courses(h, 'AI1').length, 1, 'nothing is left to add');
   type(h, 'AI1', 'ai4');
@@ -127,7 +127,7 @@ test('a course is added from a list that stays open, found by its code or its na
 
   add(h, 'AI1', 'AI411').focus();
   add(h, 'AI1', 'AI411').click();
-  assert.deepEqual([offer(h, 'AI1'), plain(section(h, 'AI1').querySelector('[data-part="no-match"]').textContent)], [[], 'No other course of the electives catalogue fits.']);
+  assert.deepEqual([offer(h, 'AI1'), plain(section(h, 'AI1').querySelector('.ux-choice-status').textContent)], [[], 'No other course of the electives catalogue fits.']);
   assert.ok(on(h, field(h, 'AI1')), 'the keyboard stays in the list');
   drop(h, 'AI1', 'AI463').click();
   drop(h, 'AI1', 'AI411').click();

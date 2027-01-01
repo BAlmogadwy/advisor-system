@@ -110,6 +110,10 @@ study plans settles these timetables first, and a test finds a writer that does 
 teacher's free times stay one list too: a change is checked against finished timetables
 as well, and shows there as a warning, never as another teacher.
 
+A list of teachers is saved with the version it was read in. When somebody else has saved
+it meanwhile, nothing is saved and the answer is HTTP 409 (`STALE`) with the list as it is
+now (ADR-039).
+
 ## Instructor compaction
 
 Instructor compaction remains disabled by default. Every protected feasibility

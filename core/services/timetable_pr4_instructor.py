@@ -32,7 +32,7 @@ scoped to extend it, not inline parsing changes.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import NamedTuple
 
 from django.conf import settings
@@ -294,22 +294,31 @@ def _read_course_links(
     if not gender:
         return (lambda _course_key, _display_code: set()), {}, (lambda _k, _d: {})
     programs = [p for p in programs if p]
-    serving = programmes_serving_course(programs)
+    links = list(
+        CourseInstructor.objects.filter(
+            program__in=programs, section=gender, instructor__is_active=True
+        ).values_list(
+            "program", "course_code", "instructor_id", "max_sections", "instructor__full_name"
+        )
+    )
+    resolve, limit = resolvers_of((link[:4] for link in links), programmes_serving_course(programs))
+    return resolve, {link[2]: link[4] for link in links}, limit
 
+
+def resolvers_of(
+    links: Iterable[tuple[str, str, int, int | None]], serving: Callable[[object], list[str]]
+) -> tuple[Callable[[object, object], set[int]], Callable[[object, object], dict[int, int]]]:
+    """:func:`section_resolvers` of these links, ``(programme, code, instructor id, most
+    sections)``: also of some that nobody has saved yet. ``serving`` says whose links a course
+    has (``programmes_serving_course``)."""
     # (program, normalised course_code) -> {instructor_id}
     by_course: dict[tuple[str, str], set[int]] = {}
     # The same key -> {instructor_id: its rows' smallest explicit limit}; only
     # numbered rows. Empty when no row carries a number.
     limits_by_course: dict[tuple[str, str], dict[int, int]] = {}
-    names: dict[int, str] = {}
-    for prog, code, instructor_id, full_name, max_sections in CourseInstructor.objects.filter(
-        program__in=programs, section=gender, instructor__is_active=True
-    ).values_list(
-        "program", "course_code", "instructor_id", "instructor__full_name", "max_sections"
-    ):
+    for prog, code, instructor_id, max_sections in links:
         key = (prog, (code or "").strip().upper())
         by_course.setdefault(key, set()).add(instructor_id)
-        names[instructor_id] = full_name
         if max_sections is not None:
             # Codes are compared normalised, so two rows of one teacher that
             # differ only in case reach the same key: the smallest number wins.
@@ -335,7 +344,7 @@ def _read_course_links(
                 out[instructor_id] = min(number, out.get(instructor_id, number))
         return out
 
-    return resolve, names, limit
+    return resolve, limit
 
 
 def build_section_instructor_ids(scenario, *, incomplete: str = "raise") -> dict[str, set[int]]:

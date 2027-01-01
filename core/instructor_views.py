@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from typing import Any
 
 from django.contrib.auth.decorators import login_required
@@ -30,10 +31,27 @@ from core.services.access.guards import check_pairs, check_place
 from core.services.access.refusals import in_language
 from core.services.access.resolver import access_of, enabled, pairs_of
 from core.services.access.targets import Place
-from core.services.audit import audited_transaction, log_audit_event
+from core.services.audit import (
+    AuditUnavailable,
+    audit_actor,
+    audited_transaction,
+    log_audit_event,
+    record_audit_event,
+)
 from core.services.course_instructor_assignment import (
+    BadTeacherLists,
+    TeacherList,
+    TeacherListsChanged,
+    Teachers,
+    UnknownTeacher,
     build_assignable_course_list,
-    set_course_instructors,
+    list_version,
+    lists_on_file,
+    lists_to_wire,
+    save_teacher_lists,
+    serialize_links,
+    teacher_lists_of,
+    teachers_in,
 )
 from core.services.instructor_availability import (
     KINDS,
@@ -354,6 +372,7 @@ def instructors_list_view(request: HttpRequest) -> JsonResponse:
     course-assignment picker (``?picker=1``) also lists everyone else — a
     service course may be taught from another department — but only by name
     (``can_manage: false``): no contact details and no teaching times.
+    ``programmes`` are those that a person's department names.
     """
     scope = _manage_scope(request)
     picker = request.GET.get("picker") in ("1", "true", "yes")
@@ -377,26 +396,21 @@ def instructors_list_view(request: HttpRequest) -> JsonResponse:
             or needle in i.full_name.casefold()
             or needle in i.full_name_ar.casefold()
         ]
-    if scope is None or picker:
-        instructors = list(ordered[:500])
-    else:
-        # The department is free text, so the match is made here, before the cap.
-        instructors = [i for i in ordered if _can_manage(i, scope)][:500]
+    # The department is free text, so the match is made here.
+    instructors = [i for i in ordered if picker or _can_manage(i, scope)]
     managed = {i.pk for i in instructors if _can_manage(i, scope)}
     summaries = _time_rule_summaries(sorted(managed))
     rows: list[dict[str, object]] = []
     for i in instructors:
         if i.pk in managed:
-            rows.append(
-                {
-                    **_instructor_to_dict(i),
-                    "time_rules": summaries[i.pk],
-                    "can_manage": _may_change(request, i),
-                }
-            )
+            row = {
+                **_instructor_to_dict(i),
+                "time_rules": summaries[i.pk],
+                "can_manage": _may_change(request, i),
+            }
         else:
-            brief = {**_instructor_brief(i), "department": i.department}
-            rows.append({**brief, "can_manage": False})
+            row = {**_instructor_brief(i), "department": i.department, "can_manage": False}
+        rows.append({**row, "programmes": sorted(_programmes(i.department))})
     return _ok({"instructors": rows})
 
 
@@ -610,7 +624,8 @@ def course_assignments_view(request: HttpRequest) -> HttpResponse:
     the planner actually schedules for the term — assigning to a placeholder can
     never reach a section (see ``build_assignable_course_list``). Every course is
     returned; unassigned ones carry ``instructor: null`` so the UI can show the
-    full list and the assignment state in one table.
+    full list and the assignment state in one table. ``version`` goes back with a
+    save of that course's teachers.
     """
     program = (request.GET.get("program") or "").strip()
     section = (request.GET.get("section") or "").strip().upper()
@@ -635,17 +650,13 @@ def course_assignments_view(request: HttpRequest) -> HttpResponse:
     # assignment whose code isn't in the resolved list (e.g. a legacy row keyed
     # to a now-resolved placeholder) is surfaced as an ``is_orphan`` row so it
     # stays visible and clearable rather than being silently stranded in the DB.
-    orphans: dict[str, dict[str, object]] = {}
-    for link in (
-        CourseInstructor.objects.filter(program=program, section=section)
-        .select_related("instructor")
-        .order_by("id")
-    ):
-        code = normalise_course_code(link.course_code)
-        row = by_code.get(code) or orphans.get(code)
+    for course in courses:
+        course["version"] = list_version(())
+    for (_program, code), links in lists_on_file(section, [program]).items():
+        row = by_code.get(code)
         if row is None:
             row = {
-                "course_code": link.course_code,
+                "course_code": code,
                 "course_name": "",
                 "programme_term": None,
                 "credit_hours": None,
@@ -654,22 +665,12 @@ def course_assignments_view(request: HttpRequest) -> HttpResponse:
                 "is_placeholder": False,
                 "is_orphan": True,
                 "instructor": None,
-                "co_instructors": [],
             }
-            orphans[code] = row
-        entry = {
-            "id": link.instructor_id,
-            "full_name": link.instructor.full_name,
-            "full_name_ar": link.instructor.full_name_ar,
-            "role": link.role,
-            "max_sections": link.max_sections,
-        }
-        if link.role == "primary":
-            row["instructor"] = entry
-        else:
-            row["co_instructors"].append(entry)  # type: ignore[union-attr]
-
-    courses.extend(orphans.values())
+            courses.append(row)
+        teachers = serialize_links(links)
+        row["version"] = list_version(teachers_in(links))
+        row["instructor"] = next((one for one in teachers if one["role"] == "primary"), None)
+        row["co_instructors"] = [one for one in teachers if one["role"] != "primary"]
 
     return _ok(
         {
@@ -682,165 +683,92 @@ def course_assignments_view(request: HttpRequest) -> HttpResponse:
     )
 
 
-MAX_SECTIONS_LIMIT = 99
+def _record_list(request: HttpRequest, section: str) -> Callable[[TeacherList, Teachers], object]:
+    """One audit row for each list that changed: ids and numbers only, no names."""
+    actor_username, actor_role = audit_actor(request)
+
+    def notes(teachers: Teachers) -> list[dict[str, int | None]]:
+        return [{"id": one, "max_sections": most} for one, most in teachers]
+
+    def record(one: TeacherList, before: Teachers) -> None:
+        record_audit_event(
+            actor_username=actor_username,
+            actor_role=actor_role,
+            action="course_instructor_set",
+            endpoint=request.path,
+            method=str(request.method),
+            status="success",
+            details={
+                "actor_user_id": request.user.pk,
+                "program": one.program,
+                "course_code": one.course_code,
+                "section": section,
+                "before": notes(before),
+                "instructors": notes(one.teachers),
+            },
+        )
+
+    return record
 
 
-def _parse_instructor_entries(
-    raw: object,
-) -> tuple[list[int], dict[int, int | None], JsonResponse | None]:
-    """Validate the ``instructors: [{id, max_sections}]`` form of the set view."""
-    if not isinstance(raw, list):
-        return [], {}, _err("instructors must be a list", code="VALIDATION", status=400)
-    ids: list[int] = []
-    limits: dict[int, int | None] = {}
-    for entry in raw:
-        iid = entry.get("id") if isinstance(entry, dict) else None
-        if isinstance(iid, bool) or not isinstance(iid, int):
-            return (
-                [],
-                {},
-                _err("each instructor needs an integer id", code="VALIDATION", status=400),
-            )
-        value = entry.get("max_sections")
-        if isinstance(value, str) and not value.strip():
-            value = None  # "or leave it blank": an empty box is no limit
-        if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
-            value = int(value.strip())  # "2" is a whole number; "2.5" / "x" stay rejected
-        if value is not None:
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, int)
-                or not 1 <= value <= MAX_SECTIONS_LIMIT
-            ):
-                return (
-                    [],
-                    {},
-                    _err(
-                        f"max_sections for instructor {iid} must be a whole number "
-                        f"from 1 to {MAX_SECTIONS_LIMIT}, or empty",
-                        code="VALIDATION",
-                        status=400,
-                    ),
-                )
-        ids.append(iid)
-        if iid not in limits:  # a repeated id keeps its first entry (first wins)
-            limits[iid] = value
-    return ids, limits, None
+_PAGE_TOO_OLD = (
+    "This page is from before an update. Reload it, then save.",
+    "هذه الصفحة أقدم من آخر تحديث. أعد تحميلها، ثم احفظ.",
+)
+_TEACHERS_CHANGED = (
+    "Somebody else has changed these teachers meanwhile. Nothing was saved.",
+    "غيّر شخص آخر هؤلاء المدرسين في هذه الأثناء. لم يُحفظ شيء.",
+)
+_NOT_RECORDED = (
+    "The change could not be recorded in the audit log, so nothing was saved.",
+    "تعذّر تدوين التغيير في سجل العمليات، لذلك لم يُحفظ شيء.",
+)
 
 
 @role_required(ROLE_GENERAL_ADVISOR)
 @require_POST
 def course_assignment_set_view(request: HttpRequest) -> HttpResponse:
+    """Save who teaches some courses of one side: all of these lists, or none of them.
+
+    ``{"section": "M", "lists": [{"program", "course_code", "instructors": [{"id",
+    "max_sections"}], "seen"}]}``. ``seen`` is the ``version`` the list had when it was read,
+    here or in "Term setup". When somebody else has saved one of them since, the answer is 409
+    ``STALE``, with each of those as it is now in ``details.lists``.
+    """
     payload, err = _safe_json(request)
     if err:
         return err
-    program = str(payload.get("program", "")).strip()
-    section = str(payload.get("section", "")).strip().upper()
-    course_code = str(payload.get("course_code", "")).strip()
-    bad = _validate_program_section(program, section) or _refuse_course(
-        request, TEACHERS_ASSIGN, program, section
-    )
-    if bad:
-        return bad
-    if not course_code:
-        return _err("course_code is required", code="VALIDATION", status=400)
-    limits: dict[int, int | None] | None = None
-    if payload.get("instructors") is not None:
-        ids, limits, bad = _parse_instructor_entries(payload.get("instructors"))
-        if bad:
-            return bad
-    else:
-        ids = payload.get("instructor_ids")
-        if ids is None and payload.get("instructor_id") is not None:
-            ids = [payload.get("instructor_id")]
-        if not isinstance(ids, list):
-            return _err("instructor_ids must be a list", code="VALIDATION", status=400)
+    if "lists" not in payload:
+        return _err(in_language(request, _PAGE_TOO_OLD), code="PAGE_TOO_OLD", status=400)
+    section = _text(payload.get("section")).upper()
+    if section not in VALID_SECTIONS:
+        return _err("section must be M or F", code="VALIDATION", status=400)
     try:
-        instructors = set_course_instructors(program, course_code, section, ids, limits)
-    except ValueError as exc:
+        lists = teacher_lists_of(payload["lists"])
+    except BadTeacherLists as exc:
+        return _err(str(exc), code="VALIDATION", status=400)
+    if not lists:
+        return _err("lists must name at least one course", code="VALIDATION", status=400)
+    if any(one.program not in KNOWN_PROGRAMS for one in lists):
+        return _err("Unknown program", code="VALIDATION", status=400)
+    for program in sorted({one.program for one in lists}):
+        refused = _refuse_course(request, TEACHERS_ASSIGN, program, section)
+        if refused:
+            return refused
+    try:
+        saved = save_teacher_lists(section, lists, record=_record_list(request, section))
+    except UnknownTeacher as exc:
         return _err(str(exc), code="NOT_FOUND", status=404)
-    log_audit_event(
-        request,
-        action="course_instructor_set",
-        status="success",
-        details={
-            "program": program,
-            "course_code": course_code,
-            "section": section,
-            # ids and numbers only, no names
-            "instructors": [
-                {"id": row["id"], "max_sections": row["max_sections"]} for row in instructors
-            ],
-        },
-    )
-    return _ok(
-        {
-            "program": program,
-            "section": section,
-            "course_code": course_code,
-            "instructors": instructors,
-        }
-    )
-
-
-@role_required(ROLE_GENERAL_ADVISOR)
-@require_POST
-def course_assignment_clear_view(request: HttpRequest) -> HttpResponse:
-    payload, err = _safe_json(request)
-    if err:
-        return err
-    program = str(payload.get("program", "")).strip()
-    section = str(payload.get("section", "")).strip().upper()
-    course_code = str(payload.get("course_code", "")).strip()
-    bad = _validate_program_section(program, section) or _refuse_course(
-        request, TEACHERS_ASSIGN, program, section
-    )
-    if bad:
-        return bad
-    set_course_instructors(program, course_code, section, [])
-    log_audit_event(
-        request,
-        action="course_instructor_clear",
-        status="success",
-        details={"program": program, "course_code": course_code, "section": section},
-    )
-    return _ok({"program": program, "section": section, "course_code": course_code})
-
-
-@role_required(ROLE_GENERAL_ADVISOR)
-@require_POST
-def course_assignment_bulk_view(request: HttpRequest) -> HttpResponse:
-    """Assign one instructor as primary to many courses in (program, section)."""
-    payload, err = _safe_json(request)
-    if err:
-        return err
-    program = str(payload.get("program", "")).strip()
-    section = str(payload.get("section", "")).strip().upper()
-    bad = _validate_program_section(program, section) or _refuse_course(
-        request, TEACHERS_ASSIGN, program, section
-    )
-    if bad:
-        return bad
-    instructor_id = payload.get("instructor_id")
-    if not Instructor.objects.filter(pk=instructor_id).exists():
-        return _err("Instructor not found", code="NOT_FOUND", status=404)
-    course_codes = payload.get("course_codes") or []
-    if not isinstance(course_codes, list):
-        return _err("course_codes must be a list", code="VALIDATION", status=400)
-    updated = 0
-    for cc in course_codes:
-        try:
-            set_course_instructors(program, str(cc), section, [instructor_id])
-            updated += 1
-        except ValueError:
-            continue
-    log_audit_event(
-        request,
-        action="course_instructor_bulk",
-        status="success",
-        details={"program": program, "section": section, "updated": updated},
-    )
-    return _ok({"program": program, "section": section, "updated": updated})
+    except TeacherListsChanged as exc:
+        return _err(
+            in_language(request, _TEACHERS_CHANGED),
+            code="STALE",
+            status=409,
+            details={"lists": lists_to_wire(exc.lists)},
+        )
+    except AuditUnavailable:
+        return _err(in_language(request, _NOT_RECORDED), code="AUDIT_UNAVAILABLE", status=503)
+    return _ok({"section": section, "lists": lists_to_wire(saved)})
 
 
 # Scenario-wide: it rewrites the names of every programme's sections, so it
