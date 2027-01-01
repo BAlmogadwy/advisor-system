@@ -255,7 +255,7 @@ class ElectiveSelection:
             return None, ["course has no compatible catalogue owner"]
         return None, ["course not found in catalogue"]
 
-    def courses(self) -> dict[str, dict[str, Any]]:
+    def courses(self) -> dict[str, Mapping[str, Any]]:
         """Every course of the catalogue that is this plan's to offer, by its code."""
         codes = sorted({code for owner, code in self.catalogue if owner in self.variants})
         return {
