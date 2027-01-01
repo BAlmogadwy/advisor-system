@@ -72,7 +72,7 @@ const dropExam = (ui, code, day, period) => {
 
 test('the view tabs are links: Timetable is current, and Student lists follows the saved run on the board', async t => {
   const ui = await timetable(t, { load: false });
-  const nav = ui.document.querySelector('nav.et-view-tabs');
+  const nav = ui.document.querySelector('nav.et-views');
   assert.equal(nav.getAttribute('aria-label'), say('Exam timetable views', 'عروض جدول الاختبارات'));
   const [timetableTab, listsTab] = nav.querySelectorAll('a');
   assert.equal(timetableTab.getAttribute('aria-current'), 'page');

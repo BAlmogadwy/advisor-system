@@ -133,7 +133,7 @@
       const signature = JSON.stringify([state.plan, terms]);
       if (signature !== legendSignature) {
         $('examTermLegend').replaceChildren(...['all', ...terms.map(String)].map(term => {
-          const button = make('button', 'et-term-filter', term === 'all' ? text('All terms', 'كل الفصول') : termLabel(term));
+          const button = make('button', 'et-key et-term-filter', term === 'all' ? text('All terms', 'كل الفصول') : termLabel(term));
           button.type = 'button'; button.dataset.examTerm = term;
           return button;
         }));
@@ -152,7 +152,7 @@
       card.dataset.examTerm = terms.size === 1 ? String(ordered[0]) : terms.size ? 'multiple' : 'unknown';
       const label = terms.size ? ordered.map(term => text(`T${term}`, `ف${term}`)).join(' / ') : text('Term not recorded', 'الفصل غير مسجل');
       const badge = make('span', 'et-term-badge', label);
-      badge.title = `${state.plan} · ` + (terms.size ? ordered.map(termLabel).join(' / ') : label);
+      badge.title = `${state.plan}: ` + (terms.size ? ordered.map(termLabel).join(text(', ', '، ')) : label);
       return badge;
     }
 
@@ -167,11 +167,10 @@
       if (state.mode === 'size' && course) {
         const size = model.enrollmentCountsAvailable ? enrollmentSize(course) : 'unknown';
         card.dataset.examSize = size;
-        label += ' · ' + (size === 'unknown'
-          ? text('Enrollment count unavailable', 'عدد الطلاب المسجلين غير متاح')
-          : text(`${course.enrolled_count} enrolled student${course.enrolled_count === 1 ? '' : 's'} · last checked enrollments`, `عدد الطلاب المسجلين: ${course.enrolled_count} · التسجيلات في آخر تحقق`));
+        label += text(', ', '، ') + (size === 'unknown'
+          ? text('enrollment count unavailable', 'عدد الطلاب المسجلين غير متاح')
+          : text(`${course.enrolled_count} enrolled student${course.enrolled_count === 1 ? '' : 's'}`, `عدد الطلاب المسجلين: ${course.enrolled_count}`));
       }
-      // The exact count is available without adding another line to every card.
       card.title = label;
       card.setAttribute('aria-label', label);
       return termBadge(card, course, plan, muteOthers);
@@ -181,8 +180,7 @@
       panel.hidden = !model.byCode.size;
       syncPlans();
       if (!model.byIdentity.has(state.focus)) state.focus = null;
-      // Colour by (stage 4) is a set of radios: the mode's is the checked one.
-      $('examReviewMode').querySelectorAll('input[name="examReviewMode"]').forEach(radio => { radio.checked = radio.value === state.mode; });
+      $('examReviewMode').value = state.mode;
       $('examReviewPlanField').hidden = state.mode !== 'term';
       const plan = model.plans.get(state.plan) || new Map();
       paintLegend(plan);
@@ -196,26 +194,27 @@
       const partners = source ? (model.links.get(source.identity) || new Set()) : new Set();
       grid.classList.toggle('et-review-students', state.mode === 'students');
       const help = state.mode === 'size'
-        ? text('Colours group exams by student count for the selected groups. Hover for the exact count from the last check.', 'تصنّف الألوان الاختبارات حسب عدد الطلاب ضمن المجموعات المحددة. مرّر المؤشر لعرض العدد الدقيق من آخر تحقق.')
+        ? text('Colours group exams by their students, who are counted on each card as of the last check.', 'تصنّف الألوان الاختبارات حسب عدد طلابها، وهو مكتوب على كل بطاقة كما في آخر فحص.')
         : state.mode === 'term'
         ? !state.plan ? text('Choose a study plan to see course terms.', 'اختر الخطة الدراسية لعرض فصول المقررات.')
           : text('Colours and labels identify study terms. Select a term to highlight it; other plans are subdued.', 'تحدد الألوان والتسميات الفصول الدراسية. اختر فصلاً لإبرازه؛ تظهر الخطط الأخرى بلون خافت.')
         : state.mode === 'students'
-          ? text('Use the related-students icon on an exam to see its shared students and spacing.', 'استخدم أيقونة الطلاب المشتركين على الاختبار لعرض الطلاب المشتركين وتباعد الاختبارات.')
+          ? text('Open an exam to see how many students it shares with each of the others, and how far apart they are.', 'افتح اختباراً لعرض عدد الطلاب المشتركين بينه وبين كل اختبار آخر ومدى تباعدهما.')
           : text('Neutral cards. Warning symbols remain visible.', 'بطاقات محايدة. تبقى رموز التنبيه ظاهرة.');
       $('examReviewHelp').textContent = help;
       $('examRelatedSummary').hidden = state.mode !== 'students' || !source;
       $('examRelatedClear').hidden = state.mode !== 'students' || !source;
       $('examRelatedSummary').textContent = source
-        ? `${source.course_code} — ${courseDisplayName(source.course_name) || source.course_code} · ` + text(`${neighbors.size} related exams`, `${neighbors.size} اختبارات مرتبطة`) : '';
+        ? text(`${source.course_code} shares students with ${neighbors.size} exam${neighbors.size === 1 ? '' : 's'}`, `الاختبارات التي يشترك ${source.course_code} في طلابها: ${neighbors.size}`) : '';
       const status = [];
-      if (state.mode === 'students' && !usable) status.push(text('Shared-student data is unavailable. Check changes to refresh it.', 'بيانات الطلاب المشتركين غير متاحة. تحقق من التغييرات لتحديثها.'));
+      if (state.mode === 'students' && usable && !source) status.push(text('Open an exam to see whom it shares students with.', 'افتح اختباراً لعرض من يشترك معه في الطلاب.'));
+      if (state.mode === 'students' && !usable) status.push(text('Shared-student data is unavailable. Check changes to refresh it.', 'بيانات الطلاب المشتركين غير متاحة. افحص التغييرات لتحديثها.'));
       if (blocked) status.push(text('Review the course source and rebuild before using student relationships.', 'راجع مصدر المقررات وأعد البناء قبل استخدام علاقات الطلاب.'));
-      else if (stale && usable) status.push(text('Based on last checked enrollments; spacing reflects your edits. Check changes to refresh.', 'استناداً إلى التسجيلات في آخر تحقق؛ التباعد يعكس تعديلاتك. تحقق من التغييرات للتحديث.'));
+      else if (stale && usable) status.push(text('Based on last checked enrollments; spacing reflects your edits. Check changes to refresh.', 'استناداً إلى التسجيلات في آخر فحص؛ التباعد يعكس تعديلاتك. افحص التغييرات للتحديث.'));
       if (state.mode === 'term' && state.plan) {
         const missing = [...plan.values()].filter(terms => !terms.size).length;
         const multiple = [...plan.values()].filter(terms => terms.size > 1).length;
-        if (missing || multiple) status.push(text(`${missing} courses without a recorded term · ${multiple} in multiple terms.`, `${missing} مقررات دون فصل مسجل · ${multiple} في أكثر من فصل.`));
+        if (missing || multiple) status.push(text(`Courses without a recorded term: ${missing}; in more than one: ${multiple}.`, `مقررات دون فصل مسجل: ${missing}، وفي أكثر من فصل: ${multiple}.`));
       }
       if (state.mode === 'students' && source && !neighbors.size) status.push(text('No shared students with the other selected exams.', 'لا يوجد طلاب مشتركون مع الاختبارات الأخرى المحددة.'));
       if (state.mode === 'students' && source && [...grid.querySelectorAll('.et-course')].some(card => card.dataset.course === source.course_code && card.classList.contains('et-dim'))) status.push(text('The focused exam is subdued by your course search.', 'الاختبار المحدد خافت بسبب البحث عن المقررات.'));
@@ -229,11 +228,6 @@
         const term = paintCardView(card, course, plan, true);
         if (!badges || !course) continue;
         const fragments = [];
-        const related = card.querySelector('[data-exam-related]');
-        if (related) {
-          related.disabled = !usable;
-          related.setAttribute('aria-pressed', String(source?.identity === course.identity));
-        }
         if (term) fragments.push(term);
         if (state.mode === 'students' && source) {
           const count = neighbors.get(course.identity);
@@ -244,9 +238,11 @@
           card.classList.toggle('et-review-muted', course.identity !== source.identity && !count && !linked);
           if (count || linked) {
             const placement = relationship(source, course, model.slots, linked), relation = relationLabel(placement);
-            const badge = make('span', 'et-related-count', count
-              ? text(`${count} shared`, `${count} مشترك`) + (relation ? ` · ${relation}` : '')
-              : relation);
+            // The number is shown; what it counts, and how near the two are, is said.
+            const badge = make('span', 'et-related-count', count ? String(count) : '');
+            badge.append(make('span', 'visually-hidden', count
+              ? text(' shared', ' مشترك') + (relation ? text(', ', '، ') + relation : '')
+              : relation));
             badge.title = count
               ? text(`${count} students take both ${source.course_code} and ${course.course_code}.`, `${count} طلاب مسجلون في ${source.course_code} و${course.course_code}.`)
               : text(`${course.course_code} is linked with ${source.course_code}: one exam, one time.`, `${course.course_code} مرتبط بـ${source.course_code}: اختبار واحد في موعد واحد.`);
@@ -261,9 +257,10 @@
         if (usable) {
           const clashes = [...(model.overlaps.get(course.identity) || [])].filter(([identity]) => relationship(course, model.byIdentity.get(identity), model.slots) === 'same-period');
           if (clashes.length) {
-            const warning = make('span', 'et-review-warning' + (stale ? ' is-stale' : ''), '⚠');
+            const warning = make('span', 'et-review-warning' + (stale ? ' is-stale' : ''));
+            warning.innerHTML = String(root.uiIcon('warning', 12));
             const linkedTo = model.links.get(course.identity) || new Set();
-            const label = text('Shared students in the same period', 'طلاب مشتركون في الفترة نفسها') + ': ' + clashes.map(([identity, count]) => `${model.byIdentity.get(identity).course_code} (${count}${linkedTo.has(identity) ? text(', linked', '، مرتبط') : ''})`).join(', ') + (stale ? text(' · last checked enrollments', ' · التسجيلات في آخر تحقق') : '');
+            const label = text('Shared students in the same period', 'طلاب مشتركون في الفترة نفسها') + ': ' + clashes.map(([identity, count]) => `${model.byIdentity.get(identity).course_code} (${count}${linkedTo.has(identity) ? text(', linked', '، مرتبط') : ''})`).join(', ') + (stale ? text(', as of the last check', '، كما في آخر فحص') : '');
             warning.setAttribute('role', 'img'); warning.setAttribute('aria-label', label); warning.title = label;
             fragments.push(warning);
           }
@@ -300,15 +297,11 @@
       const button = event.target.closest('button[data-exam-term]');
       if (button) { state.term = button.dataset.examTerm; paint(); }
     });
-    $('examRelatedClear').addEventListener('click', () => { state.focus = null; paint(); $('examReviewMode').querySelector('input:checked')?.focus(); });
+    $('examRelatedClear').addEventListener('click', () => { state.focus = null; paint(); $('examReviewMode').focus(); });
     const focusCourse = identity => {
       if (!model.overlapsAvailable || blocked || !model.byIdentity.has(identity)) return;
       state.focus = identity; state.mode = 'students'; paint();
     };
-    grid.addEventListener('click', event => {
-      const button = event.target.closest('[data-exam-related]');
-      if (button && !button.disabled && !grid.inert) focusCourse(button.dataset.examRelated);
-    });
     // The page applies its search classes in another listener. Paint after all
     // listeners have run so the focused-exam notice describes the current query.
     $('schedFilter')?.addEventListener('input', () => {

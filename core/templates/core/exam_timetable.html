@@ -1,68 +1,131 @@
 {% extends "core/base.html" %}
-{% load i18n static %}
+{% load i18n static icons %}
 {% get_current_language as LANGUAGE_CODE %}
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}جدول الاختبارات{% else %}Exam Timetable Builder{% endif %}{% endblock %}
 
-{% block main_attrs %}data-exam-builder="true" data-can-delete-exam-timetable="{{ can_delete_exam_timetable|yesno:'true,false' }}" data-can-edit-exam-timetable="{{ can_edit_exam_timetable|yesno:'true,false' }}"{% endblock %}
+{# One thing at a time stands under the bar (data-view): the setup, the board or the conflict matrix; data-run says whether a timetable is open. page-exam-timetable.js sets both (showExamView). #}
+{% block main_attrs %}data-exam-builder="true" data-view="setup" data-run="none" data-can-delete-exam-timetable="{{ can_delete_exam_timetable|yesno:'true,false' }}" data-can-edit-exam-timetable="{{ can_edit_exam_timetable|yesno:'true,false' }}"{% endblock %}
 {% block main_padding %}exam-builder-page{% endblock %}
-{% block extra_css %}<link href="{% static 'css/page-exam-timetable.css' %}?v=48" rel="stylesheet"><link href="{% static 'css/page-exam-rosters.css' %}?v=7" rel="stylesheet">{% endblock %}
+{% block content_fill %} data-fill="viewport"{% endblock %}
+{% block extra_css %}<link href="{% static 'css/page-exam-timetable.css' %}?v=49" rel="stylesheet"><link href="{% static 'css/page-exam-rosters.css' %}?v=7" rel="stylesheet">{% endblock %}
 
-{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}جدول الاختبارات{% else %}Exam Timetable{% endif %}{% endblock %}
+{% block page_heading %}<a class="et-parent" href="{% url 'exam_timetable_page' %}">{% if LANGUAGE_CODE == 'ar' %}جدول الاختبارات{% else %}Exam Timetable{% endif %}</a> <span class="et-parent-slash" aria-hidden="true">/</span> <bdi id="examRunTitle" data-empty="{% if LANGUAGE_CODE == 'ar' %}جدول جديد{% else %}New timetable{% endif %}">{% if LANGUAGE_CODE == 'ar' %}جدول جديد{% else %}New timetable{% endif %}</bdi>{% endblock %}
 
+{# The saved timetables to open instead: a chevron beside the open one's name, a button at the bar's end while there is none. #}
 {% block page_chips %}
-  <span class="ph-chip ph-chip-gray">{% if LANGUAGE_CODE == 'ar' %}إنشاء ← جدولة ← تقرير{% else %}Create → Schedule → Report{% endif %}</span>
+<span id="examRosterTabReason" class="ph-chip et-only-new" hidden>{% if LANGUAGE_CODE == 'ar' %}احفظ جدولاً أو افتح جدولاً محفوظاً أولاً.{% else %}Save or open a timetable first.{% endif %}</span>
+<a id="examRosterLink" class="btn btn-ghost et-only-new" href="{% url 'exam_rosters_page' %}" data-roster-link data-base="{% url 'exam_rosters_page' %}">{% if LANGUAGE_CODE == 'ar' %}قوائم الطلاب{% else %}Student lists{% endif %}</a>
+<details id="examHistoryDetails" class="et-pop et-switcher">
+  <summary id="examHistorySummary" class="btn btn-outline-secondary" title="{% if LANGUAGE_CODE == 'ar' %}الجداول المحفوظة{% else %}Saved timetables{% endif %}"><span class="et-switcher-words">{% if LANGUAGE_CODE == 'ar' %}الجداول المحفوظة{% else %}Saved timetables{% endif %} <span id="examSavedCount" class="n" hidden></span></span>{% icon "chevron-down" 16 %}</summary>
+  <div class="et-pop-panel et-switcher-panel">
+    <p id="examRunSummary" class="et-run-meta" hidden></p>
+    <div id="historyList"><small>{% if LANGUAGE_CODE == 'ar' %}جارٍ التحميل…{% else %}Loading…{% endif %}</small></div>
+    <div id="historyPagination" class="pg-bar d-none">
+      <div class="pg-info" id="historyShowing"></div>
+      <div class="pg-nav" id="historyPages"></div>
+    </div>
+    <p class="et-pop-foot et-only-open"><a class="btn btn-sm btn-ghost" href="{% url 'exam_timetable_page' %}">{% icon "plus" 14 %}<span>{% if LANGUAGE_CODE == 'ar' %}جدول جديد{% else %}New timetable{% endif %}</span></a></p>
+  </div>
+</details>
+{# Shown while the open timetable is of another term than the running one; the script fills in the two terms the server names. #}
+<span id="examRunTerm" class="ph-chip et-run-term" hidden>{% if LANGUAGE_CODE == 'ar' %}الفصل <bdi dir="ltr" data-term="own"></bdi>، والفصل الجاري <bdi dir="ltr" data-term="running"></bdi>{% else %}Term <bdi dir="ltr" data-term="own"></bdi>, the running term is <bdi dir="ltr" data-term="running"></bdi>{% endif %}</span>
 {% endblock %}
 
-{% block page_intro %}
-      <div class="panel-sub">{% if LANGUAGE_CODE == 'ar' %}أنشئ جدول الاختبارات وراجع المواعيد والتعارضات بناءً على تسجيل الطلاب.{% else %}Build an exam timetable and review exam times and conflicts using student enrollments.{% endif %}</div>
-{% endblock %}
+{% block page_header_right %}<div id="examRunActions" class="et-run-actions ux-toolbar" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}إجراءات هذا الجدول{% else %}This timetable{% endif %}" hidden>
+  {# What is not saved yet: how many changes, and under them what they are and the way to drop them. #}
+  <section id="examChangesTray" class="et-unsaved" aria-labelledby="examTrayTitle" hidden>
+    <details id="examChangesDetails" class="et-pop">
+      <summary id="examChangesSummary" class="btn btn-ghost"><span id="examTrayTitle"></span>{% icon "chevron-down" 14 %}</summary>
+      <div class="et-pop-panel et-changes-panel">
+        <div id="examQuickMetrics" class="et-quick-metrics" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}من المحفوظ إلى آخر فحص{% else %}Saved, then the latest check{% endif %}"></div>
+        <div id="examChangesContent" class="et-changes-content"></div>
+        <div class="et-pop-foot"><button id="examDiscardBtn" type="button" class="btn btn-sm btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}تجاهل التغييرات{% else %}Discard changes{% endif %}</button></div>
+      </div>
+    </details>
+  </section>
+  <span class="et-undo" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}سجل التعديلات{% else %}Edit history{% endif %}"><button id="undoExamBtn" type="button" class="btn btn-icon btn-ghost" aria-label="{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}" disabled>{% icon "undo" 16 %}</button><button id="redoExamBtn" type="button" class="btn btn-icon btn-ghost" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}" disabled>{% icon "redo" 16 %}</button></span>
+  {% if can_edit_exam_timetable %}<button id="addCoursesBtn" type="button" class="btn btn-outline-secondary ph-sign d-none" aria-haspopup="dialog" aria-controls="examAddCoursesDialog" title="{% if LANGUAGE_CODE == 'ar' %}يضيف مقررات من برامج هذا الجدول وشعبه إليه. لا تُنقل الاختبارات الموجودة إلا عند الحاجة، ولا يُنقل أي اختبار مقفل أو مثبّت. تُحفظ النتيجة جدولاً جديداً.{% else %}Adds courses of this timetable's programmes and sections to it. Existing exams move only when needed, never locked or pinned ones. Saves the result as a new timetable.{% endif %}">{% icon "plus" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}إضافة مقررات…{% else %}Add courses…{% endif %}</span></button>{% endif %}
+  <div id="examImproveAnchor" class="ux-menu-anchor">
+    <button id="examImproveBtn" type="button" class="btn btn-outline-secondary" aria-haspopup="menu" aria-controls="examImproveMenu">{% if LANGUAGE_CODE == 'ar' %}تحسين{% else %}Improve{% endif %}{% icon "chevron-down" 14 %}</button>
+    <div id="examImproveMenu" class="ux-menu" role="menu" aria-labelledby="examImproveBtn" data-align="end" style="display:none">
+      <button id="minChangeBtn" type="button" role="menuitem" class="ux-menu-item" disabled title="{% if LANGUAGE_CODE == 'ar' %}ينقل أقل عدد ممكن من الاختبارات لإزالة تعارضات الطلاب واجتماع اختبارين من الفصل الدراسي نفسه في يوم واحد. لا يغيّر موعد أي اختبار مثبّت أو نقلتَه منذ آخر حفظ. تُحفظ النتيجة جدولاً جديداً.{% else %}Moves as few exams as possible to clear student clashes and same-day exams in one study term. Never moves a pinned exam or one you moved since the last save. Saves the result as a new timetable.{% endif %}"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}إصلاح بأقل تغيير{% else %}Fix with fewest moves{% endif %}</span><span class="ux-menu-desc" aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}يزيل التعارضات بنقل أقل عدد من الاختبارات، ويحفظ جدولاً جديداً.{% else %}Clears clashes by moving as few exams as possible, as a new timetable.{% endif %}</span></button>
+      <button id="optimizeLoadedBtn" type="button" role="menuitem" class="ux-menu-item" disabled title="{% if LANGUAGE_CODE == 'ar' %}يزيل «تحسين الجدول الحالي» أولاً مخالفات القواعد بين الاختبارات التي يجوز نقلها، ولو اقتضى ذلك نقل اختبار إلى «فترة إضافية (تجاوز)»، ثم يقلّل عدد الطلاب الذين لديهم اختباران أو أكثر في يوم واحد. لا ينقل اختباراً مثبّتاً أو مقفلاً، ويُبقي الاختبارات المرتبطة معاً، وقد ينقل أي اختبار آخر، ومنها اختبارات نقلتَها دون تثبيتها. ويحفظ جدولاً جديداً إذا وجد جدولاً أفضل، أو إذا غيّرتَ المقررات أو التثبيتات أو الروابط أو الأقفال أو الإعدادات؛ وإلا فلا يحفظ شيئاً.{% else %}Optimize current timetable first clears rule breaks among exams it may move, even if an exam has to go to the Overflow slot, then reduces students with two or more exams in a day. It never moves a pinned or locked exam and keeps linked exams together. It may move any other exam, including ones you moved and did not pin. It saves a new timetable if it finds a better one, or if you changed courses, pins, links, locks or settings; otherwise it saves nothing.{% endif %}"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}تحسين الجدول الحالي{% else %}Optimize current timetable{% endif %}</span><span class="ux-menu-desc" aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}يبحث عن جدول أفضل انطلاقاً من هذا الجدول، ويحفظه جدولاً جديداً.{% else %}Looks for a better timetable, starting from this one, as a new timetable.{% endif %}</span></button>
+    </div>
+  </div>
+  <div id="examExportAnchor" class="ux-menu-anchor">
+    <button id="examExportBtn" type="button" class="btn btn-outline-secondary" aria-haspopup="menu" aria-controls="examExportMenu">{% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export{% endif %}{% icon "chevron-down" 14 %}</button>
+    <div id="examExportMenu" class="ux-menu" role="menu" aria-labelledby="examExportBtn" data-align="end" style="display:none">
+      <a id="exportXlsx" href="#" role="menuitem" tabindex="-1" class="ux-menu-item d-none" aria-describedby="examExcelReason" title="{% if LANGUAGE_CODE == 'ar' %}تحميل جدول الاختبارات المحفوظ كملف إكسل{% else %}Download the saved timetable as Excel{% endif %}"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}ملف إكسل{% else %}Excel{% endif %}</span><span id="examExcelReason" class="ux-menu-desc" data-menu-reason aria-hidden="true" hidden></span></a>
+      <button id="departmentFilesBtn" type="button" role="menuitem" class="ux-menu-item d-none" aria-haspopup="dialog" aria-controls="examDepartmentDialog" aria-describedby="examDepartmentReason"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}ملفات الأقسام{% else %}Department files{% endif %}</span><span id="examDepartmentReason" class="ux-menu-desc" data-menu-reason aria-hidden="true" hidden></span></button>
+      <button id="examStudentDataBtn" type="button" role="menuitem" class="ux-menu-item" aria-haspopup="dialog" aria-controls="examStudentExportDialog" aria-describedby="examStudentDataReason" aria-disabled="true" data-no-run-reason="{% if LANGUAGE_CODE == 'ar' %}احفظ هذا الجدول لتصدير بيانات طلابه.{% else %}Save this timetable to export its student data.{% endif %}"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}بيانات الطلاب{% else %}Student data{% endif %}</span><span class="ux-menu-desc" data-menu-reason aria-hidden="true" hidden></span></button>
+    </div>
+    <span id="examStudentDataReason" class="visually-hidden"></span>
+  </div>
+  <button id="saveLoadedBtn" type="button" class="btn btn-primary d-none" disabled title="{% if LANGUAGE_CODE == 'ar' %}يحفظ تغييراتك في هذا الجدول نفسه بدلاً من نسخته المحفوظة. للاحتفاظ بالنسخة المحفوظة أنشئ نسخة منها أولاً من «الجداول المحفوظة».{% else %}Saves your changes into this timetable, replacing its saved version. To keep the saved version, copy it first from Saved timetables.{% endif %}">{% if LANGUAGE_CODE == 'ar' %}حفظ التغييرات{% else %}Save changes{% endif %}</button>
+</div>{% endblock %}
 
 {% block content %}
-  {% include "core/partials/exam_view_tabs.html" with current="timetable" run=None %}
-  {# Stage 4 (docs/EXAM-TIMETABLE-UI.md, section 10): the timetable on the board, the saved timetables to open instead (the old list, its ids kept), its figures, and what can be done with it as a whole. #}
-  <header id="examRunHeader" class="et-run-head">
-    <div class="et-run-id">
-      <div class="et-run-title-row">
-        <h2 id="examRunTitle" class="et-run-title" data-empty="{% if LANGUAGE_CODE == 'ar' %}جدول جديد{% else %}New timetable{% endif %}">{% if LANGUAGE_CODE == 'ar' %}جدول جديد{% else %}New timetable{% endif %}</h2>
-        <details id="examHistoryDetails" class="et-switcher">
-          <summary id="examHistorySummary" class="et-switcher-toggle"><span>{% if LANGUAGE_CODE == 'ar' %}الجداول المحفوظة{% else %}Saved timetables{% endif %}</span> <span id="examSavedCount" class="et-switcher-count" hidden></span><span class="i i-sm et-chevron" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span></summary>
-          <div class="et-switcher-panel">
-            <div id="historyList"><small class="text-secondary">{% if LANGUAGE_CODE == 'ar' %}جارٍ التحميل...{% else %}Loading...{% endif %}</small></div>
-            <div id="historyPagination" class="pg-bar d-none mt-2">
-              <div class="pg-info" id="historyShowing"></div>
-              <div class="pg-nav" id="historyPages"></div>
+  {# The views of the open timetable, its figures at the latest check, and behind its state all of them. #}
+  <div id="examTabLine" class="tab-line et-tab-line" hidden>
+    {% include "core/partials/exam_view_tabs.html" with current="timetable" run=None %}
+    <section id="examHealthStrip" class="et-figs" aria-label="{% if LANGUAGE_CODE == 'ar' %}أرقام الجدول في آخر فحص{% else %}The timetable's figures at the latest check{% endif %}">
+      <span class="et-fig" data-health="courses"><span class="et-fig-name">{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</span> <b data-health-value>—</b></span>
+      <button type="button" class="et-fig" data-health="clashes" data-open-drill="conflicts" aria-controls="kpiDrill" aria-expanded="false"><span class="et-fig-name">{% if LANGUAGE_CODE == 'ar' %}التعارضات{% else %}Clashes{% endif %}</span> <b data-health-value>—</b><span class="et-fig-change" data-health-change dir="ltr" aria-hidden="true"></span><span class="visually-hidden" data-health-said></span></button>
+      <button type="button" class="et-fig" data-health="over-limit" data-open-drill="overload" aria-controls="kpiDrill" aria-expanded="false"><span class="et-fig-name">{% if LANGUAGE_CODE == 'ar' %}تجاوز الحد اليومي{% else %}Over daily limit{% endif %}</span> <b data-health-value>—</b><span class="et-fig-change" data-health-change dir="ltr" aria-hidden="true"></span><span class="visually-hidden" data-health-said></span></button>
+      <button type="button" class="et-fig" data-health="multi-day" data-open-drill="same-day-pairs" aria-controls="kpiDrill" aria-expanded="false"><span class="et-fig-name">{% if LANGUAGE_CODE == 'ar' %}اختباران فأكثر في اليوم{% else %}2 or more a day{% endif %}</span> <b data-health-value>—</b><span class="et-fig-change" data-health-change dir="ltr" aria-hidden="true"></span><span class="visually-hidden" data-health-said></span></button>
+      <span class="et-fig" data-health="seats"><span class="et-fig-name">{% if LANGUAGE_CODE == 'ar' %}إشغال المقاعد{% else %}Seats used{% endif %}</span> <b data-health-value>—</b><span class="et-fig-change" data-health-change dir="ltr" aria-hidden="true"></span><span class="visually-hidden" data-health-said></span></span>
+      <span class="et-fig" data-health="rooms"><span class="et-fig-name">{% if LANGUAGE_CODE == 'ar' %}مشكلات القاعات{% else %}Room problems{% endif %}</span> <b data-health-value>—</b><span data-health-links hidden><button type="button" class="et-fig-link" data-open-drill="room-unassigned" aria-controls="kpiDrill" aria-expanded="false" hidden></button><button type="button" class="et-fig-link" data-open-drill="room-double" aria-controls="kpiDrill" aria-expanded="false" hidden></button></span><span class="et-fig-change" data-health-change dir="ltr" aria-hidden="true"></span><span class="visually-hidden" data-health-said></span></span>
+    </section>
+    <div class="tab-line-end">
+      <details id="examSummaryDetails" class="et-pop et-summary">
+        <summary class="btn btn-sm btn-ghost"><span id="kStatusBanner" class="et-status"><span id="kStatusLabel" class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</span> <span id="kStatusPrimary" class="pill-status">—</span></span><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}كل الأرقام{% else %}All figures{% endif %}</span>{% icon "chevron-down" 14 %}</summary>
+        <div class="et-pop-panel et-summary-panel">
+          <p id="kStatusFlags" class="et-status-flags"></p>
+          <div id="examSummaryCards">
+            <h3 class="side-h">{% if LANGUAGE_CODE == 'ar' %}الاختبارات والعبء الدراسي{% else %}Exams and student workload{% endif %}</h3>
+            <div class="figures">
+              <div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</div><div class="v" id="kCourses">0</div></div>
+              <div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</div><div class="v" id="kStudents">0</div></div>
+              <div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}الفترات المستخدمة{% else %}Periods used{% endif %}</div><div class="v" id="kSlots">0</div></div>
+              <div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="conflicts"><div class="k">{% if LANGUAGE_CODE == 'ar' %}التعارضات{% else %}Clashes{% endif %}</div><div class="v" id="kConflicts">0</div></div>
+              <div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}أقصى اختبارات لطالب في اليوم{% else %}Most exams a student has in a day{% endif %}</div><div class="v" id="kMaxDay">0</div></div>
+              <div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="same-day-pairs" title="{% if LANGUAGE_CODE == 'ar' %}طلاب يؤدون اختبارين أو أكثر في اليوم نفسه، في يوم واحد على الأقل{% else %}Students who sit two or more exams on the same day, on at least one day{% endif %}"><div class="k">{% if LANGUAGE_CODE == 'ar' %}طلاب لديهم اختباران فأكثر في اليوم{% else %}Students with 2 or more in a day{% endif %}</div><div class="v" id="kMultiExamDay"><span aria-hidden="true">—</span><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}لم يُحسب{% else %}Not calculated{% endif %}</span></div></div>
+              <div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="overload"><div class="k" id="kOverLabel">{% if LANGUAGE_CODE == 'ar' %}طلاب تجاوزوا الحد اليومي{% else %}Students over the daily limit{% endif %}</div><div class="v" id="kOver2">0</div></div>
+              <div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}أقصى ساعات معتمدة في اليوم{% else %}Most credit hours in a day{% endif %}</div><div class="v" id="kMaxCredit">0</div></div>
+              <div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="heavy"><div class="k">{% if LANGUAGE_CODE == 'ar' %}طلاب بيوم ثقيل{% else %}Students with a heavy day{% endif %}</div><div class="v" id="kHeavyDay">0</div></div>
+            </div>
+            <div id="kThinRow" class="figures d-none">
+              <div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="thin-courses" title="{% if LANGUAGE_CODE == 'ar' %}مقررات صغيرة جدول دون مراعاة تعارضاتها{% else %}Small courses scheduled without honouring their clashes{% endif %}"><div class="k">{% if LANGUAGE_CODE == 'ar' %}مقررات صغيرة (مخففة){% else %}Small courses allowed to clash{% endif %}</div><div class="v" id="kThinCount">0</div></div>
+              <div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="thin-clash" title="{% if LANGUAGE_CODE == 'ar' %}طلاب لديهم اختباران في نفس الفترة بسبب التخفيف{% else %}Students with two exams at the same time because of it: pin one course to repair it{% endif %}"><div class="k">{% if LANGUAGE_CODE == 'ar' %}تعارضات فعلية بسبب التخفيف{% else %}Students who do clash in them{% endif %}</div><div class="v" id="kThinClash">0</div></div>
+            </div>
+            <h3 class="side-h">{% if LANGUAGE_CODE == 'ar' %}القاعات{% else %}Rooms{% endif %}</h3>
+            <div class="figures">
+              <div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}القاعات المستخدمة{% else %}Rooms used{% endif %}</div><div class="v" id="kRoomsUsed">0</div></div>
+              <div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}إشغال المقاعد{% else %}Seats used{% endif %}</div><div class="v" id="kRoomUtil">0%</div></div>
+              <div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="room-unassigned"><div class="k">{% if LANGUAGE_CODE == 'ar' %}مجموعات دون قاعة{% else %}Room groups without a room{% endif %}</div><div class="v" id="kRoomUnassigned">0</div></div>
+              <div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="room-double"><div class="k">{% if LANGUAGE_CODE == 'ar' %}قاعات محجوزة مرتين{% else %}Rooms booked twice{% endif %}</div><div class="v" id="kRoomDouble">0</div></div>
+            </div>
+            <div id="kMultiSittingRow" class="figures d-none">
+              <div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="multi-sitting" title="{% if LANGUAGE_CODE == 'ar' %}شعب وُزع طلابها على أكثر من قاعة{% else %}Teaching sections whose students are split across room groups{% endif %}"><div class="k">{% if LANGUAGE_CODE == 'ar' %}شعب موزعة على قاعات{% else %}Sections split across rooms{% endif %}</div><div class="v" id="kMultiSittingCount">0</div></div>
             </div>
           </div>
-        </details>
-      </div>
-      <p id="examRunSummary" class="et-run-meta" data-empty="{% if LANGUAGE_CODE == 'ar' %}أنشئ جدولاً جديداً من الإعدادات أدناه، أو افتح جدولاً محفوظاً.{% else %}Set up a new timetable below, or open a saved one.{% endif %}">{% if LANGUAGE_CODE == 'ar' %}أنشئ جدولاً جديداً من الإعدادات أدناه، أو افتح جدولاً محفوظاً.{% else %}Set up a new timetable below, or open a saved one.{% endif %}</p>
-      {# Shown while the timetable on the board is of another term than the running one; the script fills in the two terms the server names. #}
-      <p id="examRunTerm" class="et-run-meta" hidden>{% if LANGUAGE_CODE == 'ar' %}جدول اختبارات الفصل <bdi dir="ltr" data-term="own"></bdi>. الفصل الجاري هو <bdi dir="ltr" data-term="running"></bdi>.{% else %}Exam timetable of term <bdi dir="ltr" data-term="own"></bdi>. The running term is <bdi dir="ltr" data-term="running"></bdi>.{% endif %}</p>
-    </div>
-    <div id="examRunActions" class="et-run-actions ux-toolbar" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}إجراءات هذا الجدول{% else %}This timetable{% endif %}" hidden>
-      {% if can_edit_exam_timetable %}<button id="addCoursesBtn" type="button" class="btn btn-outline-secondary d-none" aria-haspopup="dialog" aria-controls="examAddCoursesDialog" title="{% if LANGUAGE_CODE == 'ar' %}يضيف مقررات من برامج هذا الجدول وشعبه إليه. لا تُنقل الاختبارات الموجودة إلا عند الحاجة، ولا يُنقل أي اختبار مقفل أو مثبّت. تُحفظ النتيجة جدولاً جديداً.{% else %}Adds courses of this timetable's programmes and sections to it. Existing exams move only when needed, never locked or pinned ones. Saves the result as a new timetable.{% endif %}">{% if LANGUAGE_CODE == 'ar' %}إضافة مقررات…{% else %}Add courses…{% endif %}</button>{% endif %}
-      <div id="examImproveAnchor" class="ux-menu-anchor">
-        <button id="examImproveBtn" type="button" class="btn btn-outline-secondary et-menu-trigger" aria-haspopup="menu" aria-controls="examImproveMenu">{% if LANGUAGE_CODE == 'ar' %}تحسين{% else %}Improve{% endif %}<span class="i i-sm et-chevron" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span></button>
-        <div id="examImproveMenu" class="ux-menu" role="menu" aria-labelledby="examImproveBtn" data-align="end" style="display:none">
-          <button id="minChangeBtn" type="button" role="menuitem" class="ux-menu-item" disabled title="{% if LANGUAGE_CODE == 'ar' %}ينقل أقل عدد ممكن من الاختبارات لإزالة تعارضات الطلاب واجتماع اختبارين من الفصل الدراسي نفسه في يوم واحد. لا يغيّر موعد أي اختبار مثبّت أو نقلتَه منذ آخر حفظ. تُحفظ النتيجة جدولاً جديداً.{% else %}Moves as few exams as possible to clear student clashes and same-day exams in one study term. Never moves a pinned exam or one you moved since the last save. Saves the result as a new timetable.{% endif %}"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}إصلاح بأقل تغيير{% else %}Fix with fewest moves{% endif %}</span><span class="ux-menu-desc" aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}يزيل التعارضات بنقل أقل عدد من الاختبارات، ويحفظ جدولاً جديداً.{% else %}Clears clashes by moving as few exams as possible, as a new timetable.{% endif %}</span></button>
-          <button id="optimizeLoadedBtn" type="button" role="menuitem" class="ux-menu-item" disabled title="{% if LANGUAGE_CODE == 'ar' %}يزيل «تحسين الجدول الحالي» أولاً مخالفات القواعد بين الاختبارات التي يجوز نقلها، ولو اقتضى ذلك نقل اختبار إلى «فترة إضافية (تجاوز)»، ثم يقلّل عدد الطلاب الذين لديهم اختباران أو أكثر في يوم واحد. لا ينقل اختباراً مثبّتاً أو مقفلاً، ويُبقي الاختبارات المرتبطة معاً، وقد ينقل أي اختبار آخر، ومنها اختبارات نقلتَها دون تثبيتها. وعند إسناد القاعات يحاول ألا يتجاوز عدد المراقبين في أي يوم أعلى عدد يومي في الجدول الحالي. ويحفظ جدولاً جديداً إذا وجد جدولاً أفضل، أو إذا غيّرتَ المقررات أو التثبيتات أو الروابط أو الأقفال أو الإعدادات؛ وإلا فلا يحفظ شيئاً.{% else %}Optimize current timetable first clears rule breaks among exams it may move, even if an exam has to go to the Overflow slot, then reduces students with two or more exams in a day. It never moves a pinned or locked exam and keeps linked exams together. It may move any other exam, including ones you moved and did not pin. When rooms are assigned, it tries to keep each day's invigilators within the current busiest day. It saves a new timetable if it finds a better one, or if you changed courses, pins, links, locks or settings; otherwise it saves nothing.{% endif %}"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}تحسين الجدول الحالي{% else %}Optimize current timetable{% endif %}</span><span class="ux-menu-desc" aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}يبحث عن جدول أفضل انطلاقاً من هذا الجدول، ويحفظه جدولاً جديداً.{% else %}Looks for a better timetable, starting from this one, as a new timetable.{% endif %}</span></button>
+          <section id="examPeriodOverview" class="et-overview" aria-labelledby="examPeriodOverviewTitle" hidden>
+            <h3 id="examPeriodOverviewTitle" class="side-h">{% if LANGUAGE_CODE == 'ar' %}المقاعد في كل فترة{% else %}Seats in each period{% endif %} <span id="examPeriodOverviewSize" class="n"></span></h3>
+            <div id="examPeriodOverviewDays" class="et-overview-groups"></div>
+            <p class="et-overview-key">
+              <span class="et-overview-ramp"><span aria-hidden="true">1</span><i class="et-heat" data-heat="1"></i><i class="et-heat" data-heat="2"></i><i class="et-heat" data-heat="3"></i><i class="et-heat" data-heat="4"></i><i class="et-heat" data-heat="5"></i><i class="et-heat" data-heat="6"></i><span aria-hidden="true">800+</span><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}درجات اللون: الأفتح أقل من 150 مقعداً، والأغمق 800 مقعد أو أكثر.{% else %}Shading: the lightest bar is fewer than 150 seats, the darkest 800 or more.{% endif %}</span></span>
+              <span id="examPeriodBusiest"></span>
+              <span id="examPeriodQuietest"></span>
+            </p>
+          </section>
         </div>
-      </div>
-      <div id="examExportAnchor" class="ux-menu-anchor">
-        <button id="examExportBtn" type="button" class="btn btn-export et-menu-trigger" aria-haspopup="menu" aria-controls="examExportMenu">{% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export{% endif %}<span class="i i-sm et-chevron" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span></button>
-        <div id="examExportMenu" class="ux-menu" role="menu" aria-labelledby="examExportBtn" data-align="end" style="display:none">
-          <a id="exportXlsx" href="#" role="menuitem" tabindex="-1" class="ux-menu-item d-none" aria-describedby="examExcelReason" title="{% if LANGUAGE_CODE == 'ar' %}تحميل جدول الاختبارات المحفوظ كملف إكسل{% else %}Download the saved timetable as Excel{% endif %}"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}ملف إكسل{% else %}Excel{% endif %}</span><span id="examExcelReason" class="ux-menu-desc" data-menu-reason aria-hidden="true" hidden></span></a>
-          <button id="departmentFilesBtn" type="button" role="menuitem" class="ux-menu-item d-none" aria-haspopup="dialog" aria-controls="examDepartmentDialog" aria-describedby="examDepartmentReason"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}ملفات الأقسام{% else %}Department files{% endif %}</span><span id="examDepartmentReason" class="ux-menu-desc" data-menu-reason aria-hidden="true" hidden></span></button>
-          <button id="examStudentDataBtn" type="button" role="menuitem" class="ux-menu-item" aria-haspopup="dialog" aria-controls="examStudentExportDialog" aria-describedby="examStudentDataReason" aria-disabled="true" data-no-run-reason="{% if LANGUAGE_CODE == 'ar' %}احفظ هذا الجدول لتصدير بيانات طلابه.{% else %}Save this timetable to export its student data.{% endif %}"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}بيانات الطلاب{% else %}Student data{% endif %}</span><span class="ux-menu-desc" data-menu-reason aria-hidden="true" hidden></span></button>
-        </div>
-        <span id="examStudentDataReason" class="visually-hidden"></span>
-      </div>
+      </details>
     </div>
-  </header>
-  <div id="examRequestError" class="alert alert-danger et-request-error" role="alert" hidden></div>
-  {# Outside the setup section, which collapses once a result renders, and outside everything setBuilderBusy makes inert: a live region there would be silent and Cancel unclickable. #}
-  <section id="examJobPanel" class="et-job-panel" aria-labelledby="examJobTitle" hidden>
+  </div>
+  <div id="examRequestError" class="page-note et-note" data-tone="critical" role="alert" hidden></div>
+  {# Outside everything setBuilderBusy makes inert: a live region there would be silent and Cancel unclickable. #}
+  <section id="examJobPanel" class="ux-job et-job-panel" aria-labelledby="examJobTitle" hidden>
     <div class="et-job-head">
       <h2 id="examJobTitle" class="et-job-title" tabindex="-1"></h2>
       <span id="examJobClock" class="et-job-elapsed"></span>
@@ -79,23 +142,16 @@
   </section>
   {# Outside the panel: a live region inside a hidden section misses what is said as it opens. #}
   <p id="examJobLive" class="visually-hidden" role="status" aria-live="polite"></p>
-  <details id="examSetupDetails" class="et-workspace-details et-setup-details" open>
-    <summary id="examSetupSummary">{% if LANGUAGE_CODE == 'ar' %}إعدادات الجدول والمقررات والمواعيد المثبتة{% else %}Timetable setup, courses and fixed times{% endif %}</summary>
-    <div class="et-setup-details-content">{% include "core/partials/exam_builder_form.html" %}</div>
-  </details>
 
-  <!-- ─── Results (hidden until built) ─── -->
-  <div id="etResults" class="d-none">
-    <details id="examChangesDetails" class="et-workspace-details et-changes-details">
-      <summary id="examChangesSummary">{% if LANGUAGE_CODE == 'ar' %}التغييرات منذ آخر حفظ{% else %}Changes since last save{% endif %}</summary>
-      <div id="examChangesContent" class="et-changes-content"></div>
-    </details>
-    <!-- v2 honest status surface: primary_status headline + status_flags
-         pills. The headline picks the most severe state; flags preserve
-         every non-exclusive fact so a registrar never loses sight of
-         e.g. overflow just because room action is more severe.
-         Bilingual copy is rendered into data-* attributes here so the
-         JS can look up by enum value without doing its own i18n. -->
+  {# ── The setup ── #}
+  <section id="examSetupDetails" class="app-fill et-setup-view" aria-label="{% if LANGUAGE_CODE == 'ar' %}إعداد جدول الاختبارات{% else %}Timetable setup{% endif %}" tabindex="-1">
+    {% include "core/partials/exam_builder_form.html" %}
+  </section>
+
+  {# ── The open timetable: what waits for the reader, then the board or the conflict matrix ── #}
+  <div id="etResults" class="app-fill et-results d-none" hidden>
+    <h2 id="examEditHeading" class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}تعديل الجدول{% else %}Edit timetable{% endif %}</h2>
+    {# The words of each state and flag of a run, for the script to look up. #}
     <div id="statusCopyMap" class="d-none"
       data-clean="{% if LANGUAGE_CODE == 'ar' %}نظيف{% else %}Clean{% endif %}"
       data-clean_with_approved_thin_conflicts="{% if LANGUAGE_CODE == 'ar' %}نظيف مع تعارضات صغيرة معتمدة{% else %}Clean (with approved tiny-course clashes){% endif %}"
@@ -117,323 +173,162 @@
       data-flag-multi_sitting_required="{% if LANGUAGE_CODE == 'ar' %}توزيع على عدة قاعات{% else %}split across rooms{% endif %}"
       data-flag-legacy_incomplete_qa="{% if LANGUAGE_CODE == 'ar' %}بيانات قديمة غير كاملة{% else %}legacy / incomplete QA data{% endif %}">
     </div>
-    <!-- Stage 3 (docs/EXAM-TIMETABLE-UI.md, section 9): the health strip and
-         the period overview. The Status cell is the old status band
-         (#kStatusBanner); renderHealthStrip fills the other cells, and
-         renderPeriodOverview draws the overview with the board. -->
-    <div class="et-glance">
-      <section id="examHealthStrip" class="et-health-strip" aria-label="{% if LANGUAGE_CODE == 'ar' %}حالة الجدول في آخر فحص{% else %}Timetable health at the latest check{% endif %}">
-        <div id="kStatusBanner" class="et-health-cell et-health-status d-none" data-health="status">
-          <span id="kStatusLabel" class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</span>
-          <span class="et-health-value"><span id="kStatusPrimary" class="badge">—</span></span>
-          <span id="kStatusFlags" class="et-health-note et-health-flags"></span>
-        </div>
-        <button type="button" class="et-health-cell" data-health="clashes" data-open-drill="conflicts" aria-controls="kpiDrill" aria-expanded="false">
-          <span class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}التعارضات{% else %}Clashes{% endif %}</span>
-          <span class="et-health-value"><span data-health-value>—</span><span class="et-health-change" data-health-change dir="ltr" aria-hidden="true"></span></span>
-          <span class="et-health-note" data-health-note></span><span class="visually-hidden" data-health-said></span>
-        </button>
-        <button type="button" class="et-health-cell" data-health="over-limit" data-open-drill="overload" aria-controls="kpiDrill" aria-expanded="false">
-          <span class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}تجاوز الحد اليومي{% else %}Over daily limit{% endif %}</span>
-          <span class="et-health-value"><span data-health-value>—</span><span class="et-health-change" data-health-change dir="ltr" aria-hidden="true"></span></span>
-          <span class="et-health-note" data-health-note></span><span class="visually-hidden" data-health-said></span>
-        </button>
-        <button type="button" class="et-health-cell" data-health="multi-day" data-open-drill="same-day-pairs" aria-controls="kpiDrill" aria-expanded="false">
-          <span class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}أكثر من اختبار في اليوم{% else %}2+ exams a day{% endif %}</span>
-          <span class="et-health-value"><span data-health-value>—</span><span class="et-health-change" data-health-change dir="ltr" aria-hidden="true"></span></span>
-          <span class="et-health-note" data-health-note></span><span class="visually-hidden" data-health-said></span>
-        </button>
-        <button type="button" class="et-health-cell" data-health="busiest" data-open-drill="heavy" aria-controls="kpiDrill" aria-expanded="false">
-          <span class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}أثقل يوم لطالب{% else %}Busiest student day{% endif %}</span>
-          <span class="et-health-value"><span data-health-value>—</span><span class="et-health-change" data-health-change dir="ltr" aria-hidden="true"></span></span>
-          <span class="et-health-note" data-health-note></span><span class="visually-hidden" data-health-said></span>
-        </button>
-        <div class="et-health-cell" data-health="seats">
-          <span class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}إشغال المقاعد{% else %}Seats used{% endif %}</span>
-          <span class="et-health-value"><span data-health-value>—</span><span class="et-health-change" data-health-change dir="ltr" aria-hidden="true"></span></span>
-          <span class="et-health-note" data-health-note></span><span class="visually-hidden" data-health-said></span>
-        </div>
-        <div class="et-health-cell" data-health="rooms">
-          <span class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}مشكلات القاعات{% else %}Room problems{% endif %}</span>
-          <span class="et-health-value"><span data-health-value>—</span><span class="et-health-change" data-health-change dir="ltr" aria-hidden="true"></span></span>
-          <span class="et-health-note" data-health-note hidden></span>
-          <span class="et-health-note et-health-links" data-health-links>
-            <button type="button" class="et-health-link" data-open-drill="room-unassigned" aria-controls="kpiDrill" aria-expanded="false"><span data-health-link-text></span><span class="visually-hidden" data-health-link-said></span></button>
-            <button type="button" class="et-health-link" data-open-drill="room-double" aria-controls="kpiDrill" aria-expanded="false"><span data-health-link-text></span><span class="visually-hidden" data-health-link-said></span></button>
-          </span><span class="visually-hidden" data-health-said></span>
-        </div>
-        <div class="et-health-cell" data-health="invigilators">
-          <span class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}المراقبون{% else %}Invigilators{% endif %}</span>
-          <span class="et-health-value"><span data-health-value>—</span><span class="et-health-change" data-health-change dir="ltr" aria-hidden="true"></span></span>
-          <span class="et-health-note" data-health-note></span><span class="visually-hidden" data-health-said></span>
-        </div>
-      </section>
-      <section id="examPeriodOverview" class="et-period-overview" aria-labelledby="examPeriodOverviewTitle" hidden>
-        <div class="et-overview-intro">
-          <h2 id="examPeriodOverviewTitle" class="et-overview-title">{% if LANGUAGE_CODE == 'ar' %}فترة الاختبارات{% else %}Exam period{% endif %}</h2>
-          <p id="examPeriodOverviewSize" class="et-overview-size"></p>
-          <p class="et-overview-help">{% if LANGUAGE_CODE == 'ar' %}كل شريط فترة واحدة، ويشتد لونه بعدد مقاعدها. اختر يوماً لتنتقل إليه في الجدول.{% else %}Each bar is one period, shaded by its seats. Select a day to go to it on the board.{% endif %}</p>
-        </div>
-        <div id="examPeriodOverviewDays" class="et-overview-groups"></div>
-        <div class="et-overview-key">
-          <span class="et-overview-ramp"><span aria-hidden="true">1</span><i class="et-heat" data-heat="1"></i><i class="et-heat" data-heat="2"></i><i class="et-heat" data-heat="3"></i><i class="et-heat" data-heat="4"></i><i class="et-heat" data-heat="5"></i><i class="et-heat" data-heat="6"></i><span aria-hidden="true">800+</span><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}درجات اللون: الأفتح أقل من 150 مقعداً، والأغمق 800 مقعد أو أكثر.{% else %}Shading: the lightest bar is fewer than 150 seats, the darkest 800 or more.{% endif %}</span></span>
-          <p id="examPeriodBusiest" class="et-overview-extreme"></p>
-          <p id="examPeriodQuietest" class="et-overview-extreme"></p>
-        </div>
-      </section>
-    </div>
-    <section id="examSectionMappingNotice" class="et-section-mapping-notice" aria-labelledby="examSectionMappingHeading" hidden>
-      <div><h3 id="examSectionMappingHeading">{% if LANGUAGE_CODE == 'ar' %}شعب المقررات تحتاج مراجعة{% else %}Teaching sections need review{% endif %}</h3><p id="examSectionMappingText" role="status"></p></div>
-      <button id="examSectionMappingReview" type="button" class="btn btn-outline-secondary" data-open-drill="section-mapping" aria-controls="kpiDrill" aria-expanded="false">{% if LANGUAGE_CODE == 'ar' %}مراجعة بيانات الشعب{% else %}Review section gaps{% endif %}</button>
+    <div id="examEditorRequestError" class="page-note et-note" data-tone="critical" role="alert" hidden></div>
+    {# News, not an error: said aloud through #examJobLive. #}
+    <div id="examEditorNotice" class="page-note et-note" data-tone="info" hidden></div>
+    <section id="examSourceReviewNotice" class="page-note" data-tone="warning" aria-labelledby="examSourceReviewHeading" hidden>
+      {% icon "warning" 16 %}<div class="page-note-words"><h3 id="examSourceReviewHeading" class="page-note-title">{% if LANGUAGE_CODE == 'ar' %}راجع مصدر المقررات قبل المتابعة{% else %}Review the course source before continuing{% endif %}</h3><p>{% if LANGUAGE_CODE == 'ar' %}بُني هذا الجدول بمصدر تسجيلات سابق. حمّل المقررات لمراجعة التسجيلات الفعلية في الجداول الدراسية المستوردة، ثم أعد البناء قبل الفحص أو الحفظ أو التحسين أو التصدير. تبقى المواعيد الحالية هنا حتى تختار استبدالها.{% else %}This timetable was built with an earlier enrollment source. Load Courses to review actual enrollments from imported student timetables, then rebuild before checking, saving, optimizing or exporting. Its current placements remain here until you choose to replace them.{% endif %}</p></div>
+      <button id="reviewExamCourseSource" type="button" class="btn btn-sm btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}مراجعة مصدر المقررات{% else %}Review course source{% endif %}</button>
     </section>
-    <div id="draftImpactBanner" class="alert alert-warning py-2 mb-2 d-none">
-      {% if LANGUAGE_CODE == 'ar' %}تأثير مبدئي بعد النقل. احفظ التغييرات أو حسّن من السجل لتحديث القاعات والتصدير نهائياً.{% else %}Draft impact after move. Save Changes or Optimize From Loaded Run to refresh rooms and final export.{% endif %}
-    </div>
-    <details id="examSummaryDetails" class="et-workspace-details et-summary-details">
-      <summary>{% if LANGUAGE_CODE == 'ar' %}الملخص الكامل{% else %}Full summary{% endif %}</summary>
-    <!-- KPI Row -->
-    <div class="et-panel" id="examSummaryCards">
-      <h3 class="et-summary-section-title">{% if LANGUAGE_CODE == 'ar' %}الاختبارات والعبء الدراسي{% else %}Exams and student workload{% endif %}</h3>
-      <div class="et-summary-grid">
-        <div class="et-summary-cell"><div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</div><div class="v" id="kCourses">0</div></div></div>
-        <div class="et-summary-cell"><div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</div><div class="v" id="kStudents">0</div></div></div>
-        <div class="et-summary-cell"><div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}الفترات المستخدمة{% else %}Slots used{% endif %}</div><div class="v" id="kSlots">0</div></div></div>
-        <div class="et-summary-cell"><div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="conflicts"><div class="k">{% if LANGUAGE_CODE == 'ar' %}التعارضات{% else %}Conflicts{% endif %}</div><div class="v" id="kConflicts">0</div></div></div>
-        <div class="et-summary-cell"><div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}أقصى اختبارات/يوم/طالب{% else %}Max exams/day/student{% endif %}</div><div class="v" id="kMaxDay">0</div></div></div>
-        <div class="et-summary-cell et-summary-span-2"><div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="same-day-pairs" title="{% if LANGUAGE_CODE == 'ar' %}طلاب يؤدون اختبارين أو أكثر في اليوم نفسه، في يوم واحد على الأقل{% else %}Students who sit two or more exams on the same day, on at least one day{% endif %}"><div class="k">{% if LANGUAGE_CODE == 'ar' %}طلاب بأكثر من اختبار في اليوم{% else %}Students with 2+ exams in a day{% endif %}</div><div class="v" id="kMultiExamDay"><span aria-hidden="true">—</span><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}لم يُحسب{% else %}Not calculated{% endif %}</span></div></div></div>
-        <div class="et-summary-cell"><div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="overload"><div class="k" id="kOverLabel">{% if LANGUAGE_CODE == 'ar' %}طلاب تجاوزوا الحد{% else %}Students over limit/day{% endif %}</div><div class="v" id="kOver2">0</div></div></div>
-        <div class="et-summary-cell et-summary-span-2"><div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}أقصى ساعات معتمدة/يوم{% else %}Max credit load/day{% endif %}</div><div class="v" id="kMaxCredit">0</div></div></div>
-        <div class="et-summary-cell et-summary-span-2"><div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="heavy"><div class="k">{% if LANGUAGE_CODE == 'ar' %}طلاب بيوم ثقيل{% else %}Heavy day students{% endif %}</div><div class="v" id="kHeavyDay">0</div></div></div>
-      </div>
-      <div id="kThinRow" class="et-summary-grid d-none">
-        <div class="et-summary-cell et-summary-span-2"><div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="thin-courses" title="{% if LANGUAGE_CODE == 'ar' %}مقررات صغيرة جدول دون مراعاة تعارضاتها{% else %}Thin courses scheduled without honouring their conflicts{% endif %}"><div class="k">{% if LANGUAGE_CODE == 'ar' %}مقررات صغيرة (مخففة){% else %}Thin courses relaxed{% endif %}</div><div class="v" id="kThinCount">0</div></div></div>
-        <div class="et-summary-cell et-summary-span-2"><div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="thin-clash" title="{% if LANGUAGE_CODE == 'ar' %}طلاب لديهم اختباران في نفس الفترة بسبب التخفيف{% else %}Students with two exams in the same slot from relaxation — pin one course to fix{% endif %}"><div class="k">{% if LANGUAGE_CODE == 'ar' %}تعارضات فعلية بسبب التخفيف{% else %}Realised relaxation clashes{% endif %}</div><div class="v" id="kThinClash">0</div></div></div>
-      </div>
-      <h3 class="et-summary-section-title">{% if LANGUAGE_CODE == 'ar' %}توزيع القاعات{% else %}Room allocation{% endif %}</h3>
-      <div class="et-summary-grid">
-        <div class="et-summary-cell"><div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}القاعات المستخدمة{% else %}Rooms used{% endif %}</div><div class="v" id="kRoomsUsed">0</div></div></div>
-        <div class="et-summary-cell"><div class="kpi"><div class="k">{% if LANGUAGE_CODE == 'ar' %}متوسط الإشغال{% else %}Avg utilization{% endif %}</div><div class="v" id="kRoomUtil">0%</div></div></div>
-        <div class="et-summary-cell"><div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="room-unassigned"><div class="k">{% if LANGUAGE_CODE == 'ar' %}مجموعات دون قاعة{% else %}Unassigned room groups{% endif %}</div><div class="v" id="kRoomUnassigned">0</div></div></div>
-        <div class="et-summary-cell"><div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="room-double"><div class="k">{% if LANGUAGE_CODE == 'ar' %}حجوزات مزدوجة{% else %}Double bookings{% endif %}</div><div class="v" id="kRoomDouble">0</div></div></div>
-      </div>
-      <!-- Room splitting keeps the official teaching section name intact. -->
-      <div id="kMultiSittingRow" class="et-summary-grid d-none">
-        <div class="et-summary-cell et-summary-span-2"><div class="kpi kpi-click" role="button" tabindex="0" aria-controls="kpiDrill" aria-expanded="false" data-drill="multi-sitting" title="{% if LANGUAGE_CODE == 'ar' %}شعب وُزع طلابها على أكثر من قاعة — انقر للتفاصيل{% else %}Teaching sections whose students are split across room groups — click for details{% endif %}"><div class="k">{% if LANGUAGE_CODE == 'ar' %}شعب موزعة على قاعات{% else %}Sections split across rooms{% endif %}</div><div class="v" id="kMultiSittingCount">0</div></div></div>
-      </div>
-    </div>
-    </details>
-      <!-- Kept outside collapsed summary so quick metrics can open details. -->
-      <div id="kpiDrill" class="et-panel et-drill-panel d-none" aria-labelledby="kpiDrillTitle">
-        <div class="et-drill-heading">
-          <h3 id="kpiDrillTitle"></h3>
-          <button id="kpiDrillClose" type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق التفاصيل{% else %}Close details{% endif %}">&times;</button>
-        </div>
-        <p id="kpiDrillNote" class="et-drill-note" hidden></p>
-        <p id="examDrillNotice" class="et-drill-notice" role="status" hidden></p>
-        <div id="examDrillViewport" class="et-drill-viewport" role="region" tabindex="0" aria-labelledby="kpiDrillTitle">
-          <table class="table table-sm table-hover mb-0 et-drill-table">
-            <thead id="kpiDrillHead"></thead>
-            <tbody id="kpiDrillBody"></tbody>
-          </table>
-        </div>
-      </div>
-    <!-- QA Warnings -->
-    <div id="qaWarnings" class="et-panel d-none" hidden>
-      <h6 class="mb-2 et-qa-title">{% if LANGUAGE_CODE == 'ar' %}تحذيرات الجودة{% else %}QA Warnings{% endif %}</h6>
-      <div id="qaBody"></div>
-    </div>
+    <section id="examSectionMappingNotice" class="page-note" data-tone="warning" aria-labelledby="examSectionMappingHeading" hidden>
+      {% icon "warning" 16 %}<div class="page-note-words"><h3 id="examSectionMappingHeading" class="page-note-title">{% if LANGUAGE_CODE == 'ar' %}شعب المقررات تحتاج مراجعة{% else %}Teaching sections need review{% endif %}</h3><p id="examSectionMappingText" role="status"></p></div>
+      <button id="examSectionMappingReview" type="button" class="btn btn-sm btn-outline-secondary" data-open-drill="section-mapping" aria-controls="kpiDrill" aria-expanded="false">{% if LANGUAGE_CODE == 'ar' %}مراجعة بيانات الشعب{% else %}Review section gaps{% endif %}</button>
+    </section>
+    {# What only a press of Check changes (or a retry) settles. #}
+    <div id="draftImpactBanner" class="page-note et-note d-none" data-tone="warning"></div>
+    {# What Fix, Optimize or Add courses did. #}
+    <div class="et-report-box"><div id="examRepairReport" class="et-report" role="status" aria-live="polite"></div><button id="examReportClose" type="button" class="btn btn-icon btn-ghost" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق التقرير{% else %}Close the report{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إغلاق التقرير{% else %}Close the report{% endif %}">{% icon "close" 16 %}</button></div>
 
-    <!-- Schedule workspace: controls stay with their own scrolling grid. -->
-    <section id="examScheduleWorkspace" class="et-panel et-schedule-workspace" aria-labelledby="examScheduleHeading">
-      <div class="et-schedule-heading">
-        <div><h2 id="examScheduleHeading">{% if LANGUAGE_CODE == 'ar' %}جدول الاختبارات{% else %}Exam Schedule{% endif %}</h2></div>
-        <input id="schedFilter" class="form-control form-control-sm" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصفية الاختبارات حسب البرنامج أو رمز المقرر{% else %}Filter exams by program or course code{% endif %}" placeholder="{% if LANGUAGE_CODE == 'ar' %}تصفية: AI=برنامج، CS*=رمز المقرر{% else %}Filter: AI=program, CS*=course code{% endif %}">
+    {# The cases behind a figure, over the board they are on. #}
+    <section id="kpiDrill" class="et-drill d-none" aria-labelledby="kpiDrillTitle">
+      <div class="et-drill-heading">
+        <h3 id="kpiDrillTitle"></h3>
+        <button id="kpiDrillClose" type="button" class="btn btn-icon btn-ghost" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق التفاصيل{% else %}Close details{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إغلاق التفاصيل{% else %}Close details{% endif %}">{% icon "close" 16 %}</button>
       </div>
-      {# Stage 5: the board's column, and beside it the exam side panel (#examInspector) while one is open. #}
-      <div class="et-schedule-layout">
-      <div class="et-schedule-main">
-      <section id="examEditToolbar" class="et-edit-toolbar" aria-labelledby="examEditHeading">
-        <h3 id="examEditHeading" class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}تعديل الجدول{% else %}Edit timetable{% endif %}</h3>
-        <div class="et-edit-controls">
-          <label class="et-live-control" for="examLiveUpdate"><input id="examLiveUpdate" type="checkbox" role="switch" checked><span id="examLiveMode">{% if LANGUAGE_CODE == 'ar' %}التحديث المباشر مفعّل{% else %}Live update: on{% endif %}</span></label>
-          <div class="et-check-controls"><button id="checkDraftBtn" type="button" class="btn btn-outline-primary">{% if LANGUAGE_CODE == 'ar' %}فحص التغييرات{% else %}Check changes{% endif %}</button></div>
-          <div class="et-undo-controls" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}سجل التعديلات{% else %}Edit history{% endif %}"><button id="undoExamBtn" type="button" class="btn btn-outline-secondary" disabled>{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}</button><button id="redoExamBtn" type="button" class="btn btn-outline-secondary" disabled>{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}</button></div>
-        </div>
-        <div class="et-edit-feedback">
-          <span id="examCheckStatus" class="et-check-status" role="status" aria-live="polite"></span>
-          {# Locks are editor state, like pins and links: a lock change needs a Check, then a Save. #}
-          <span id="examLockLine" class="et-lock-line" role="status" hidden></span>
-          <details id="examEditingHelpDetails" class="et-edit-help">
-            <summary>{% if LANGUAGE_CODE == 'ar' %}مساعدة التعديل{% else %}Editing help{% endif %}</summary>
-            <div><p id="examEditHelp">{% if LANGUAGE_CODE == 'ar' %}<span class="et-help-board">اسحب لنقل اختبار. انقر مرتين أو استخدم زر التثبيت لتثبيت موعده.</span><span class="et-help-agenda">المس اختباراً لفتح تفاصيله، وفيها النقل والتثبيت.</span> بعد النقل، يصلح «إصلاح بأقل تغيير» أي تعارض بنقل أقل عدد ممكن من الاختبارات الأخرى، أما «تحسين الجدول الحالي» فيبحث عن جدول أفضل انطلاقاً من الجدول المعروض. ولإضافة مقررات من برامج الجدول وشعبه دون إعادة بنائه استخدم «إضافة مقررات…».{% else %}<span class="et-help-board">Drag to move an exam. Double-click or use Pin to fix its time.</span><span class="et-help-agenda">Tap an exam to open its details, where Move and Pin are.</span> After a move, Fix with fewest moves clears any clash by moving as few other exams as possible; Optimize current timetable looks for a better timetable, starting from this one. To add courses of this timetable's programmes and sections without rebuilding it, use Add courses….{% endif %}</p><p>{% if LANGUAGE_CODE == 'ar' %}الفحص يحدّث النتائج دون تغيير مواعيد الاختبارات. يزيل «تحسين الجدول الحالي» أولاً مخالفات القواعد بين الاختبارات التي يجوز نقلها، ولو اقتضى ذلك نقل اختبار إلى «فترة إضافية (تجاوز)»، ثم يقلّل عدد الطلاب الذين لديهم اختباران أو أكثر في يوم واحد. لا ينقل اختباراً مثبّتاً أو مقفلاً، ويُبقي الاختبارات المرتبطة معاً، وقد ينقل أي اختبار آخر، ومنها اختبارات نقلتَها دون تثبيتها. وعند إسناد القاعات يحاول ألا يتجاوز عدد المراقبين في أي يوم أعلى عدد يومي في الجدول الحالي. ويحفظ جدولاً جديداً إذا وجد جدولاً أفضل، أو إذا غيّرتَ المقررات أو التثبيتات أو الروابط أو الأقفال أو الإعدادات؛ وإلا فلا يحفظ شيئاً.{% else %}Checking updates results while keeping exam times. Optimize current timetable first clears rule breaks among exams it may move, even if an exam has to go to the Overflow slot, then reduces students with two or more exams in a day. It never moves a pinned or locked exam and keeps linked exams together. It may move any other exam, including ones you moved and did not pin. When rooms are assigned, it tries to keep each day's invigilators within the current busiest day. It saves a new timetable if it finds a better one, or if you changed courses, pins, links, locks or settings; otherwise it saves nothing.{% endif %}</p></div>
-          </details>
-        </div>
-        <div id="examRepairReport" class="et-repair-report" role="status" aria-live="polite"></div>
-        <div id="examEditorRequestError" class="alert alert-danger et-request-error" role="alert" hidden></div>
-        {# News at the board, not an error: said aloud through #examJobLive. #}
-        <div id="examEditorNotice" class="alert alert-info et-request-error" hidden></div>
-        <section id="examSourceReviewNotice" class="et-section-mapping-notice" aria-labelledby="examSourceReviewHeading" hidden>
-          <div><h3 id="examSourceReviewHeading">{% if LANGUAGE_CODE == 'ar' %}راجع مصدر المقررات قبل المتابعة{% else %}Review the course source before continuing{% endif %}</h3><p>{% if LANGUAGE_CODE == 'ar' %}بُني هذا الجدول بمصدر تسجيلات سابق. حمّل المقررات لمراجعة التسجيلات الفعلية في الجداول الدراسية المستوردة، ثم أعد البناء قبل الفحص أو الحفظ أو التحسين أو التصدير. تبقى المواعيد الحالية هنا حتى تختار استبدالها.{% else %}This timetable was built with an earlier enrollment source. Load Courses to review actual enrollments from imported student timetables, then rebuild before checking, saving, optimizing or exporting. Its current placements remain here until you choose to replace them.{% endif %}</p></div>
-          <button id="reviewExamCourseSource" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}مراجعة مصدر المقررات{% else %}Review course source{% endif %}</button>
-        </section>
-      </section>
-      <section id="examReviewPanel" class="et-review-panel" aria-labelledby="examReviewHeading">
-        <h3 id="examReviewHeading" class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}مراجعة المقررات في الجدول{% else %}Review timetable courses{% endif %}</h3>
-        <div class="et-review-controls">
-          <div class="et-review-field et-colour-by">
-            <span id="examReviewModeLabel" class="et-review-label">{% if LANGUAGE_CODE == 'ar' %}تلوين حسب{% else %}Colour by{% endif %}</span>
-            <div id="examReviewMode" class="ux-seg" role="radiogroup" aria-labelledby="examReviewModeLabel" aria-describedby="examReviewHelp">
-              <label class="ux-seg-item"><input type="radio" name="examReviewMode" value="size" checked>{% if LANGUAGE_CODE == 'ar' %}حجم الاختبار{% else %}Size{% endif %}</label>
-              <label class="ux-seg-item"><input type="radio" name="examReviewMode" value="term">{% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Study term{% endif %}</label>
-              <label class="ux-seg-item"><input type="radio" name="examReviewMode" value="students">{% if LANGUAGE_CODE == 'ar' %}الطلاب المشتركون{% else %}Shared students{% endif %}</label>
-              <label class="ux-seg-item"><input type="radio" name="examReviewMode" value="neutral">{% if LANGUAGE_CODE == 'ar' %}بلا ألوان{% else %}None{% endif %}</label>
-            </div>
+      <p id="kpiDrillNote" class="et-drill-note" hidden></p>
+      <p id="examDrillNotice" class="et-drill-notice" role="status" hidden></p>
+      <div id="examDrillViewport" class="et-drill-viewport" role="region" tabindex="0" aria-labelledby="kpiDrillTitle">
+        <table class="table table-compact et-drill-table">
+          <thead id="kpiDrillHead"></thead>
+          <tbody id="kpiDrillBody"></tbody>
+        </table>
+      </div>
+    </section>
+    <div id="qaWarnings" class="d-none" hidden><div id="qaBody"></div></div>
+
+    <section id="examScheduleWorkspace" class="et-board" aria-labelledby="examScheduleHeading">
+      <h2 id="examScheduleHeading" class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}جدول الاختبارات{% else %}Exam Schedule{% endif %}</h2>
+      <div class="filter-bar et-tools">
+        <label class="fb-search et-find" for="schedFilter">{% icon "search" 16 %}<input id="schedFilter" type="search" autocomplete="off" spellcheck="false" aria-label="{% if LANGUAGE_CODE == 'ar' %}إبراز اختبارات برنامج أو رمز مقرر{% else %}Highlight the exams of a program or course code{% endif %}" aria-keyshortcuts="/" placeholder="{% if LANGUAGE_CODE == 'ar' %}البرنامج أو رمز المقرر{% else %}Program or course code{% endif %}"><kbd aria-hidden="true">/</kbd></label>
+        {# What the colours of the exams say. #}
+        <section id="examReviewPanel" class="et-colours" aria-labelledby="examReviewHeading">
+          <h3 id="examReviewHeading" class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}ألوان الاختبارات{% else %}Colours of the exams{% endif %}</h3>
+          <label class="fb-search et-colour-by"><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}تلوين حسب{% else %}Colour by{% endif %}</span><select id="examReviewMode" name="examReviewMode" aria-describedby="examReviewHelp"><option value="size" selected>{% if LANGUAGE_CODE == 'ar' %}حجم الاختبار{% else %}Size{% endif %}</option><option value="term">{% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Study term{% endif %}</option><option value="students">{% if LANGUAGE_CODE == 'ar' %}الطلاب المشتركون{% else %}Shared students{% endif %}</option><option value="neutral">{% if LANGUAGE_CODE == 'ar' %}بلا ألوان{% else %}None{% endif %}</option></select></label>
+          <label id="examReviewPlanField" class="fb-search et-colour-plan" hidden><span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}الخطة الدراسية{% else %}Study plan{% endif %}</span><select id="examReviewPlan" aria-describedby="examReviewHelp"><option value="">{% if LANGUAGE_CODE == 'ar' %}اختر الخطة الدراسية{% else %}Choose a study plan{% endif %}</option></select></label>
+          <div id="examSizeLegend" class="et-legend" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}عدد الطلاب المسجلين لكل اختبار{% else %}Enrolled students per exam{% endif %}">
+            <span class="et-key" data-exam-size="1-30"><bdi dir="ltr">1–30</bdi></span>
+            <span class="et-key" data-exam-size="31-60"><bdi dir="ltr">31–60</bdi></span>
+            <span class="et-key" data-exam-size="61-100"><bdi dir="ltr">61–100</bdi></span>
+            <span class="et-key" data-exam-size="101-150"><bdi dir="ltr">101–150</bdi></span>
+            <span class="et-key" data-exam-size="151-200"><bdi dir="ltr">151–200</bdi></span>
+            <span class="et-key" data-exam-size="201-plus"><bdi dir="ltr">201+</bdi></span>
+            <span id="examSizeZero" class="et-key" data-exam-size="zero" hidden>0</span>
+            <span id="examSizeUnknown" class="et-key" data-exam-size="unknown" hidden>{% if LANGUAGE_CODE == 'ar' %}غير مسجل{% else %}Not recorded{% endif %}</span>
           </div>
-          <div id="examReviewPlanField" class="et-review-field et-review-plan" hidden>
-            <label for="examReviewPlan">{% if LANGUAGE_CODE == 'ar' %}الخطة الدراسية{% else %}Study plan{% endif %}</label>
-            <select id="examReviewPlan" class="form-select form-select-sm" aria-describedby="examReviewHelp">
-              <option value="">{% if LANGUAGE_CODE == 'ar' %}اختر الخطة الدراسية{% else %}Choose a study plan{% endif %}</option>
-            </select>
-          </div>
-          <p id="examReviewHelp" class="et-review-help">{% if LANGUAGE_CODE == 'ar' %}تصنّف الألوان الاختبارات حسب عدد الطلاب ضمن المجموعات المحددة. مرّر المؤشر لعرض العدد الدقيق من آخر تحقق.{% else %}Colours group exams by student count for the selected groups. Hover for the exact count from the last check.{% endif %}</p>
-        </div>
-        <div id="examSizeLegend" class="et-size-legend" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}عدد الطلاب المسجلين لكل اختبار{% else %}Enrolled students per exam{% endif %}">
-          <span class="et-size-legend-label">{% if LANGUAGE_CODE == 'ar' %}الطلاب لكل اختبار:{% else %}Students per exam:{% endif %}</span>
-          <span class="et-size-key" data-exam-size="1-30"><bdi dir="ltr">1–30</bdi></span>
-          <span class="et-size-key" data-exam-size="31-60"><bdi dir="ltr">31–60</bdi></span>
-          <span class="et-size-key" data-exam-size="61-100"><bdi dir="ltr">61–100</bdi></span>
-          <span class="et-size-key" data-exam-size="101-150"><bdi dir="ltr">101–150</bdi></span>
-          <span class="et-size-key" data-exam-size="151-200"><bdi dir="ltr">151–200</bdi></span>
-          <span class="et-size-key" data-exam-size="201-plus"><bdi dir="ltr">201+</bdi></span>
-          <span id="examSizeZero" class="et-size-key" data-exam-size="zero" hidden>0</span>
-          <span id="examSizeUnknown" class="et-size-key" data-exam-size="unknown" hidden>{% if LANGUAGE_CODE == 'ar' %}غير مسجل{% else %}Not recorded{% endif %}</span>
-        </div>
-        <div id="examTermLegend" class="et-term-legend" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}فصول الخطة الدراسية{% else %}Study-plan terms{% endif %}" hidden></div>
-        <div class="et-related-context">
+          <div id="examTermLegend" class="et-legend et-term-legend" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}فصول الخطة الدراسية{% else %}Study-plan terms{% endif %}" hidden></div>
           <p id="examRelatedSummary" class="et-related-summary" hidden></p>
-          <button id="examRelatedClear" type="button" class="btn btn-sm btn-outline-secondary" hidden>{% if LANGUAGE_CODE == 'ar' %}مسح التركيز{% else %}Clear focus{% endif %}</button>
-        </div>
-        <p id="examReviewStatus" class="et-review-status" role="status" aria-live="polite" aria-atomic="true"></p>
-      </section>
-      <div id="schedGrid" class="et-schedule-viewport" role="region" tabindex="0" aria-labelledby="examScheduleHeading"></div>
-      <p id="examFindStatus" class="visually-hidden" role="status"></p>
-      <div id="pinBar" class="et-pin-bar d-none">
-        <span id="pinCount"></span>
-        <a href="#" id="clearPins">{% if LANGUAGE_CODE == 'ar' %}مسح التثبيت{% else %}Clear all pins{% endif %}</a>
-        <small class="text-secondary">{% if LANGUAGE_CODE == 'ar' %}<span class="et-help-board">انقر مرتين أو استخدم زر التثبيت. ألغِ التثبيت قبل السحب.</span><span class="et-help-agenda">ثبّت اختباراً أو ألغِ تثبيته من تفاصيله.</span>{% else %}<span class="et-help-board">Double-click or use Pin. Unpin an exam before dragging it.</span><span class="et-help-agenda">Pin or unpin an exam from its details.</span>{% endif %}</small>
-      </div>
-      {# Linked exams on the board: how many, and what the last check warns about them. Never blocks Save. #}
-      <div id="linkBar" class="et-pin-bar et-link-bar d-none">
-        <span id="linkCount"></span>
-        <small id="linkBarWarnings" class="et-link-bar-warnings"></small>
-      </div>
-      {# Locked days and periods on the board, and what the last check reported inside them. #}
-      <div id="lockBar" class="et-pin-bar et-lock-bar d-none">
-        <span class="et-lock-bar-icon" aria-hidden="true"><span class="i i-sm"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span></span>
-        <span id="lockCount"></span>
-        <small id="lockBarIssues" class="et-lock-bar-issues"></small>
-        <button id="lockBarReview" type="button" class="btn btn-sm btn-outline-secondary" data-open-drill="exam-locks" aria-controls="kpiDrill" aria-expanded="false" hidden>{% if LANGUAGE_CODE == 'ar' %}مراجعة الفترات المقفلة{% else %}Review locked cells{% endif %}</button>
-      </div>
-      {# The board's foot (stage 4), sticky: a refused action's message, then the unsaved changes with the page's one filled button. #}
-      <div id="examBoardFoot" class="et-board-foot">
-        {# A move, pin or lock the page refused before sending anything: kept in view at the foot of the board (sticky), wherever on it the action was. #}
-        <div id="examLockRefusal" class="alert alert-warning et-lock-refusal" role="alert" hidden><span id="examLockRefusalText"></span><button id="examLockRefusalClose" type="button" class="et-lock-refusal-close" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق الرسالة{% else %}Close message{% endif %}"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span></button></div>
-        <section id="examChangesTray" class="et-tray" aria-labelledby="examTrayTitle" hidden>
-          <div class="et-tray-text">
-            <h3 id="examTrayTitle" class="et-tray-title"></h3>
-            <p id="examChangeCount" class="et-change-count"></p>
-          </div>
-          <div id="examQuickMetrics" class="et-quick-metrics" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}مؤشرات الجدول الأساسية{% else %}Essential timetable metrics{% endif %}"></div>
-          <div class="et-tray-actions">
-            <button id="examReviewChangesBtn" type="button" class="btn btn-outline-secondary" aria-controls="examChangesDetails">{% if LANGUAGE_CODE == 'ar' %}مراجعة التغييرات{% else %}Review changes{% endif %}</button>
-            <button id="examDiscardBtn" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}تجاهل التغييرات{% else %}Discard{% endif %}</button>
-            <button id="saveLoadedBtn" type="button" class="btn btn-primary d-none" disabled title="{% if LANGUAGE_CODE == 'ar' %}يحفظ تغييراتك في هذا الجدول نفسه بدلاً من نسخته المحفوظة. للاحتفاظ بالنسخة المحفوظة أنشئ نسخة منها أولاً من «الجداول المحفوظة».{% else %}Saves your changes into this timetable, replacing its saved version. To keep the saved version, copy it first from Saved timetables.{% endif %}">{% if LANGUAGE_CODE == 'ar' %}حفظ التغييرات{% else %}Save Changes{% endif %}</button>
-          </div>
+          <button id="examRelatedClear" type="button" class="btn btn-sm btn-ghost" hidden>{% if LANGUAGE_CODE == 'ar' %}مسح التركيز{% else %}Clear focus{% endif %}</button>
+          <p id="examReviewHelp" class="visually-hidden"></p>
+          <p id="examReviewStatus" class="et-review-status" role="status" aria-live="polite" aria-atomic="true"></p>
+        </section>
+        {# The open exam's marks on the board. #}
+        <p id="examOpenKey" class="et-legend et-open-key" hidden><span class="et-key is-shared">{% if LANGUAGE_CODE == 'ar' %}طلاب مشتركون{% else %}Shares students{% endif %}</span><span class="et-key is-free" hidden></span></p>
+        {# Whether the figures are those of the board as it stands, and the way to make them so. #}
+        <section id="examEditToolbar" class="et-check" aria-labelledby="examEditHeading">
+          <span id="examCheckStatus" class="et-check-status" role="status" aria-live="polite"></span>
+          <button id="checkDraftBtn" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}فحص التغييرات{% else %}Check changes{% endif %}</button>
+          <details id="examEditingHelpDetails" class="et-pop et-edit-help">
+            <summary class="btn btn-icon btn-ghost" aria-label="{% if LANGUAGE_CODE == 'ar' %}الفحص ومساعدة التعديل{% else %}Checking and editing help{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}الفحص ومساعدة التعديل{% else %}Checking and editing help{% endif %}">{% icon "more" 16 %}</summary>
+            <div class="et-pop-panel et-help-panel">
+              <label class="tick" for="examLiveUpdate"><input id="examLiveUpdate" type="checkbox" checked><span>{% if LANGUAGE_CODE == 'ar' %}فحص كل تغيير تلقائياً{% else %}Check every change by itself{% endif %}</span></label>
+              <div id="examEditHelp" class="et-help-words">
+                <p>{% if LANGUAGE_CODE == 'ar' %}<span class="et-help-board">اسحب اختباراً لنقله، وانقره مرتين لتثبيت موعده، وانقره مرة لفتح تفاصيله.</span><span class="et-help-agenda">المس اختباراً لفتح تفاصيله، وفيها النقل والتثبيت.</span>{% else %}<span class="et-help-board">Drag an exam to move it, double-click it to pin its time, click it to open its details.</span><span class="et-help-agenda">Tap an exam to open its details, where Move and Pin are.</span>{% endif %}</p>
+                <p>{% if LANGUAGE_CODE == 'ar' %}الفحص يحدّث الأرقام والقاعات دون تغيير مواعيد الاختبارات.{% else %}A check updates the figures and the rooms and moves no exam.{% endif %}</p>
+                <p>{% if LANGUAGE_CODE == 'ar' %}بعد النقل، يصلح «إصلاح بأقل تغيير» أي تعارض بنقل أقل عدد ممكن من الاختبارات الأخرى، أما «تحسين الجدول الحالي» فيبحث عن جدول أفضل انطلاقاً من الجدول المعروض، وقد ينقل أي اختبار غير مثبّت ولا مقفل. ولإضافة مقررات من برامج الجدول وشعبه دون إعادة بنائه استخدم «إضافة مقررات…».{% else %}After a move, Fix with fewest moves clears any clash by moving as few other exams as possible; Optimize current timetable looks for a better timetable, starting from this one, and may move any exam that is neither pinned nor locked. To add courses of this timetable's programmes and sections without rebuilding it, use Add courses….{% endif %}</p>
+              </div>
+            </div>
+          </details>
         </section>
       </div>
-      </div>
-      {# The exam side panel (stage 5, docs/EXAM-TIMETABLE-UI.md section 11): one exam at a time, docked beside the board where both fit and over its end where they do not. The script fills it; only what never changes is written here. #}
-      <aside id="examInspector" class="et-inspector ux-pane" aria-labelledby="examInspectorTitle" hidden>
-        <div class="ux-pane-head et-inspector-head">
-          <p class="ux-pane-title et-inspector-kicker">{% if LANGUAGE_CODE == 'ar' %}تفاصيل الاختبار{% else %}Exam details{% endif %}</p>
-          <button id="examInspectorClose" type="button" class="et-inspector-close" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق تفاصيل الاختبار{% else %}Close exam details{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إغلاق تفاصيل الاختبار{% else %}Close exam details{% endif %}"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span></button>
-        </div>
-        <div class="ux-pane-body et-inspector-body">
-          <h3 id="examInspectorTitle" class="et-inspector-title" tabindex="-1"><bdi id="examInspectorCode" class="et-inspector-code" dir="ltr"></bdi> <span id="examInspectorName" class="et-inspector-name"></span></h3>
-          <p id="examInspectorMeta" class="et-inspector-meta"></p>
-          <p id="examInspectorWhen" class="et-inspector-when" tabindex="-1"></p>
-          <ul id="examInspectorState" class="et-inspector-state" hidden></ul>
-          <div class="et-inspector-actions" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}إجراءات الاختبار{% else %}Exam actions{% endif %}">
-            <button id="examInspectorMove" type="button" class="btn btn-outline-secondary" aria-haspopup="dialog" aria-controls="examMoveDialog"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></span><span>{% if LANGUAGE_CODE == 'ar' %}نقل…{% else %}Move…{% endif %}</span></button>
-            <button id="examInspectorPin" type="button" class="btn btn-outline-secondary" aria-pressed="false"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 3 9 3 10 9 6 13 11 13 11 21 13 18 13 13 18 13 14 9Z"/></svg></span><span>{% if LANGUAGE_CODE == 'ar' %}تثبيت{% else %}Pin{% endif %}</span></button>
-            <button id="examInspectorRoster" type="button" class="btn btn-outline-secondary" aria-haspopup="dialog" aria-controls="examRosterDrawer" hidden><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg></span><span>{% if LANGUAGE_CODE == 'ar' %}قائمة الطلاب{% else %}Student list{% endif %}</span><span id="examInspectorRosterCount" class="et-inspector-badge"></span></button>
+      <div class="work et-schedule-layout">
+        <div class="work-main et-schedule-main">
+          <div id="schedGrid" class="et-schedule-viewport" role="region" tabindex="0" aria-labelledby="examScheduleHeading"></div>
+          <p id="examFindStatus" class="visually-hidden" role="status"></p>
+          {# A move, pin or lock the page refused before sending anything: in view at the foot of the board, wherever on it the action was. #}
+          <div id="examBoardFoot" class="et-board-foot">
+            <div id="examLockRefusal" class="et-lock-refusal" role="alert" hidden><span id="examLockRefusalText"></span><button id="examLockRefusalClose" type="button" class="btn btn-icon btn-ghost" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق الرسالة{% else %}Close message{% endif %}">{% icon "close" 14 %}</button></div>
           </div>
-          <p id="examInspectorActionNote" class="et-inspector-note" hidden></p>
-          <dl class="et-inspector-facts">
-            <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd id="examInspectorStudents"></dd></div>
-            <div><dt>{% if LANGUAGE_CODE == 'ar' %}المقاعد المشغولة{% else %}Seats used{% endif %}</dt><dd id="examInspectorSeats"></dd></div>
-            <div><dt>{% if LANGUAGE_CODE == 'ar' %}القاعات{% else %}Rooms{% endif %}</dt><dd id="examInspectorRoomCount"></dd></div>
-            <div><dt>{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</dt><dd id="examInspectorSections"></dd></div>
-          </dl>
-          <section class="et-inspector-section" aria-labelledby="examInspectorSharedHeading">
-            <h4 id="examInspectorSharedHeading" class="et-inspector-heading">{% if LANGUAGE_CODE == 'ar' %}يشترك في الطلاب مع{% else %}Shares students with{% endif %}</h4>
-            <p id="examInspectorSharedStatus" class="et-inspector-status"></p>
-            <ul id="examInspectorShared" class="et-inspector-peers" hidden></ul>
-            <div class="et-inspector-more">
-              <button id="examInspectorSharedMore" type="button" class="btn btn-outline-secondary" aria-controls="examInspectorShared" aria-expanded="false" hidden></button>
-              <button id="examInspectorSharedBoard" type="button" class="btn btn-outline-secondary" aria-controls="schedGrid"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M21 21v-2a6 6 0 0 0-4-5"/></svg></span><span>{% if LANGUAGE_CODE == 'ar' %}عرضهم في الجدول{% else %}Show on the board{% endif %}</span></button>
+        </div>
+        {# The open exam, one at a time. The script fills it; only what never changes is written here. #}
+        <aside id="examInspector" class="work-side et-inspector" aria-labelledby="examInspectorTitle" hidden>
+          <div class="side-sec">
+            <div class="et-inspector-head">
+              <h3 id="examInspectorTitle" class="et-inspector-title" tabindex="-1"><bdi id="examInspectorCode" dir="ltr"></bdi> <span id="examInspectorName" class="et-inspector-name"></span></h3>
+              <button id="examInspectorClose" type="button" class="btn btn-icon btn-ghost" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق تفاصيل الاختبار{% else %}Close exam details{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إغلاق تفاصيل الاختبار{% else %}Close exam details{% endif %}">{% icon "close" 16 %}</button>
             </div>
-          </section>
-          <section class="et-inspector-section" aria-labelledby="examInspectorTimesHeading">
-            <h4 id="examInspectorTimesHeading" class="et-inspector-heading">{% if LANGUAGE_CODE == 'ar' %}أوقات أخرى{% else %}Other times{% endif %}</h4>
-            <p class="et-inspector-hint">{% if LANGUAGE_CODE == 'ar' %}اختر وقتاً لنقل الاختبار إليه كما يفعل السحب، ويعيده التراجع.{% else %}Choose a time to move the exam there, as a drag would. Undo puts it back.{% endif %}</p>
+            <p id="examInspectorMeta" class="et-inspector-meta"></p>
+            <dl class="et-facts">
+              <div><dt>{% if LANGUAGE_CODE == 'ar' %}الموعد{% else %}Time{% endif %}</dt><dd id="examInspectorWhen" tabindex="-1"></dd></div>
+              <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd id="examInspectorStudents"></dd></div>
+              <div><dt>{% if LANGUAGE_CODE == 'ar' %}المقاعد المشغولة{% else %}Seats used{% endif %}</dt><dd id="examInspectorSeats"></dd></div>
+              <div><dt>{% if LANGUAGE_CODE == 'ar' %}القاعات{% else %}Rooms{% endif %}</dt><dd id="examInspectorRoomCount"></dd></div>
+              <div><dt>{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</dt><dd id="examInspectorSections"></dd></div>
+            </dl>
+            <ul id="examInspectorState" class="et-inspector-state" hidden></ul>
+            <div class="et-inspector-actions" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}إجراءات الاختبار{% else %}Exam actions{% endif %}">
+              <button id="examInspectorMove" type="button" class="btn btn-sm btn-outline-secondary" aria-haspopup="dialog" aria-controls="examMoveDialog">{% icon "swap" 14 %}<span>{% if LANGUAGE_CODE == 'ar' %}نقل…{% else %}Move…{% endif %}</span></button>
+              <button id="examInspectorPin" type="button" class="btn btn-sm btn-outline-secondary" aria-pressed="false">{% icon "pin" 14 %}<span>{% if LANGUAGE_CODE == 'ar' %}تثبيت{% else %}Pin{% endif %}</span></button>
+              <button id="examInspectorRoster" type="button" class="btn btn-sm btn-outline-secondary" aria-haspopup="dialog" aria-controls="examRosterDrawer" hidden>{% icon "list" 14 %}<span>{% if LANGUAGE_CODE == 'ar' %}قائمة الطلاب{% else %}Student list{% endif %}</span><span id="examInspectorRosterCount" class="visually-hidden"></span></button>
+            </div>
+            <p id="examInspectorActionNote" class="et-inspector-note" hidden></p>
+          </div>
+          <section class="side-sec" aria-labelledby="examInspectorTimesHeading">
+            <div class="side-h"><h4 id="examInspectorTimesHeading">{% if LANGUAGE_CODE == 'ar' %}مواعيد أخرى{% else %}Other times{% endif %}</h4><button id="examInspectorTimesMore" type="button" class="btn-link et-more" aria-controls="examInspectorTimes" aria-expanded="false" hidden></button></div>
             <p id="examInspectorTimesStatus" class="et-inspector-status" role="status" aria-live="polite"></p>
-            <ul id="examInspectorTimes" class="et-inspector-times" hidden></ul>
-            <details id="examInspectorWorse" class="et-inspector-worse" hidden><summary id="examInspectorWorseSummary"></summary><ul id="examInspectorWorseList" class="et-inspector-times"></ul></details>
+            <ul id="examInspectorTimes" class="et-times" hidden></ul>
+            <details id="examInspectorWorse" class="et-inspector-worse" hidden><summary id="examInspectorWorseSummary"></summary><ul id="examInspectorWorseList" class="et-times"></ul></details>
           </section>
-          <section class="et-inspector-section" aria-labelledby="examInspectorRoomsHeading">
-            <h4 id="examInspectorRoomsHeading" class="et-inspector-heading">{% if LANGUAGE_CODE == 'ar' %}القاعات{% else %}Rooms{% endif %}</h4>
+          <section class="side-sec" aria-labelledby="examInspectorSharedHeading">
+            <div class="side-h"><h4 id="examInspectorSharedHeading">{% if LANGUAGE_CODE == 'ar' %}يشترك في الطلاب مع{% else %}Shares students with{% endif %}</h4><span id="examInspectorSharedCount" class="n"></span><button id="examInspectorSharedMore" type="button" class="btn-link et-more" aria-controls="examInspectorShared" aria-expanded="false" hidden></button></div>
+            <p id="examInspectorSharedStatus" class="et-inspector-status"></p>
+            <ul id="examInspectorShared" class="et-peers" hidden></ul>
+            <button id="examInspectorSharedBoard" type="button" class="btn btn-sm btn-ghost et-peers-board" aria-controls="schedGrid">{% if LANGUAGE_CODE == 'ar' %}عرض الأعداد في الجدول{% else %}Show the numbers on the board{% endif %}</button>
+          </section>
+          <section class="side-sec" aria-labelledby="examInspectorRoomsHeading">
+            <h4 id="examInspectorRoomsHeading" class="side-h">{% if LANGUAGE_CODE == 'ar' %}القاعات{% else %}Rooms{% endif %}</h4>
             <p id="examInspectorRoomsStatus" class="et-inspector-status"></p>
             <ul id="examInspectorRoomList" class="et-inspector-rooms" hidden></ul>
           </section>
-        </div>
-      </aside>
+        </aside>
+      </div>
+      {# What holds exams where they are, in one line, only while there is something. #}
+      <div class="et-holds">
+        <div id="pinBar" class="et-hold d-none">{% icon "pin" 14 %}<span id="pinCount"></span><button id="clearPins" type="button" class="btn btn-sm btn-link">{% if LANGUAGE_CODE == 'ar' %}إلغاء الكل{% else %}Unpin all{% endif %}</button></div>
+        {# What the last check warns about the linked exams. Never blocks Save. #}
+        <div id="linkBar" class="et-hold d-none">{% icon "link" 14 %}<span id="linkCount"></span><span id="linkBarWarnings" class="et-hold-warning"></span></div>
+        <div id="lockBar" class="et-hold d-none">{% icon "lock" 14 %}<span id="lockCount"></span><span id="lockBarIssues"></span><button id="lockBarReview" type="button" class="btn btn-sm btn-link" data-open-drill="exam-locks" aria-controls="kpiDrill" aria-expanded="false" hidden>{% if LANGUAGE_CODE == 'ar' %}مراجعة{% else %}Review{% endif %}</button></div>
+        {# Locks are editor state, like pins and links: a lock change needs a check, then a Save. #}
+        <span id="examLockLine" class="et-hold et-hold-warning" role="status" hidden></span>
       </div>
     </section>
 
-    <!-- Conflict Matrix (collapsed by default) -->
-    <div class="et-panel" id="matrixPanel">
-      <div class="d-flex align-items-center justify-content-between mb-2">
-        <h3 class="et-summary-section-title mb-0" id="examMatrixHeading">{% if LANGUAGE_CODE == 'ar' %}مصفوفة التعارضات{% else %}Conflict Matrix{% endif %}</h3>
-        <div class="d-flex gap-2">
-          <button id="matrixFullscreen" type="button" class="btn btn-sm btn-outline-secondary" aria-controls="matrixPanel" aria-label="{% if LANGUAGE_CODE == 'ar' %}عرض مصفوفة التعارضات بملء الشاشة{% else %}Open conflict matrix fullscreen{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}ملء الشاشة{% else %}Fullscreen{% endif %}">&#x26F6;</button>
-          <button id="toggleMatrix" type="button" class="btn btn-sm btn-outline-secondary" aria-controls="conflictMatrix" aria-expanded="false">{% if LANGUAGE_CODE == 'ar' %}عرض{% else %}Show{% endif %}</button>
-        </div>
+    <section id="matrixPanel" class="et-matrix-view" aria-labelledby="examMatrixHeading" hidden>
+      <div class="filter-bar et-matrix-bar">
+        <h2 id="examMatrixHeading" class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}مصفوفة التعارضات{% else %}Conflict matrix{% endif %}</h2>
+        <div id="etMatrixLegend" class="et-legend" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}عدد الطلاب في الاختبارين معاً{% else %}Students in both exams{% endif %}"><span class="et-legend-name">{% if LANGUAGE_CODE == 'ar' %}طلاب في الاختبارين{% else %}Students in both exams{% endif %}</span><span class="et-key cm-0">0</span><span class="et-key cm-1"><bdi dir="ltr">1–2</bdi></span><span class="et-key cm-2"><bdi dir="ltr">3–5</bdi></span><span class="et-key cm-3"><bdi dir="ltr">6–10</bdi></span><span class="et-key cm-4"><bdi dir="ltr">11+</bdi></span></div>
+        <span class="et-matrix-zoom" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}حجم العرض{% else %}Zoom{% endif %}">
+          <button type="button" class="btn btn-icon btn-ghost" id="etZoomOut" title="{% if LANGUAGE_CODE == 'ar' %}تصغير{% else %}Zoom out{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصغير{% else %}Zoom out{% endif %}">{% icon "minus" 16 %}</button>
+          <span class="et-zoom-level" id="etZoomLevel" aria-live="polite">100%</span>
+          <button type="button" class="btn btn-icon btn-ghost" id="etZoomIn" title="{% if LANGUAGE_CODE == 'ar' %}تكبير{% else %}Zoom in{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير{% else %}Zoom in{% endif %}">{% icon "plus" 16 %}</button>
+          <button type="button" class="btn btn-outline-secondary" id="etZoomFit">{% if LANGUAGE_CODE == 'ar' %}ملائمة العرض{% else %}Fit to view{% endif %}</button>
+        </span>
+        <button id="matrixFullscreen" type="button" class="btn btn-icon btn-ghost" aria-controls="matrixPanel" aria-label="{% if LANGUAGE_CODE == 'ar' %}ملء الشاشة{% else %}Fullscreen{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}ملء الشاشة{% else %}Fullscreen{% endif %}"><span class="et-full-in">{% icon "expand" 16 %}</span><span class="et-full-out">{% icon "close" 16 %}</span></button>
       </div>
-      <div id="conflictMatrix" class="d-none">
-        <div class="et-matrix-toolbar">
-          <span class="et-matrix-title">{% if LANGUAGE_CODE == 'ar' %}مصفوفة التعارضات{% else %}Conflict Matrix{% endif %}</span>
-          <div class="et-zoom-controls">
-            <button type="button" class="btn btn-sm btn-outline-secondary et-zoom-btn" id="etZoomOut" title="{% if LANGUAGE_CODE == 'ar' %}تصغير{% else %}Zoom out{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصغير{% else %}Zoom out{% endif %}">&#x2212;</button>
-            <span class="et-zoom-level" id="etZoomLevel" aria-live="polite">100%</span>
-            <button type="button" class="btn btn-sm btn-outline-secondary et-zoom-btn" id="etZoomIn" title="{% if LANGUAGE_CODE == 'ar' %}تكبير{% else %}Zoom in{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}تكبير{% else %}Zoom in{% endif %}">+</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary et-zoom-btn" id="etZoomFit" title="{% if LANGUAGE_CODE == 'ar' %}ملائمة العرض{% else %}Fit to view{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}ملائمة العرض{% else %}Fit to view{% endif %}">{% if LANGUAGE_CODE == 'ar' %}ملائمة{% else %}Fit{% endif %}</button>
-          </div>
-        </div>
-        <div class="et-matrix-empty" id="etMatrixEmpty">
-          <div class="empty-state">
-            <span class="empty-icon" aria-hidden="true"><span class="i i-xl"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></span></span>
-            <div class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا توجد بيانات تعارض{% else %}No conflict data{% endif %}</div>
-            <div class="empty-hint">{% if LANGUAGE_CODE == 'ar' %}قم بتحميل المقررات وبناء الجدول لعرض مصفوفة التعارضات{% else %}Load courses and build a timetable to see the conflict matrix{% endif %}</div>
-          </div>
-        </div>
-        <div class="et-matrix-viewport" id="etMatrixViewport" role="region" tabindex="0" aria-labelledby="examMatrixHeading">
-          <div class="et-matrix-scaler" id="etMatrixScaler" style="transform-origin: top {% if LANGUAGE_CODE == 'ar' %}right{% else %}left{% endif %};">
-            <div id="matrixGrid"></div>
-          </div>
-        </div>
+      <div class="empty-state" id="etMatrixEmpty"><p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا يوجد طالب في اختبارين{% else %}No student is in two exams{% endif %}</p></div>
+      <div class="et-matrix-viewport" id="etMatrixViewport" role="region" tabindex="0" aria-labelledby="examMatrixHeading">
+        <div class="et-matrix-scaler" id="etMatrixScaler"><div id="matrixGrid"></div></div>
       </div>
-    </div>
+    </section>
   </div>
 
   <dialog id="examMoveDialog" class="et-move-dialog et-move-suggesting" aria-labelledby="examMoveTitle" aria-describedby="examMoveHelp">
@@ -497,8 +392,8 @@
   const LANGUAGE_CODE = "{{ LANGUAGE_CODE|default:'en' }}";
   const djCsrfToken = "{{ csrf_token }}";
 </script>
-<script src="{% static 'js/exam-review.js' %}?v=11"></script>
-<script src="{% static 'js/page-exam-timetable.js' %}?v=51"></script>
+<script src="{% static 'js/exam-review.js' %}?v=12"></script>
+<script src="{% static 'js/page-exam-timetable.js' %}?v=52"></script>
 <script src="{% static 'js/exam-student-export.js' %}?v=7"></script>
 <script src="{% static 'js/exam-roster.js' %}?v=3"></script>
 <script src="{% static 'js/exam-roster-drawer.js' %}?v=5"></script>
