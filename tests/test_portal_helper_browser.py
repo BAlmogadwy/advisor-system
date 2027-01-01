@@ -402,22 +402,31 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
         return old, now
 
     def test_the_page_updates_an_older_helper(self) -> None:
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-            old, now = self._older(folder)
-            page = self._open(old)
-            expect(page.locator("#phHelper")).to_contain_text("Chrome has version 0.0.1 of it")
-            self.assertEqual(self._green(page), ["Update the helper"])
-            # Without this switch Chrome takes no helper from a folder. A person has it on.
-            chrome = page.context.new_page()
-            chrome.goto("chrome://extensions/")
-            chrome.locator("#devMode").click()
-            (old / "manifest.json").write_text(now, encoding="utf-8")
-            page.bring_to_front()
-            page.get_by_role("button", name="Update the helper").click()
-            expect(page.locator("#phHelper")).to_contain_text(
-                "It is in this Chrome.", timeout=20_000
-            )
-            self._sign_in(page)
+        for by_hand in (False, True):
+            with (
+                self.subTest(by_hand=by_hand),
+                tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder,
+            ):
+                self._an_older_helper_is_updated(folder, by_hand)
+
+    def _an_older_helper_is_updated(self, folder: str, by_hand: bool) -> None:
+        old, now = self._older(folder)
+        page = self._open(old)
+        expect(page.locator("#phHelper")).to_contain_text("Chrome has version 0.0.1 of it")
+        self.assertEqual(self._green(page), ["Update the helper"])
+        # Without this switch Chrome takes no helper from a folder. A person has it on.
+        chrome = page.context.new_page()
+        chrome.goto("chrome://extensions/")
+        chrome.locator("#devMode").click()
+        (old / "manifest.json").write_text(now, encoding="utf-8")
+        if by_hand:  # then the page's part of the old one has gone already
+            chrome.locator("#dev-reload-button").click()
+            expect(chrome.locator("#version")).to_contain_text(json.loads(now)["version"])
+        page.bring_to_front()
+        page.get_by_role("button", name="Update the helper").click()
+        expect(page.locator("#phHelper")).to_contain_text("It is in this Chrome.", timeout=20_000)
+        self._sign_in(page)
+        self._close()
 
     def test_an_older_helper_reads_nothing_although_the_person_is_signed_in(self) -> None:
         page = self._open()

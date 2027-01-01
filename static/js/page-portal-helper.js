@@ -79,9 +79,10 @@
     q('phOpen').disabled = true;
     allow();
     mark(q('phHelper'), 'act', 'Chrome loads the new version…');
-    const { ok } = await ask('renew');
-    /* The old version's script in this page has gone with it: the page needs the new one. */
-    if (ok) setTimeout(() => location.reload(), 3000);
+    const { ok, why } = await ask('renew');
+    /* The old version's script in this page goes with it, or has gone already: the page needs the
+       new one. */
+    if (ok || why === 'helper_gone') setTimeout(() => location.reload(), 3000);
     else mark(q('phHelper'), 'act', 'This version cannot update itself. Close Chrome and open it again, then come back to this page.');
   }
 
