@@ -17,6 +17,9 @@
 .audit-rows thead .audit-when { inline-size: 90px; }
 .audit-rows thead .audit-who { inline-size: 13%; }
 .audit-rows thead .audit-role { inline-size: 152px; }
+/* The roles are shorter words in Arabic: what is left goes to what was touched, so that a
+   reference stays on one line. */
+[dir="rtl"] .audit-rows thead .audit-role { inline-size: 106px; }
 .audit-rows thead .audit-action { inline-size: 26%; }
 .audit-rows thead .audit-state { inline-size: 84px; }
 /* The line of a day runs on through the column that a narrow pane leaves out. */

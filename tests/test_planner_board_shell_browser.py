@@ -1,4 +1,4 @@
-"""The new planner screen (part one) in a real browser: shell, student, rules, courses, week.
+"""The planner screen in a real browser: who is loaded, the rules, the courses and the week.
 
 The fixtures, the fake answers and the browser harness live in tests/planner_board_support.py.
 """
@@ -31,38 +31,36 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
     # ── The student ──────────────────────────────────────────────────────────
     def test_before_a_student_is_loaded_the_page_is_calm(self) -> None:
         page = self._open(Fake(), load=False)
-        # On screen: the start panel alone (tests/test_planner_board_start_browser.py). The band
-        # and the zones wait for a student, holding their calm empty state meanwhile.
+        # On screen: the bar and one line (tests/test_planner_board_start_browser.py). The three
+        # columns wait for a student, holding their calm empty state meanwhile.
         expect(page.locator("#plbStart")).to_be_visible()
-        for waiting in ("#plbStudent", "#plbZoneCourses", "#plbZoneOptions"):
+        for waiting in ("#plbZoneCourses", "#plbZoneOptions", "#plbGlance"):
             expect(page.locator(waiting)).to_be_hidden()
-        self.assertIn("No student loaded", self._text(page, "#plbStudent"))
-        self.assertIn("Build options to see the projection", self._text(page, ".plb-grad"))
+        self.assertEqual(self._text(page, "#plbWho"), "Plan next term")
+        self.assertEqual(self._facts(page, "#plbStudent"), {})
+        self.assertIn("Build options to see the projection", self._text(page, "#plbGrad"))
         self.assertTrue(page.locator("#plbGuide").is_hidden())
         self.assertTrue(page.locator("#plbPop").is_hidden())
-        self.assertEqual(page.locator(".plb-tab").count(), 1)
+        self.assertEqual(page.locator("#plbTabs [role='tab']").count(), 1)
         self.assertEqual(page.get_attribute("#plbTabRegistered", "aria-selected"), "true")
-        self.assertIn("Load a student to see their courses", self._text(page, "#plbAvailList"))
-        self.assertIn("Load a student to see the week", self._text(page, "#plbWeek"))
+        self.assertEqual(page.locator("#plbAvailList *, #plbWeek .wk-b").count(), 0)
         self.assertTrue(page.locator("#plbFind").is_disabled())
         self.assertTrue(page.locator("#plbSource").is_disabled())
 
     def test_load_shows_the_student_figures(self) -> None:
         page = self._open(Fake(), plan=False)
-        student = self._text(page, "#plbStudent")
-        self.assertIn("Sample Student", student)
-        self.assertIn(STUDENT_ID, student)
-        self.assertIn("AI", student)
-        self.assertIn("Sample Student", self._text(page, ".plb-sf:nth-child(1)"))
-        self.assertIn("3.42", self._text(page, ".plb-sf:nth-child(2)"))
-        # This term's registered credits, counted from the timetable: not the registrar's
-        # running total (96 in the reply), which beside an 18-credit cap reads as a mistake.
-        registered = self._text(page, ".plb-sf:nth-child(3)")
-        self.assertIn("9", registered)
-        self.assertIn("Registered now", registered)
-        self.assertNotIn("96", student)
-        self.assertIn("Graduates as it stands", self._text(page, ".plb-sf:nth-child(4)"))
-        self.assertIn("After the first build", self._text(page, ".plb-sf:nth-child(4)"))
+        # Who it is stands in the bar, beside the field their ID was typed in.
+        self.assertEqual(self._text(page, "#plbWho"), "Sample Student")
+        self.assertEqual(page.input_value("#plbStudentId"), STUDENT_ID)
+        self.assertEqual(self._text(page, "#plbProgram"), "AI")
+        self.assertEqual(self._text(page, "#plbGpa"), "GPA 3.42")
+        # This term's registered hours, counted from the timetable: not the registrar's
+        # running total (96 in the reply), which beside a limit of 18 reads as a mistake.
+        self.assertEqual(self._facts(page)["Hours"], "9 of 18")
+        self.assertEqual(self._text(page, "#plbPlanLoad"), "9 of 18 hours")
+        self.assertNotIn("96", self._text(page, "#main-content"))
+        self.assertEqual(self._facts(page, "#plbStudent"), {"Progress": "0 of 24 hours"})
+        self.assertIn("Build options to see the projection", self._text(page, "#plbGrad"))
         self.assertEqual(self._text(page, "#plbContext"), "4500000 · 1448/1")
         self.assertEqual(self._text(page, "#plbStatus"), "")
         # FETCH ADDS NO COURSE (owner, 2026-11-28): Your plan holds the registered courses only.
@@ -97,11 +95,11 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         )
         fake.context_answer = lambda body: (200, context_for(str(body["student_id"])))
         self._fetch(page, STUDENT_ID)
-        expect(page.locator("#plbStudent")).to_contain_text("Sample Student")
+        expect(page.locator("#plbWho")).to_have_text("Sample Student")
         fake.context_answer = lambda body: (404, {"error": {"code": "STUDENT_NOT_FOUND"}})
         self._fetch(page, "4999999")
         expect(page.locator("#plbStatus")).to_have_text("No student found with that ID.")
-        self.assertIn("Sample Student", self._text(page, "#plbStudent"))
+        self.assertEqual(self._text(page, "#plbWho"), "Sample Student")
         # A limited role's refusal for a number: not a failed load.
         fake.context_answer = lambda body: (
             403,
@@ -137,15 +135,13 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self._fetch(page, STUDENT_ID)  # the slow one, held
         expect(page.locator("#plbStatus")).to_have_text("Loading student…")
         self._fetch_forced(page, OTHER_ID)  # the newer one answers at once
-        expect(page.locator("#plbStudent")).to_contain_text("Newer Student")
+        expect(page.locator("#plbWho")).to_have_text("Newer Student")
         # Now the slow one answers, with a different name.
         _body, route = fake.pending.pop()
         route.fulfill(json=context_for(STUDENT_ID, name="Older Student"))
         page.wait_for_timeout(400)
         page.evaluate("new Promise(r => requestAnimationFrame(() => r(true)))")
-        student = self._text(page, "#plbStudent")
-        self.assertIn("Newer Student", student)
-        self.assertNotIn("Older Student", student)
+        self.assertEqual(self._text(page, "#plbWho"), "Newer Student")
         self.assertEqual(self._text(page, "#plbContext"), "4500001 · 1448/1")
         self.assertEqual(self._text(page, "#plbStatus"), "")
 
@@ -166,7 +162,7 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         fake.pending_plan.pop().fulfill(json=STUDENT_PLAN)
         expect(page.locator("#plbAvailList .plb-arow[data-code='STAT305']")).to_be_visible()
         self.assertEqual(self._rows(page, "could"), ["AI331", "AI342", "STAT305", "CS351"])
-        self.assertIn("Sample Student", self._text(page, "#plbStudent"))
+        self.assertEqual(self._text(page, "#plbWho"), "Sample Student")
 
     def test_a_slow_earlier_plan_cannot_paint_over_a_newer_students_plan(self) -> None:
         fake = Fake()
@@ -200,11 +196,12 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         expect(page.locator("#plbSwapIn")).to_be_enabled()
         expect(page.locator("#plbSwapIn")).to_be_checked()
         self.assertTrue(page.locator("#plbRulesChanged").is_hidden())
-        # Max credits comes from the student's cap: the old page's 17 was a bug.
-        # The cap is the field's value; no "advisory / regulatory" hint line under it any more.
-        self.assertEqual(page.locator("#plbMaxInHint").count(), 0)  # no hint line at all
-        self.assertNotIn("not available", self._text(page, "#plbZoneRules"))
-        self.assertEqual(page.locator("#plbRulesDialog, #plbEditRules, #plbRules2").count(), 0)
+        # The most hours come from the student's cap, and are the field's value: no line under it
+        # says it again. The rules stand closed behind their button, which says nothing more
+        # while they are the usual ones.
+        self.assertEqual(self._text(page, "#plbRulesBox .plb-rule:has(#plbMaxIn)"), "Most hours")
+        expect(page.locator("#plbZoneRules")).to_be_hidden()
+        self.assertEqual(self._text(page, "#plbRulesBox > summary"), "Rules")
 
     def test_max_credits_follows_each_students_own_cap_and_an_unknown_cap_is_not_zero(self) -> None:
         fake = Fake()
@@ -215,7 +212,9 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         page = self._open(fake)
         self.assertEqual(self._rules_now(page)["max"], "16")
         self.assertTrue(page.locator("#plbRulesChanged").is_hidden())
-        self.assertEqual(self._load(page), ("15 / 16 cr", "6 planned + 9 registered · 1 cr free"))
+        self.assertEqual(
+            self._load(page), ("15 of 16 hours", "6 planned + 9 registered · 1 hour free")
+        )
         # A student whose cap is not known: nothing is shown as zero, nothing crashes.
         fake.context_answer = lambda body: (
             200,
@@ -224,9 +223,8 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self._fetch(page, OTHER_ID)
         expect(page.locator("#plbMaxIn")).to_have_value("")
         # Another student: nothing planned (Fetch adds no course).
-        self.assertEqual(self._load(page), ("9 cr", "0 planned + 9 registered"))
-        self.assertEqual(page.locator("#plbMaxInHint").count(), 0)  # no hint line at all
-        self.assertNotIn("Credit cap 0", self._text(page, "#plbStudent"))
+        self.assertEqual(self._load(page), ("9 hours", "0 planned + 9 registered"))
+        self.assertEqual(self._facts(page)["Hours"], "9")
         # The student's cap is back when the next student has one.
         fake.context_answer = lambda body: (
             200,
@@ -254,7 +252,7 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         # None of those four reloaded the student.
         self.assertEqual(len(fake.context_bodies), before)
         # Reset to the usual rules: nothing is changed any more.
-        page.click("#plbRulesReset")
+        self._rule(page, "#plbRulesReset")
         self.assertEqual(self._rules_now(page), {"mode": "keep", "elig": "strict", "max": "18"})
         expect(page.locator("#plbProgOnly")).to_be_checked()
         expect(page.locator("#plbFullIn")).not_to_be_checked()
@@ -263,10 +261,12 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
     def test_the_max_credits_field_is_validated_in_place(self) -> None:
         page = self._open(Fake())
         for bad in ("abc", "0", "25", "-3"):
+            self._rules_open(page)
             page.fill("#plbMaxIn", bad)
             page.press("#plbMaxIn", "Enter")
             expect(page.locator("#plbMaxInErr")).to_have_text("Enter a whole number from 1 to 19.")
             expect(page.locator("#plbMaxIn")).to_have_attribute("aria-invalid", "true")
+        self._rules_open(page)
         page.fill("#plbMaxIn", "")
         page.press("#plbMaxIn", "Enter")
         expect(page.locator("#plbMaxInErr")).to_be_hidden()
@@ -295,11 +295,11 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self._rules(page, max=16)
         before = len(fake.context_bodies)
         # The edited list asks first, and the switch keeps the rule in force until Go.
-        page.click("#plbEligRelaxed")
+        self._rule(page, "#plbEligRelaxed")
         expect(page.locator("#plbEligConfirm")).to_be_visible()
         confirm = self._text(page, "#plbEligConfirm")
         self.assertIn("reloads the recommended courses", confirm)
-        self.assertIn("clears the courses you added to Your plan", confirm)
+        self.assertIn("clears the courses you added to the plan", confirm)
         expect(page.locator("#plbEligStrict")).to_be_checked()
         expect(page.locator("#plbEligGo")).to_be_focused()
         self.assertEqual(len(fake.context_bodies), before)
@@ -366,7 +366,7 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
                 page = self._open(fake)
                 page.click("#plbPlanList [data-act='remove'][data-code='AI342']")
                 before = len(fake.context_bodies)
-                page.click("#plbEligRelaxed")
+                self._rule(page, "#plbEligRelaxed")
                 expect(page.locator("#plbEligConfirm")).to_be_visible()
                 if close == "Escape":
                     page.keyboard.press("Escape")
@@ -382,9 +382,9 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
     def test_another_rule_change_closes_the_eligibility_confirm(self) -> None:
         page = self._open(Fake())
         page.click("#plbPlanList [data-act='remove'][data-code='AI342']")
-        page.click("#plbEligRelaxed")
+        self._rule(page, "#plbEligRelaxed")
         expect(page.locator("#plbEligConfirm")).to_be_visible()
-        page.click("#plbRegIgnore")
+        self._rule(page, "#plbRegIgnore")
         expect(page.locator("#plbEligConfirm")).to_be_hidden()
         expect(page.locator("#plbEligStrict")).to_be_checked()
 
@@ -392,11 +392,12 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         page = self._open(Fake())
         self._rules(page, max=12)
         self.assertEqual(
-            self._load(page), ("15 / 12 cr", "6 planned + 9 registered · 3 cr over the limit")
+            self._load(page),
+            ("15 of 12 hours", "6 planned + 9 registered · 3 hours over the limit"),
         )
         self.assertEqual(page.get_attribute("#plbPlanLoad", "data-over"), "true")
         self._rules(page, max="")
-        self.assertEqual(self._load(page), ("15 cr", "6 planned + 9 registered"))
+        self.assertEqual(self._load(page), ("15 hours", "6 planned + 9 registered"))
         self.assertIsNone(page.get_attribute("#plbPlanLoad", "data-over"))
 
     def test_the_masthead_year_is_not_used_by_a_rules_reload(self) -> None:
@@ -414,44 +415,46 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self.assertEqual(self._rows(page, "new"), ["AI331", "AI342"])
         self.assertEqual(self._rows(page, "could"), ["STAT305", "CS351"])
         self.assertEqual(self._rows(page, "blocked"), ["AI431", "AI450"])
-        self.assertEqual(self._load(page), ("15 / 18 cr", "6 planned + 9 registered · 3 cr free"))
-        self.assertEqual(self._text(page, "#plbPlanCount"), "Your plan · 3 registered + 2 added")
-        # Registered (S7): the credits, a "Registered" tag, its section as a control, Required on,
-        # a tick and ×; no lock. Using a control makes the registered courses editable.
+        self.assertEqual(
+            self._load(page), ("15 of 18 hours", "6 planned + 9 registered · 3 hours free")
+        )
+        self.assertEqual(self._text(page, "#plbPlanCount"), "Plan 5")
+        # Registered (S7): its section as a control, Required on, the hours, a tick and ×; no lock.
+        # That it is registered is said to a screen reader: on screen the added ones say "New".
+        # Using a control makes the registered courses editable.
         reg = "#plbPlanList .plb-prow--kept[data-code='CS301']"
-        self.assertEqual(self._text(page, f"{reg} .plb-cr"), "3 cr")
+        self.assertEqual(self._text(page, f"{reg} .plb-cr"), "3 hours")
         self.assertEqual(page.locator(f"{reg} [role='img'][aria-label='Registered']").count(), 0)
         self.assertEqual(self._text(page, f"{reg} .plb-flag"), "Registered")
-        self.assertEqual(self._text(page, f"{reg} .plb-secbtn"), "§M1")
+        self.assertEqual(self._text(page, f"{reg} .plb-secbtn"), "M1")
         self.assertEqual(
             page.get_attribute(f"{reg} button[data-act='must']", "aria-pressed"), "true"
         )
         self.assertEqual(page.locator(f"{reg} button, {reg} input").count(), 4)
-        # New: "Any section" and a Required toggle that is not pressed.
+        # New: any section, and a Required toggle that is not pressed.
         row = "#plbPlanList .plb-prow[data-code='AI331']"
-        self.assertEqual(self._text(page, f"{row} .plb-secbtn"), "Any section")
+        self.assertEqual(self._text(page, f"{row} .plb-new"), "New")
+        self.assertEqual(self._text(page, f"{row} .plb-secbtn"), "Any")
+        self.assertEqual(
+            page.get_attribute(f"{row} .plb-secbtn", "aria-label"), "AI331: Any section"
+        )
         self.assertEqual(
             page.get_attribute(f"{row} button[data-act='must']", "aria-pressed"), "false"
         )
-        # Could be added: the credits and sections, and a seat warning when every open section is nearly full.
+        # Could be added: the hours and sections, and a seat warning when every open section is nearly full.
         page.select_option("#plbSource", "eligible")
-        self.assertEqual(
-            self._text(page, "#plbAvailList [data-code='STAT305'] .plb-meta"), "3 cr · 1 section"
-        )
-        self.assertEqual(
-            self._text(page, "#plbAvailList [data-code='CS351'] .plb-meta"),
-            "3 cr · 1 section Few seats",
-        )
+        self.assertEqual(self._offered(page, "STAT305"), ("3 hours", "1 section", ""))
+        self.assertEqual(self._offered(page, "CS351"), ("3 hours", "1 section", "Few seats"))
         page.click("#plbAvailList [data-code='CS351'] button[data-act='open']")
         line = self._text(page, "#plbAvailList [data-code='CS351'] .plb-sec:not(.plb-sec--h)")
-        self.assertIn("Thu 09:00-11:30", line)
+        self.assertIn("Thu 09:00–11:30", line)
         self.assertIn("3 left", line)
         # Blocked: the reason; waiting for a course in the plan says so, for one outside it does not.
         self._rows(page, "blocked")
         self.assertIn(
-            "Missing: AI331 (in this plan)", self._text(page, "#plbBlocked [data-code='AI431']")
+            "needs AI331 (in this plan)", self._text(page, "#plbBlocked [data-code='AI431']")
         )
-        self.assertIn("Missing: CS999", self._text(page, "#plbBlocked [data-code='AI450']"))
+        self.assertIn("needs CS999", self._text(page, "#plbBlocked [data-code='AI450']"))
         self.assertNotIn("(in this plan)", self._text(page, "#plbBlocked [data-code='AI450']"))
 
     def test_add_remove_and_must_take_change_the_plan_and_the_credits_header(self) -> None:
@@ -459,7 +462,9 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         # A blocked course waiting for a course in the plan says so.
         page.click("#plbPlanList [data-act='remove'][data-code='AI331']")
         self.assertEqual(self._rows(page, "new"), ["AI342"])
-        self.assertEqual(self._load(page), ("12 / 18 cr", "3 planned + 9 registered · 6 cr free"))
+        self.assertEqual(
+            self._load(page), ("12 of 18 hours", "3 planned + 9 registered · 6 hours free")
+        )
         self.assertIn("AI331", self._rows(page, "could"))
         self.assertEqual(self._text(page, "#plbStatus"), "Removed AI331 from the plan.")
         self.assertEqual(self._rows(page, "blocked"), ["AI431", "AI450"])
@@ -467,7 +472,9 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         # Add it back with its tick and the arrow; the row moves.
         self._add(page, "AI331")
         self.assertEqual(self._rows(page, "new"), ["AI342", "AI331"])
-        self.assertEqual(self._load(page), ("15 / 18 cr", "6 planned + 9 registered · 3 cr free"))
+        self.assertEqual(
+            self._load(page), ("15 of 18 hours", "6 planned + 9 registered · 3 hours free")
+        )
         self.assertEqual(self._text(page, "#plbStatus"), "Added AI331 to the plan.")
         self._rows(page, "blocked")
         self.assertIn("(in this plan)", self._text(page, "#plbBlocked [data-code='AI431']"))
@@ -477,30 +484,38 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self._add(page, "STAT305")
         self.assertEqual(page.get_attribute(must.format("AI342"), "aria-pressed"), "true")
         self.assertEqual(page.get_attribute(must.format("AI331"), "aria-pressed"), "false")
-        self.assertEqual(self._load(page), ("18 / 18 cr", "9 planned + 9 registered · 0 cr free"))
+        self.assertEqual(
+            self._load(page), ("18 of 18 hours", "9 planned + 9 registered · 0 hours free")
+        )
         # Over the cap says so instead of a negative number.
         self._add(page, "CS351")
         self.assertEqual(
-            self._load(page), ("21 / 18 cr", "12 planned + 9 registered · 3 cr over the limit")
+            self._load(page),
+            ("21 of 18 hours", "12 planned + 9 registered · 3 hours over the limit"),
         )
         self.assertEqual(page.get_attribute("#plbPlanLoad", "data-over"), "true")
         # A new max credits rule is the new cap.
         self._rules(page, max=19)
         self.assertEqual(
-            self._load(page), ("21 / 19 cr", "12 planned + 9 registered · 2 cr over the limit")
+            self._load(page),
+            ("21 of 19 hours", "12 planned + 9 registered · 2 hours over the limit"),
         )
 
     def test_ignoring_registered_courses_changes_what_counts(self) -> None:
         page = self._open(Fake())
-        # Ignore makes the registered courses rows of the plan (S7): they still count, and once
-        # one is removed it can be planned again like any course.
+        # Ignore makes the registered courses rows of the plan (S7), in the places they have: they
+        # still count, and once one is removed it can be planned again like any course.
         self._rules(page, mode="ignore")
-        self.assertEqual(self._load(page), ("15 / 18 cr", "6 planned + 9 registered · 3 cr free"))
+        self.assertEqual(
+            self._load(page), ("15 of 18 hours", "6 planned + 9 registered · 3 hours free")
+        )
         self.assertEqual(self._rows(page, "registered"), [])  # nothing is kept as registered
-        self.assertEqual(self._rows(page, "new"), ["AI331", "AI342", "CS301", "CS322", "CS330"])
+        self.assertEqual(self._rows(page, "new"), ["CS301", "CS322", "CS330", "AI331", "AI342"])
         self.assertNotIn("CS301", self._rows(page, "could"))
         self._remove(page, "CS301")
-        self.assertEqual(self._load(page), ("12 / 18 cr", "6 planned + 6 registered · 6 cr free"))
+        self.assertEqual(
+            self._load(page), ("12 of 18 hours", "6 planned + 6 registered · 6 hours free")
+        )
         self.assertIn("CS301", self._rows(page, "could"))
 
     def test_the_search_narrows_what_the_student_could_add(self) -> None:
@@ -535,20 +550,19 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self._fetch(page, STUDENT_ID)
         expect(page.locator("#plbStatus")).to_have_text("Section data could not be loaded.")
         # unknown, not "none": the row says no section count, and its list says why
-        self.assertEqual(self._text(page, "#plbAvailList [data-code='CS351'] .plb-meta"), "3 cr")
+        self.assertEqual(self._offered(page, "CS351"), ("3 hours", "Sections", ""))
         page.click("#plbAvailList [data-code='CS351'] button[data-act='open']")
         self.assertIn(
             "Section data is not available", self._text(page, "#plbAvailList [data-code='CS351']")
         )
-        self.assertEqual(self._load(page), ("9 / 18 cr", "0 planned + 9 registered · 9 cr free"))
+        self.assertEqual(
+            self._load(page), ("9 of 18 hours", "0 planned + 9 registered · 9 hours free")
+        )
 
     def test_a_slow_earlier_section_reply_cannot_paint_over_a_newer_one(self) -> None:
         fake = Fake()
         page = self._open(fake)
-        self.assertEqual(
-            self._text(page, "#plbAvailList [data-code='CS351'] .plb-meta"),
-            "3 cr · 1 section Few seats",
-        )
+        self.assertEqual(self._offered(page, "CS351"), ("3 hours", "1 section", "Few seats"))
         # A rule change asks for the sections again; that reply is slow ...
         fake.hold_catalog = 1
         self._rules(page, prog=False)
@@ -563,10 +577,7 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         # The slow reply then arrives, saying there are no sections at all.
         fake.pending_catalog.pop().fulfill(json={"ok": True, "sections": []})
         page.wait_for_timeout(400)
-        self.assertEqual(
-            self._text(page, "#plbAvailList [data-code='CS351'] .plb-meta"),
-            "3 cr · 1 section Few seats",
-        )
+        self.assertEqual(self._offered(page, "CS351"), ("3 hours", "1 section", "Few seats"))
 
     # ── The registered week ──────────────────────────────────────────────────
     def test_the_registered_week_has_the_right_blocks_footers_and_facts(self) -> None:
@@ -609,15 +620,15 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self.assertEqual(heads, ["Sun", "Mon", "Tue", "Wed", "Thu"])
         # The Registered tab's facts, worked out in the browser.
         self.assertEqual(self._text(page, "#plbTabName"), "Registered")
-        self.assertEqual(self._text(page, "#plbTabCredits"), "9 cr")
+        self.assertEqual(self._text(page, "#plbTabCredits"), "9 hours")
         self.assertEqual(self._text(page, "#plbTabFacts1"), "4 days · Thu free")
         self.assertEqual(self._text(page, "#plbTabFacts2"), "ends 14:00 · gap 45 min")
         # Blocks never overlap one another on a day.
         self.assertEqual(page.evaluate(OVERLAPS), [])
 
     def test_a_long_arabic_course_name_has_the_width_of_the_pane(self) -> None:
-        # Real titles are long Arabic phrases. In a narrow column of their own they ran down four
-        # or five lines; the name now shares one cell with its section line.
+        # Real titles are long Arabic phrases. The name has the width its section, its hours and
+        # what can be done with the row leave, and no other cell runs into it.
         long_name = "دراسات إسلامية: القيم والأخلاق الإسلامية"
         rows = [*BASELINE, _row("GS104", long_name, "M46", 2, "THU", "08:00", "09:40", 46)]
         fake = Fake()
@@ -630,15 +641,14 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
                 page = self._open(fake, font=font)
                 kept = "#plbPlanList .plb-prow--kept[data-code='GS104']"
                 self.assertEqual(self._text(page, f"{kept} .plb-nm"), long_name)
-                self.assertEqual(self._text(page, f"{kept} .plb-cr"), "2 cr")
-                self.assertEqual(self._text(page, f"{kept} .plb-secbtn"), "§M46")
+                self.assertEqual(self._text(page, f"{kept} .plb-cr"), "2 hours")
+                self.assertEqual(self._text(page, f"{kept} .plb-secbtn"), "M46")
                 name = page.locator(f"{kept} .plb-nm").bounding_box()
                 pane = page.locator("#plbPlan").bounding_box()
                 self.assertGreater(name["width"], pane["width"] * 0.4)
                 self.assertLessEqual(name["height"], 18 * 3 + 2)  # at most three 18 px lines
-                # The credits and section are a line of their own under the name, not beside it.
-                under = page.locator(f"{kept} .plb-cr").bounding_box()
-                self.assertGreaterEqual(under["y"], name["y"] + name["height"] - 1)
+                beside = page.locator(f"{kept} .plb-secbtn").bounding_box()
+                self.assertLessEqual(name["x"] + name["width"], beside["x"])
 
     def test_a_registered_row_without_times_is_noted_and_never_drawn_as_zero(self) -> None:
         fake = Fake()
@@ -657,8 +667,8 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
             "2 registered courses have no timetable slots (CS340, CS341)."
         )
         self.assertEqual(page.locator("#plbWeek .wk-b:not([data-kind='alt'])").count(), 6)
-        # CS340's credits are unknown: they add nothing and nothing shows "0 cr" for it.
-        self.assertEqual(self._text(page, "#plbTabCredits"), "12 cr")
+        # CS340's credits are unknown: they add nothing and nothing shows "0 hours" for it.
+        self.assertEqual(self._text(page, "#plbTabCredits"), "12 hours")
         self.assertEqual(self._text(page, "#plbTabFacts2"), "ends 14:00 · gap 45 min")
 
     def test_no_registered_classes_is_a_calm_state(self) -> None:
@@ -672,9 +682,13 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         expect(page.locator("#plbWeek")).to_contain_text("No registered classes this term.")
         self.assertEqual(self._text(page, "#plbTabFacts1"), "No timed classes")
         self.assertEqual(self._rows(page, "registered"), [])
-        self.assertEqual(self._load(page), ("0 / 18 cr", "0 planned + 0 registered · 18 cr free"))
+        self.assertEqual(
+            self._load(page), ("0 of 18 hours", "0 planned + 0 registered · 18 hours free")
+        )
         self._plan_recommended(page)
-        self.assertEqual(self._load(page), ("6 / 18 cr", "6 planned + 0 registered · 12 cr free"))
+        self.assertEqual(
+            self._load(page), ("6 of 18 hours", "6 planned + 0 registered · 12 hours free")
+        )
 
     def test_a_friday_class_gets_its_own_column(self) -> None:
         fake = Fake()
@@ -699,9 +713,9 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self.assertEqual(page.evaluate("document.documentElement.dir"), "rtl")
         self.assertEqual(self._text(page, "#plbStatus"), "")
         self._plan_recommended(page)
-        self.assertIn("المعدل التراكمي", self._text(page, "#plbStudent"))
-        self.assertIn("المسجّل الآن", self._text(page, "#plbStudent"))
-        self.assertIn("بعد أول بناء", self._text(page, "#plbStudent"))
+        self.assertEqual(self._text(page, "#plbGpa"), "المعدل 3.42")
+        self.assertEqual(self._facts(page, "#plbStudent"), {"التقدم": "0 من 24 ساعة"})
+        self.assertIn("ابنِ الخيارات لعرض التوقع", self._text(page, "#plbGrad"))
         self.assertEqual(self._rules_now(page), {"mode": "keep", "elig": "strict", "max": "18"})
         self.assertIn("الشُعب من", self._text(page, "#plbZoneRules"))
         self.assertIn(
@@ -711,9 +725,9 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self.assertEqual(
             self._text(page, "#plbPlanList [data-code='AI331'] .plb-secbtn"), "أي شعبة"
         )
-        self.assertEqual(self._load(page), ("15 / 18 ساعة", "6 مخطَّطة + 9 مسجّلة · 3 ساعات متاحة"))
+        self.assertEqual(self._load(page), ("15 من 18 ساعة", "6 مخطَّطة + 9 مسجّلة · 3 ساعات متاحة"))
         self._rows(page, "blocked")
-        self.assertIn("ناقص:", self._text(page, "#plbBlocked [data-code='AI450']"))
+        self.assertIn("يتطلب CS999", self._text(page, "#plbBlocked [data-code='AI450']"))
         footers = page.eval_on_selector_all(
             "#plbWeek .wk-df", "fs => fs.map(f => f.innerText.replace(/\\s+/g, ' ').trim())"
         )
@@ -736,12 +750,12 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         for english in (
             "Registered",
             "Available",
-            "Your plan",
+            "Plan",
             "Required",
-            "Blocked",
+            "missing",
             "No classes",
             "Free",
-            "Edit rules",
+            "hours",
         ):
             self.assertNotIn(english, text)
         # The week mirrors: Sunday is at the start edge, which is the right edge.
@@ -762,11 +776,13 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         # the student's regulatory maximum (19) as its bound.
         fake.context_answer = Fake().context_answer
         self._fetch(page, STUDENT_ID)
+        expect(page.locator("#plbRoot")).to_have_attribute("data-loaded", "true")
+        self._rules_open(page)
         expect(page.locator("#plbMaxIn")).to_be_visible()
         page.fill("#plbMaxIn", "x")
         page.press("#plbMaxIn", "Enter")
         expect(page.locator("#plbMaxInErr")).to_have_text("أدخل عددًا صحيحًا من 1 إلى 19.")
-        self.assertIn("القواعد", self._text(page, "#plbRulesTitle"))
+        self.assertEqual(self._text(page, "#plbRulesBox > summary"), "القواعد")
 
     # ── Fit ──────────────────────────────────────────────────────────────────
     def test_nothing_overflows_the_page_at_three_widths_in_both_languages_and_fonts(self) -> None:
@@ -785,15 +801,16 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
             )
 
     def test_the_controls_are_big_enough(self) -> None:
-        # 32 px controls on a laptop, 44 px on a phone; focus shows.
+        # On a laptop 32 px, and 28 in a row or a head; 44 px on a phone; focus shows.
         page = self._open(Fake(), width=1440, height=900)
-        small = page.evaluate(CONTROL_HEIGHTS)
-        self.assertEqual([c for c in small if c[1] < 31.5], [])
+        small = page.evaluate(CONTROL_HEIGHTS, False)
+        self.assertEqual([c for c in small if c[1] < 27.5], [])
         page.context.close()
         page = self._open(Fake(), width=390, height=844)
-        phone = page.evaluate(CONTROL_HEIGHTS)
+        phone = page.evaluate(CONTROL_HEIGHTS, True)
         self.assertEqual([c for c in phone if c[1] < 43.5], [])
         page.keyboard.press("Shift")  # a keyboard user: focus shows its ring
+        self._rules_open(page)
         page.focus("#plbRulesReset")
         outline = page.evaluate(
             "getComputedStyle(document.getElementById('plbRulesReset')).outlineStyle"

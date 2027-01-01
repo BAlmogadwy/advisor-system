@@ -12,6 +12,7 @@ import datetime as dt
 import re
 
 from tests.planner_board_support import (
+    COVERED,
     FIVE,
     OTHER_ID,
     OVERFLOWS,
@@ -78,9 +79,10 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
     def _stale(
         self, page, text=STALE, kind="changed", rebuild="Rebuild options", empty=False
     ) -> None:
-        expect(page.locator("#plbBuildLine")).to_have_text(text)
-        # The tabs keep the order they were laid out in (the options ranked, C1 first).
-        self.assertEqual(self._tab_names(page), ["C1", "B1", "C2", "(registered)"])
+        # Over an emptied plan the line above says what to do, not "rebuild".
+        expect(page.locator("#plbBuildLine")).to_have_text("" if empty else text)
+        # The options keep the order they were laid out in (ranked, C1 first).
+        self.assertEqual(self._options(page), ["C1", "B1", "C2", "B3", "B2"])
         self.assertEqual(page.get_attribute("#plbStrip", "data-stale"), kind)
         self.assertTrue(page.locator("#plbReview").is_disabled())
         self.assertEqual(page.get_attribute("#plbReview", "aria-describedby"), "plbBuildLine")
@@ -88,18 +90,18 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         # Over an emptied plan Rebuild is off until a course is back, and the line says why.
         self.assertEqual(page.locator("#plbBuild").is_enabled(), not empty)
         expect(page.locator("#plbBuildWhy")).to_have_text(
-            "Move at least one course into Your plan to build options." if empty else ""
+            "Add a course to the plan to build options." if empty else ""
         )
-        # Out of date, Rebuild is the outline in the brand colour; Review and apply is disabled.
-        self.assertIn("btn-outline-primary", page.get_attribute("#plbBuild", "class"))
-        self.assertNotIn("btn-primary", page.get_attribute("#plbBuild", "class").split())
-        # Out-of-date tabs are marked, not faded: their small grey facts must stay readable.
+        # Out of date, a rebuild is the next step: Rebuild is the main button, and Review is off.
+        self.assertIn("btn-primary", page.get_attribute("#plbBuild", "class").split())
+        self.assertNotIn("btn-primary", page.get_attribute("#plbReview", "class").split())
+        # The options are still there to be read: the line says it, and nothing is faded.
         self.assertEqual(
             page.evaluate(
-                "() => [getComputedStyle(document.getElementById('plbTab_B1')).opacity,"
-                " getComputedStyle(document.getElementById('plbStrip')).borderBottomStyle]"
+                "() => ['plbStrip', 'plbWeekPanel', 'plbGlance']"
+                ".map(id => getComputedStyle(document.getElementById(id)).opacity)"
             ),
-            ["1", "dashed"],
+            ["1", "1", "1"],
         )
 
     # ── the panel: opening, where it sits, what it lists ─────────────────────
@@ -109,7 +111,8 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         self.assertEqual(button.get_attribute("aria-expanded"), "false")
         self.assertEqual(button.get_attribute("aria-controls"), "plbPop")
         self.assertEqual(button.get_attribute("aria-haspopup"), "dialog")
-        self.assertEqual(self._text(page, self._button("AI331")), "Any section")
+        self.assertEqual(self._text(page, self._button("AI331")), "Any")
+        self.assertEqual(button.get_attribute("aria-label"), "AI331: Any section")
         self.assertTrue(page.locator("#plbPop").is_hidden())
         # A registered row has the controls of a planned one (S7: using one makes the registered
         # courses editable); a blocked row has none.
@@ -131,19 +134,22 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         self.assertEqual(page.get_attribute("#plbPop", "role"), "dialog")
         self.assertEqual(page.get_attribute("#plbPop", "aria-labelledby"), "plbDetailTitle")
         expect(page.locator("#plbDetailTitle")).to_be_focused()
-        self.assertEqual(self._text(page, "#plbDetailTitle"), "AI331 Machine Learning · 3 cr")
+        self.assertEqual(self._text(page, "#plbDetailTitle"), "AI331 Machine Learning")
+        self.assertEqual(
+            self._text(page, "#plbPlanList .plb-prow[data-code='AI331'] .plb-cr"), "3 hours"
+        )
         # Any section is the default; every catalogue section is listed with its seats and flags.
         self.assertTrue(page.locator("#plbPop input[value='any']").is_checked())
         ids = page.eval_on_selector_all("#plbPop [data-tsid]", "ns => ns.map(n => n.dataset.tsid)")
         self.assertEqual(ids, ["11", "12", "16", "17", "18", "19"])
         m1 = self._section_text(page, 11)
-        self.assertIn("§M1 Sun Tue 10:00-11:15", m1)
+        self.assertIn("M1 Sun, Tue 10:00–11:15", m1)
         self.assertIn("20 of 40 taken", m1)
         # A section that cannot be used says why once, in a sentence: no chip repeats it.
         self.assertIn("Not available: it clashes with a registered class", m1)
         self.assertEqual(page.locator("#plbPop [data-tsid='11'] .plb-flag--bad").count(), 0)
         m2 = self._section_text(page, 12)
-        self.assertIn("§M2 Mon Wed 10:00-11:15 For AI · 20 of 40 taken", m2)
+        self.assertIn("M2 Mon, Wed 10:00–11:15 For AI · 20 of 40 taken", m2)
         self.assertNotIn("clashes", m2.lower())
         self.assertIn("Not available: full sections are off", self._section_text(page, 16))
         self.assertEqual(page.locator("#plbPop [data-tsid='16'] .plb-flag--bad").count(), 0)
@@ -162,27 +168,36 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         # the open one: a popover hangs over the rows under its own button).
         page.click(self._button("AI342"))
         expect(page.locator("#plbDetailTitle")).to_contain_text("AI342")
-        self.assertEqual(self._section_text(page, 15).count("seats unknown"), 1)
-        self.assertNotIn("seats left", self._section_text(page, 15))
+        # No section of this course has its seats counted: that is said once, under them.
+        self.assertEqual(self._text(page, "#plbPop").count("No seat numbers yet"), 1)
+        self.assertNotRegex(self._section_text(page, 15), r"seats|taken")
         page.click(self._button("AI331"))
         expect(page.locator("#plbDetailTitle")).to_contain_text("AI331")
         page.click(self._button("AI331"))
         expect(page.locator("#plbPop")).to_be_hidden()
 
-    def test_the_popover_hangs_under_its_button_inside_the_plan_at_every_width(self) -> None:
-        for width, height in ((1440, 900), (900, 900), (390, 844)):
-            with self.subTest(width=width):
-                page = self._open(_fake(), width=width, height=height)
+    def test_the_popover_hangs_under_its_button_and_is_whole_at_every_width(self) -> None:
+        for language, width, height in (
+            ("en", 1440, 900),
+            ("ar", 1440, 900),
+            ("en", 900, 900),
+            ("ar", 900, 900),
+            ("en", 390, 844),
+            ("ar", 390, 844),
+        ):
+            with self.subTest(language=language, width=width):
+                page = self._open(_fake(), language=language, width=width, height=height)
                 self._open_panel(page, "AI331")
                 button = page.locator(self._button("AI331")).bounding_box()
                 pop = page.locator("#plbPop").bounding_box()
-                plan = page.locator("#plbPlan").bounding_box()
                 # under its button, or above it when there is no room below (never over Build)
                 under = 0 <= pop["y"] - (button["y"] + button["height"]) <= 8
                 over = 0 <= button["y"] - (pop["y"] + pop["height"]) <= 8
                 self.assertTrue(under or over, (pop, button))
-                self.assertGreaterEqual(pop["x"], plan["x"] - 1)
-                self.assertLessEqual(pop["x"] + pop["width"], plan["x"] + plan["width"] + 1)
+                # It may reach over the week beside it: none of it is cut, and nothing covers it.
+                self.assertGreaterEqual(pop["x"], 0)
+                self.assertLessEqual(pop["x"] + pop["width"], width)
+                self.assertEqual(page.evaluate(COVERED, "#plbPop"), [])
                 self.assertEqual(page.get_attribute("#plbPop", "role"), "dialog")
                 page.context.close()
 
@@ -202,7 +217,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         page.keyboard.press("Space")
         expect(page.locator("#plbPop input[value='12']")).to_be_checked()
         expect(page.locator("#plbPop input[value='12']")).to_be_focused()
-        self.assertEqual(self._cell(page, "AI331"), "Section M2")
+        self.assertEqual(self._cell(page, "AI331"), "M2")
 
     def test_the_panel_closes_when_its_course_goes_or_another_student_loads(self) -> None:
         fake = _fake()
@@ -224,8 +239,8 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         page = self._open(fake)
         self._open_panel(page, "AI331")
         page.check("#plbPop input[value='12']")
-        self.assertEqual(self._cell(page, "AI331"), "Section M2")
-        self.assertIn("AI331: only §M2 may be used.", self._text(page, "#plbStatus"))
+        self.assertEqual(self._cell(page, "AI331"), "M2")
+        self.assertIn("AI331: only M2 may be used.", self._text(page, "#plbStatus"))
         page.click("#plbBuild")
         expect(page.locator("#plbBuild")).to_have_text("Rebuild options")
         item = [c for c in fake.build_bodies[0]["shortlist"] if c["course_code"] == "AI331"][0]
@@ -247,7 +262,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         self._open_panel(page, "AI331")
         page.check("#plbPop input[value='12']")
         page.check("#plbPop input[value='any']")
-        self.assertEqual(self._cell(page, "AI331"), "Any section")
+        self.assertEqual(self._cell(page, "AI331"), "Any")
         self.assertIn("AI331: any section may be used.", self._text(page, "#plbStatus"))
         page.click("#plbBuild")
         expect(page.locator("#plbBuild")).to_have_text("Rebuild options")
@@ -271,7 +286,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         # section listed as the server lists a held one), so that is the clash the panel names.
         held = self._section_text(page, 11)
         self.assertNotIn("registered class", held)
-        self.assertIn("Clashes with CS322 §M2 (required)", held)
+        self.assertIn("Clashes with CS322 M2 (required)", held)
         page.check("#plbPop input[value='16']")
         page.check("#plbPop input[value='11']")
         self._rules(page, full=False, mode="keep")
@@ -281,7 +296,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
             self.assertIn("Ticked, but it can no longer be used.", self._section_text(page, tsid))
         self.assertIn("clashes with a registered class", self._section_text(page, 11))
         # The unusable ticks are still in the plan: nothing dropped them.
-        self.assertEqual(self._cell(page, "AI331"), "Sections M1, M3")
+        self.assertEqual(self._cell(page, "AI331"), "M1, M3")
         fake_item = page.evaluate(
             "() => document.querySelector(\"#plbPop input[value='11']\").checked"
         )
@@ -303,7 +318,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         self.assertIn(
             "Ticked, but it is not in the current section list.", self._section_text(page, 12)
         )
-        self.assertEqual(self._cell(page, "AI331"), "Section M2")
+        self.assertEqual(self._cell(page, "AI331"), "M2")
 
     def test_the_panel_names_the_options_that_chose_each_section(self) -> None:
         page, _ = self._built(_fake())
@@ -321,7 +336,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         self.assertEqual(page.locator("#plbPlanList [data-code='CS351']").count(), 0)
         page.click("#plbAvailList [data-code='CS351'] button[data-act='open']")
         row = self._text(page, "#plbAvailList [data-code='CS351'] .plb-sec[data-tsid='14']")
-        self.assertIn("Thu 09:00-11:30", row)
+        self.assertIn("Thu 09:00–11:30", row)
         self.assertIn("3 left", row)
         self.assertNotIn("null", self._text(page, "#plbAvailList [data-code='CS351']"))
         # Adding it gives it a popover of its own, with the same sections.
@@ -379,20 +394,27 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         self.assertIn("5 seats left", self._section_text(page, 18))
         self.assertNotIn("seats left", self._section_text(page, 19))
         self.assertNotIn("left", self._section_text(page, 16))
-        # The row on an option's tab, and the tab, one flag: the smallest number.
-        page.click("#plbTab_B1")
-        self.assertEqual(self._cell(page, "AI331"), "§M4 · 2 seats left")
-        self.assertEqual(self._cell(page, "AI342"), "§M1")  # unknown capacity: no warning
+        # What an option changes says it at the section, and its tab has one sign for the smallest
+        # number. The row of the plan says which section it is.
+        change = "#plbSecs .plb-sr[data-code='{}'] .plb-few"
+        self._pick(page, "B1")
+        self.assertEqual(self._cell(page, "AI331"), "M4")
+        self.assertEqual(self._text(page, change.format("AI331")), "2 seats left")
+        self.assertEqual(self._cell(page, "AI342"), "M1")
+        expect(page.locator(change.format("AI342"))).to_have_count(0)  # unknown capacity
         self.assertEqual(self._tab_lines(page, "B1")[-1], "2 seats left")
+        expect(page.locator("#plbTab_B1 .plb-tab-warn svg")).to_be_visible()
         # With another flag on the tab they share one line (B2 leaves a course out: last in the order).
         self._pick(page, "B2")
         self.assertEqual(self._tab_lines(page, "B2")[-1], "1 not scheduled · 5 seats left")
         self.assertEqual(len(self._tab_lines(page, "B2")), 4)
         # Six seats, full and unknown give no flag.
-        for name in ("B3", "C1"):
+        for name, section in (("C1", "M3"), ("B3", "M6")):
+            self._pick(page, name)
             self.assertNotIn("seats", " ".join(self._tab_lines(page, name)))
-        page.click("#plbTab_B3")
-        self.assertEqual(self._cell(page, "AI331"), "§M6")
+            expect(page.locator(f"#plbTab_{name} .plb-tab-warn")).to_have_count(0)
+            expect(page.locator("#plbSecs .plb-few")).to_have_count(0)
+            self.assertEqual(self._cell(page, "AI331"), section)
 
     # ── a build goes out of date ─────────────────────────────────────────────
     def test_each_change_to_the_plan_or_a_rule_marks_the_build_out_of_date(self) -> None:
@@ -418,7 +440,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
                     page.check("#plbPop input[value='12']")
                 self._stale(page, empty=change == "remove-all")
                 # The tabs can still be selected and read.
-                self._pick(page, "B2")  # one of the "More options"
+                self._pick(page, "B2")  # one of those under "More"
                 self.assertEqual(page.get_attribute("#plbTab_B2", "aria-selected"), "true")
                 self.assertEqual(self._blocks(page, "new"), ["AI331 new", "AI331 new"])
                 # A rebuild clears it (after Remove all, once a course is back in Your plan).
@@ -434,7 +456,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
 
     def test_resetting_unchanged_rules_keeps_the_build_current(self) -> None:
         page, _ = self._built(_fake())
-        page.click("#plbRulesReset")
+        self._rule(page, "#plbRulesReset")
         self.assertIsNone(page.get_attribute("#plbStrip", "data-stale"))
         self.assertTrue(page.locator("#plbReview").is_enabled())
 
@@ -442,9 +464,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         page, _ = self._built(_fake())
         self._add(page, "CS351")
         self.assertEqual(self._cell(page, "CS351"), "not in this build")
-        self.assertEqual(
-            self._cell(page, "AI331"), "§M1"
-        )  # C1, the first of the order, is selected
+        self.assertEqual(self._cell(page, "AI331"), "M1")  # C1, the first of the order, is selected
 
     def test_another_student_and_a_save_still_remove_the_options(self) -> None:
         page, _ = self._built(_fake())
@@ -545,15 +565,15 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
                 ]
             ),
         )
-        page = self._open(fake)
+        page = self._open(fake, width=1920)
         page.click("#plbBuild")
         expect(page.locator("#plbBuild")).to_have_text("Rebuild options")
-        self.assertEqual(self._tab_names(page), ["A1", "B1", "C2", "(registered)"])
+        self.assertEqual(self._tab_names(page), ["(registered)", "A1", "B1", "C2"])
         self.assertEqual(
-            self._text(page, "#plbTab_A1 .plb-tab-n"), "A1 | C1 | B2 Three afternoons 15 cr"
+            self._text(page, "#plbTab_A1 .plb-tab-n"), "A1 | C1 | B2 Three afternoons 15 hours"
         )
-        self.assertEqual(self._text(page, "#plbTab_B1 .plb-tab-n"), "B1 15 cr")
-        self.assertEqual(self._text(page, "#plbMoreBtn"), "More options (3)")
+        self.assertEqual(self._text(page, "#plbTab_B1 .plb-tab-n"), "B1 1 other section 15 hours")
+        self.assertEqual(self._text(page, "#plbMoreBtn"), "More 3")
         page.click("#plbMoreBtn")
         hidden = page.eval_on_selector_all(
             "#plbMoreList .plb-more-item", "ns => ns.map(n => n.dataset.more)"
@@ -589,7 +609,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         # The check runs on a timer and redraws the strip and the table: whoever is on a tab or
         # on a row's control at minute 30 must still be there afterwards.
         remove = "#plbPlanList [data-act='remove'][data-code='AI331']"
-        for selector in ("#plbTab_B1", remove):
+        for selector in ("#plbTab_C1", remove):
             with self.subTest(selector=selector):
                 page, _ = self._built(_fake(), clock=True)
                 page.focus(selector)
@@ -602,7 +622,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         page, _ = self._built(_fake())
         page.click("#plbWhyBtn")
         expect(page.locator("#plbWhy")).to_be_visible()
-        for selector in ("#plbFind", "#plbTab_B1"):
+        for selector in ("#plbFind", "#plbTab_C1"):
             with self.subTest(selector=selector):
                 page.focus(selector)
                 page.keyboard.press("Escape")
@@ -760,8 +780,8 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
             ),
         )
         page, _ = self._built(fake)
-        self.assertEqual(self._tab_lines(page, "B1")[3], "AI331 §M2")
-        self.assertEqual(self._tab_lines(page, "B2")[3], "AI331 §M7")
+        self.assertEqual(self._tab_lines(page, "B1")[3], "AI331 M2")
+        self.assertEqual(self._tab_lines(page, "B2")[3], "AI331 M7")
         self.assertEqual(len(self._tab_lines(page, "B3")), 3)  # already different: no extra line
 
     def test_the_difference_line_names_two_sections_then_the_rest(self) -> None:
@@ -779,7 +799,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
             ),
         )
         page, _ = self._built(fake)
-        self.assertEqual(self._tab_lines(page, "B1")[3], "AI331 §M2, STAT305 §M1")
+        self.assertEqual(self._tab_lines(page, "B1")[3], "AI331 M2, STAT305 M1")
         fake.build_answer = lambda body: (
             200,
             build_reply(
@@ -805,7 +825,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         )
         page.click("#plbBuild")
         expect(page.locator("#plbTab_B2")).to_be_visible()
-        self.assertEqual(self._tab_lines(page, "B1")[3], "AI331 §M2, AI342 §M1 +1")
+        self.assertEqual(self._tab_lines(page, "B1")[3], "AI331 M2, AI342 M1 +1")
 
     def test_five_distinct_options_get_no_difference_line(self) -> None:
         page, _ = self._built(_fake())
@@ -820,7 +840,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         self.assertEqual(page.evaluate("document.documentElement.dir"), "rtl")
         self.assertEqual(self._text(page, "#plbWhyBtn"), "لماذا هذه الخيارات")
         self._open_panel(page, "AI331")
-        self.assertEqual(self._text(page, "#plbPop [data-act='dt-close']"), "إغلاق")
+        self.assertEqual(page.get_attribute("#plbPop [data-act='dt-close']", "aria-label"), "إغلاق")
         text = self._text(page, "#plbPop")
         for arabic in ("أي شعبة", "تتعارض مع مقرر مسجّل", "20 من 40 مشغولة", "ممتلئة", "الشعبة"):
             self.assertIn(arabic, text)
@@ -829,12 +849,13 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         self.assertIn(
             "غير متاحة: الشُعب الممتلئة غير مسموحة في القواعد.", self._section_text(page, 16)
         )
-        # Mirrored: the plan is the left panel in right-to-left, and the popover hangs inside it.
+        # Mirrored: the plan is at the right, before the week, and the popover hangs in it.
         plan = page.locator("#plbPlan").bounding_box()
         pop = page.locator("#plbPop").bounding_box()
-        self.assertLess(plan["x"], page.locator("#plbAvail").bounding_box()["x"])
-        self.assertGreaterEqual(pop["x"], plan["x"] - 1)
+        week = page.locator("#plbWeekPanel").bounding_box()
+        self.assertGreater(plan["x"], week["x"] + week["width"] - 2)
         self.assertLessEqual(pop["x"] + pop["width"], plan["x"] + plan["width"] + 1)
+        self.assertEqual(page.evaluate(COVERED, "#plbPop"), [])
         page.check("#plbPop input[value='12']")
         self._stale(
             page, "تغيّرت الخطة منذ هذا البناء. أعد البناء قبل التطبيق.", rebuild="أعد بناء الخيارات"
@@ -878,7 +899,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
                     self._reopen(page)
                     page.check("#plbPop input[value='12']")  # a stale build, with the panel open
                     found += page.evaluate(OVERFLOWS)
-                    page.click("#plbTab_B1")
+                    self._pick(page, "B1")
                     found += page.evaluate(OVERFLOWS)
                     if found:
                         problems[f"{language} {width}px {font} fonts"] = found
@@ -889,7 +910,8 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
             )
 
     def test_the_panel_controls_are_big_enough_and_focus_shows(self) -> None:
-        for width, floor in ((1440, 31.5), (390, 43.5)):
+        # Small buttons in the rows of a working screen; a finger has more.
+        for width, floor in ((1440, 27.5), (390, 43.5)):
             page = self._open(_fake(), width=width, height=900 if width > 400 else 844)
             self._open_panel(page, "AI331")
             sizes = page.evaluate(
@@ -905,7 +927,7 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
             )
             page.context.close()
 
-    def test_arabic_polish_stats_on_one_row_durations_and_group_headers_stay_whole(self) -> None:
+    def test_figures_durations_and_the_heads_of_the_lists_stay_whole(self) -> None:
         long_name = "عبدالرحمن بن محمد بن عبدالعزيز الشمري الحربي"
         problems = []
         for language in ("ar", "en"):
@@ -920,13 +942,22 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
                         fake, language=language, width=width, height=height, font=font
                     )
                     label = f"{language} {width} {font}"
-                    stats = page.eval_on_selector_all(
-                        ".plb-sf",
-                        "ns => ns.map(n => { const r = n.getBoundingClientRect(); return [Math.round(r.top), r.left, r.right]; })",
+                    # Each figure stands on the line of its name.
+                    apart = page.eval_on_selector_all(
+                        "#plbFacts dl > div",
+                        "rs => rs.filter(r => { const [a, b] = [...r.children].map(c => c.getBoundingClientRect());"
+                        " return Math.abs(a.top - b.top) > 3 || Math.abs(a.bottom - b.bottom) > 3; })"
+                        ".map(r => r.textContent)",
                     )
-                    if width == 1440 and (len(stats) != 4 or len({s[0] for s in stats}) != 1):
-                        problems.append(f"{label}: the four facts are not on one row: {stats}")
-                    for sel in (".plb-nb", "#plbPlanLoad", "#plbAvailTicked"):
+                    if apart or page.locator("#plbFacts dl > div").count() != 5:
+                        problems.append(f"{label}: a figure is not beside its name: {apart}")
+                    for sel in (
+                        ".plb-nb",
+                        "#plbFacts dd",
+                        "#plbPlanCount",
+                        "#plbPlanLoad",
+                        "#plbAvailTicked",
+                    ):
                         for broken in page.eval_on_selector_all(
                             sel,
                             "ns => ns.filter(n => new Set([...n.getClientRects()]"
@@ -938,5 +969,6 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         self.assertEqual(problems, [])
         page, _ = self._built(_fake(), language="ar", width=1152, height=800)
         self.assertGreater(page.locator(".plb-nb").count(), 0)
+        self._pick(page, "B1")
         self.assertIn("1 س 45 د", self._text(page, "#plbTab_B1"))
         self.assertIn("3 ساعات متاحة", self._text(page, "#plbMeterLine"))

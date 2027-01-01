@@ -24,6 +24,7 @@ from core.services.group_availability import (
 )
 from core.services.policy import advisor_filter_for_request
 from core.services.rbac import ROLE_ADVISOR
+from core.services.readable_names import person_name
 from core.services.real_sections import running
 from core.sidebar_context import get_sidebar_context
 
@@ -83,9 +84,13 @@ def _compute_for_request(request: HttpRequest, ids: list[int]) -> dict[str, Any]
 @login_required(login_url="login")
 @role_required(ROLE_ADVISOR)  # registrar tool: never a student (shows other students' grids)
 def group_availability_page(request: HttpRequest) -> HttpResponse:
+    now = running()
     context = {
         **get_sidebar_context(request),
         "max_students": MAX_STUDENTS,
+        # The term whose timetables are read: nobody chooses one here, so the page names it.
+        "academic_year": now.year,
+        "term": now.term,
     }
     return render(request, "core/group_availability.html", context)
 
@@ -104,7 +109,11 @@ def group_availability_compute_view(request: HttpRequest) -> JsonResponse:
     if not ids:
         return JsonResponse({"error": "Provide at least one numeric student ID."}, status=400)
 
-    return JsonResponse(_compute_for_request(request, ids))
+    result = _compute_for_request(request, ids)
+    # The page writes names in a reader's letters; the workbook keeps them as they are recorded.
+    for student in result["students"]:
+        student["name"] = person_name(student["name"])
+    return JsonResponse(result)
 
 
 @login_required(login_url="login")

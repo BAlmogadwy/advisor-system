@@ -130,8 +130,8 @@ ALIGNED = r"""() => {
   const spare = time.parentElement.getBoundingClientRect().width - time.getBoundingClientRect().width;
   if (spare > 12.5) bad.push(`a time's cell is ${spare.toFixed(1)}px wider than its field`);
   const row = document.querySelector('#twSlotLabs tbody tr[data-row-key]');
-  const opacity = kind => parseFloat(getComputedStyle(row.querySelector(`[data-row-action="${kind}"]`)).opacity);
-  if (!(opacity('up') < 0.75) || opacity('down') !== 1) bad.push(`Up (off) at ${opacity('up')}, Down at ${opacity('down')}`);
+  const look = kind => { const s = getComputedStyle(row.querySelector(`[data-row-action="${kind}"]`)); return `${s.color} on ${s.backgroundColor}`; };
+  if (look('up') === look('down')) bad.push(`Up (off) looks like Down: ${look('up')}`);
   return bad;
 }"""
 

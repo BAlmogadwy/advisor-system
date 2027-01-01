@@ -82,7 +82,8 @@ class PlannerBoardEndToEndTests(StaticLiveServerTestCase):
     def _week(page) -> list[str]:
         return page.eval_on_selector_all(
             "#plbWeek .wk-b:not([data-kind='alt'])",
-            "bs => bs.map(b => [...b.children].map(c => c.textContent.trim()).join(' ')).sort()",
+            "bs => bs.map(b => [...b.children].filter(c => !c.matches('.wk-nm'))"
+            ".map(c => c.textContent.trim()).join(' ')).sort()",
         )
 
     def _week_after_reload(self, page) -> list[str]:
@@ -105,10 +106,10 @@ class PlannerBoardEndToEndTests(StaticLiveServerTestCase):
         page.goto(f"{self.live_server_url}/planner/?student={STUDENT_ID}&year={YEAR}&term={TERM}")
         expect(page.locator("#plbRoot")).to_have_attribute("data-loaded", "true")
         expect(page.locator("#plbContext")).to_have_text(f"{STUDENT_ID} · {YEAR}/{TERM}")
-        expect(page.locator("#plbStudent")).to_contain_text("Planner Sample Student")
+        expect(page.locator("#plbWho")).to_have_text("Planner Sample Student")
         new_rows = "#plbPlanList .plb-prow:not(.plb-prow--kept)"
         # Fetch adds no course: Your plan starts empty, and the adviser moves the recommended
-        # courses across (the "Recommended" source and »).
+        # courses across (the "Recommended" source and "Add all").
         expect(page.locator("#plbSource")).to_be_enabled()
         self.assertEqual(page.locator(new_rows).count(), 0)
         page.select_option("#plbSource", "recommended")
@@ -135,7 +136,7 @@ class PlannerBoardEndToEndTests(StaticLiveServerTestCase):
         expect(page.locator("#plbPop")).to_be_visible()
         boxes = page.locator("#plbPop input[name='plbOnly']")
         self.assertEqual(boxes.count(), 2)
-        page.locator("#plbPop [data-tsid] >> text=§M2").first.click()
+        page.locator("#plbPop [data-tsid] >> text=M2").first.click()
         expect(page.locator("#plbPop input[name='plbOnly']:checked")).to_have_count(1)
         self.assertEqual(
             page.locator("#plbPop input[name='plbOnly']:checked").get_attribute("value"),
@@ -182,7 +183,7 @@ class PlannerBoardEndToEndTests(StaticLiveServerTestCase):
 
     def test_a_suggested_swap_lets_the_course_in(self) -> None:
         sections = _seed_curriculum()
-        # STAT305 has one section, held when the registered CS301 §M1 is (Sunday); CS301 has
+        # STAT305 has one section, held when the registered CS301 M1 is (Sunday); CS301 has
         # another section on Thursday. AI331 fits either way.
         TermSectionMeeting.objects.filter(term_section=sections["STAT305", "M1"]).update(day="SUN")
         other = TermSection.objects.create(
@@ -212,9 +213,9 @@ class PlannerBoardEndToEndTests(StaticLiveServerTestCase):
         page.click("#plbBuild")
         expect(page.locator("#plbBuild")).to_have_text("Rebuild options", timeout=45000)
         expect(page.locator("#plbSwaps .plb-sw-l")).to_have_text(
-            "STAT305 fits if CS301 moves from §M1 to §M2 (Thu 11:00-12:15)."
+            "STAT305 fits if CS301 moves from M1 to M2 (Thu 11:00–12:15)."
         )
-        expect(page.locator("#plbSwaps .plb-sw-x")).to_contain_text("STAT305 in §M1 (Sun")
+        expect(page.locator("#plbSwaps .plb-sw-x")).to_contain_text("STAT305 in M1 (Sun")
         self.assertIn("CS301 M1 09:00–10:15", self._week(page))
         page.click("#plbSwaps .plb-sw-way button")
 
@@ -222,8 +223,15 @@ class PlannerBoardEndToEndTests(StaticLiveServerTestCase):
         expect(page.locator("#plbSwaps")).to_be_hidden(timeout=45000)
         expect(page.locator("#plbReview")).to_be_enabled(timeout=45000)
         week = [block for block in self._week(page) if not block.startswith("AI331")]
-        self.assertEqual(week, ["CS301Changed M2 11:00–12:15", "STAT305New M1 09:00–10:15"])
-        self.assertEqual(len(self._week(page)), 3)
-        expect(page.locator("#plbTabs [aria-selected='true']")).to_contain_text("CS301 §M1 › §M2")
+        self.assertEqual(week, ["CS301 M2 11:00–12:15", "STAT305 M1 09:00–10:15"])
+        # Each class is marked for what it is: added, or moved to another section.
+        self.assertEqual(
+            page.eval_on_selector_all(
+                "#plbWeek .wk-b:not([data-kind='alt'])",
+                "bs => bs.map(b => `${b.dataset.code} ${b.dataset.kind}`).sort()",
+            ),
+            ["AI331 new", "CS301 chg", "STAT305 new"],
+        )
+        expect(page.locator("#plbTabs [aria-selected='true']")).to_contain_text("CS301 M1 › M2")
         # Nothing is saved by a swap.
         self.assertEqual(self._saved(), set())

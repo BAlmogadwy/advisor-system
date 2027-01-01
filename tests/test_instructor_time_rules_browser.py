@@ -135,7 +135,7 @@ class InstructorTimeRulesBrowserTests(TimeRulesBrowserMixin, StaticLiveServerTes
                 expect(rules).to_have_count(0)
                 page.click("#imRulesAddNoMornings")
                 expect(rules).to_have_count(1)
-                expect(page.locator("#imRulesCounts bdi").first).to_have_text("20")
+                expect(page.locator("#imRulesLectureLabel bdi").first).to_have_text("20")
                 expect(pill).to_have_attribute("data-state", "any")  # nothing saved yet
 
                 # Escape closes; the keyboard is back on the row; the draft is kept.
@@ -165,9 +165,6 @@ class InstructorTimeRulesBrowserTests(TimeRulesBrowserMixin, StaticLiveServerTes
                 )
 
                 # A phone: the dialog fits, and the page never scrolls sideways.
-                # (Below 769px the global .tbl-card rule hides a table's fifth
-                # column on, the roster's actions included, so the dialog is
-                # opened first and the window narrowed under it.)
                 times.click()
                 expect(dialog).to_be_visible()
                 page.set_viewport_size({"width": 390, "height": 844})

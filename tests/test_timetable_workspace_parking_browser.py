@@ -1,21 +1,21 @@
 """The Timetable Workspace's parking strip in a real browser.
 
-docs/TIMETABLE-WORKSPACE-UI.md §7.2 item 6, 6e. A meeting no column of its
-kind has (here a lecture saved at Monday 18:30, as the old editors could) is
+docs/TIMETABLE-WORKSPACE-UI.md §7.2 item 6, 6e. A meeting whose time no row of
+its kind has (here a lecture saved at Monday 18:30, as the old editors could) is
 drawn in a strip, the last row of its own table, with its day and time; it
 used to be drawn nowhere.
 
 ParkingTests (1366×650 and 1440×790, light and dark, English and Arabic, the
 wide font): the strip sits under its table; its "Off grid" header wraps in the
-56px day column without clipping, at 12px; its words, the card's code, room
+column of the times without clipping, at 12px; its words, the card's code, room
 and day and time, and the legend's line read at 4.5:1; the frame keeps its
 acceptance (no sideways scroll, nothing under 11px); and the parked card's
 cell is wide enough that the card names its teacher (PK8: its cell is the
 card's container, as a slot is).
 
-Every table's rows (ROWS): each day, and the strip's header, in the day
-column under the row before, and the strip's cells beside its header. A table
-with no slot column, drawn only for its strip, keeps each day on its own row.
+Every table's rows (ROWS): each time, and the strip's header, in the column of
+the times under the row before, and the strip's cells beside its header. A table
+with no time of its own is drawn for its strip alone.
 
 From the keyboard, M on the parked card opens Move, a time at 09:00 moves it
 into its cell, and the strip goes (with its legend line).
@@ -46,15 +46,15 @@ STRIP = r"""() => {
   if (row.parentElement.lastElementChild !== row) bad.push('not its table’s last row');
   const head = row.querySelector('.tw-park-head');
   const park = row.querySelector('.tw-park');
-  const thu = [...table.querySelectorAll('.tw-grid-slot-label')].filter(label => label !== head).pop();
+  const last = [...table.querySelectorAll('.tw-grid-slot-label')].filter(label => label !== head).pop();
   const box = el => el.getBoundingClientRect();
-  if (box(head).top < box(thu).bottom - 0.5 || box(park).top < box(thu).bottom - 0.5) bad.push('not under the last day');
+  if (box(head).top < box(last).bottom - 0.5 || box(park).top < box(last).bottom - 0.5) bad.push('not under the last time');
   if (box(head).bottom > box(table).bottom + 0.5 || box(park).bottom > box(table).bottom + 0.5) bad.push('outside its table');
-  if (Math.abs(box(head).left - box(thu).left) > 0.5 || Math.abs(box(head).width - box(thu).width) > 0.5) bad.push('header not in the day column');
-  // The strip spans every slot column of its table.
+  if (Math.abs(box(head).left - box(last).left) > 0.5 || Math.abs(box(head).width - box(last).width) > 0.5) bad.push('header not in the column of the times');
+  // The strip spans every day of its table.
   const slots = [...table.querySelectorAll('.tw-grid-header:not(.tw-grid-corner)')];
   const left = Math.min(...slots.map(h => box(h).left)), right = Math.max(...slots.map(h => box(h).right));
-  if (Math.abs(box(park).left - left) > 1 || Math.abs(box(park).right - right) > 1) bad.push(`strip ${Math.round(box(park).left)}–${Math.round(box(park).right)}, columns ${Math.round(left)}–${Math.round(right)}`);
+  if (Math.abs(box(park).left - left) > 1 || Math.abs(box(park).right - right) > 1) bad.push(`strip ${Math.round(box(park).left)}–${Math.round(box(park).right)}, days ${Math.round(left)}–${Math.round(right)}`);
   // Read at full strength: the contrast helper reads colours, not opacity.
   for (const el of [head, park, ...park.querySelectorAll('.tw-card, .tw-card-when')]) {
     for (let e = el; e && e !== table; e = e.parentElement) {
@@ -84,9 +84,9 @@ STRIP = r"""() => {
   return bad;
 }"""
 
-# Every table's rows, as short findings: each row's label (a day, or the
-# strip's header) in the day column under the row before, and a strip's cells
-# beside its header, under its last day.
+# Every table's rows, as short findings: each row's label (a time, or the
+# strip's header) in the column of the times under the row before, and a
+# strip's cells beside its header, under its last time.
 ROWS = r"""() => {
   const bad = [];
   const box = el => el.getBoundingClientRect();
@@ -97,7 +97,7 @@ ROWS = r"""() => {
     for (const label of table.querySelectorAll('.tw-grid-slot-label')) {
       const b = box(label);
       const words = label.textContent.trim();
-      if (Math.abs(b.left - corner.left) > 0.5 || Math.abs(b.width - corner.width) > 0.5) bad.push(`${name}: "${words}" not in the day column`);
+      if (Math.abs(b.left - corner.left) > 0.5 || Math.abs(b.width - corner.width) > 0.5) bad.push(`${name}: "${words}" not in the column of the times`);
       if (b.top < above.bottom - 0.5) bad.push(`${name}: "${words}" not under the row before`);
       above = b;
     }
@@ -105,7 +105,7 @@ ROWS = r"""() => {
     if (park) {
       const b = box(park);
       const rtl = getComputedStyle(table).direction === 'rtl';
-      if (rtl ? b.right > corner.left + 0.5 : b.left < corner.right - 0.5) bad.push(`${name}: the strip over the day column`);
+      if (rtl ? b.right > corner.left + 0.5 : b.left < corner.right - 0.5) bad.push(`${name}: the strip over the column of the times`);
       if (Math.abs(b.top - above.top) > 0.5) bad.push(`${name}: the strip not beside its header`);
     }
   }
@@ -118,7 +118,7 @@ class ParkingTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        # A lecture saved at Monday 18:30: no lecture column starts then.
+        # A lecture saved at Monday 18:30: no lecture starts then.
         key = fx.requirement("AI", "AI333", "Planning")
         fx.budget(self.scenario, key, 1)
         board = self.scenario.boards.get()
@@ -157,10 +157,10 @@ class ParkingTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
                     page.context.close()
         self.assertEqual(problems, {})
 
-    def test_a_table_with_no_columns_keeps_each_day_on_its_own_row(self) -> None:
-        # A lab (100 minutes) drawn with no lab column: its table is drawn
-        # for its strip alone (one column to lay it out in). The server
-        # always has lab columns, so the page is drawn here without them.
+    def test_a_table_with_no_time_of_its_own_is_drawn_for_its_strip(self) -> None:
+        # A lab (100 minutes) drawn with no lab time: its table has the days
+        # and the strip. The server always has lab times, so the page is
+        # drawn here without them.
         key = fx.requirement("AI", "AI444", "Lab work")
         fx.budget(self.scenario, key, 1)
         fx.place(
@@ -177,9 +177,12 @@ class ParkingTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
                   const table = document.querySelector('#twGrid [role="grid"][data-kind="lab"]');
                   return { cells: table.querySelectorAll('.tw-cell').length,
                            parked: [...table.querySelectorAll('.tw-park .tw-card')].map(c => Number(c.dataset.placementId)),
-                           days: table.querySelectorAll('.tw-grid-slot-label:not(.tw-park-head)').length }; }"""
+                           days: table.querySelectorAll('.tw-grid-header:not(.tw-grid-corner)').length,
+                           times: table.querySelectorAll('.tw-grid-slot-label:not(.tw-park-head)').length }; }"""
             )
-            self.assertEqual(drawn, {"cells": 0, "parked": [lab.id], "days": 5}, language)
+            self.assertEqual(
+                drawn, {"cells": 0, "parked": [lab.id], "days": 5, "times": 0}, language
+            )
             self.assertEqual(page.evaluate(ROWS), [], language)
             self.assertEqual([*sent, *errors], [], language)
             page.context.close()

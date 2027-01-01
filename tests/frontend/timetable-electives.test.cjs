@@ -41,7 +41,7 @@ function page(t, { arabic = false } = {}) {
   w.addEventListener('error', event => errors.push(event.error));
   t.after(() => { w.close(); assert.deepEqual(errors, []); });
   const h = { w, d, reads: [], writes: [], said: [], hold: '' };
-  for (const name of ['shared-utils', 'ux-controls', 'timetable-electives']) w.eval(read(`static/js/${name}.js`));
+  for (const name of ['shared-utils', 'icons', 'ux-controls', 'timetable-electives']) w.eval(read(`static/js/${name}.js`));
   const asked = known => (url, body) => new Promise(resolve => known.push({ url, body: body && copy(body), reply: async value => { resolve(copy(value)); await settle(); await settle(); } }));
   h.api = w.TimetableElectives.start({
     read: asked(h.reads), write: asked(h.writes), hold: () => h.hold, say: (words, bad) => h.said.push([plain(words), bad]),
@@ -461,7 +461,7 @@ test('what the catalogue says is written as text', async t => {
 test('in Arabic', async t => {
   const h = await opened(t, { answer: AI2({ lists: { M: list('v1', [['AI2', 'AI487'], ['AI2', 'AI411']], [['AI1', 'AI463']]), F: list('w1') } }), from: { ...START, programme: 'AI2' }, arabic: true });
   assert.equal(text(h, 'Title'), 'المقررات الاختيارية · 1448، الفصل 2');
-  assert.equal(plain(section(h, 'AI1').querySelector('.ux-meta').textContent), 'المستوى 73 ساعات معتمدة');
+  assert.equal(plain(section(h, 'AI1').querySelector('.line-of').textContent), 'المستوى 73 ساعات معتمدة');
   assert.deepEqual([courses(h, 'AI1'), courses(h, 'AI2')], [[['AI463 Information Retrieval', 'من قائمة AI']],
     [['AI411 Expert Systems', 'يتطلب CS112، AI201'], ['AI487 Selected Topics in AI', 'يتطلب 80 ساعة معتمدة']]]);
   await choose(h, 'side', 'F');
