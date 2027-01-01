@@ -17,7 +17,7 @@ from core.models import (
     AuditLog,
     Course,
     ElectiveCourse,
-    ElectiveTermMapping,
+    PortalReading,
     ProgrammeRequirement,
     Student,
     StudentCourse,
@@ -25,11 +25,12 @@ from core.models import (
     TermSection,
     TermSectionMeeting,
 )
-from core.services import section_snapshot_guard
+from core.services import portal_helper, section_snapshot_guard
 from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_GENERAL_ADVISOR
 from core.services.section_snapshot_guard import section_snapshot_operation_guard
 from tests.access_kit import department, person, role
+from tests.electives_support import map_elective
 from tests.imitation_portal import pages_of
 from tests.test_scrape_student_response_validation import _confirmed_empty_timetable_html
 from tests.timetable_request_support import staff_user
@@ -38,6 +39,7 @@ pytestmark = pytest.mark.django_db
 
 PAGE = "/ops/portal-helper/"
 READ = "/ops/portal-helper/read/"
+LIST = "/ops/portal-helper/list/"
 STUDENT = 4990101
 
 
@@ -114,7 +116,8 @@ def test_whoever_is_not_signed_in_comes_to_the_form_and_then_to_the_page() -> No
     then = client.post(first["Location"], {"username": "owner", "password": "not-used-here"})
     assert (then.status_code, then["Location"]) == (302, PAGE)
     # What the page's script asks is refused, and the page says so in its own words.
-    assert Client().post(READ, "{}", content_type="application/json").status_code == 401
+    for address in (READ, LIST):
+        assert Client().post(address, "{}", content_type="application/json").status_code == 401
 
 
 @pytest.mark.parametrize("missing", ["debug", "folder", "computer"])
@@ -126,8 +129,9 @@ def test_it_is_not_there_unless_all_three_hold(owner: Client, settings: Any, mis
     far = {"REMOTE_ADDR": "10.0.0.7", "HTTP_X_FORWARDED_FOR": "127.0.0.1"}
     more = far if missing == "computer" else {}
     assert owner.get(PAGE, **more).status_code == 404
-    answer = owner.post(READ, "{}", content_type="application/json", **more)
-    assert answer.status_code == 404
+    for address in (READ, LIST):
+        answer = owner.post(address, "{}", content_type="application/json", **more)
+        assert answer.status_code == 404
 
 
 @pytest.mark.parametrize("roles", [True, False], ids=["roles on", "roles off"])
@@ -141,7 +145,9 @@ def test_only_who_may_import_data_gets_in(settings: Any, roles: bool) -> None:
     client = Client()
     client.force_login(head)
     assert client.get(PAGE).status_code == 403
-    assert client.post(READ, "{}", content_type="application/json").status_code == 403
+    for address in (READ, LIST):
+        assert client.post(address, "{}", content_type="application/json").status_code == 403
+    assert not PortalReading.objects.exists()
 
 
 # ── looking, and saving ──
@@ -217,7 +223,7 @@ def test_an_elective_is_counted_for_its_row_as_after_every_scrape(
     elective = ElectiveCourse.objects.create(
         course_code="CS403", course_name="Chosen Elective", programme="CS", credit_hours=3
     )
-    ElectiveTermMapping.objects.create(
+    map_elective(
         academic_year="1448", term=term, programme="CS", placeholder_code="CS1", elective=elective
     )
     pages = pages_of(STUDENT)
@@ -235,14 +241,22 @@ def test_an_elective_is_counted_for_its_row_as_after_every_scrape(
     assert (courses.get("CS403"), courses["CS1"]) == counted
 
 
-def test_a_student_without_a_timetable_is_shown_and_never_saved(owner: Client) -> None:
+@pytest.mark.parametrize("planned", [2, 1], ids=["the next term is here", "one term only"])
+def test_a_student_without_a_timetable_is_stored_as_by_a_scrape(
+    owner: Client, planned: int
+) -> None:
+    """An empty page does not say of which term it is. With the next one here it may be that one's."""
+    save_defaults(1448, planned, 1448, 1)
     _send(owner, student=str(STUDENT), pages=pages_of(STUDENT), save=True)
-    before = _everything()
     pages = {**pages_of(STUDENT, "Name After"), "timetable": _confirmed_empty_timetable_html()}
     status, found = _send(owner, student=str(STUDENT), pages=pages, save=True)
-    assert (status, found["complete"], found["saved"], found["week"]) == (200, False, False, [])
-    assert {one["what"] for one in found["changes"]} >= {"Name"}
-    assert _everything() == before
+    assert (status, found["complete"], found["saved"], found["week"]) == (200, False, True, [])
+    assert Student.objects.get(pk=STUDENT).name == "Name After"
+    stays = planned == 2
+    assert StudentTermSection.objects.exists() is stays
+    said = {one["what"]: (one["before"], one["after"]) for one in found["changes"]}
+    assert said["Name"] == ("Invented Student", "Name After")
+    assert said.get("VX101 M7") == (None if stays else ("Sun 09:00–10:15 (B1 F1 R101)", None))
 
 
 @pytest.mark.parametrize(
@@ -307,3 +321,153 @@ def test_a_reading_that_failed_is_noted_with_what_the_helper_said(owner: Client)
     # However long it is, it stays a note.
     _send(owner, student=str(STUDENT), report=["x" * 100_000])
     assert len(_notes()[-1][1]["report"]) == 4000
+
+
+# ── all students, one after the other ──
+
+
+def _others(*numbers: int, **different: str) -> None:
+    for number in numbers:
+        row = {"status": "ACTIVE", "program": "CS2", "section": "F", **different}
+        Student.objects.create(student_id=number, name=f"Student {number}", **row)
+
+
+def _begin(client: Client) -> dict[str, Any]:
+    return client.post(LIST).json()
+
+
+def _standing(client: Client) -> dict[str, Any]:
+    return client.get(LIST).json()
+
+
+def _hand_in(client: Client, number: int, **more: object) -> dict[str, Any]:
+    _status, done = _send(client, student=str(number), list=True, **more)
+    return done
+
+
+def test_the_list_has_everybody_that_a_scrape_reads_and_begins_anew(owner: Client) -> None:
+    nobody = {"total": 0, "read": 0, "new": 0, "refused": 0, "failed": 0}
+    assert _standing(owner) == {"ok": True, **nobody, "left": [], "not_read": []}
+    _others(4990102)
+    _others(4990103, status="GRADUATED")
+    _others(4990104, program="LAW")
+    numbers = [str(STUDENT), "4990102"]
+    assert _begin(owner) == {"ok": True, **nobody, "total": 2, "left": numbers, "not_read": []}
+    _hand_in(owner, STUDENT, pages=pages_of(STUDENT))
+    _others(4990105)
+    # Who came later is on the next one.
+    assert _standing(owner)["left"] == ["4990102"]
+    assert _begin(owner)["left"] == [*numbers, "4990105"]
+    begun = AuditLog.objects.filter(action="portal_helper_list").order_by("pk")
+    assert [json.loads(one.details_json)["students"] for one in begun] == [2, 3]
+
+
+def test_a_list_cannot_begin_while_the_students_are_not_in_order(owner: Client) -> None:
+    _begin(owner)
+    _others(4990103, section="")
+    answer = owner.post(LIST)
+    assert answer.status_code == 400
+    assert "missing programme or invalid section" in answer.json()["error"]
+    assert _standing(owner)["left"] == [str(STUDENT)]
+
+
+def test_each_is_stored_at_once_and_counted(owner: Client) -> None:
+    _others(4990102)
+    _begin(owner)
+    done = _hand_in(owner, STUDENT, pages=pages_of(STUDENT, "Name After"), report=[{"ms": 5}])
+    assert done == {
+        "ok": True,
+        "state": "read",
+        **{"total": 2, "read": 1, "new": 1, "refused": 0, "failed": 0},
+    }
+    assert Student.objects.get(pk=STUDENT).name == "Name After"
+    assert StudentTermSection.objects.get().student_id == STUDENT
+    assert _standing(owner)["left"] == ["4990102"]
+    row = PortalReading.objects.get(pk=STUDENT)
+    assert (json.loads(row.report), row.read_at is not None) == ([{"ms": 5}], True)
+    # The same pages once more: nothing is new.
+    again = _hand_in(owner, STUDENT, pages=pages_of(STUDENT, "Name After"))
+    assert (again["read"], again["new"]) == (1, 0)
+    # Thousands would fill the log.
+    assert _notes() == []
+
+
+def test_who_is_refused_is_named_with_the_reason_and_not_asked_again(owner: Client) -> None:
+    _others(4990102)
+    _begin(owner)
+    before = _everything()
+    over = pages_of(STUDENT)["timetable"].replace("1448", "1447")
+    assert _hand_in(owner, STUDENT, pages={**pages_of(STUDENT), "timetable": over})["refused"] == 1
+    assert _hand_in(owner, 4990102, why="no_student")["refused"] == 2
+    assert _everything() == before
+    found = _standing(owner)
+    assert (found["left"], found["read"], found["failed"]) == ([], 0, 0)
+    reasons = {one["id"]: one.pop("why") for one in found["not_read"]}
+    assert "1447/1 is neither the running term" in reasons[str(STUDENT)]
+    assert reasons["4990102"] == "no_student"
+    assert {"id": "4990102", "name": "Student 4990102", "program": "CS2"} in found["not_read"]
+
+
+def test_who_failed_is_asked_again_after_everybody_else(owner: Client) -> None:
+    _others(4990102, 4990103)
+    _begin(owner)
+    assert _hand_in(owner, STUDENT, why="slow", report=[{"trouble": "slow"}])["state"] == "failed"
+    found = _standing(owner)
+    assert found["left"] == ["4990102", "4990103", str(STUDENT)]
+    assert [(one["id"], one["why"]) for one in found["not_read"]] == [(str(STUDENT), "slow")]
+    done = _hand_in(owner, STUDENT, pages=pages_of(STUDENT))
+    assert (done["state"], done["read"], done["failed"]) == ("read", 1, 0)
+    assert PortalReading.objects.get(pk=STUDENT).why == ""
+
+
+@pytest.mark.parametrize("breaks", ["the student", "the row"])
+def test_one_who_cannot_be_stored_does_not_stand_in_the_way(
+    owner: Client, monkeypatch: Any, breaks: str
+) -> None:
+    """And nothing of them is kept: the row and the student change together, or not at all."""
+    _others(4990102)
+    _begin(owner)
+    before = _everything()
+    with monkeypatch.context() as broken:
+        if breaks == "the student":
+            last = "resolve_elective_placeholders"
+            broken.setattr(portal_helper, last, lambda *a, **k: 1 / 0)
+        else:
+            save = PortalReading.save
+            broken.setattr(
+                PortalReading,
+                "save",
+                lambda row: 1 / 0 if row.state == PortalReading.State.READ else save(row),
+            )
+        done = _hand_in(owner, STUDENT, pages=pages_of(STUDENT, "Name After"))
+    assert (done["ok"], done["state"], done["failed"]) == (True, "failed", 1)
+    assert _everything() == before
+    row = PortalReading.objects.get(pk=STUDENT)
+    assert (row.why, row.changes) == ("not_stored", 0)
+    assert row.report.startswith("ZeroDivisionError")
+    assert _hand_in(owner, 4990102, pages=pages_of(4990102))["read"] == 1
+    assert _standing(owner)["left"] == [str(STUDENT)]
+
+
+@pytest.mark.parametrize("number", ["4990109", "12", "x", ""])
+def test_only_who_is_on_the_list_is_handed_in(owner: Client, number: str) -> None:
+    _begin(owner)
+    before = _everything()
+    for more in ({"pages": pages_of(STUDENT)}, {"why": "slow"}):
+        status, done = _send(owner, student=number, list=True, **more)
+        assert (status, done["ok"]) == (400, False)
+        assert "not on the list" in done["error"]
+    assert _everything() == before
+    assert _standing(owner)["left"] == [str(STUDENT)]
+
+
+def test_while_something_else_is_read_in_the_student_waits(owner: Client) -> None:
+    _begin(owner)
+    before = _everything()
+    with section_snapshot_operation_guard() as held:
+        assert held
+        done = _hand_in(owner, STUDENT, pages=pages_of(STUDENT))
+    assert done["state"] == "failed"
+    assert _everything() == before
+    found = _standing(owner)
+    assert (found["left"], found["not_read"][0]["why"]) == ([str(STUDENT)], "busy")

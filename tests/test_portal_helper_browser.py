@@ -1,81 +1,28 @@
-"""The Chrome helper (``chrome_helper/``) at work: the real helper in a real Chromium, this site, and
-an imitation of the portal on this computer (``tests/imitation_portal.py``).
+"""The Chrome helper (``chrome_helper/``) at work on one student, and on its way to the portal.
 
-The browser finds no other address than these three: every name is looked up in a list of its own.
+All students one after the other are in test_portal_list_browser.py.
 """
 
 from __future__ import annotations
 
 import json
-import os
-import re
-import shutil
 import tempfile
-import time
-from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
-import pytest
-from django.conf import settings
-from django.contrib.auth.models import User
-from django.contrib.staticfiles.testing import StaticLiveServerTestCase
-from django.test import Client, override_settings
-
-from core.models import AuditLog, Student, StudentTermSection
-from core.services import section_snapshot_guard
-from core.services.academic_settings import save_defaults
-from tests import browser_isolation
-from tests.imitation_portal import (
-    HOME,
-    PORTAL_HOST,
-    SIGN_IN_HOST,
-    STAFF,
-    ImitationPortal,
-    pages_of,
+from core.models import Student, StudentTermSection
+from tests.imitation_portal import HOME, pages_of
+from tests.live_server_idle import live_server_paused
+from tests.portal_helper_support import (
+    HELPER,
+    IN_A_HURRY,
+    NEW_NAME,
+    SITE,
+    STUDENT,
+    PortalHelperBrowser,
+    changed,
+    expect,
 )
-from tests.live_server_idle import live_server_paused, wait_for_live_server
 
-# Playwright leaves an event loop marked as running in the thread of a test.
-os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
-
-playwright_api = pytest.importorskip("playwright.sync_api")
-expect = playwright_api.expect
-
-HELPER = Path(settings.BASE_DIR) / "chrome_helper"
-SITE = "http://helper.localhost:8036"
-PAGE = f"{SITE}/ops/portal-helper/"
-STUDENT = 4990101
-NEW_NAME = "Name After"
-#: What the helper may ask the portal for, beside what the person opens to sign in.
-ENQUIRIES = re.compile(
-    r"(GET|POST) (studentStudyPlanEnquiryEng|studentSchedualEnquiry)\.do (preEx|ex)"
-)
-SIGNING_IN = {
-    "GET staffLogin.do preLogin",
-    "GET staffLogin.do authLogin",
-    "GET staffLogin.do authCode",
-    "GET staffWelcomePage.do",
-}
-
-
-def _changed(folder: str, file: str, *changes: tuple[str, str]) -> Path:
-    """A copy of the helper, with these words of one of its files changed."""
-    copy = Path(shutil.copytree(HELPER, Path(folder) / "chrome_helper"))
-    text = (copy / file).read_text(encoding="utf-8")
-    for old, new in changes:
-        assert text.count(old) == 1, old
-        text = text.replace(old, new)
-    (copy / file).write_text(text, encoding="utf-8")
-    return copy
-
-
-#: The same tries as the helper's own, each given up sooner.
-IN_A_HURRY = (
-    ("{ after: 0, within: 12000 }", "{ after: 0, within: 900 }"),
-    ("{ after: 1000, within: 20000 }", "{ after: 50, within: 900 }"),
-    ("{ after: 3000, within: 30000 }", "{ after: 50, within: 900 }"),
-)
 #: A sign-in page that does not come is given up sooner.
 SOON = ("SIGN_IN_WITHIN = 12000", "SIGN_IN_WITHIN = 900")
 #: Any page that the helper's script is in may ask like this. Asked again and again: the script may
@@ -88,122 +35,7 @@ ASKS = """() => new Promise(done => {
 })"""
 
 
-@override_settings(DEBUG=True, ALLOWED_HOSTS=["*"], PORTAL_HELPER_FOLDER=str(HELPER))
-class PortalHelperBrowserTests(StaticLiveServerTestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        super().setUpClass()
-        cls._pw = playwright_api.sync_playwright().start()
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls._pw.stop()
-        super().tearDownClass()
-
-    def setUp(self) -> None:
-        save_defaults(1448, 2, 1448, 1)
-        own = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.addCleanup(own.cleanup)
-        # A lock of its own: another run of the tests in this folder holds the usual one now and then.
-        lock = patch.object(section_snapshot_guard, "_LOCK_PATH", Path(own.name) / "import.lock")
-        lock.start()
-        self.addCleanup(lock.stop)
-        Student.objects.create(
-            student_id=STUDENT,
-            registration_no=str(STUDENT),
-            name="Name Before",
-            status="ACTIVE",
-            program="CS2",
-            section="M",
-        )
-        owner = Client()
-        owner.force_login(User.objects.create_superuser("owner", password="not-used-here"))
-        self.session = owner.cookies[settings.SESSION_COOKIE_NAME].value
-        self.portal = ImitationPortal()
-        self.portal.students[STUDENT] = pages_of(STUDENT, NEW_NAME)
-        self.addCleanup(self.portal.close)
-        self.contexts: list[Any] = []
-        #: Script errors of the site's page, and everything it sent to the site.
-        self.trouble: list[str] = []
-        self.sent: list[dict[str, Any]] = []
-        self.addCleanup(self._close)
-
-    def _close(self) -> None:
-        while self.contexts:
-            self.contexts.pop().close()
-        wait_for_live_server(self.server_thread)
-
-    def _open(self, helper: Path | None = HELPER) -> Any:
-        """A browser of its own with the helper in it, and the site's page in the first tab."""
-        names = ", ".join(
-            (
-                f"MAP {PORTAL_HOST}:443 127.0.0.1:{self.portal.port}",
-                f"MAP {SIGN_IN_HOST}:443 127.0.0.1:{self.portal.port}",
-                f"MAP helper.localhost:8036 127.0.0.1:{self.server_thread.port}",
-                "MAP * ~NOTFOUND",
-            )
-        )
-        flags = [f"--host-resolver-rules={names}", "--ignore-certificate-errors"]
-        if helper:
-            flags += [f"--disable-extensions-except={helper}", f"--load-extension={helper}"]
-        profile = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.addCleanup(profile.cleanup)
-        context = self._pw.chromium.launch_persistent_context(
-            profile.name, channel="chromium", args=flags, reduced_motion="reduce"
-        )
-        self.contexts.append(context)
-        # The list of names above keeps this browser on the computer. This would refuse the portal.
-        context.unroute(browser_isolation.OFF_SITE)
-        where = {"domain": "helper.localhost", "path": "/"}
-        context.add_cookies(
-            [{"name": settings.SESSION_COOKIE_NAME, "value": self.session, **where}]
-        )
-        page = context.pages[0]
-        page.on("pageerror", lambda error: self.trouble.append(str(error)))
-        page.on(
-            "request",
-            lambda r: r.method == "POST" and self.sent.append(json.loads(r.post_data or "{}")),
-        )
-        page.goto(PAGE)
-        return page
-
-    def _portal_tab(self, page: Any) -> Any:
-        """The tab that the button opens."""
-        with page.context.expect_page() as opened:
-            page.get_by_role("button", name="Open the portal").click()
-        return opened.value
-
-    def _sign_in(self, page: Any) -> Any:
-        tab = self._portal_tab(page)
-        tab.locator("#signIn").click()
-        tab.locator("#yes").click()
-        expect(page.locator("#phPortal")).to_contain_text("You are signed in there.")
-        return tab
-
-    def _read(self, page: Any, student: int = STUDENT) -> None:
-        page.get_by_label("Student number").fill(str(student))
-        page.get_by_role("button", name="Read from the portal").click()
-
-    def _shown(self, page: Any) -> None:
-        """The reading that was asked for last is on the screen: it takes the one before away."""
-        expect(page.locator("#phWho")).to_be_visible(timeout=20_000)
-        expect(page.locator("#phWho")).to_contain_text(NEW_NAME)
-
-    def _until(self, good: Any, seconds: float = 15) -> None:
-        end = time.monotonic() + seconds
-        while not good():
-            self.assertLess(time.monotonic(), end, "it did not happen")
-            self.contexts[-1].pages[0].wait_for_timeout(100)
-
-    def _names_of_the_student(self) -> str:
-        with live_server_paused(self.server_thread):
-            return Student.objects.get(pk=STUDENT).name
-
-    def _reports(self) -> list[dict[str, Any]]:
-        with live_server_paused(self.server_thread):
-            row = AuditLog.objects.filter(action="portal_helper_read").latest("pk")
-        return json.loads(json.loads(row.details_json)["report"])
-
+class PortalHelperBrowserTests(PortalHelperBrowser):
     # ── the whole way ──
 
     def test_one_student_is_read_shown_and_saved(self) -> None:
@@ -235,16 +67,6 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
         self.assertEqual([one["way"] for one in self._reports()], ["quick", "quick"])
         self._what_left_the_portal_is_only_the_student()
         self.assertEqual(self.trouble, [])
-
-    def _what_left_the_portal_is_only_the_student(self) -> None:
-        self.assertTrue(self.sent)
-        sent = json.dumps(self.sent, ensure_ascii=False)
-        self.assertIn(NEW_NAME, sent)
-        for secret in (STAFF, *self.portal.sessions, "jsessionid", "href", "<script", "<input"):
-            self.assertNotIn(secret, sent)
-        asked = [one for one in self.portal.asked if one not in SIGNING_IN]
-        self.assertTrue(asked)
-        self.assertEqual([one for one in asked if not ENQUIRIES.fullmatch(one)], [])
 
     def test_a_form_that_only_its_own_script_can_send_is_sent_by_the_tab(self) -> None:
         self.portal.only_by_script = True
@@ -299,7 +121,7 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
         self.portal.stuck = 99
         with tempfile.TemporaryDirectory() as folder:
             fewer = ("NEW_SESSIONS = 6", "NEW_SESSIONS = 2")
-            page = self._open(_changed(folder, "background.js", fewer))
+            page = self._open(changed(folder, "background.js", fewer))
             tab = self._portal_tab(page)
             said = page.locator("#phPortal")
             expect(said).to_contain_text("The portal shows its own error page.", timeout=20_000)
@@ -312,7 +134,7 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
 
     def test_a_sign_in_page_that_never_comes_is_opened_again(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            page = self._open(_changed(folder, "background.js", SOON))
+            page = self._open(changed(folder, "background.js", SOON))
             # First it hangs. Then Chrome shows an error in its place. It tries again by itself, twice
             # within some seconds and then after half a minute. The helper does not wait so long.
             sign_in = "GET staffLogin.do preLogin"
@@ -325,7 +147,7 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
     def test_a_person_who_is_signing_in_is_never_pulled_back(self) -> None:
         """Not at Microsoft, and not where they leave while the helper still waits for the portal."""
         with tempfile.TemporaryDirectory() as folder:
-            page = self._open(_changed(folder, "background.js", SOON))
+            page = self._open(changed(folder, "background.js", SOON))
             self.portal.silent = ["GET studentStudyPlanEnquiryEng.do preEx"]
             tab = self._portal_tab(page)
             self._until(lambda: not self.portal.silent)
@@ -342,7 +164,7 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
     def test_nor_from_a_page_that_is_not_there_in_full(self) -> None:
         """Its last part never comes. The person has gone on, and Microsoft takes its time."""
         with tempfile.TemporaryDirectory() as folder:
-            page = self._open(_changed(folder, "background.js", SOON))
+            page = self._open(changed(folder, "background.js", SOON))
             self.portal.silent = ["GET portal.js", "GET Microsoft"]
             tab = self._portal_tab(page)
             tab.locator("#signIn").wait_for()
@@ -416,7 +238,7 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
 
     def test_an_answer_that_never_comes_is_asked_for_again(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            page = self._open(_changed(folder, "portal.js", *IN_A_HURRY))
+            page = self._open(changed(folder, "portal.js", *IN_A_HURRY))
             self._sign_in(page)
             self.portal.silent = [
                 "GET studentStudyPlanEnquiryEng.do preEx",
@@ -455,7 +277,6 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
         del self.portal.students[STUDENT]["timetable"]
         self._read(page)
         expect(page.locator("#phFound")).to_contain_text("The portal shows no timetable")
-        expect(page.get_by_role("button", name="Save on this computer")).to_be_hidden()
 
         self.portal.sign_out_everybody()
         self._read(page)
@@ -560,7 +381,7 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
     def test_an_older_helper_is_told_to_be_renewed(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             version = json.loads((HELPER / "manifest.json").read_text(encoding="utf-8"))["version"]
-            old = _changed(folder, "manifest.json", (f'"{version}"', '"0.0.1"'))
+            old = changed(folder, "manifest.json", (f'"{version}"', '"0.0.1"'))
             page = self._open(old)
             expect(page.locator("#phHelper")).to_contain_text("Chrome has version 0.0.1")
             expect(page.get_by_role("button", name="Open the portal")).to_be_disabled()
@@ -577,7 +398,7 @@ class PortalHelperBrowserTests(StaticLiveServerTestCase):
         """The second lock: background.js looks at the address of the page that asks."""
         with tempfile.TemporaryDirectory() as folder:
             everywhere = ("8036/ops/portal-helper/*", "8036/*")
-            page = self._open(_changed(folder, "manifest.json", everywhere))
+            page = self._open(changed(folder, "manifest.json", everywhere))
             self.assertTrue(page.evaluate(ASKS)["ok"])
             page.goto(f"{SITE}/login/")
             self.assertEqual(page.evaluate(ASKS), {"ok": False, "why": "helper"})

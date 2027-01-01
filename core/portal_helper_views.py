@@ -1,4 +1,4 @@
-"""The trial page of the Chrome helper: one student read from the portal in one's own browser.
+"""The trial page of the Chrome helper: students read from the portal in one's own browser.
 
 Only for a site on one's own computer. The page is not there unless ``PORTAL_HELPER_FOLDER`` names
 the helper's folder, the site runs with ``DEBUG``, and the browser is on the same computer. So it
@@ -19,10 +19,10 @@ from django.contrib.auth.decorators import login_required
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.http.response import HttpResponseBase
 from django.shortcuts import render
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from core.authz import role_required
-from core.services import portal_helper
+from core.services import portal_helper, portal_list
 from core.services.audit import log_audit_event
 from core.services.rbac import ROLE_SUPER_ADMIN
 from core.services.section_snapshot_guard import section_snapshot_operation_guard
@@ -67,7 +67,8 @@ def portal_helper_view(request: HttpRequest) -> HttpResponse:
 def portal_helper_read_view(request: HttpRequest) -> JsonResponse:
     """What the pages of one student would change, or (``save``) the change itself.
 
-    Without pages the helper could not read them: then only its report is kept.
+    Without pages the helper could not read them: then only its report is kept. With ``list`` the
+    student is one of all, and is stored at once.
     """
     data, refused = parse_json_body(request)
     if refused:
@@ -76,6 +77,9 @@ def portal_helper_read_view(request: HttpRequest) -> JsonResponse:
     report = json.dumps(data.get("report"), ensure_ascii=False)[:_LONGEST_REPORT]
     pages = data.get("pages") or {}
     plan, timetable = pages.get("plan"), pages.get("timetable")
+    if data.get("list") is True:
+        brought = (str(plan), str(timetable)) if plan and timetable else None
+        return _one_of_all(student_id, brought, why=str(data.get("why") or ""), report=report)
     save = data.get("save") is True
 
     def note(status: str, **more: object) -> None:
@@ -95,3 +99,32 @@ def portal_helper_read_view(request: HttpRequest) -> JsonResponse:
         return JsonResponse({"ok": False, "noted": True, "error": str(exc)}, status=400)
     note("success", term=found["term"], changes=len(found["changes"]), saved=found["saved"])
     return JsonResponse({"ok": True, **found})
+
+
+def _one_of_all(
+    student_id: str, pages: tuple[str, str] | None, *, why: str, report: str
+) -> JsonResponse:
+    """The student's row on the list says what became of it: thousands are not noted one by one."""
+    with section_snapshot_operation_guard() as free:
+        if not free:
+            pages, why = None, "busy"
+        try:
+            done = portal_list.hand_in(student_id, pages, why=why, report=report)
+        except ValueError as exc:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, **done})
+
+
+@role_required(ROLE_SUPER_ADMIN)
+@_only_on_this_computer
+@require_http_methods(["GET", "POST"])
+def portal_helper_list_view(request: HttpRequest) -> JsonResponse:
+    """How far the reading of all students is. A POST begins it anew."""
+    if request.method == "POST":
+        try:
+            students = portal_list.begin()
+        except ValueError as exc:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+        details = {"students": students}
+        log_audit_event(request, action="portal_helper_list", status="success", details=details)
+    return JsonResponse({"ok": True, **portal_list.standing()})

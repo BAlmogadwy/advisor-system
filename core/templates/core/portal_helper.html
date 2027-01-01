@@ -1,17 +1,17 @@
 {% extends "core/base.html" %}
 {% load static %}
 
-{% block title %}Read one student from the portal{% endblock %}
+{% block title %}Read students from the portal{% endblock %}
 
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=9">
 <link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=5">
 <link rel="stylesheet" href="{% static 'css/page-portal-helper.css' %}?v=1">{% endblock %}
 
-{% block page_heading %}Read one student from the portal{% endblock %}
+{% block page_heading %}Read students from the portal{% endblock %}
 
 {% block page_chips %}<span class="plb-kicker">Trial</span>{% endblock %}
 
-{% block page_intro %}<p class="mb-0"><span lang="en" dir="ltr">Your own Chrome reads the student's study plan and timetable, because you are signed in to the portal there. This page shows what is new. It is only on this computer: nothing goes online.</span></p>{% endblock %}
+{% block page_intro %}<p class="mb-0"><span lang="en" dir="ltr">Your own Chrome reads the study plan and the timetable of a student, because you are signed in to the portal there. It is only on this computer: nothing goes online.</span></p>{% endblock %}
 
 {% block content %}
 {% comment %}
@@ -19,7 +19,7 @@
   Arabic. Everything under "data-" is for the script, which talks to the Chrome helper
   (chrome_helper/) and then to this site.
 {% endcomment %}
-<div class="plb stp ttr ph" id="phRoot" lang="en" dir="ltr" data-version="{{ version }}" data-read="{% url 'portal_helper_read' %}">
+<div class="plb stp ttr ph" id="phRoot" lang="en" dir="ltr" data-version="{{ version }}" data-read="{% url 'portal_helper_read' %}" data-list="{% url 'portal_helper_list' %}">
 
 <section class="ttr-card" aria-labelledby="phReadyTitle">
   <h2 id="phReadyTitle">1. Get ready</h2>
@@ -39,8 +39,24 @@
   <div class="ttr-acts"><button type="button" class="btn btn-primary" id="phOpen" disabled>Open the portal</button></div>
 </section>
 
+<section class="ttr-card" aria-labelledby="phAllTitle">
+  <h2 id="phAllTitle">2. Read all students</h2>
+  <p>Reads every student on the site's list, one after the other, and saves each on this computer at once. Leave this page and the portal's tab open; you can work in other tabs meanwhile.</p>
+  <progress class="ph-bar" id="phBar" aria-labelledby="phAllTitle" hidden></progress>
+  <p class="ph-said" id="phCount"></p>
+  <div class="ttr-acts"><button type="button" class="btn btn-primary" id="phAll" disabled>Read all students</button><button type="button" class="btn btn-outline-secondary" id="phAnew" disabled hidden>Start again from the first</button></div>
+  <p class="ph-said" id="phListSaid" role="status"></p>
+  <div id="phNotRead" hidden>
+    <h3 id="phNotReadTitle">Who was not read</h3>
+    <table class="stp-t" aria-labelledby="phNotReadTitle">
+      <thead><tr><th scope="col">Student</th><th scope="col">Why</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
 <section class="ttr-card" aria-labelledby="phStudentTitle">
-  <h2 id="phStudentTitle">2. Read the student</h2>
+  <h2 id="phStudentTitle">3. Or read one student</h2>
   <form id="phForm" novalidate>
     <label class="stp-lab" for="phNumber">Student number</label>
     <input class="form-control" type="text" id="phNumber" inputmode="numeric" maxlength="7" dir="ltr" autocomplete="off" aria-describedby="phSaid">

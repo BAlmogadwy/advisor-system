@@ -85,6 +85,8 @@ class ImitationPortal:
 
     def __init__(self) -> None:
         self.asked: list[str] = []
+        #: Whose study plan was shown, in this order.
+        self.plans_of: list[int] = []
         self.students: dict[int, dict[str, str]] = {}
         #: So many of the next new sessions are stuck on the error page.
         self.stuck = 0
@@ -92,6 +94,8 @@ class ImitationPortal:
         self.silent: list[str] = []
         #: And here the line is cut instead: the browser shows an error of its own.
         self.cut: list[str] = []
+        #: So many seconds pass before the answer to an enquiry.
+        self.late = 0.0
         self.only_by_script = False
         #: The form stands under every answer too, for the next number. Not seen on the real one.
         self.form_stays = False
@@ -154,6 +158,8 @@ class ImitationPortal:
             self.asked.append(asked)
         if self._is_lost(asked):
             return
+        if step == "ex":
+            self._over.wait(self.late)
         if not page.endswith(".do"):
             self._send(request, "", head)
             return
@@ -198,6 +204,8 @@ class ImitationPortal:
             form = (_SCRIPT_FORM if self.only_by_script else _FORM).format(page=page, key=key)
             pressed = sent.get("token") == key and ("send" in sent or self.only_by_script)
             if step == "ex" and pressed and "print" not in sent and "old" not in sent:
+                if kind == "plan":
+                    self.plans_of.append(int(sent["StudentNumber"]))
                 student = self.students.get(int(sent["StudentNumber"]), {})
                 body = student.get(kind) or _confirmed_empty_timetable_html()
                 body += form if self.form_stays else ""

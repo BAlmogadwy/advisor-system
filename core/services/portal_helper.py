@@ -1,9 +1,10 @@
-"""One student's pages, brought by the Chrome helper and laid beside what the site has. A TRIAL.
+"""A student's pages, brought by the Chrome helper and laid beside what the site has. A TRIAL.
 
 The pages are the portal's own. The browser of the person who is signed in there brings them
 (``chrome_helper/``), so the site needs no sign-in of its own. What is done with them is what every
 scrape does: the same function checks and stores them. Here it runs first to SHOW what would change,
-and keeps nothing; with ``save`` the same is kept.
+and keeps nothing; with ``save`` the same is kept. All students one after the other are in
+``portal_list.py``.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from core.management.commands.scrape_students import _process_student
 from core.models import AcademicAdvisor, Student, StudentCourse
 from core.services import real_sections
 from core.services.elective_resolver import resolve_elective_placeholders
-from core.services.scrape_student_source import load_database_students
+from core.services.scrape_student_source import ScrapeStudentRow, load_database_students
 from core.services.student_parser import parse_study_plan
 from core.services.student_timetable_ingest import DAY_COLS, year_and_term
 
@@ -32,6 +33,14 @@ _ABOUT = (
     ("total_earned_credits", "Hours earned"),
     ("current_registered_credits", "Hours of this term"),
 )
+
+
+def students() -> list[ScrapeStudentRow]:
+    """Who is read from the portal. Raises ``ValueError`` where their records are not in order."""
+    try:
+        return load_database_students()
+    except RuntimeError as exc:  # its way to say so
+        raise ValueError(str(exc)) from exc
 
 
 def _term_shown(timetable: str) -> real_sections.Term:
@@ -110,14 +119,9 @@ def _on_file(sid: int, of: real_sections.Term) -> dict[tuple[str, str], str]:
 def read(student_id: str, plan: str, timetable: str, *, save: bool) -> dict[str, Any]:
     """What the two pages say, and what of it the site does not have yet.
 
-    Raises ``ValueError`` with the reason where the pages must not be used. A student without a
-    timetable is shown and never saved: the page does not say of which term it is empty.
+    Raises ``ValueError`` with the reason where the pages must not be used.
     """
-    try:
-        students = load_database_students()
-    except RuntimeError as exc:  # its way to say that the list itself is not in order
-        raise ValueError(str(exc)) from exc
-    row = next((one for one in students if one["student_id"] == student_id), None)
+    row = next((one for one in students() if one["student_id"] == student_id), None)
     if row is None:
         raise ValueError("This number is not among the students the site reads from the portal.")
     sid = int(student_id)
@@ -136,14 +140,13 @@ def read(student_id: str, plan: str, timetable: str, *, save: bool) -> dict[str,
         after = _on_file(sid, of)
         week = _week(sid, of)
         name = Student.objects.values_list("name", flat=True).get(pk=sid)
-        saved = save and complete
-        if not saved:
+        if not save:
             transaction.set_rollback(True)
     return {
         "student": {"id": student_id, "name": name, "program": row["program"]},
         "term": str(of),
         "complete": complete,
-        "saved": saved,
+        "saved": save,
         "courses": len(parse_study_plan(plan)),
         "week": week if complete else [],
         "changes": [

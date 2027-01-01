@@ -1,4 +1,4 @@
-/* The trial page that reads one student through the Chrome helper (portal_helper.html). Its cards,
+/* The trial page that reads students through the Chrome helper (portal_helper.html). Its cards,
    tables and buttons are those of the timetable requests (page-timetable-request.css). */
 .ph { max-inline-size: 860px; }
 .ph h3 { margin: 22px 0 4px; font-size: var(--text-md); font-weight: 600; line-height: 1.5; color: var(--t0); }
@@ -16,6 +16,8 @@
 .ph-how p { margin: 0 0 6px; }
 .ph-how ol { display: grid; gap: 4px; margin: 0; padding-inline-start: 20px; }
 .ph-how code { overflow-wrap: anywhere; color: var(--t0); }
+.ph-bar { display: block; inline-size: 100%; margin-block-start: 14px; accent-color: var(--btn-primary-bg); }
+.ph-bar[hidden] { display: none; }
 .ph-said { margin: 10px 0 0; }
 .ph-said:empty { display: none; }
 .ph .stp-t { margin-block-start: 10px; }

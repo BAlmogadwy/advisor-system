@@ -4761,3 +4761,37 @@ class StudentArabicName(models.Model):
 
     def __str__(self) -> str:
         return f"StudentArabicName({self.student_id})"
+
+
+class PortalReading(models.Model):
+    """One student on the list of all that the Chrome helper reads from the portal. A trial.
+
+    The list is made when its reading begins (``core/services/portal_list.py``), and is there
+    until the next one begins.
+    """
+
+    class State(models.TextChoices):
+        WAITING = "waiting", "Waiting"
+        READ = "read", "Read"
+        #: The portal knows no such number, or its pages must not be used. Not asked for again.
+        REFUSED = "refused", "Refused"
+        #: No answer came, or the site could not store it. Asked for again.
+        FAILED = "failed", "Failed"
+
+    student = models.OneToOneField(
+        Student, on_delete=models.CASCADE, primary_key=True, related_name="+"
+    )
+    state = models.CharField(max_length=8, choices=State.choices, default=State.WAITING)
+    #: Why not: a word of the helper's ("slow"), or the site's own sentence.
+    why = models.TextField(blank=True, default="")
+    #: How many things were new.
+    changes = models.PositiveIntegerField(default=0)
+    #: What the helper says of it: the way the pages came, and how long it took.
+    report = models.TextField(blank=True, default="")
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "portal_readings"
+
+    def __str__(self) -> str:
+        return f"PortalReading({self.student_id})"

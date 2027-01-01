@@ -1,8 +1,8 @@
-/* The trial page that reads one student from the portal through the Chrome helper.
+/* The trial page that reads students from the portal through the Chrome helper: one, or all.
 
    The helper (chrome_helper/) is asked with messages in this window; only its own script in this
-   page answers them. The pages it brings go to this site, which says what is new in them, and
-   keeps nothing until "Save" is pressed. */
+   page answers them. The pages it brings go to this site. Of one student the site says what is new
+   in them, and keeps nothing until "Save" is pressed. When all are read, each is kept at once. */
 (() => {
   'use strict';
 
@@ -23,10 +23,11 @@
     ready: 'You are signed in there.',
   };
   const NOTED = 'What happened is noted on this computer, so that it can be looked into.';
+  const UNKNOWN = 'The portal showed a page that the helper does not know.';
   const TROUBLE = {
     number: 'A student number has 7 digits.',
     closed: 'The portal’s tab is closed, or shows another site. Close it if it is still there, then open the portal again.',
-    signed_out: 'The portal wants you to sign in again. Sign in there, then read again.',
+    signed_out: 'The portal wants you to sign in again. Sign in there, then come back to this page.',
     no_student: 'The portal has no student with this number.',
     slow: 'The portal did not answer in time. Try again in a minute.',
     no_answer: 'The portal answered with an error. Try again in a minute.',
@@ -34,7 +35,11 @@
     helper_gone: 'The helper was changed or removed. Reload this page.',
     server: 'This site did not answer. Is it still running on this computer?',
     site_out: 'You are signed out of this site. Reload this page and sign in.',
+    busy: 'The site was busy with another import of students or sections.',
+    not_stored: 'This site could not store the pages.',
   };
+  /* A word of the helper's or of the site's, or the site's own sentence. */
+  const inWords = why => TROUBLE[why] || (/^\w*$/.test(why) ? UNKNOWN : why);
   const PAGES = { plan: 'the study plan', timetable: 'the timetable' };
 
   /* ── the helper ── */
@@ -86,9 +91,16 @@
   let turn = 0;
   let ready = false;
   let reading = false;
+  /* All are being read, and the person has pressed "Stop". */
+  let going = false;
+  let stopping = false;
+  /* How far the reading of all is, as the site says. Before it has, nobody can begin: that would
+     forget who was read already. */
+  let list;
 
   const allow = () => {
-    q('phRead').disabled = !ready || reading;
+    q('phRead').disabled = q('phAnew').disabled = !ready || reading;
+    q('phAll').disabled = going ? stopping : !ready || reading || !list;
   };
 
   async function look() {
@@ -119,6 +131,42 @@
     if (!document.hidden && !q('phOpen').disabled && !reading) look();
   });
 
+  /* ── the pages, and the site ── */
+
+  /* Both pages of a student, or why there are none. */
+  async function bring(student, say = () => {}) {
+    const pages = {};
+    const report = [];
+    for (const [kind, name] of Object.entries(PAGES)) {
+      say(`Reading ${name}…`);
+      const got = await ask('read', { kind, student });
+      report.push(got.report || { kind, trouble: got.why });
+      if (!got.ok) return { student, report, why: got.why };
+      pages[kind] = got.html;
+    }
+    return { student, report, pages };
+  }
+
+  /* What the site answers: what was asked for, or an error in words. */
+  async function site(address, body) {
+    const post = {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    };
+    let response;
+    try {
+      response = await fetch(address, body && _injectCsrf(post));
+    } catch {
+      return { error: TROUBLE.server };
+    }
+    const found = await response.json().catch(() => ({}));
+    /* The page's own answers: what was found, or a refusal with its reason. */
+    if (found.ok || (response.status === 400 && found.error)) return found;
+    if (response.status === 401) return { error: TROUBLE.site_out };
+    return { error: `This site answered with an error (${response.status}).` };
+  }
+
   /* ── one student ── */
 
   const said = q('phSaid');
@@ -138,27 +186,6 @@
     clock = setInterval(() => {
       seconds.textContent = `${Math.round((Date.now() - began) / 1000)} s`;
     }, 1000);
-  }
-
-  async function send(body) {
-    let response;
-    try {
-      response = await fetch(
-        root.dataset.read,
-        _injectCsrf({
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        }),
-      );
-    } catch {
-      return { error: TROUBLE.server };
-    }
-    const found = await response.json().catch(() => ({}));
-    /* The page's own answers: what was found, or a refusal that is noted with its reason. */
-    if (found.ok || found.noted) return found;
-    if (response.status === 401) return { error: TROUBLE.site_out };
-    return { error: `This site answered with an error (${response.status}).` };
   }
 
   const line = (table, ...cells) => {
@@ -189,7 +216,7 @@
     q('phWho').replaceChildren(name, ` · ${student.id} · ${student.program}`);
     q('phFound').textContent = found.complete
       ? `Read: ${found.courses} courses of the study plan, and ${week.length} ${week.length === 1 ? 'section' : 'sections'} in the timetable of ${found.term}.`
-      : `Read: ${found.courses} courses of the study plan. The portal shows no timetable for this student and does not say of which term, so this page does not save it.`;
+      : `Read: ${found.courses} courses of the study plan. The portal shows no timetable for this student.`;
     q('phWeek').hidden = !week.length;
     q('phWeek').tBodies[0].replaceChildren();
     for (const one of week) {
@@ -206,7 +233,6 @@
     for (const { part, what, before, after } of changes) {
       line(q('phNew'), { words: what, small: part }, { words: before || '—' }, { words: after || '—' });
     }
-    q('phKeep').hidden = !found.complete;
     q('phSave').hidden = false;
     q('phKept').textContent = '';
     q('phResult').hidden = false;
@@ -225,25 +251,16 @@
       q('phNumber').focus();
       return;
     }
-    const pages = {};
-    const report = [];
-    for (const [kind, name] of Object.entries(PAGES)) {
-      busy(`Reading ${name}…`);
-      const got = await ask('read', { kind, student });
-      report.push(got.report || { kind, trouble: got.why });
-      if (!got.ok) {
-        const { ok } = await send({ student, report });
-        busy('');
-        const unknown = `The portal showed a page that the helper does not know. ${ok ? NOTED : ''}`;
-        said.textContent = TROUBLE[got.why] || unknown;
-        if (got.why === 'closed' || got.why === 'signed_out') look();
-        return;
-      }
-      pages[kind] = got.html;
+    const sent = await bring(student, busy);
+    if (!sent.pages) {
+      const { ok } = await site(root.dataset.read, sent);
+      busy('');
+      said.textContent = TROUBLE[sent.why] || `${UNKNOWN} ${ok ? NOTED : ''}`;
+      if (sent.why === 'closed' || sent.why === 'signed_out') look();
+      return;
     }
     busy('Comparing it with the site…');
-    const sent = { student, pages, report };
-    const found = await send(sent);
+    const found = await site(root.dataset.read, sent);
     busy('');
     if (found.ok) show(found, sent);
     else said.textContent = `The site did not take these pages: ${found.error} ${found.noted ? NOTED : ''}`;
@@ -254,12 +271,138 @@
     q('phKept').textContent = 'Saving…';
     reading = true;
     allow();
-    const found = await send({ ...shown, save: true });
+    const found = await site(root.dataset.read, { ...shown, save: true });
     reading = false;
     allow();
     q('phKept').textContent = found.saved
       ? 'Saved on this computer. The site has what the portal shows.'
       : `Not saved. ${found.error || ''}`;
     q('phSave').hidden = Boolean(found.saved);
+  });
+
+  /* ── all students ── */
+
+  const TITLE = document.title;
+  /* Nobody after this student would be read either. */
+  const ENDS_IT = new Set(['closed', 'signed_out', 'helper_gone']);
+  /* So many failed one after the other: it is not them. */
+  const IN_A_ROW = 5;
+  const some = count => count.toLocaleString('en');
+  /* "Stop" ends it. */
+  let wake;
+  const pause = time =>
+    new Promise(done => {
+      wake = done;
+      setTimeout(done, time);
+    });
+
+  /* "ahead" are still to be asked. The minutes are known after some students only. */
+  function count(ahead, minutes) {
+    const { total, read, new: fresh, refused, failed } = list;
+    q('phBar').hidden = !total;
+    if (!total) return;
+    q('phBar').max = total;
+    q('phBar').value = total - ahead;
+    const parts = [
+      `${some(read)} read${fresh ? ` (${some(fresh)} with something new)` : ''}`,
+      refused && `${some(refused)} refused`,
+      failed && `${some(failed)} failed`,
+    ];
+    const time = minutes ? ` About ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} left.` : '';
+    q('phCount').textContent = `${some(total - ahead)} of ${some(total)} students: ${parts.filter(Boolean).join(', ')}.${time}`;
+    if (going) document.title = `${Math.floor((100 * (total - ahead)) / total)}% · ${TITLE}`;
+  }
+
+  /* Asks the site how far it is, or (with a body) for a new list. What goes wrong is given back. */
+  async function renew(body) {
+    const found = await site(root.dataset.list, body);
+    if (!found.ok) return found.error;
+    list = found;
+    count(list.left.length);
+    q('phNotRead').hidden = !list.not_read.length;
+    q('phNotRead').querySelector('tbody').replaceChildren();
+    for (const { id, name, program, why } of list.not_read) {
+      line(q('phNotRead').querySelector('table'), { words: name, small: `${id} · ${program}` }, { words: inWords(why) });
+    }
+    return '';
+  }
+
+  /* One after the other. Gives back why it ended before the last. */
+  async function through({ left }) {
+    const began = Date.now();
+    let failed = 0;
+    for (const [index, student] of left.entries()) {
+      if (stopping) return 'Stopped.';
+      const sent = await bring(student);
+      if (ENDS_IT.has(sent.why)) return TROUBLE[sent.why];
+      const found = await site(root.dataset.read, { ...sent, list: true });
+      if (!found.ok) return found.error;
+      Object.assign(list, found);
+      const done = index + 1;
+      const ahead = left.length - done;
+      count(ahead, done < 10 ? 0 : Math.ceil((((Date.now() - began) / done) * ahead) / 60000));
+      failed = found.state === 'failed' ? failed + 1 : 0;
+      if (failed === IN_A_ROW) return `${IN_A_ROW} students failed one after the other. Wait a few minutes before you go on.`;
+      if (failed) await pause(failed * 5000);
+    }
+    return '';
+  }
+
+  async function readAll(anew) {
+    going = reading = true;
+    stopping = false;
+    q('phAll').textContent = 'Stop';
+    q('phAnew').hidden = true;
+    q('phListSaid').textContent = '';
+    allow();
+    let why = (await renew(anew ? {} : undefined)) || (await through(list));
+    /* Whoever failed is asked once more, now that some time has passed. */
+    if (!why && list.failed) why = (await renew()) || (await through(list));
+    const lost = await renew();
+    why ||= lost;
+    going = reading = false;
+    document.title = `${why ? 'Stopped' : 'Finished'} · ${TITLE}`;
+    offer();
+    const over = list.left.length ? 'Everybody was asked. “Go on” asks again for those who failed.' : 'Finished.';
+    q('phListSaid').textContent = why || over;
+    allow();
+    look();
+  }
+
+  function offer() {
+    const begun = list.left.length > 0;
+    q('phAll').textContent = begun ? 'Go on' : 'Read all students';
+    q('phAnew').hidden = !begun;
+  }
+
+  /* One tab of this page at a time, or each student would be read twice. */
+  const start = anew =>
+    navigator.locks.request('portal-list', { ifAvailable: true }, lock => {
+      if (lock) return readAll(anew);
+      q('phListSaid').textContent = 'They are being read in another tab of this page.';
+      return null;
+    });
+
+  q('phAll').addEventListener('click', () => {
+    if (!going) {
+      start(!list.left.length);
+      return;
+    }
+    stopping = true;
+    q('phAll').textContent = 'Stopping…';
+    allow();
+    wake?.();
+  });
+  q('phAnew').addEventListener('click', () => start(true));
+
+  /* Chrome asks before the page is left. */
+  window.addEventListener('beforeunload', event => {
+    if (going) event.preventDefault();
+  });
+
+  renew().then(lost => {
+    q('phListSaid').textContent = lost;
+    if (!lost) offer();
+    allow();
   });
 })();
