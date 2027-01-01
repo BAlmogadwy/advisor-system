@@ -60,7 +60,7 @@ NAMED_TO_STAFF = 4
 #: What a student can do with a section, by the words of its button.
 BUILD, WRITE = "build_with", "write_that"
 #: The problems of a request that another section of the course would solve.
-WANTING = (checks.SECTION_GONE, checks.SECTION_NOT_OPEN, checks.SECTION_FULL)
+WANTING = (checks.SECTION_GONE, checks.SECTION_NOT_OPEN, checks.SECTION_FULL, checks.CLASH)
 #: What `of_request` gives for a request with nothing to show.
 NO_SECTIONS: Mapping[str, Any] = {"by_course": {}, "note": ""}
 
@@ -583,10 +583,18 @@ class Others:
     seats: bool
 
 
-def instead(case: TimetableRequest, report: checks.Report, language: str) -> dict[str, Others]:
+def instead(
+    case: TimetableRequest,
+    report: checks.Report,
+    language: str,
+    *,
+    full: Collection[str] = (),
+) -> dict[str, Others]:
     """For staff, by course: the other sections that are open to the student, are not full and
-    meet nothing in the week that was checked, where the one asked for cannot be had."""
+    meet nothing in the week that was checked, where the one asked for cannot be had or meets
+    another class; and for the courses whose section they have found ``full`` themselves."""
     wanting = {problem.course for problem in report.problems if problem.code in WANTING}
+    wanting.update(full)
     open_to = OpenSections(
         int(case.student_id), Term(str(case.academic_year), str(case.term)), any_age=True
     )

@@ -186,7 +186,6 @@
   .wk-b--on > .wk-b3 { grid-area: 2 / 1 / auto / 3; }
 }
 
-.wk-b[data-clash="true"] { --wk-h: var(--clash); --wk-ht: var(--clash-bg); }
 /* What a timetable adds or moves is ringed in its own colour. */
 .wk-b:is([data-kind="new"], [data-kind="chg"]) { outline: 1.5px solid var(--wk-h); outline-offset: -1.5px; }
 /* A course the page is not about has no colour, so that the others stand out. */
@@ -227,6 +226,8 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
 :is(.wk-b, .wk-sw, .wk-dc)[data-hue="8"] { --wk-h: var(--c8); --wk-ht: var(--c8-bg); }
 :is(.wk-b, .wk-sw, .wk-dc)[data-hue="9"] { --wk-h: var(--c9); --wk-ht: var(--c9-bg); }
 :is(.wk-b, .wk-sw, .wk-dc)[data-hue="10"] { --wk-h: var(--c10); --wk-ht: var(--c10-bg); }
+/* Two classes at one time, whatever the colours of their courses: so it stands after them. */
+.wk-b[data-clash="true"] { --wk-h: var(--clash); --wk-ht: var(--clash-bg); }
 
 /* ── where there is less room ── */
 @container wk (max-width: 560px) {

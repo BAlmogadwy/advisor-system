@@ -16,9 +16,8 @@
   {% if checked %}
   <section class="side-sec" aria-labelledby="ttrBesideChecks">
     <h3 class="side-h"><span id="ttrBesideChecks">{{ t.checks_title }}</span>{% info "ttrBesideAbout" %}{{ t.checks_foot }}{% endinfo %}</h3>
-    {% include "core/partials/ttr_checks.html" %}
+    {% include "core/partials/ttr_checks.html" with can_mark=False %}
     {% if checked.without %}<p class="rq-quiet">{{ checked.without }}</p>{% endif %}
-    {% if checked.seats %}<p class="rq-quiet">{{ checked.seats }}</p>{% endif %}
   </section>
   {% endif %}
   {% for message in last_words %}

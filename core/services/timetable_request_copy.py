@@ -226,6 +226,10 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "No class times are on file for {courses}.",
         "لا تتوفر في بياناتنا مواعيد لهذه المقررات: {courses}.",
     ),
+    "same_time": (
+        "{course} and {other} meet at the same time on {days}.",
+        "{course} و{other} في الوقت نفسه: {days}.",
+    ),
     "portal_official": (
         "The university portal is the official record.",
         "بوابة الجامعة هي السجل الرسمي.",
@@ -610,6 +614,15 @@ def outcome(changes: Sequence[TimetableRequestChange]) -> str:
     return "NONE" if not done else "ALL" if done == len(changes) else "SOME"
 
 
+def outcome_text(changes: Sequence[TimetableRequestChange], language: str) -> str:
+    """The same as a heading: "1 of 2 changes was made"."""
+    done = sum(1 for change in changes if change.told_answer == Answer.DONE)
+    how = outcome(changes)
+    one, several = OUTCOME[how]
+    single = (done if how == "SOME" else len(changes)) == 1
+    return _pick(one if single else several, language).format(done=done, all=len(changes))
+
+
 def headline(
     case: TimetableRequest,
     changes: Sequence[TimetableRequestChange],
@@ -623,11 +636,7 @@ def headline(
     if case.status != S.FINISHED:
         pair = STATUS.get(case.status) or (ON_IT if stand.begun else WAITING_FOR)
         return _pick(pair, language).format(**who(stand.department, language))
-    done = sum(1 for change in changes if change.told_answer == Answer.DONE)
-    how = outcome(changes)
-    one, several = OUTCOME[how]
-    single = (done if how == "SOME" else len(changes)) == 1
-    return _pick(one if single else several, language).format(done=done, all=len(changes))
+    return outcome_text(changes, language)
 
 
 def explained(case: TimetableRequest, language: str, *, can_send: bool) -> str:
@@ -693,6 +702,15 @@ def listed(items: Iterable[object], language: str, *, last: str = "") -> SafeStr
     if last and len(shown) > 1:
         return format_html("{}{}{}", listed(shown[:-1], language), last, shown[-1])
     return format_html_join(comma, "{}", ((item,) for item in shown))
+
+
+def days_listed(days: Iterable[str], language: str) -> SafeString:
+    """ "Monday and Wednesday", of the days' codes."""
+    return listed(
+        [format_html("{}", shared.day_label(day, language)) for day in days],
+        language,
+        last=_pick(STRINGS["and"], language),
+    )
 
 
 def still_to_pass(items: Iterable[str], language: str) -> SafeString:
