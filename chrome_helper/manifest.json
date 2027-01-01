@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Student pages helper (trial)",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Reads the study plan and the timetable of students from the university portal, in your own signed-in browser, for the advising site on this computer.",
   "minimum_chrome_version": "120",
   "permissions": ["storage", "cookies"],

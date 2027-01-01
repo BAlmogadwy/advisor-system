@@ -163,6 +163,10 @@ class PortalHelperBrowser(StaticLiveServerTestCase):
         expect(page.locator("#phPortal")).to_contain_text("You are signed in there.")
         return tab
 
+    def _green(self, page: Any) -> list[str]:
+        """The buttons that look like the next one to press."""
+        return page.locator("#phRoot .btn-primary:visible").all_inner_texts()
+
     def _read(self, page: Any, student: int = STUDENT) -> None:
         page.get_by_label("Student number").fill(str(student))
         page.get_by_role("button", name="Read from the portal").click()

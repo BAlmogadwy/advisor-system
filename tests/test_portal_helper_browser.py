@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+from pathlib import Path
 from typing import Any
 
 from core.models import Student, StudentTermSection
@@ -382,14 +383,64 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
         expect(page.locator("#phHelper")).to_contain_text("It is not in this Chrome yet.")
         expect(page.locator("#phHow")).to_contain_text(str(HELPER))
         expect(page.get_by_role("button", name="Open the portal")).to_be_disabled()
+        self.assertEqual(self._green(page), [])
 
-    def test_an_older_helper_is_told_to_be_renewed(self) -> None:
+    def test_only_what_can_be_pressed_is_green(self) -> None:
+        """In the dark theme a green button that is switched off looks like one that works."""
+        page = self._open()
+        expect(page.locator("#phHelper")).to_contain_text("It is in this Chrome.")
+        self.assertEqual(self._green(page), ["Open the portal"])
+        self._sign_in(page)
+        self.assertEqual(self._green(page), ["Read all students", "Read from the portal"])
+
+    def _older(self, folder: str, *changes: tuple[str, str]) -> tuple[Path, str]:
+        """A folder with an older helper in it, and the manifest of the version of today."""
+        now = (HELPER / "manifest.json").read_text(encoding="utf-8")
+        old = changed(folder, "background.js", *changes)
+        version = json.loads(now)["version"]
+        (old / "manifest.json").write_text(now.replace(f'"{version}"', '"0.0.1"'), encoding="utf-8")
+        return old, now
+
+    def test_the_page_updates_an_older_helper(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            old, now = self._older(folder)
+            page = self._open(old)
+            expect(page.locator("#phHelper")).to_contain_text("Chrome has version 0.0.1 of it")
+            self.assertEqual(self._green(page), ["Update the helper"])
+            # Without this switch Chrome takes no helper from a folder. A person has it on.
+            chrome = page.context.new_page()
+            chrome.goto("chrome://extensions/")
+            chrome.locator("#devMode").click()
+            (old / "manifest.json").write_text(now, encoding="utf-8")
+            page.bring_to_front()
+            page.get_by_role("button", name="Update the helper").click()
+            expect(page.locator("#phHelper")).to_contain_text(
+                "It is in this Chrome.", timeout=20_000
+            )
+            self._sign_in(page)
+
+    def test_an_older_helper_reads_nothing_although_the_person_is_signed_in(self) -> None:
+        page = self._open()
+        self._sign_in(page)
         with tempfile.TemporaryDirectory() as folder:
             version = json.loads((HELPER / "manifest.json").read_text(encoding="utf-8"))["version"]
-            old = changed(folder, "manifest.json", (f'"{version}"', '"0.0.1"'))
+            newer = changed(folder, "manifest.json", (f'"{version}"', '"9.9.9"'))
+            with self.settings(PORTAL_HELPER_FOLDER=str(newer)):
+                page.reload()
+                expect(page.locator("#phHelper")).to_contain_text("this page needs 9.9.9")
+                # Back in front the page looks after the portal. Here no tab ever counts as hidden.
+                page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                self.assertEqual(page.evaluate(ASKS)["state"], "ready")
+                expect(page.get_by_role("button", name="Read all students")).to_be_disabled()
+                self.assertEqual(self._green(page), ["Update the helper"])
+
+    def test_a_helper_that_cannot_update_itself_says_what_to_do(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            old, _ = self._older(folder, (", renew };", " };"))
             page = self._open(old)
-            expect(page.locator("#phHelper")).to_contain_text("Chrome has version 0.0.1")
-            expect(page.get_by_role("button", name="Open the portal")).to_be_disabled()
+            page.get_by_role("button", name="Update the helper").click()
+            expect(page.locator("#phHelper")).to_contain_text("Close Chrome and open it again")
+            self.assertEqual(self._green(page), [])
 
     def test_no_other_page_reaches_the_helper(self) -> None:
         page = self._open()

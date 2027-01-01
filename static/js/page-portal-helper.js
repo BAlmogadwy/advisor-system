@@ -60,14 +60,29 @@
     row.querySelector('[role="status"]').textContent = words;
   }
 
+  /* The helper that Chrome has loaded is not the version that lies in its folder now. */
+  let old = false;
+
   function greet(version) {
     const wanted = root.dataset.version;
-    const good = version === wanted;
-    const old = `Chrome has version ${version} and this page needs ${wanted}. Press the round arrow on its card in chrome://extensions, then reload this page.`;
-    mark(q('phHelper'), good ? 'ok' : 'act', good ? 'It is in this Chrome.' : old);
+    old = version !== wanted;
+    const both = `Chrome has version ${version} of it, and this page needs ${wanted}.`;
+    mark(q('phHelper'), old ? 'act' : 'ok', old ? both : 'It is in this Chrome.');
     q('phHow').hidden = true;
-    q('phOpen').disabled = !good;
-    if (good) look();
+    q('phOpen').textContent = old ? 'Update the helper' : 'Open the portal';
+    q('phOpen').disabled = false;
+    allow();
+    if (!old) look();
+  }
+
+  async function update() {
+    q('phOpen').disabled = true;
+    allow();
+    mark(q('phHelper'), 'act', 'Chrome loads the new version…');
+    const { ok } = await ask('renew');
+    /* The old version's script in this page has gone with it: the page needs the new one. */
+    if (ok) setTimeout(() => location.reload(), 3000);
+    else mark(q('phHelper'), 'act', 'This version cannot update itself. Close Chrome and open it again, then come back to this page.');
   }
 
   window.addEventListener('message', event => {
@@ -99,9 +114,20 @@
      forget who was read already. */
   let list;
 
+  /* Green is only what can be pressed now: in the dark theme a green button that is switched off
+     looks like one that works. */
+  const green = (button, next = true) => {
+    const now = next && !button.disabled;
+    button.classList.toggle('btn-primary', now);
+    button.classList.toggle('btn-outline-secondary', !now);
+  };
+
   const allow = () => {
     q('phRead').disabled = q('phAnew').disabled = !ready || reading;
     q('phAll').disabled = going ? stopping : !ready || reading || !list;
+    green(q('phOpen'), !ready);
+    green(q('phAll'));
+    green(q('phRead'));
   };
 
   async function look() {
@@ -113,8 +139,6 @@
     ready = state === 'ready';
     mark(q('phPortal'), ready ? 'ok' : 'act', PORTAL[state] || TROUBLE[why] || PORTAL.other);
     allow();
-    /* One main button at a time. */
-    q('phOpen').className = ready ? 'btn btn-outline-secondary' : 'btn btn-primary';
     if (state && !ready && state !== 'closed' && left > 0) {
       left -= 1;
       timer = setTimeout(look, LOOK_EVERY);
@@ -122,6 +146,10 @@
   }
 
   q('phOpen').addEventListener('click', async () => {
+    if (old) {
+      update();
+      return;
+    }
     await ask('open');
     left = LOOKS;
     look();
@@ -129,7 +157,7 @@
 
   /* Back from the portal's tab, however long it took there. */
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !q('phOpen').disabled && !reading) look();
+    if (!document.hidden && !q('phOpen').disabled && !old && !reading) look();
   });
 
   /* ── the pages, and the site ── */

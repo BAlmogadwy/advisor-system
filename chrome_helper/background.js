@@ -1,7 +1,7 @@
 /* The part of the helper that stands between the site's page and the portal's tab.
 
-   The site's page can ask three things: open the portal, say how it stands there, read one page of
-   one student. It names no address: what is opened and read is written here and in portal.js. The
+   The site's page can ask four things: open the portal, say how it stands there, read one page of
+   one student, and bring this helper up to date. It names no address: what is opened and read is written here and in portal.js. The
    person signs in to the portal themselves; nothing here types, reads or keeps a password or a
    cookie. One cookie is taken away, in `state`: the one of a session that is stuck on the portal's
    error page. */
@@ -183,7 +183,13 @@ async function read({ kind, student }) {
 
 /* ── what the site's page may ask ── */
 
-const DOES = { open, state, read };
+/* Chrome loads the helper again from its folder, where a newer version lies. */
+async function renew() {
+  setTimeout(() => chrome.runtime.reload(), 300); /* The answer goes first. */
+  return { ok: true };
+}
+
+const DOES = { open, state, read, renew };
 
 function fromTheSite({ frameId, url }) {
   if (frameId !== 0 || !url) return false;

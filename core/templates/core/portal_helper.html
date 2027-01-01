@@ -36,7 +36,7 @@
       <li>Come back here and reload this page.</li>
     </ol>
   </div>
-  <div class="ttr-acts"><button type="button" class="btn btn-primary" id="phOpen" disabled>Open the portal</button></div>
+  <div class="ttr-acts"><button type="button" class="btn btn-outline-secondary" id="phOpen" disabled>Open the portal</button></div>
 </section>
 
 <section class="ttr-card" aria-labelledby="phAllTitle">
@@ -44,7 +44,7 @@
   <p>Reads every student on the site's list, one after the other, and saves each on this computer at once. Leave this page and the portal's tab open; you can work in other tabs meanwhile.</p>
   <progress class="ph-bar" id="phBar" aria-labelledby="phAllTitle" hidden></progress>
   <p class="ph-said" id="phCount"></p>
-  <div class="ttr-acts"><button type="button" class="btn btn-primary" id="phAll" disabled>Read all students</button><button type="button" class="btn btn-outline-secondary" id="phAnew" disabled hidden>Start again from the first</button></div>
+  <div class="ttr-acts"><button type="button" class="btn btn-outline-secondary" id="phAll" disabled>Read all students</button><button type="button" class="btn btn-outline-secondary" id="phAnew" disabled hidden>Start again from the first</button></div>
   <p class="ph-said" id="phListSaid" role="status"></p>
   <div id="phNotRead" hidden>
     <h3 id="phNotReadTitle">Who was not read</h3>
@@ -60,7 +60,7 @@
   <form id="phForm" novalidate>
     <label class="stp-lab" for="phNumber">Student number</label>
     <input class="form-control" type="text" id="phNumber" inputmode="numeric" maxlength="7" dir="ltr" autocomplete="off" aria-describedby="phSaid">
-    <div class="ttr-acts"><button type="submit" class="btn btn-primary" id="phRead" disabled>Read from the portal</button></div>
+    <div class="ttr-acts"><button type="submit" class="btn btn-outline-secondary" id="phRead" disabled>Read from the portal</button></div>
   </form>
   <p class="ph-said" id="phSaid" role="status"></p>
 </section>
@@ -83,4 +83,4 @@
 </div>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'js/page-portal-helper.js' %}?v=2"></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/page-portal-helper.js' %}?v=3"></script>{% endblock %}
