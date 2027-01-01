@@ -915,7 +915,8 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
 /* A page without chips (or with only a hidden one a script fills later) must not
    keep their row's gap. */
 .page-header-chips:not(:has(> :not(.d-none, [hidden]))) { display: none; }
-.page-header-chips > .ux-info { align-self: center; margin-block: -12px; }
+.page-header-chips > .ux-info { align-self: center; margin-block: -12px; margin-inline-start: -8px; }
+@media (max-width: 768px), (pointer: coarse) { .page-header-chips > .ux-info { margin-inline-start: -20px; } }
 .page-header-right { flex: none; display: flex; align-items: center; gap: 8px; }
 .page-header-right:empty { display: none; }
 
@@ -1817,8 +1818,23 @@ html[data-sidebar-collapsed~="admin"]       .nav-grp[data-group="admin"]       >
   background:    currentColor;
   transition:    transform 0.2s var(--ease), opacity 0.2s var(--ease);
 }
-/* What waits for the staff while the menu is closed, on the button's corner. */
-.sidebar-toggle > .nav-badge { position: absolute; top: -3px; inset-inline-end: -2px; margin: 0; }
+/* What waits for the staff while the menu is closed: a dot on the button's corner, as on the icon rail.
+   The button's name says how many. */
+.sidebar-toggle > .nav-badge {
+  position:    absolute;
+  top:         5px;
+  inset-inline-end: 7px;
+  width:       8px;
+  min-width:   0;
+  height:      8px;
+  margin:      0;
+  padding:     0;
+  background:  var(--dot-warning);
+  color:       transparent;
+  overflow:    hidden;
+  text-indent: 100%;
+  white-space: nowrap;
+}
 .sidebar-toggle[aria-expanded="true"] > .nav-badge { display: none; }
 
 .sidebar-backdrop {
