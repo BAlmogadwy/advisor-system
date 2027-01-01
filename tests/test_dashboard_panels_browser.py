@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth.models import Group, User
@@ -32,7 +31,6 @@ from core.services.academic_settings import save_defaults
 from core.services.conflict_matrix import build_conflict_matrix_report
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.readable_names import course_name, person_name
-from tests import test_timetable_request_browser as measured
 from tests import test_timetable_request_demand_browser as sums
 from tests.electives_support import map_elective
 from tests.live_server_idle import live_server_paused
@@ -1157,8 +1155,8 @@ class DebugTests(_OfThePlan):
             self._many(page)
             page.locator("#dbgTable tbody tr").nth(5).click()
             expect(page.locator("#dbgDialog")).to_be_visible()
-            with mock.patch.object(measured, "WIDTHS", [one for one in WIDTHS if one < 1025]):
-                wrong += self._misfits(page, language, "#dbgDialog")
+            narrow = [one for one in WIDTHS if one < 1025]
+            wrong += self._misfits(page, language, "#dbgDialog", narrow)
             self._close()
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
 
