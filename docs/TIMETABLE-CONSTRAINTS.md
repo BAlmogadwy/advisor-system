@@ -152,9 +152,9 @@ the sections of its own students. `core/services/section_homes.py` holds the rul
    students still over: as few as possible, where the fewest regular students have to
    leave their department.
 
-- **The limit** is each department's own: what its programmes declare, and for a course
-  taught in a lab never more than its largest lab holds. A limit a person typed for the
-  course holds for everybody.
+- **The limit** is each department's own: what its programmes declare for the men or the
+  women of this timetable (ADR-036), and for a course taught in a lab never more than its
+  largest lab holds. A limit a person typed for the course holds for everybody.
 - **What is kept:** which department opened a section (`ScenarioSectionHome`), and its
   limit where the departments' limits differ (`ScenarioSectionCapacity`). The course's
   own limit is the lowest of them. The departments take turns with the names S1, S2,
@@ -174,8 +174,8 @@ the sections of its own students. `core/services/section_homes.py` holds the rul
 - **Section Planning counts the same way,** so it shows the sections that Generate
   makes. Only the electives that a slot stands for may differ, as they do for one
   department. With no programme on screen its list of limits names what each department
-  declares, where that differs; a number typed there holds for all of them. The list is for
-  men and women alike, so it does not know the largest lab: the plan below it does.
+  declares, where that differs; a number typed there holds for all of them. The list does
+  not know the largest lab: the plan below it does.
 - **By hand.** A new section says which department opens it, and gets that department's
   own limit. A section taken off the timetable stays its department's: a new one never takes
   its name. The Departments window lists

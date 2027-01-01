@@ -52,9 +52,12 @@ def _save(limit: int | None, **more):
         connections.close_all()
 
 
-def _somebody_waits() -> bool:
+def _somebody_waits_for_us() -> bool:
     with connection.cursor() as cursor:
-        cursor.execute("SELECT count(*) FROM pg_locks WHERE NOT granted")
+        cursor.execute(
+            "SELECT count(*) FROM pg_locks"
+            " WHERE NOT granted AND transactionid = pg_current_xact_id()::xid"
+        )
         return bool(cursor.fetchone()[0])
 
 
@@ -76,10 +79,10 @@ def test_the_second_save_waits_for_the_first_and_is_refused(saved, first, second
                 _save, second, dry_run=False, preview_token=seen.body["preview_token"]
             )
             for _ in range(200):
-                if _somebody_waits() or later.done():
+                if waits := _somebody_waits_for_us():
                     break
                 time.sleep(0.05)
-            assert not later.done(), "the second save did not wait for the first"
+            assert waits, "the second save did not wait for the first"
         answer = later.result(timeout=10)
 
     assert (answer.status, answer.body["code"]) == (409, "limit_changed")
