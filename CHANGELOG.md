@@ -7,6 +7,33 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+### Accounts and roles
+
+- **An advisor keeps their students, whatever roles they are given or lose** (#506). Who advises whom
+  is what the university's portal says, so only the data from the portal changes it (ADR-033). The
+  People page shows the advisor's number and students as a fact; the button "No advisor" is gone,
+  and the role Advisor of such an account cannot be switched off or end on a day. An account that is
+  nobody's yet chooses from the advisors without an account.
+- **Students are not assigned to an advisor by hand any more** (#506). Advisor Admin could do it from
+  CSV rows or one by one. Nobody had used either. Creating an advisor and Seed Advisors stay.
+- **`manage.py access link`** (#506) corrects, on the server, an account that was given the wrong
+  advisor.
+
+## 1 January 2027
+
+Online since release **A0101** (1 January 2027, commit `9b0c6f6e`, migrations `0106` to `0108`). The
+tick "Avoid late classes" can be used at once. The training letters are online too but switched off:
+nobody sees anything of them until the owner says so.
+
+### The timetable workspace
+
+- **"Avoid late classes", a tick in the Generate window** (#500). It is off unless staff tick it. With
+  it fewer classes on campus start at 15:45 or later. On copies of the data of 1448, term 2,
+  55 % of the students had a class at 16:00 or later without it and 27 % with it. Seats come
+  first, but students may wait a little longer between classes. The choice stays with the
+  timetable, so Optimise and a copy keep to it, and the result says how many late classes are left.
+  Without the tick every timetable is built as before. Migration `0108` adds one column.
+
 ### Services of the departments: training letters
 
 Off on the live site until `EXTENSIONS_ENABLED` is set there, and then off in every department
@@ -38,26 +65,11 @@ committee.
   lines and the words, in `core/services/extensions` (ADR-030). What a condition means is behind the
   information sign that all pages share (#504).
 
-### Accounts and roles
+### For whoever works on the code
 
-- **An advisor keeps their students, whatever roles they are given or lose** (#506). Who advises whom
-  is what the university's portal says, so only the data from the portal changes it (ADR-033). The
-  People page shows the advisor's number and students as a fact; the button "No advisor" is gone,
-  and the role Advisor of such an account cannot be switched off or end on a day. An account that is
-  nobody's yet chooses from the advisors without an account.
-- **Students are not assigned to an advisor by hand any more** (#506). Advisor Admin could do it from
-  CSV rows or one by one. Nobody had used either. Creating an advisor and Seed Advisors stay.
-- **`manage.py access link`** (#506) corrects, on the server, an account that was given the wrong
-  advisor.
-
-### The timetable workspace
-
-- **"Avoid late classes", a tick in the Generate window** (#500). It is off unless staff tick it. With
-  it fewer classes on campus start at 15:45 or later. On copies of the data of 1448, term 2,
-  55 % of the students had a class at 16:00 or later without it and 27 % with it. Seats come
-  first, but students may wait a little longer between classes. The choice stays with the
-  timetable, so Optimise and a copy keep to it, and the result says how many late classes are left.
-  Without the tick every timetable is built as before. Migration `0108` adds one column.
+- **Two weak tests are repaired** (#505). The nightly run of 1 January was red because of them, not
+  because of the site. One measured a page before its stylesheet was there. The other file kept
+  its 568 pages in memory until its end: 4 GB, the limit of Node, and now about 1.
 
 ## 31 December 2026
 
