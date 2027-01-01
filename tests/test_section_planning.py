@@ -35,14 +35,14 @@ from core.services.rbac import (
     ensure_scope_schema,
     set_user_scope,
 )
-from core.services.reporting import (
-    build_course_identity_aggregate_counts,
-    resolve_elective_recommendations,
-)
+from core.services.reporting import resolve_elective_recommendations
 from core.services.section_planning import (
+    Sizes,
     compute_plan_summary,
     compute_section_plan,
+    course_facts,
     get_all_courses_with_defaults,
+    size_courses,
 )
 from tests.electives_support import map_elective
 from tests.section_limits_support import save_limit
@@ -256,43 +256,84 @@ def test_compute_section_plan_empty_aggregate() -> None:
     assert plan == []
 
 
-def test_build_course_identity_aggregate_counts_splits_same_code_by_plan_name(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_course_is_what_the_students_own_plan_says_and_else_the_catalogue() -> None:
     Course.objects.create(course_code="CS111", description="PROGRAMMING I", credit_hours=4)
-    ProgrammeRequirement.objects.create(
-        program="AI",
-        course_code="CS111",
-        course_name="PROGRAMMING I",
-        credit_hours=4,
-    )
-    ProgrammeRequirement.objects.create(
-        program="AI2",
-        course_code="CS111",
-        course_name="FUNDAMENTALS OF PROGRAMMING",
-        credit_hours=4,
-    )
-    Student.objects.create(student_id=991101, registration_no="991101", program="AI")
-    Student.objects.create(student_id=992101, registration_no="992101", program="AI2")
+    Course.objects.create(course_code="QY471", description="PATTERNS", credit_hours=4)
+    for program, code, name, hours in (
+        ("AI", "CS111", " PROGRAMMING I ", 4),
+        ("AI2", "cs 111", "FUNDAMENTALS OF PROGRAMMING", 3),
+        ("AI2", "QY472", "", None),
+        ("DS", "CS111", "", 2),
+    ):
+        ProgrammeRequirement.objects.create(
+            program=program, course_code=code, course_name=name, credit_hours=hours
+        )
 
-    monkeypatch.setattr(
-        "core.services.reporting.batch_recommend_multi_program",
-        lambda student_ids, _year, _term: {sid: ["CS111"] for sid in student_ids},
+    facts = course_facts(
+        [
+            ("AI", "CS111"),
+            ("AI2", "CS 111"),
+            ("DS", "cs111"),  # a plan row without a name
+            ("AI", "QY471"),  # in no plan: an elective
+            ("AI2", "QY472"),  # its row says nothing, and so does the catalogue
+            (None, "QY471"),  # a student whose programme nobody knows
+            ("AI", " "),
+            ("AI", None),
+        ]
     )
 
-    student_count, aggregate, metadata = build_course_identity_aggregate_counts(1448, 1)
+    assert {
+        course: (its["course_key"], its["course_name"], its["credit_hours"], its["department"])
+        for course, its in facts.items()
+    } == {
+        ("AI", "CS111"): ("CS111::PROGRAMMING_I", "PROGRAMMING I", 4, "CS"),
+        ("AI2", "CS111"): (
+            "CS111::FUNDAMENTALS_OF_PROGRAMMING",
+            "FUNDAMENTALS OF PROGRAMMING",
+            3,
+            "CS",
+        ),
+        ("DS", "CS111"): ("CS111::PROGRAMMING_I", "PROGRAMMING I", 2, "CS"),
+        ("AI", "QY471"): ("QY471::PATTERNS", "PATTERNS", 4, "QY"),
+        ("AI2", "QY472"): ("QY472", "", 3, "QY"),
+        ("", "QY471"): ("QY471::PATTERNS", "PATTERNS", 4, "QY"),
+    }
+    assert all(its["course_code"] == code for (_program, code), its in facts.items())
 
-    assert student_count == 2
-    assert aggregate == Counter(
-        {
-            "CS111::PROGRAMMING_I": 1,
-            "CS111::FUNDAMENTALS_OF_PROGRAMMING": 1,
-        }
+
+def test_two_courses_of_one_code_keep_their_own_name_and_hours() -> None:
+    """A plan that gives the code no name has the catalogue's, not the other course's."""
+    _create_course("CYB386", credit_hours=3, is_external=False)
+    metadata = {
+        "CYB386::INTERNSHIP": {
+            "course_code": "CYB386",
+            "course_name": "INTERNSHIP",
+            "credit_hours": 1,
+        },
+        "CYB386": {"course_code": "CYB386"},
+    }
+
+    plan = compute_section_plan(Counter(dict.fromkeys(metadata, 50)), course_metadata=metadata)
+
+    assert {
+        row["course_key"]: (row["course_name"] == "INTERNSHIP", row["credit_hours"]) for row in plan
+    } == {"CYB386::INTERNSHIP": (True, 1), "CYB386": (False, 3)}
+
+
+def test_a_what_if_number_holds_however_its_code_is_typed() -> None:
+    _create_course("CS500", credit_hours=3, is_external=False)
+    asked = size_courses(
+        Counter({"CS500": 60}),
+        {"CS500": {"course_code": "CS500"}},
+        [],
+        Sizes(course_overrides={" cs 500": "15"}),
+        programs=["CS"],
+        sides=("M",),
     )
-    assert metadata["CS111::PROGRAMMING_I"]["course_name"] == "PROGRAMMING I"
-    assert metadata["CS111::FUNDAMENTALS_OF_PROGRAMMING"]["course_name"] == (
-        "FUNDAMENTALS OF PROGRAMMING"
-    )
+
+    (row,) = asked.rows
+    assert (row["max_per_section"], row["num_sections"]) == (15, 4)
+    assert asked.sources == {"CS500": "draft"}
 
 
 def test_format_export_course_name_uses_row_name_and_programs() -> None:

@@ -50,18 +50,20 @@ from core.services.rbac import ROLE_GENERAL_ADVISOR, get_user_role
 from core.services.section_home_plan import students_a_section
 from core.services.section_limits import SOURCE_SECTION_PLANNING, LimitSaveContext, save_limits
 from core.services.section_plan_pipeline import (
+    OFF_TIMETABLE,
     PLANNING_SECTIONS,
-    SizingRules,
     not_planned_note,
     plan_all_programmes,
     plan_programme,
     plan_programmes,
+    standing_text,
 )
 from core.services.section_planning import (
     DEFAULT_MAX_EXTERNAL,
     DEFAULT_MAX_LOCAL_4CR,
     DEFAULT_MAX_LOCAL_OTHER,
     LOCAL_DEPARTMENTS,
+    Sizes,
     compute_plan_summary,
     get_all_courses_with_defaults,
 )
@@ -315,8 +317,8 @@ def section_plan_generate_view(request: HttpRequest) -> JsonResponse:
     )
 
 
-def _rules(params: dict) -> SizingRules:
-    return SizingRules(
+def _rules(params: dict) -> Sizes:
+    return Sizes(
         max_local_4cr=params["max_local_4cr"],
         max_local_other=params["max_local_other"],
         max_external=params["max_external"],
@@ -693,11 +695,8 @@ def _limit_source_text(row: dict) -> str:
 
 
 _DROP_REASON_TEXT = {
-    "not_published": "not published for this term",
-    "invalid_mapping": "mapping is invalid",
     "no_eligible_course": "no course the student is eligible for",
     "courses_exhausted": "its courses already fill the student's other slots",
-    "no_term_scope": "no term to resolve it in",
 }
 
 
@@ -768,7 +767,7 @@ def _export_section_plan_xlsx(
         _dept_colors[dept] = fill
         return fill
 
-    col_widths = [5, 12, 14, 30, 8, 9, 10, 11, 10, 11, 9, 14, 18, 10]
+    col_widths = [5, 12, 14, 30, 8, 9, 10, 11, 10, 11, 9, 20, 18, 10]
     section_label = SECTION_LABELS.get(str((params or {}).get("section") or ""), "")
 
     def _cell(ws, r: int, c: int, value, *, font=None, align=center):
@@ -846,8 +845,11 @@ def _export_section_plan_xlsx(
                 c.font = num_font
 
             status = row.get("status", "")
-            c = _cell(ws, r, _STATUS_COLUMN, _STATUS_TEXT.get(status, ""))
-            if status == "full":
+            standing = standing_text(row)
+            c = _cell(ws, r, _STATUS_COLUMN, standing or _STATUS_TEXT.get(status, ""))
+            if standing:
+                pass  # no course with classes: how full it is says nothing
+            elif status == "full":
                 c.fill = full_fill
                 c.font = status_full_font
             elif status == "underfilled":
@@ -904,17 +906,20 @@ def _export_section_plan_xlsx(
         sq = f"'{sec_sheet}'" if "-" in sec_sheet or " " in sec_sheet else sec_sheet
         last_row = 2 + max(data_rows, 1)
         rng = lambda col: f"{sq}!{col}3:{col}{last_row}"  # noqa: E731
+        standing = rng(get_column_letter(_STATUS_COLUMN))
+        on_it = f'{standing},"<>{OFF_TIMETABLE}"'
 
         kpi = Font(bold=True, size=11, color="0A8E6E")
         # KPI rows: the section and its students, then formulas over the Sections sheet
-        # (G students, I sections), the totals the page's KPIs and summary show.
+        # (G students, I sections), the totals the page's KPIs and summary show: of what is
+        # on the timetable.
         kpis = [
             (3, "Section", section_label),
             (3, "Students", int(summary_data.get("student_count") or 0)),
             (3, "No recorded section", int(summary_data.get("no_section") or 0)),
-            (4, "Courses", f'=COUNTIF({rng("I")},">0")'),
-            (4, "Sections", f"=SUM({rng('I')})"),
-            (4, "Seat demand", f"=SUM({rng('G')})"),
+            (4, "Courses", f'=COUNTIFS({rng("I")},">0",{on_it})'),
+            (4, "Sections", f"=SUMIFS({rng('I')},{on_it})"),
+            (4, "Seat demand", f"=SUMIFS({rng('G')},{on_it})"),
         ]
         for i, (r, label, value) in enumerate(kpis):
             col = 1 + 2 * (i % 3)
@@ -940,51 +945,55 @@ def _export_section_plan_xlsx(
                 ),
             ).font = Font(italic=True, size=9, color="C0392B")
 
-        # Department Summary table: the page's columns, in the page's order
-        top = 7
-        ws.cell(row=top, column=1, value="Department Summary").font = Font(bold=True, size=11)
-        dept_headers = ["Department", "Sections", "Courses", "Seat demand", "Teaching hours"]
-        for col_idx, h in enumerate(dept_headers, 1):
-            cell = ws.cell(row=top + 1, column=col_idx, value=h)
-            cell.font = header_font
-            cell.fill = header_fill
-            cell.alignment = center
-            cell.border = thin_border
+        def _write_departments(top: int, title: str, depts: list[dict], which: str) -> int:
+            """A table of departments: the page's columns, in the page's order; the next free row."""
+            ws.cell(row=top, column=1, value=title).font = Font(bold=True, size=11)
+            dept_headers = ["Department", "Sections", "Courses", "Seat demand", "Teaching hours"]
+            for col_idx, h in enumerate(dept_headers, 1):
+                cell = ws.cell(row=top + 1, column=col_idx, value=h)
+                cell.font = header_font
+                cell.fill = header_fill
+                cell.alignment = center
+                cell.border = thin_border
 
-        depts = summary_data.get("departments", [])
-        first = top + 2
-        for i, dept in enumerate(depts):
-            r = first + i
-            dept_name = dept["department"]
-            is_dept = f'({rng("B")}="{dept_name}")'
-            c = ws.cell(row=r, column=1, value=dept_name)
-            c.font = bold
-            c.border = thin_border
-            c.fill = _dept_fill(dept_name)
-            formulas = [
-                f"=SUMPRODUCT({is_dept}*{rng('I')})",
-                f'=COUNTIFS({rng("B")},"{dept_name}",{rng("I")},">0")',
-                f"=SUMPRODUCT({is_dept}*{rng('G')})",
-                f"=SUMPRODUCT({is_dept}*{rng('I')}*{rng('E')})",
-            ]
-            for col, formula in enumerate(formulas, 2):
-                c = ws.cell(row=r, column=col, value=formula)
-                c.alignment = center
+            first = top + 2
+            for i, dept in enumerate(depts):
+                r = first + i
+                dept_name = dept["department"]
+                its = f'({rng("B")}="{dept_name}")*({standing}{which}"{OFF_TIMETABLE}")'
+                c = ws.cell(row=r, column=1, value=dept_name)
+                c.font = bold
                 c.border = thin_border
-                if i % 2 == 1:
-                    c.fill = alt_fill
+                c.fill = _dept_fill(dept_name)
+                formulas = [
+                    f"=SUMPRODUCT({its}*{rng('I')})",
+                    f"=SUMPRODUCT({its}*({rng('I')}>0))",
+                    f"=SUMPRODUCT({its}*{rng('G')})",
+                    f"=SUMPRODUCT({its}*{rng('I')}*{rng('E')})",
+                ]
+                for col, formula in enumerate(formulas, 2):
+                    c = ws.cell(row=r, column=col, value=formula)
+                    c.alignment = center
+                    c.border = thin_border
+                    if i % 2 == 1:
+                        c.fill = alt_fill
 
-        # Totals row — SUM of the formula rows above
-        if depts:
-            tr = first + len(depts)
-            ws.cell(row=tr, column=1, value="TOTAL").font = Font(bold=True, size=10)
-            ws.cell(row=tr, column=1).border = thin_border
-            for col in range(2, len(dept_headers) + 1):
-                letter = get_column_letter(col)
-                c = ws.cell(row=tr, column=col, value=f"=SUM({letter}{first}:{letter}{tr - 1})")
-                c.font = Font(bold=True, size=10)
-                c.alignment = center
-                c.border = thin_border
+            # Totals row — SUM of the formula rows above
+            if depts:
+                tr = first + len(depts)
+                ws.cell(row=tr, column=1, value="TOTAL").font = Font(bold=True, size=10)
+                ws.cell(row=tr, column=1).border = thin_border
+                for col in range(2, len(dept_headers) + 1):
+                    letter = get_column_letter(col)
+                    c = ws.cell(row=tr, column=col, value=f"=SUM({letter}{first}:{letter}{tr - 1})")
+                    c.font = Font(bold=True, size=10)
+                    c.alignment = center
+                    c.border = thin_border
+            return first + len(depts) + 2
+
+        row = _write_departments(7, "Department Summary", summary_data.get("departments", []), "<>")
+        if off := (summary_data.get("off_timetable") or {}).get("departments"):
+            _write_departments(row, OFF_TIMETABLE, off, "=")
 
         for col_idx in range(1, width + 1):
             ws.column_dimensions[get_column_letter(col_idx)].width = 18
