@@ -13,7 +13,7 @@ role for both sides only.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass
 from datetime import date
 from functools import reduce
@@ -367,3 +367,13 @@ def access_of(user: Any) -> Access:
         held = resolve(user)
         user._access = held
     return held
+
+
+def is_named_superuser(user: Any, names: Container[str]) -> bool:
+    """Whether a setting names this account, and it is an active superuser besides.
+
+    For a page that only some superusers may use. No query for anybody it does not name.
+    """
+    if not user.is_active or user.get_username() not in names:
+        return False
+    return access_of(user).is_superuser if enabled() else bool(user.is_superuser)

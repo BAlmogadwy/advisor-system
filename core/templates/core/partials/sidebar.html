@@ -342,6 +342,12 @@
           <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>
           <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}استخراج بيانات دفعة طلاب{% else %}Batch Scraping{% endif %}</span>
         </a>
+        {% if can_read_portal %}
+        <a class="nav-a nav-link" href="/ops/portal-helper/" tabindex="0">
+          <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg></span>
+          <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}قراءة الطلاب من البوابة{% else %}Read from the portal{% endif %}</span>
+        </a>
+        {% endif %}
         <a class="nav-a nav-link" href="/ops/sections-import/" tabindex="0">
           <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>
           <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}استيراد الشعب{% else %}Sections Import{% endif %}</span>

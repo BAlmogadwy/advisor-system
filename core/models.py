@@ -4764,7 +4764,7 @@ class StudentArabicName(models.Model):
 
 
 class PortalReading(models.Model):
-    """One student on the list of all that the Chrome helper reads from the portal. A trial.
+    """One student on the list of all that the Chrome helper reads from the portal.
 
     The list is made when its reading begins (``core/services/portal_list.py``), and is there
     until the next one begins.

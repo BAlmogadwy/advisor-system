@@ -1,4 +1,4 @@
-"""The university's portal as the Chrome helper (``chrome_helper/``) meets it, on this computer.
+"""The university's portal as the Chrome helper (``core/chrome_helper/``) meets it, on this computer.
 
 The same addresses and the same marks in the pages, and the habits of the real one that the helper
 has to live with (seen on 2027-01-01):

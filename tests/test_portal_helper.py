@@ -1,30 +1,36 @@
-"""The trial page of the Chrome helper, on the site's side: who finds it, and what it keeps.
+"""The page of the Chrome helper, on the site's side: who finds it, and what it keeps.
 
 What the helper itself does in a browser is in test_portal_helper_browser.py.
 """
 
 from __future__ import annotations
 
+import io
 import json
-import re
+import zipfile
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from django.contrib.auth.models import User
 from django.test import Client
+from django.utils import timezone
 
+from config.settings import _user_names
 from core.models import (
     AuditLog,
     Course,
     ElectiveCourse,
     PortalReading,
     ProgrammeRequirement,
+    RateLimitBucket,
     Student,
     StudentCourse,
     StudentTermSection,
     TermSection,
     TermSectionMeeting,
 )
+from core.portal_helper_views import HELPER
 from core.services import portal_helper, section_snapshot_guard
 from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_GENERAL_ADVISOR
@@ -40,13 +46,15 @@ pytestmark = pytest.mark.django_db
 PAGE = "/ops/portal-helper/"
 READ = "/ops/portal-helper/read/"
 LIST = "/ops/portal-helper/list/"
+DOWNLOAD = "/ops/portal-helper/download/"
+#: What a person opens, and what the page's script asks.
+OPENED, ASKED = (PAGE, DOWNLOAD), (READ, LIST)
 STUDENT = 4990101
 
 
 @pytest.fixture(autouse=True)
-def _the_trial_is_on(db: None, settings: Any, tmp_path: Any, monkeypatch: Any) -> None:
-    settings.DEBUG = True
-    settings.PORTAL_HELPER_FOLDER = str(settings.BASE_DIR / "chrome_helper")
+def _it_is_on(db: None, settings: Any, tmp_path: Any, monkeypatch: Any) -> None:
+    settings.PORTAL_HELPER_USERS = frozenset({"owner"})
     save_defaults(1448, 2, 1448, 1)
     # A lock of its own: another run of the tests in this folder holds the usual one now and then.
     monkeypatch.setattr(section_snapshot_guard, "_LOCK_PATH", tmp_path / "import.lock")
@@ -72,9 +80,15 @@ def student(db: None) -> Student:
     )
 
 
-def _send(client: Client, **body: object) -> tuple[int, dict[str, Any]]:
-    answer = client.post(READ, json.dumps(body), content_type="application/json")
+def _send(client: Client, language: str = "en", **body: object) -> tuple[int, dict[str, Any]]:
+    answer = client.post(
+        READ, json.dumps(body), content_type="application/json", HTTP_ACCEPT_LANGUAGE=language
+    )
     return answer.status_code, answer.json()
+
+
+def _asks(client: Client, address: str) -> int:
+    return client.post(address, "{}", content_type="application/json").status_code
 
 
 def _everything() -> dict[str, list[dict[str, Any]]]:
@@ -91,21 +105,57 @@ def _notes() -> list[tuple[str, dict[str, Any]]]:
 # ── who finds the page ──
 
 
-def test_the_page_names_the_folder_and_the_version_of_the_helper(
-    owner: Client, settings: Any
+@pytest.mark.parametrize("roles", [True, False], ids=["roles on", "roles off"])
+def test_only_a_superuser_whom_the_setting_names_finds_it(
+    owner: Client, settings: Any, roles: bool
 ) -> None:
-    page = owner.get(PAGE).content.decode()
-    with open(f"{settings.PORTAL_HELPER_FOLDER}/manifest.json", encoding="utf-8") as file:
-        assert f'data-version="{json.load(file)["version"]}"' in page
-    assert settings.PORTAL_HELPER_FOLDER in page
+    settings.ACCESS_ROLES_ENABLED = roles
+    page = owner.get(PAGE)
+    assert page.status_code == 200
+    assert f'href="{PAGE}"' in page.content.decode()
+    assert owner.get(LIST).status_code == 200
+    # Another superuser, who may do everything else.
+    other = Client()
+    other.force_login(User.objects.create_superuser("other", password="not-used-here"))
+    assert [other.get(one).status_code for one in OPENED] == [404, 404]
+    assert [_asks(other, one) for one in ASKED] == [404, 404]
+    assert other.get(LIST).status_code == 404
+    assert PAGE not in other.get("/db-admin/").content.decode()
+    # And the name alone is not enough.
+    User.objects.filter(username="owner").update(is_superuser=False)
+    assert all(owner.get(one).status_code != 200 for one in OPENED)
+    assert all(_asks(owner, one) in (403, 404) for one in ASKED)
+    assert not PortalReading.objects.exists()
 
 
-def test_its_english_words_keep_their_order_in_an_arabic_frame(owner: Client) -> None:
-    page = owner.get(PAGE, HTTP_ACCEPT_LANGUAGE="ar").content.decode()
-    assert re.search(r'<html[^>]* dir="rtl"', page)
-    # Without this the full stops and the numbers of the steps stand on the wrong side.
-    assert re.search(r'id="phRoot" lang="en" dir="ltr"', page)
-    assert '<span lang="en" dir="ltr">Your own Chrome reads' in page
+@pytest.mark.parametrize("roles", [True, False], ids=["roles on", "roles off"])
+def test_who_has_much_to_do_here_and_is_no_superuser_does_not(settings: Any, roles: bool) -> None:
+    settings.ACCESS_ROLES_ENABLED = roles
+    settings.PORTAL_HELPER_USERS = frozenset({"head"})
+    if roles:
+        head = person("head", role("head", department("CS")))
+    else:
+        head = staff_user("head", ROLE_GENERAL_ADVISOR, departments="CS")
+    client = Client()
+    client.force_login(head)
+    assert [client.get(one).status_code for one in OPENED] == [403, 403]
+    assert [_asks(client, one) for one in ASKED] == [403, 403]
+    assert not PortalReading.objects.exists()
+
+
+def test_it_is_off_unless_the_setting_names_somebody(owner: Client, settings: Any) -> None:
+    settings.PORTAL_HELPER_USERS = frozenset()
+    assert [owner.get(one).status_code for one in OPENED] == [404, 404]
+    assert [_asks(owner, one) for one in ASKED] == [404, 404]
+    assert PAGE not in owner.get("/db-admin/").content.decode()
+    assert not PortalReading.objects.exists()
+
+
+def test_the_setting_is_off_by_default_and_takes_names_with_commas(monkeypatch: Any) -> None:
+    monkeypatch.delenv("PORTAL_HELPER_USERS", raising=False)
+    assert _user_names("PORTAL_HELPER_USERS") == frozenset()
+    monkeypatch.setenv("PORTAL_HELPER_USERS", " owner, ,second ")
+    assert _user_names("PORTAL_HELPER_USERS") == {"owner", "second"}
 
 
 def test_whoever_is_not_signed_in_comes_to_the_form_and_then_to_the_page() -> None:
@@ -116,38 +166,72 @@ def test_whoever_is_not_signed_in_comes_to_the_form_and_then_to_the_page() -> No
     then = client.post(first["Location"], {"username": "owner", "password": "not-used-here"})
     assert (then.status_code, then["Location"]) == (302, PAGE)
     # What the page's script asks is refused, and the page says so in its own words.
-    for address in (READ, LIST):
-        assert Client().post(address, "{}", content_type="application/json").status_code == 401
+    assert [_asks(Client(), one) for one in ASKED] == [401, 401]
 
 
-@pytest.mark.parametrize("missing", ["debug", "folder", "computer"])
-def test_it_is_not_there_unless_all_three_hold(owner: Client, settings: Any, missing: str) -> None:
-    settings.DEBUG = missing != "debug"
-    if missing == "folder":
-        settings.PORTAL_HELPER_FOLDER = ""
-    # A header that says otherwise does not help.
-    far = {"REMOTE_ADDR": "10.0.0.7", "HTTP_X_FORWARDED_FOR": "127.0.0.1"}
-    more = far if missing == "computer" else {}
-    assert owner.get(PAGE, **more).status_code == 404
-    for address in (READ, LIST):
-        answer = owner.post(address, "{}", content_type="application/json", **more)
-        assert answer.status_code == 404
+# ── the page, and the helper to take with it ──
 
 
-@pytest.mark.parametrize("roles", [True, False], ids=["roles on", "roles off"])
-def test_only_who_may_import_data_gets_in(settings: Any, roles: bool) -> None:
-    settings.ACCESS_ROLES_ENABLED = roles
-    # Somebody with much to do on the site, and no right to bring data into it.
-    if roles:
-        head = person("head", role("head", department("CS")))
-    else:
-        head = staff_user("head", ROLE_GENERAL_ADVISOR, departments="CS")
-    client = Client()
-    client.force_login(head)
-    assert client.get(PAGE).status_code == 403
-    for address in (READ, LIST):
-        assert client.post(address, "{}", content_type="application/json").status_code == 403
-    assert not PortalReading.objects.exists()
+def _manifest() -> dict[str, Any]:
+    return json.loads((HELPER / "manifest.json").read_text(encoding="utf-8"))
+
+
+def test_the_helper_comes_as_a_zip_that_chrome_can_load_from(owner: Client) -> None:
+    version = _manifest()["version"]
+    assert f'data-version="{version}"' in owner.get(PAGE).content.decode()
+    answer = owner.get(DOWNLOAD)
+    assert answer["Content-Type"] == "application/zip"
+    assert answer["Content-Disposition"] == 'attachment; filename="chrome-helper.zip"'
+    with zipfile.ZipFile(io.BytesIO(answer.content)) as files:
+        got = {one: files.read(one) for one in files.namelist()}
+    # At the top, not in a folder: Chrome wants the folder that has manifest.json in it.
+    assert got == {one.name: one.read_bytes() for one in HELPER.iterdir()}
+    named = [_manifest()["background"]["service_worker"]]
+    named += [file for one in _manifest()["content_scripts"] for file in one["js"]]
+    assert {"manifest.json", *named} == set(got)
+
+
+def test_the_helper_answers_this_page_and_no_other() -> None:
+    """Its two locks name the same addresses: where its script runs, and whom it answers."""
+    portal, site = _manifest()["content_scripts"]
+    assert portal["matches"] == ["https://eas.taibahu.edu.sa/TaibahReg/*"]
+    homes = ("https://smartacademicadviser.online", "http://helper.localhost:8036")
+    assert site["matches"] == [f"{one}{PAGE}*" for one in homes]
+    behind = (HELPER / "background.js").read_text(encoding="utf-8")
+    assert f"const SITES = new Set(['{homes[0]}', '{homes[1]}']);" in behind
+    assert f"const SITE_PAGE = '{PAGE}';" in behind
+
+
+@pytest.mark.parametrize(
+    ("language", "name", "behind", "next_term"),
+    [
+        ("en", "Read students from the portal", "hands them to this site", "1448/2 is not the"),
+        (
+            "ar",
+            "قراءة الطلاب من البوابة",
+            "ثم يرسلها إلى هذا الموقع",
+            "<bdi>1448/2</bdi> فصل التخطيط",
+        ),
+    ],
+    ids=["English", "Arabic"],
+)
+def test_the_page_speaks_both_languages(
+    owner: Client, language: str, name: str, behind: str, next_term: str
+) -> None:
+    def page() -> str:
+        return owner.get(PAGE, HTTP_ACCEPT_LANGUAGE=language).content.decode()
+
+    there = page()
+    assert f'<html lang="{language}"' in there
+    assert name in there
+    assert behind in there
+    # What is still to be done before is said only while it is.
+    assert 'id="phNext"' not in there
+    save_defaults(1448, 1, 1448, 1)
+    there = page()
+    assert 'id="phNext"' in there
+    assert next_term in there
+    assert 'href="/ops/sections-import/"' in there
 
 
 # ── looking, and saving ──
@@ -156,7 +240,7 @@ def test_only_who_may_import_data_gets_in(settings: Any, roles: bool) -> None:
 def test_looking_shows_what_is_new_and_keeps_nothing(owner: Client) -> None:
     before = _everything()
     status, found = _send(owner, student=str(STUDENT), pages=pages_of(STUDENT, "Name After"))
-    assert (status, found["ok"], found["saved"]) == (200, True, False)
+    assert (status, found["ok"], found["saved"], found["waits"]) == (200, True, False, False)
     assert _everything() == before
     assert found["student"] == {"id": str(STUDENT), "name": "Name After", "program": "CS2"}
     assert (found["term"], found["complete"], found["courses"]) == ("1448/1", True, 30)
@@ -165,7 +249,7 @@ def test_looking_shows_what_is_new_and_keeps_nothing(owner: Client) -> None:
             "course": "VX101",
             "name": "Validation Course 101",
             "section": "M7",
-            "times": "Sun 09:00–10:15 (B1 F1 R101)",
+            "times": "Sunday 09:00–10:15 (B1 F1 R101)",
         }
     ]
     new = {(one["part"], one["what"]): (one["before"], one["after"]) for one in found["changes"]}
@@ -174,7 +258,7 @@ def test_looking_shows_what_is_new_and_keeps_nothing(owner: Client) -> None:
     assert new["The student", "Advisor"] == ("", "New Advisor")
     assert new["Courses", "VX101 Validation Course 101"] == (None, "Studying")
     assert new["Courses", "VX102 Validation Course 102"] == (None, "Passed · A · 90")
-    assert new["Timetable of 1448/1", "VX101 M7"] == (None, "Sun 09:00–10:15 (B1 F1 R101)")
+    assert new["Timetable of 1448/1", "VX101 M7"] == (None, "Sunday 09:00–10:15 (B1 F1 R101)")
     assert ("The student", "Status") in new and len(new) == len(found["changes"])
 
 
@@ -194,10 +278,26 @@ def test_saving_keeps_what_was_shown_and_then_nothing_is_new(owner: Client) -> N
         {
             "part": "Timetable of 1448/1",
             "what": "VX101 M7",
-            "before": "Sun 09:00–10:15 (B1 F1 R101)",
-            "after": "Sun 09:00–10:15 (B1 F1 R999)",
+            "before": "Sunday 09:00–10:15 (B1 F1 R101)",
+            "after": "Sunday 09:00–10:15 (B1 F1 R999)",
         }
     ]
+
+
+def test_in_arabic_it_says_the_same(owner: Client) -> None:
+    pages = pages_of(STUDENT, "Name After")
+    _status, found = _send(owner, language="ar", student=str(STUDENT), pages=pages)
+    new = {(one["part"], one["what"]): (one["before"], one["after"]) for one in found["changes"]}
+    # Numbers and Latin letters are kept together: the line around them runs the other way.
+    at = "\u206609:00–10:15 (B1 F1 R101)\u2069"
+    assert found["week"][0]["times"] == f"الأحد {at}"
+    assert new["جدول الفصل \u20661448/1\u2069", "VX101 M7"] == (None, f"الأحد {at}")
+    assert new["الطالب", "المعدل التراكمي"] == ("3.5", "3.75")
+    assert new["الطالب", "المرشد الأكاديمي"] == ("", "New Advisor")
+    assert new["المقررات", "VX101 Validation Course 101"] == (None, "قيد الدراسة")
+    assert new["المقررات", "VX102 Validation Course 102"] == (None, "مجتاز · \u2066A · 90\u2069")
+    _status, english = _send(owner, student=str(STUDENT), pages=pages)
+    assert len(english["changes"]) == len(found["changes"])
 
 
 @pytest.mark.parametrize("save", ["true", 1, None])
@@ -256,13 +356,13 @@ def test_a_student_without_a_timetable_is_stored_as_by_a_scrape(
     assert StudentTermSection.objects.exists() is stays
     said = {one["what"]: (one["before"], one["after"]) for one in found["changes"]}
     assert said["Name"] == ("Invented Student", "Name After")
-    assert said.get("VX101 M7") == (None if stays else ("Sun 09:00–10:15 (B1 F1 R101)", None))
+    assert said.get("VX101 M7") == (None if stays else ("Sunday 09:00–10:15 (B1 F1 R101)", None))
 
 
 @pytest.mark.parametrize(
     ("number", "pages", "said"),
     [
-        (4990102, pages_of(4990102), "not among the students"),
+        (4990102, pages_of(4990102), "not_ours"),
         (STUDENT, pages_of(4990102), "not requested student"),
         (
             STUDENT,
@@ -306,7 +406,7 @@ def test_it_waits_for_no_other_import(owner: Client) -> None:
     with section_snapshot_operation_guard() as held:
         assert held
         status, found = _send(owner, student=str(STUDENT), pages=pages_of(STUDENT), save=True)
-    assert (status, found["ok"]) == (400, False)
+    assert (status, found["error"]) == (400, "busy")
     assert _everything() == before
 
 
@@ -321,6 +421,159 @@ def test_a_reading_that_failed_is_noted_with_what_the_helper_said(owner: Client)
     # However long it is, it stays a note.
     _send(owner, student=str(STUDENT), report=["x" * 100_000])
     assert len(_notes()[-1][1]["report"]) == 4000
+
+
+# ── when nobody may be stored ──
+
+
+def _with_result(letter: str, mark: str) -> dict[str, str]:
+    """The pages of the student once the one course they are registered in has its result."""
+    pages = pages_of(STUDENT, "Name After")
+    none_yet = "<td></td><td></td><td>3</td><td>101</td><td>VX</td>"
+    assert none_yet in pages["plan"]
+    result = none_yet.replace("<td></td><td></td>", f"<td>{letter}</td><td>{mark}</td>")
+    return {**pages, "plan": pages["plan"].replace(none_yet, result)}
+
+
+def _in_an_elective(result: str) -> dict[str, str]:
+    """The pages of the student in GS303, which is in no plan: its result stands at GSE1."""
+    pages = pages_of(STUDENT, "Name After")
+    none_yet = "<td></td><td></td><td>3</td><td>101</td><td>VX</td><td>Validation Course 101</td>"
+    row = f"{result}<td>3</td><td>1</td><td>GSE</td><td>UNIVERSITY ELECTIVE COURSE I</td>"
+    course = "<td>Validation Course 101</td><td>VX</td><td>101</td>"
+    assert none_yet in pages["plan"] and course in pages["timetable"]
+    return {
+        "plan": pages["plan"].replace(none_yet, row),
+        "timetable": pages["timetable"].replace(
+            course, "<td>Ethics of Work</td><td>GS</td><td>303</td>"
+        ),
+    }
+
+
+def _the_plan_has_gse1() -> None:
+    """And only one term is on file."""
+    save_defaults(1448, 1, 1448, 1)
+    Course.objects.create(course_code="GS303", description="Ethics of Work", credit_hours=3)
+    for code, kind in (("GSE1", "University Elective"), ("VX102", "Mandatory")):
+        ProgrammeRequirement.objects.create(
+            program="CS2", course_code=code, type=kind, programme_term=3, credit_hours=3
+        )
+
+
+_NO_WEEK = {"timetable": _confirmed_empty_timetable_html()}
+
+
+@pytest.mark.parametrize("empty", [False, True], ids=["in the week", "the week is gone"])
+def test_once_results_are_out_nothing_is_saved_until_the_next_term_is_planned(
+    owner: Client, empty: bool
+) -> None:
+    """With only one term here a passed course would stay studied, and an empty page would take the
+    student's week away."""
+    save_defaults(1448, 1, 1448, 1)
+    # Before the results it is an ordinary reading, though 29 courses of other terms are passed.
+    assert _send(owner, student=str(STUDENT), pages=pages_of(STUDENT), save=True)[0] == 200
+    before = _everything()
+    pages = {**_with_result("A", "95"), **(_NO_WEEK if empty else {})}
+    status, found = _send(owner, student=str(STUDENT), pages=pages)
+    assert (status, found["waits"], found["saved"]) == (200, True, False)
+    status, found = _send(owner, student=str(STUDENT), pages=pages, save=True)
+    assert (status, found["error"], found["noted"]) == (400, "results_out", True)
+    assert _everything() == before
+    # One of all: the reading ends here. The page names them, and they are asked again last: if
+    # only theirs has come yet, it can go on with the others.
+    _others(4990102)
+    _begin(owner)
+    status, done = _send(owner, student=str(STUDENT), pages=pages, list=True)
+    assert (status, done["ok"], done["error"]) == (400, False, "results_out")
+    assert _everything()["StudentCourse"] == before["StudentCourse"]
+    assert _everything()["StudentTermSection"] == before["StudentTermSection"]
+    standing = _standing(owner)
+    assert (standing["left"], standing["again"]) == (["4990102"], [str(STUDENT)])
+    assert [(one["id"], one["why"]) for one in standing["not_read"]] == [
+        (str(STUDENT), "results_out")
+    ]
+    # The next term is planned.
+    save_defaults(1448, 2, 1448, 1)
+    assert _hand_in(owner, STUDENT, pages=pages)["state"] == "read"
+    course = StudentCourse.objects.get(student_id=STUDENT, course__course_code="VX101")
+    assert (course.status, course.grade) == ("passed", "A")
+    assert StudentTermSection.objects.filter(student_id=STUDENT).exists()
+
+
+@pytest.mark.parametrize("empty", [False, True], ids=["in the week", "the week is gone"])
+def test_the_result_of_an_elective_stands_at_its_row_of_the_plan(
+    owner: Client, empty: bool
+) -> None:
+    """216 students of 1448/1 had no other result when they were read (2027-01-02)."""
+    _the_plan_has_gse1()
+    none_yet, passed = "<td></td><td></td>", "<td>B+</td><td>88</td>"
+    status, found = _send(owner, student=str(STUDENT), pages=_in_an_elective(none_yet), save=True)
+    assert (status, found["saved"], found["waits"]) == (200, True, False)
+    before = _everything()
+    pages = {**_in_an_elective(passed), **(_NO_WEEK if empty else {})}
+    assert _send(owner, student=str(STUDENT), pages=pages)[1]["waits"] is True
+    status, found = _send(owner, student=str(STUDENT), pages=pages, save=True)
+    assert (status, found["error"]) == (400, "results_out")
+    assert _everything() == before
+
+
+def test_a_record_of_an_older_term_makes_no_elective_a_result_of_this_one(owner: Client) -> None:
+    """Nobody has read this student in the running term yet. GSE1 may have been passed in the term
+    before, and GS303 be taken for the next row: that must not end the reading of all."""
+    _the_plan_has_gse1()
+    pages = _in_an_elective("<td>B+</td><td>88</td>")
+    status, found = _send(owner, student=str(STUDENT), pages=pages, save=True)
+    assert (status, found["saved"], found["waits"]) == (200, True, False)
+    # And now that it is on file as passed, it is none of this term's.
+    assert _send(owner, student=str(STUDENT), pages=pages)[1]["waits"] is False
+
+
+@pytest.mark.parametrize(("letter", "mark"), [("", "45"), ("F", "30"), ("IC", "20")])
+def test_only_a_passed_course_of_this_term_says_that_results_are_out(
+    owner: Client, letter: str, mark: str
+) -> None:
+    """One that is taken again shows the mark of the time before, and is no result."""
+    save_defaults(1448, 1, 1448, 1)
+    pages = _with_result(letter, mark)
+    status, found = _send(owner, student=str(STUDENT), pages=pages, save=True)
+    assert (status, found["saved"], found["waits"]) == (200, True, False)
+
+
+@pytest.fixture
+def online(monkeypatch: Any) -> Any:
+    """As on the server: its caretaker makes the backups. Gives the one that says when it did."""
+    monkeypatch.setattr(portal_helper, "backups_are_nightly", lambda: True)
+
+    def made(**ago: int) -> None:
+        when = timezone.now() - timedelta(**ago)
+        mark = {"defaults": {"window_start": when}}
+        RateLimitBucket.objects.update_or_create(key="caretaker:backup", **mark)
+
+    return made
+
+
+def test_online_nothing_is_stored_without_a_backup_of_last_night(
+    owner: Client, online: Any
+) -> None:
+    online(hours=1)
+    _begin(owner)
+    online(hours=30)
+    before = _everything()
+    one = {"student": str(STUDENT), "pages": pages_of(STUDENT)}
+    for body in ({**one, "save": True}, {**one, "list": True}):
+        status, found = _send(owner, **body)
+        assert (status, found["code"]) == (409, "backup_missing")
+        assert "There is no fresh backup" in found["error"]
+    assert "لا توجد نسخة احتياطية" in _send(owner, language="ar", **one, save=True)[1]["error"]
+    # Nor does a list begin, which would forget the one that is there.
+    answer = owner.post(LIST)
+    assert (answer.status_code, answer.json()["code"]) == (409, "backup_missing")
+    assert _everything() == before
+    assert _standing(owner)["left"] == [str(STUDENT)]
+    # Looking changes nothing.
+    assert _send(owner, **one)[0] == 200
+    online(hours=1)
+    assert _hand_in(owner, STUDENT, pages=pages_of(STUDENT))["state"] == "read"
 
 
 # ── all students, one after the other ──
@@ -347,7 +600,7 @@ def _hand_in(client: Client, number: int, **more: object) -> dict[str, Any]:
 
 def test_the_list_has_everybody_that_a_scrape_reads_and_begins_anew(owner: Client) -> None:
     nobody = {"total": 0, "read": 0, "new": 0, "refused": 0, "failed": 0}
-    nothing = {"ok": True, **nobody, "left": [], "again": [], "not_read": []}
+    nothing = {"ok": True, **nobody, "left": [], "again": [], "not_read": [], "new_advisors": 0}
     assert _standing(owner) == nothing
     _others(4990102)
     _others(4990103, status="GRADUATED")
@@ -356,6 +609,10 @@ def test_the_list_has_everybody_that_a_scrape_reads_and_begins_anew(owner: Clien
     assert _begin(owner) == {**nothing, "total": 2, "left": numbers}
     _hand_in(owner, STUDENT, pages=pages_of(STUDENT))
     _others(4990105)
+    # The portal names an advisor whom the site does not know, and gives them no number.
+    assert _standing(owner)["new_advisors"] == 1
+    Student.objects.filter(pk=STUDENT).update(advisor_id="7")
+    assert _standing(owner)["new_advisors"] == 0
     # Who came later is on the next one.
     assert _standing(owner)["left"] == ["4990102"]
     assert _begin(owner)["left"] == [*numbers, "4990105"]
@@ -415,7 +672,7 @@ def _in_another_programme() -> None:
         (
             lambda: Student.objects.filter(pk=STUDENT).update(status="GRADUATED"),
             {"pages": pages_of(STUDENT)},
-            "not among the students the site reads",
+            "not_ours",
         ),
     ],
     ids=["unknown-there", "a-term-that-is-over", "another-programme", "not-read-any-more"],
@@ -531,7 +788,7 @@ def test_only_who_is_on_the_list_is_handed_in(owner: Client, number: str) -> Non
     for more in ({"pages": pages_of(STUDENT)}, {"why": "slow"}):
         status, done = _send(owner, student=number, list=True, **more)
         assert (status, done["ok"]) == (400, False)
-        assert "not on the list" in done["error"]
+        assert done["error"] == "not_listed"
     assert _everything() == before
     assert _standing(owner)["left"] == [str(STUDENT)]
 

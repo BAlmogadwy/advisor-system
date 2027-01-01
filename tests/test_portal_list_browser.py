@@ -1,8 +1,9 @@
-"""All students one after the other, by the Chrome helper (``chrome_helper/``) in a real browser."""
+"""All students one after the other, by the Chrome helper (``core/chrome_helper/``) in a real browser."""
 
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 from contextlib import suppress
 from pathlib import Path
@@ -11,6 +12,7 @@ from typing import Any
 from django.conf import settings
 
 from core.models import PortalReading, Student
+from core.services.academic_settings import save_defaults
 from tests.imitation_portal import SIGN_IN_HOST, pages_of
 from tests.live_server_idle import live_server_paused
 from tests.portal_helper_support import (
@@ -58,11 +60,24 @@ class PortalListBrowserTests(PortalHelperBrowser):
     def _ends(self, page: Any, words: str) -> None:
         expect(page.locator("#phListSaid")).to_have_text(words, timeout=40_000)
 
+    def _count(self, page: Any, asked: str, *, within: float = 20_000, **became: int) -> None:
+        """So many were asked, and what became of them, all at the same moment: ``read``, ``fresh``,
+        ``refused`` and ``failed``."""
+        names = {"Read": "read", "With something new": "fresh", "Refused": "refused"}
+        names["Failed"] = "failed"
+        facts = "".join(f"{name}{became.get(key, '[0-9]+')}" for name, key in names.items())
+        said = re.compile(f"^Students{asked}{facts}(Minutes left.*)?$")
+        expect(page.locator("#phCount")).to_have_text(said, timeout=within)
+
     def _in_a_hurry(self, folder: str, pause: int = 50) -> Any:
         """Neither the helper nor the page (``pause`` after a failure) waits as long as usual."""
         text = SCRIPT.read_text(encoding="utf-8")
-        assert text.count("IN_A_ROW) * 5000") == 1
-        text = text.replace("IN_A_ROW) * 5000", f"IN_A_ROW) * {pause}")
+        for usual, sooner in (
+            ("IN_A_ROW) * 5000", f"IN_A_ROW) * {pause}"),
+            ("SITE_BACK_AFTER = [2000, 10000, 30000]", "SITE_BACK_AFTER = [50, 50, 50]"),
+        ):
+            assert text.count(usual) == 1, usual
+            text = text.replace(usual, sooner)
         page = self._open(changed(folder, "portal.js", *IN_A_HURRY))
         page.route(
             "**/page-portal-helper.js*",
@@ -93,8 +108,7 @@ class PortalListBrowserTests(PortalHelperBrowser):
         self._sign_in(page)
         begin.click()
         self._ends(page, "Finished.")
-        count = page.locator("#phCount")
-        expect(count).to_have_text("4 of 4 students: 2 read (2 with something new), 2 refused.")
+        self._count(page, "4 of 4", read=2, fresh=2, refused=2, failed=0)
         self.assertEqual(page.title().partition(" | ")[0], f"Finished · {TITLE}")
         self.assertEqual(self.portal.plans_of, EVERYBODY)
         refused = page.locator("#phNotRead tbody tr")
@@ -113,19 +127,66 @@ class PortalListBrowserTests(PortalHelperBrowser):
         # Once more from the first, now that the portal has the right week of the second one.
         self.portal.students[odd]["timetable"] = over
         begin.click()
-        expect(count).to_have_text("4 of 4 students: 3 read (1 with something new), 1 refused.")
+        self._count(page, "4 of 4", read=3, fresh=1, refused=1, failed=0)
         self._ends(page, "Finished.")
         expect(refused).to_have_count(1)
         self.assertEqual(self.portal.plans_of, EVERYBODY * 2)
         self.assertEqual(self.trouble, [])
+
+    def test_it_ends_at_once_when_results_are_out_and_the_next_term_is_not_planned(self) -> None:
+        save_defaults(1448, 1, 1448, 1)
+        plan = self.portal.students[STUDENT]["plan"]
+        taken, passed = (
+            "<td></td><td></td><td>3</td><td>101</td>",
+            "<td>A</td><td>95</td><td>3</td><td>101</td>",
+        )
+        self.assertEqual(plan.count(taken), 1)
+        self.portal.students[STUDENT]["plan"] = plan.replace(taken, passed)
+        page = self._open()
+        # It is said before anybody presses anything, and where to go.
+        next_term = page.locator("#phNext")
+        expect(next_term).to_contain_text("1448/2 is not the planning term yet.")
+        expect(next_term.get_by_role("link", name="Sections Import")).to_be_visible()
+        self._sign_in(page)
+        self._press(page, "Read all students")
+        words = "Results of this term are out, and the next term is not the planning term yet. So nothing is saved."
+        self._ends(page, words)
+        self._count(page, "1 of 4", read=0, fresh=0, refused=0, failed=1)
+        # Who it was is said too.
+        expect(page.locator("#phNotRead tbody tr")).to_have_count(1)
+        expect(page.locator("#phNotRead tbody tr")).to_contain_text(words)
+        self.assertEqual(self.portal.plans_of, [STUDENT])
+        # One student can be looked at, and not be saved.
+        self._read(page)
+        self._shown(page)
+        expect(page.locator("#phKept")).to_have_text(words)
+        expect(page.get_by_role("button", name="Save")).to_be_hidden()
+        self.assertEqual(self._names(), ["Name Before"] * 4)
+        # Once the next term is planned it goes on with everybody.
+        with live_server_paused(self.server_thread):
+            save_defaults(1448, 2, 1448, 1)
+        page.reload()
+        expect(next_term).to_have_count(0)
+        self._press(page, "Go on")
+        self._ends(page, "Finished.")
+        self._count(page, "4 of 4", read=4, fresh=4, refused=0, failed=0)
+
+    def test_an_advisor_whom_the_site_does_not_know_is_said(self) -> None:
+        page = self._open()
+        new = page.locator("#phAdvisors")
+        expect(new).to_be_hidden()
+        self._sign_in(page)
+        self._press(page, "Read all students")
+        self._ends(page, "Finished.")
+        expect(new).to_have_text("Advisors not added yet: 1 · Seed Advisors")
+        expect(new.get_by_role("link")).to_have_attribute("href", "/#advisoradmin")
 
     def test_it_stops_and_goes_on_with_who_is_left(self) -> None:
         self.portal.late = 0.5
         page = self._open()
         self._sign_in(page)
         self._press(page, "Read all students")
-        count = page.locator("#phCount")
-        expect(count).to_contain_text("1 of 4 students: 1 read")
+        self._count(page, "1 of 4", read=1)
         self.assertRegex(page.title(), rf"^25% · {TITLE}")
         # Nothing else can be read meanwhile.
         expect(page.get_by_role("button", name="Read from the portal")).to_be_disabled()
@@ -137,10 +198,10 @@ class PortalListBrowserTests(PortalHelperBrowser):
         self.assertEqual(len(self.portal.plans_of), done)
         # Also in a browser that was closed meanwhile.
         page.reload()
-        expect(count).to_contain_text(f"{done} of 4 students: {done} read")
+        self._count(page, f"{done} of 4", read=done)
         self._press(page, "Go on")
         self._ends(page, "Finished.")
-        expect(count).to_have_text("4 of 4 students: 4 read (4 with something new).")
+        self._count(page, "4 of 4", read=4, fresh=4, refused=0, failed=0)
         self.assertEqual(self.portal.plans_of, EVERYBODY, "somebody was read twice, or nobody")
         expect(page.get_by_role("button", name="Go on")).to_have_count(0)
 
@@ -154,7 +215,7 @@ class PortalListBrowserTests(PortalHelperBrowser):
         expect(other.locator("#phPortal")).to_contain_text("You are signed in there.")
         page.bring_to_front()
         self._press(page, "Read all students")
-        expect(page.locator("#phCount")).to_contain_text("2 of 4 students: 2 read")
+        self._count(page, "2 of 4", read=2)
         self._press(page, "Stop")
         self._ends(page, "Stopped.")
         other.bring_to_front()
@@ -165,14 +226,14 @@ class PortalListBrowserTests(PortalHelperBrowser):
         page.bring_to_front()
         self._press(page, "Go on")
         self._ends(page, "Finished.")
-        expect(page.locator("#phCount")).to_contain_text("4 of 4 students: 4 read")
+        self._count(page, "4 of 4", read=4)
         self.assertEqual(self.portal.plans_of, EVERYBODY)
 
     def test_a_double_click_begins_it_and_does_not_stop_it(self) -> None:
         page = self._open()
         self._sign_in(page)
         # At its left end: "Stop", which comes in its place, is not as long.
-        begin = page.get_by_role("button", name="Read all students")
+        begin = page.get_by_role("button", name="Read all students", exact=True)
         begin.dblclick(position={"x": 12, "y": 12}, delay=60)
         self._ends(page, "Finished.")
         self.assertEqual(self.portal.plans_of, EVERYBODY)
@@ -184,10 +245,10 @@ class PortalListBrowserTests(PortalHelperBrowser):
         self._sign_in(page)
         self._read(page)
         self._shown(page)
-        save = page.get_by_role("button", name="Save on this computer")
+        save = page.get_by_role("button", name="Save")
         expect(save).to_be_visible()
         self._press(page, "Read all students")
-        expect(page.locator("#phCount")).to_contain_text("1 of 4 students")
+        self._count(page, "1 of 4")
         expect(save).to_be_hidden()
         expect(page.get_by_role("button", name="Read from the portal")).to_be_disabled()
         self._ends(page, "Finished.")
@@ -201,7 +262,7 @@ class PortalListBrowserTests(PortalHelperBrowser):
         again = page.get_by_role("button", name="Start again from the first")
         expect(again).to_be_hidden()
         self._press(page, "Read all students")
-        expect(page.locator("#phCount")).to_contain_text("1 of 4 students")
+        self._count(page, "1 of 4")
         expect(again).to_be_hidden()
         self._press(page, "Stop")
         self._ends(page, "Stopped.")
@@ -214,10 +275,9 @@ class PortalListBrowserTests(PortalHelperBrowser):
         self.portal.late = 0.5
         page = self._open()
         tab = self._sign_in(page)
-        count = page.locator("#phCount")
         go_on = page.get_by_role("button", name="Go on")
         self._press(page, "Read all students")
-        expect(count).to_contain_text("1 of 4 students")
+        self._count(page, "1 of 4")
         self.portal.sign_out_everybody()
         self._ends(
             page,
@@ -230,7 +290,7 @@ class PortalListBrowserTests(PortalHelperBrowser):
         self._press(page, "Open the portal")
         tab.locator("#signIn").click()
         tab.locator("#yes").click()
-        expect(count).to_contain_text("2 of 4 students")
+        self._count(page, "2 of 4")
         # In the middle of a student, and it is not the student's fault.
         asked = len(self.portal.asked)
         self._until(lambda: len(self.portal.asked) > asked)
@@ -241,14 +301,14 @@ class PortalListBrowserTests(PortalHelperBrowser):
         self._press(page, "Open the portal")
         self._ends(page, "Finished.")
         self.assertRegex(page.title(), "^Finished · ")
-        expect(count).to_have_text("4 of 4 students: 4 read (4 with something new).")
+        self._count(page, "4 of 4", read=4, fresh=4, refused=0, failed=0)
 
     def test_without_the_helper_it_ends_for_good(self) -> None:
         self.portal.late = 0.5
         page = self._open()
         self._sign_in(page)
         self._press(page, "Read all students")
-        expect(page.locator("#phCount")).to_contain_text("1 of 4 students")
+        self._count(page, "1 of 4")
         helper = page.context.service_workers[0]
         helper.evaluate("() => { setTimeout(() => chrome.runtime.reload(), 0); }")
         self._ends(page, "The helper was changed or removed. Reload this page.")
@@ -259,7 +319,7 @@ class PortalListBrowserTests(PortalHelperBrowser):
         page = self._open()
         tab = self._sign_in(page)
         self._press(page, "Read all students")
-        expect(page.locator("#phCount")).to_contain_text("1 of 4 students")
+        self._count(page, "1 of 4")
         # At the last moment: the portal has signed them out, and the page asks the site once more.
         held: list[Any] = []
         page.route("**/ops/portal-helper/list/", lambda route: held.append(route))
@@ -281,7 +341,7 @@ class PortalListBrowserTests(PortalHelperBrowser):
             page = self._in_a_hurry(folder, pause=3000)
             self.portal.cut = [PLAN_FORM] * 99
             self._press(page, "Read all students")
-            expect(page.locator("#phCount")).to_contain_text("1 failed", timeout=20_000)
+            self._count(page, r"\d of 4", failed=1)
             self.portal.cut, self.portal.forgetful = [], True
             self._ends(page, WANTS)
             # The next student, in both ways, and only once: who failed counts for nothing.
@@ -310,22 +370,18 @@ class PortalListBrowserTests(PortalHelperBrowser):
 
             page.route("**/ops/portal-helper/read/", hold_the_second)
             self._press(page, "Read all students")
-            expect(page.locator("#phCount")).to_have_text(
-                "1 of 4 students: 0 read, 1 failed.", timeout=20_000
-            )
+            self._count(page, "1 of 4", read=0, fresh=0, refused=0, failed=1)
             self.assertRegex(page.title(), "^0% · ")
             self._until(lambda: held)
             # Everybody was asked, and it is not over: the bar says so too.
             self._ends(page, "Now once more for those who failed.")
-            expect(page.locator("#phCount")).to_contain_text("4 of 4 students: 3 read")
+            self._count(page, "4 of 4", read=3)
             expect(page.locator("#phBar")).to_have_js_property("value", 3)
             self.assertRegex(page.title(), "^75% · ")
             held.pop().continue_()
             self._ends(page, "Finished.")
             self.assertEqual(self.portal.plans_of, [*OTHERS, STUDENT])
-            expect(page.locator("#phCount")).to_have_text(
-                "4 of 4 students: 4 read (4 with something new)."
-            )
+            self._count(page, "4 of 4", read=4, fresh=4, refused=0, failed=0)
             expect(page.locator("#phBar")).to_have_js_property("value", 4)
 
     def test_a_dropped_connection_leaves_the_portals_tab_as_it_is(self) -> None:
@@ -337,7 +393,7 @@ class PortalListBrowserTests(PortalHelperBrowser):
             self.assertIn("staffWelcomePage.do", there)
             self.portal.cut = [PLAN_FORM] * 99
             self._press(page, "Read all students")
-            expect(page.locator("#phCount")).to_contain_text("1 failed", timeout=20_000)
+            self._count(page, r"\d of 4", failed=1)
             self.portal.cut = []
             self._ends(page, "Finished.")
             self.assertEqual(tab.url, there)
@@ -350,7 +406,7 @@ class PortalListBrowserTests(PortalHelperBrowser):
             page = self._in_a_hurry(folder, pause=3_600_000)
             self.portal.silent = [PLAN_FORM] * 3
             self._press(page, "Read all students")
-            expect(page.locator("#phCount")).to_contain_text("1 failed", timeout=20_000)
+            self._count(page, r"\d of 4", failed=1)
             self._press(page, "Stop")
             self._ends(page, "Stopped.")
             self.assertEqual(self.portal.plans_of, [])
@@ -364,7 +420,7 @@ class PortalListBrowserTests(PortalHelperBrowser):
             self._ends(
                 page, "5 students failed one after the other. Wait a few minutes before you go on."
             )
-            expect(page.locator("#phCount")).to_have_text("5 of 7 students: 0 read, 5 failed.")
+            self._count(page, "5 of 7", read=0, fresh=0, refused=0, failed=5)
             expect(page.locator("#phNotRead tbody tr")).to_have_count(5)
             self.assertEqual(self.portal.plans_of, [])
             # The two who were not asked yet are asked first now.
@@ -379,20 +435,18 @@ class PortalListBrowserTests(PortalHelperBrowser):
         page = self._open()
         tab = self._sign_in(page)
         self._press(page, "Read all students")
-        expect(page.locator("#phCount")).to_contain_text("1 of 4 students: 1 read")
+        self._count(page, "1 of 4", read=1)
         with suppress(playwright_api.Error):  # its way to say that the page is gone
             tab.goto("chrome://crash")
         self._ends(page, "Finished.")
-        expect(page.locator("#phCount")).to_have_text(
-            "4 of 4 students: 4 read (4 with something new)."
-        )
+        self._count(page, "4 of 4", read=4, fresh=4, refused=0, failed=0)
 
     def test_a_tab_that_shows_another_site_is_left_to_the_person(self) -> None:
         self.portal.late = 0.5
         page = self._open()
         tab = self._sign_in(page)
         self._press(page, "Read all students")
-        expect(page.locator("#phCount")).to_contain_text("1 of 4 students: 1 read")
+        self._count(page, "1 of 4", read=1)
         elsewhere = f"https://{SIGN_IN_HOST}/"
         tab.goto(elsewhere)
         expect(page.locator("#phListSaid")).to_contain_text("shows another site", timeout=20_000)
@@ -418,15 +472,14 @@ class PortalListBrowserTests(PortalHelperBrowser):
             self._press(page, "Read all students")
             asks_again = "Everybody was asked. “Go on” asks again for those who failed."
             self._ends(page, asks_again)
-            count = page.locator("#phCount")
-            expect(count).to_have_text("9 of 9 students: 3 read (3 with something new), 6 failed.")
+            self._count(page, "9 of 9", read=3, fresh=3, refused=0, failed=6)
             self.assertEqual(len(self._handed_in(last)), 2)
             # With five who fail again before this one, it is still asked.
             self.portal.students[last] = pages_of(last)
             self._press(page, "Go on")
-            expect(count).to_contain_text("4 read", timeout=40_000)
+            self._count(page, r"\d of 9", read=4, within=40_000)
             self._ends(page, asks_again)
-            expect(count).to_have_text("9 of 9 students: 4 read (4 with something new), 5 failed.")
+            self._count(page, "9 of 9", read=4, fresh=4, refused=0, failed=5)
             expect(page.locator("#phNotRead tbody tr")).to_have_count(5)
             for number in (*bad, last):
                 self.assertEqual(len(self._handed_in(number)), 3, number)
@@ -438,25 +491,21 @@ class PortalListBrowserTests(PortalHelperBrowser):
             self.portal.students[OTHERS[0]] = ANOTHER_PAGE
             self._press(page, "Read all students")
             self._ends(page, "Everybody was asked. “Go on” asks again for those who failed.")
-            expect(page.locator("#phCount")).to_have_text(
-                "4 of 4 students: 3 read (3 with something new), 1 failed."
-            )
+            self._count(page, "4 of 4", read=3, fresh=3, refused=0, failed=1)
             expect(page.locator("#phNotRead tbody tr")).to_contain_text(
                 "The portal showed a page that the helper does not know."
             )
             self.portal.students[OTHERS[0]] = everything
             self._press(page, "Go on")
             self._ends(page, "Finished.")
-            expect(page.locator("#phCount")).to_have_text(
-                "4 of 4 students: 4 read (4 with something new)."
-            )
+            self._count(page, "4 of 4", read=4, fresh=4, refused=0, failed=0)
 
     def test_two_tabs_do_not_read_at_the_same_time(self) -> None:
         self.portal.late = 0.5
         page = self._open()
         self._sign_in(page)
         self._press(page, "Read all students")
-        expect(page.locator("#phCount")).to_contain_text("1 of 4 students")
+        self._count(page, "1 of 4")
         other = page.context.new_page()
         other.goto(page.url)
         self._press(other, "Go on")
@@ -470,7 +519,7 @@ class PortalListBrowserTests(PortalHelperBrowser):
         page = self._open()
         tab = self._sign_in(page)
         self._press(page, "Read all students")
-        expect(page.locator("#phCount")).to_contain_text("1 of 4 students")
+        self._count(page, "1 of 4")
         tab.close()
         said = page.locator("#phListSaid")
         expect(said).to_contain_text("goes on by itself", timeout=20_000)
@@ -492,7 +541,7 @@ class PortalListBrowserTests(PortalHelperBrowser):
         asked: list[str] = []
         page.on("dialog", lambda dialog: (asked.append(dialog.type), dialog.dismiss()))
         self._press(page, "Read all students")
-        expect(page.locator("#phCount")).to_contain_text("1 of 4 students")
+        self._count(page, "1 of 4")
         page.close(run_before_unload=True)
         self._until(lambda: asked == ["beforeunload"])
         self._ends(page, "Finished.")
@@ -513,26 +562,56 @@ class PortalListBrowserTests(PortalHelperBrowser):
         page.reload()
         expect(page.locator("#phAll")).to_be_enabled()
 
+    def test_a_site_that_is_away_for_a_moment_is_asked_again(self) -> None:
+        """A dropped line, or the site being renewed: the portal is not asked for the student again."""
+        with tempfile.TemporaryDirectory() as folder:
+            page = self._in_a_hurry(folder)
+            read = "**/ops/portal-helper/read/"
+            page.route(read, lambda route: route.fulfill(status=502, body="x"), times=2)
+            page.route(read, lambda route: route.abort(), times=1)
+            self._press(page, "Read all students")
+            self._ends(page, "Finished.")
+            self._count(page, "4 of 4", read=4, fresh=4, refused=0, failed=0)
+            self.assertEqual(self.portal.plans_of, EVERYBODY)
+            self.assertEqual(len(self._handed_in(STUDENT)), 4)
+
     def test_a_site_that_does_not_answer_ends_it(self) -> None:
-        page = self._open()
-        self._sign_in(page)
+        # Each with how often it is asked: again only where that may be enough.
         cases = [
-            ("read", lambda route: route.abort(), "This site did not answer. Is it still running"),
-            ("read", lambda route: route.fulfill(status=500, body="x"), "with an error (500)."),
-            ("list", lambda route: route.fulfill(status=401, body="{}"), "signed out of this site"),
+            ("read", lambda route: route.abort(), "This site did not answer.", 4),
+            ("read", lambda route: route.fulfill(status=500, body="x"), "with an error (500).", 1),
+            ("list", lambda route: route.fulfill(status=401, body="{}"), "signed out of this", 0),
             (
                 "list",
                 lambda route: route.fulfill(status=400, body='{"error": "Not in order."}'),
                 "Not in order.",
+                0,
+            ),
+            (
+                "read",
+                lambda route: route.fulfill(
+                    status=409, body='{"error": "No backup.", "code": "x"}'
+                ),
+                "No backup.",
+                1,
             ),
         ]
-        for address, answer, words in cases:
-            with self.subTest(words=words):
-                page.route(f"**/ops/portal-helper/{address}/", answer, times=1)
-                first = page.get_by_role("button", name="Start again from the first")
-                (first if first.is_visible() else page.locator("#phAll")).click()
-                expect(page.locator("#phListSaid")).to_contain_text(words, timeout=20_000)
-                self.assertRegex(page.title(), "^Stopped · ")
+        with tempfile.TemporaryDirectory() as folder:
+            page = self._in_a_hurry(folder)
+            for address, answer, words, tries in cases:
+                with self.subTest(words=words):
+                    asked = len(self._handed_in(STUDENT))
+                    page.route(f"**/ops/portal-helper/{address}/", answer)
+                    first = page.get_by_role("button", name="Start again from the first")
+                    if address == "read" and first.is_visible():
+                        # The new list is made, and the student is not taken.
+                        first.click()
+                    else:
+                        page.locator("#phAll").click()
+                    expect(page.locator("#phListSaid")).to_contain_text(words, timeout=20_000)
+                    expect(page).to_have_title(re.compile("^Stopped · "))
+                    self.assertEqual(len(self._handed_in(STUDENT)) - asked, tries)
+                    page.unroute(f"**/ops/portal-helper/{address}/")
         with live_server_paused(self.server_thread):
             self.assertEqual(
                 set(PortalReading.objects.values_list("state", flat=True)), {"waiting"}

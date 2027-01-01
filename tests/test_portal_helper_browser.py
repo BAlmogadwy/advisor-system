@@ -1,4 +1,4 @@
-"""The Chrome helper (``chrome_helper/``) at work on one student, and on its way to the portal.
+"""The Chrome helper (``core/chrome_helper/``) at work on one student, and on its way to the portal.
 
 All students one after the other are in test_portal_list_browser.py.
 """
@@ -6,15 +6,18 @@ All students one after the other are in test_portal_list_browser.py.
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
+from core import portal_helper_views
 from core.models import Student, StudentTermSection
+from core.portal_helper_views import HELPER
 from tests.imitation_portal import HOME, pages_of
 from tests.live_server_idle import live_server_paused
 from tests.portal_helper_support import (
-    HELPER,
     IN_A_HURRY,
     NEW_NAME,
     SITE,
@@ -54,16 +57,15 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
         self._read(page)
         expect(page.locator("#phWho")).to_have_text(f"{NEW_NAME} · {STUDENT} · CS2")
         expect(page.locator("#phWho bdi")).to_have_text(NEW_NAME)
-        expect(page.locator("#phFound")).to_have_text(
-            "Read: 30 courses of the study plan, and 1 section in the timetable of 1448/1."
-        )
-        expect(page.locator("#phWeek tbody")).to_contain_text("Sun 09:00–10:15")
+        self._facts(page, "#phFound", Courses_of_the_study_plan="30", Term="1448/1", Sections="1")
+        expect(page.locator("#phNoWeek")).to_be_hidden()
+        expect(page.locator("#phWeek tbody")).to_contain_text("Sunday 09:00–10:15")
         name = page.locator("#phNew tbody tr", has_text="Name").first
         expect(name.locator("td")).to_have_text(["Name Before", NEW_NAME])
         # Shown, and not kept yet.
         self.assertEqual(self._names_of_the_student(), "Name Before")
-        page.get_by_role("button", name="Save on this computer").click()
-        expect(page.locator("#phKept")).to_contain_text("Saved on this computer.")
+        page.get_by_role("button", name="Save").click()
+        expect(page.locator("#phKept")).to_have_text("Saved.")
         self.assertEqual(self._names_of_the_student(), NEW_NAME)
         self.assertEqual([one["way"] for one in self._reports()], ["quick", "quick"])
         self._what_left_the_portal_is_only_the_student()
@@ -282,7 +284,9 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
 
         del self.portal.students[STUDENT]["timetable"]
         self._read(page)
-        expect(page.locator("#phFound")).to_contain_text("The portal shows no timetable")
+        expect(page.locator("#phNoWeek")).to_be_visible()
+        self._facts(page, "#phFound", Courses_of_the_study_plan="30")
+        expect(page.locator("#phFound > div")).to_have_count(1)
 
         self.portal.sign_out_everybody()
         self._read(page)
@@ -313,11 +317,11 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
         held.pop().continue_()
         self._shown(page)
         expect(read).to_be_enabled()
-        page.get_by_role("button", name="Save on this computer").click()
+        page.get_by_role("button", name="Save").click()
         self._until(lambda: held)
         expect(read).to_be_disabled()
         held.pop().continue_()
-        expect(page.locator("#phKept")).to_contain_text("Saved on this computer.")
+        expect(page.locator("#phKept")).to_have_text("Saved.")
         expect(read).to_be_enabled()
 
     def test_another_page_opened_in_the_tab_meanwhile_does_no_harm(self) -> None:
@@ -349,7 +353,7 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
                 expect(said).not_to_contain_text("is noted")
         self.portal.students[STUDENT]["plan"] = pages_of(4990102)["plan"] + str(STUDENT)
         self._read(page)
-        expect(said).to_contain_text("is noted on this computer")
+        expect(said).to_contain_text("is noted in the audit log")
 
     def test_coming_back_to_the_page_looks_at_the_portal_again(self) -> None:
         page = self._open()
@@ -376,12 +380,73 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
         self._portal_tab(page)
         expect(page.locator("#phPortal")).to_contain_text("You are signed in there.")
 
+    # ── in Arabic ──
+
+    def test_on_the_arabic_page_every_word_is_arabic(self) -> None:
+        """What comes from the portal stays as it is, and so does the name of Chrome."""
+        latin = re.compile(r"[A-Za-z]{2,}")
+        data = {"Chrome", "VX", "CS", "New", "Advisor", "Validation", "Course", *NEW_NAME.split()}
+        data |= {"Before", "ACTIVE", "Active", "Saudi"}
+        seen: set[str] = set()
+
+        def look(page: Any, *words: str) -> None:
+            for one in words:
+                expect(page.locator("#phRoot")).to_contain_text(one, timeout=20_000)
+            shown = page.locator("#phRoot").inner_text()
+            self.assertEqual(set(latin.findall(shown)) - data, set(), shown)
+            seen.update(words)
+
+        page = self._open(language="ar")
+        look(page, "موجود في متصفح Chrome هذا.", "لم تُفتح بعد.")
+        tab = self._portal_tab(page, button="فتح البوابة")
+        look(page, "سجّل الدخول في تبويب البوابة، وستلاحظ هذه الصفحة ذلك.")
+        tab.locator("#signIn").click()
+        tab.locator("#yes").click()
+        look(page, "أنت مسجّل الدخول فيها.")
+        number = page.get_by_label("رقم الطالب")
+        one = page.get_by_role("button", name="قراءة من البوابة")
+        number.fill("12")
+        one.click()
+        look(page, "رقم الطالب من 7 أرقام.")
+        number.fill("4990999")
+        one.click()
+        look(page, "لا يوجد في البوابة طالب بهذا الرقم.")
+        number.fill(str(STUDENT))
+        one.click()
+        look(
+            page, "مقررات الخطة الدراسية", "الأحد", "09:00–10:15", "قيد الدراسة", "المرشد الأكاديمي"
+        )
+        page.get_by_role("button", name="حفظ", exact=True).click()
+        look(page, "تم الحفظ.")
+        page.get_by_role("button", name="قراءة جميع الطلاب", exact=True).click()
+        look(page, "اكتملت القراءة.", "1 من 1", "لديه جديد")
+        self.assertEqual(page.title().partition(" · ")[0], "اكتملت")
+        self.assertEqual(self.trouble, [])
+
+    def test_a_reason_of_the_site_keeps_its_order_on_the_arabic_page(self) -> None:
+        """The scrape's own sentences are in English: each stands in an isolate of its own."""
+        week = self.portal.students[STUDENT]["timetable"]
+        self.portal.students[STUDENT]["timetable"] = week.replace("1448", "1447")
+        page = self._open(language="ar")
+        tab = self._portal_tab(page, button="فتح البوابة")
+        tab.locator("#signIn").click()
+        tab.locator("#yes").click()
+        expect(page.locator("#phPortal")).to_contain_text("أنت مسجّل الدخول فيها.")
+        page.get_by_label("رقم الطالب").fill(str(STUDENT))
+        page.get_by_role("button", name="قراءة من البوابة").click()
+        said = page.locator("#phSaid")
+        expect(said).to_contain_text("لم يقبل الموقع هذه الصفحات:", timeout=20_000)
+        self.assertRegex(said.inner_text(), "\u2068[^\u2069]*1447/1 is neither[^\u2069]*\u2069")
+        expect(said).to_contain_text("سُجّل ما حدث في سجل التدقيق.")
+
     # ── who the helper answers ──
 
     def test_without_the_helper_the_page_says_how_to_add_it(self) -> None:
         page = self._open(helper=None)
         expect(page.locator("#phHelper")).to_contain_text("It is not in this Chrome yet.")
-        expect(page.locator("#phHow")).to_contain_text(str(HELPER))
+        with page.expect_download() as got:
+            page.locator("#phHow").get_by_role("link", name="Download the helper").click()
+        self.assertRegex(got.value.suggested_filename, "^chrome-helper.zip$")
         expect(page.get_by_role("button", name="Open the portal")).to_be_disabled()
         self.assertEqual(self._green(page), [])
 
@@ -418,6 +483,16 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
         chrome = page.context.new_page()
         chrome.goto("chrome://extensions/")
         chrome.locator("#devMode").click()
+        page.bring_to_front()
+        if not by_hand:
+            # Nobody has put the new one into the folder yet: the same old one comes back, and now
+            # the page says what to do.
+            expect(page.locator("#phNewer")).to_be_hidden()
+            page.get_by_role("button", name="Update the helper").click()
+            newer = page.locator("#phNewer")
+            expect(newer).to_be_visible(timeout=20_000)
+            expect(newer.get_by_role("link", name="Download the helper")).to_be_visible()
+            expect(page.locator("#phHelper")).to_contain_text("Chrome has version 0.0.1 of it")
         (old / "manifest.json").write_text(now, encoding="utf-8")
         if by_hand:  # then the page's part of the old one has gone already
             chrome.locator("#dev-reload-button").click()
@@ -425,8 +500,27 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
         page.bring_to_front()
         page.get_by_role("button", name="Update the helper").click()
         expect(page.locator("#phHelper")).to_contain_text("It is in this Chrome.", timeout=20_000)
+        expect(page.locator("#phNewer")).to_be_hidden()
         self._sign_in(page)
         self._close()
+
+    def test_a_helper_newer_than_the_page_needs_is_good_enough(self) -> None:
+        """It was loaded for a newer copy of the site. And 1.10 comes after 1.9."""
+        now = (HELPER / "manifest.json").read_text(encoding="utf-8")
+        version = f'"{json.loads(now)["version"]}"'
+        for has, needs, good in (("1.10", "1.9", True), ("1.9", "1.10", False)):
+            with (
+                self.subTest(has=has, needs=needs),
+                tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder,
+                tempfile.TemporaryDirectory() as of_the_site,
+            ):
+                loaded = changed(folder, "manifest.json", (version, f'"{has}"'))
+                wanted = changed(of_the_site, "manifest.json", (version, f'"{needs}"'))
+                with patch.object(portal_helper_views, "HELPER", wanted):
+                    page = self._open(loaded)
+                    button = "Open the portal" if good else "Update the helper"
+                    expect(page.locator("#phOpen")).to_have_text(button)
+                self._close()
 
     def test_an_older_helper_reads_nothing_although_the_person_is_signed_in(self) -> None:
         page = self._open()
@@ -434,13 +528,13 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
         with tempfile.TemporaryDirectory() as folder:
             version = json.loads((HELPER / "manifest.json").read_text(encoding="utf-8"))["version"]
             newer = changed(folder, "manifest.json", (f'"{version}"', '"9.9.9"'))
-            with self.settings(PORTAL_HELPER_FOLDER=str(newer)):
+            with patch.object(portal_helper_views, "HELPER", newer):
                 page.reload()
                 expect(page.locator("#phHelper")).to_contain_text("this page needs 9.9.9")
                 # Back in front the page looks after the portal. Here no tab ever counts as hidden.
                 page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
                 self.assertEqual(page.evaluate(ASKS)["state"], "ready")
-                expect(page.get_by_role("button", name="Read all students")).to_be_disabled()
+                expect(page.locator("#phAll")).to_be_disabled()
                 self.assertEqual(self._green(page), ["Update the helper"])
 
     def test_a_helper_that_cannot_update_itself_says_what_to_do(self) -> None:
@@ -462,7 +556,7 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
     def test_a_page_that_has_the_script_is_still_refused(self) -> None:
         """The second lock: background.js looks at the address of the page that asks."""
         with tempfile.TemporaryDirectory() as folder:
-            everywhere = ("8036/ops/portal-helper/*", "8036/*")
+            everywhere = ("http://helper.localhost:8036/ops/portal-helper/*", "http://*/*")
             page = self._open(changed(folder, "manifest.json", everywhere))
             self.assertTrue(page.evaluate(ASKS)["ok"])
             page.goto(f"{SITE}/login/")

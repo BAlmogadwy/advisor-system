@@ -1,5 +1,6 @@
-"""What the browser tests of the Chrome helper (``chrome_helper/``) start with: the real helper in a
-real Chromium, this site, and an imitation of the portal on this computer (``imitation_portal.py``).
+"""What the browser tests of the Chrome helper (``core/chrome_helper/``) start with: the real helper
+in a real Chromium, this site, and an imitation of the portal on this computer
+(``imitation_portal.py``).
 
 The browser finds no other address than these three: every name is looked up in a list of its own.
 """
@@ -23,6 +24,7 @@ from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import Client, override_settings
 
 from core.models import AuditLog, Student
+from core.portal_helper_views import HELPER
 from core.services import section_snapshot_guard
 from core.services.academic_settings import save_defaults
 from tests import browser_isolation
@@ -35,7 +37,6 @@ os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
 playwright_api = pytest.importorskip("playwright.sync_api")
 expect = playwright_api.expect
 
-HELPER = Path(settings.BASE_DIR) / "chrome_helper"
 SITE = "http://helper.localhost:8036"
 PAGE = f"{SITE}/ops/portal-helper/"
 STUDENT = 4990101
@@ -71,7 +72,7 @@ IN_A_HURRY = (
 )
 
 
-@override_settings(DEBUG=True, ALLOWED_HOSTS=["*"], PORTAL_HELPER_FOLDER=str(HELPER))
+@override_settings(ALLOWED_HOSTS=["*"], PORTAL_HELPER_USERS=frozenset({"owner"}))
 class PortalHelperBrowser(StaticLiveServerTestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -116,7 +117,7 @@ class PortalHelperBrowser(StaticLiveServerTestCase):
             self.contexts.pop().close()
         wait_for_live_server(self.server_thread)
 
-    def _open(self, helper: Path | None = HELPER) -> Any:
+    def _open(self, helper: Path | None = HELPER, language: str = "en") -> Any:
         """A browser of its own with the helper in it, and the site's page in the first tab."""
         names = ", ".join(
             (
@@ -132,7 +133,11 @@ class PortalHelperBrowser(StaticLiveServerTestCase):
         profile = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(profile.cleanup)
         context = self._pw.chromium.launch_persistent_context(
-            profile.name, channel="chromium", args=flags, reduced_motion="reduce"
+            profile.name,
+            channel="chromium",
+            args=flags,
+            reduced_motion="reduce",
+            locale=language,
         )
         self.contexts.append(context)
         # The list of names above keeps this browser on the computer. This would refuse the portal.
@@ -150,10 +155,10 @@ class PortalHelperBrowser(StaticLiveServerTestCase):
         page.goto(PAGE)
         return page
 
-    def _portal_tab(self, page: Any) -> Any:
+    def _portal_tab(self, page: Any, button: str = "Open the portal") -> Any:
         """The tab that the button opens."""
         with page.context.expect_page() as opened:
-            page.get_by_role("button", name="Open the portal").click()
+            page.get_by_role("button", name=button).click()
         return opened.value
 
     def _sign_in(self, page: Any) -> Any:
@@ -166,6 +171,15 @@ class PortalHelperBrowser(StaticLiveServerTestCase):
     def _green(self, page: Any) -> list[str]:
         """The buttons that look like the next one to press."""
         return page.locator("#phRoot .btn-primary:visible").all_inner_texts()
+
+    def _facts(self, page: Any, place: str, **wanted: str) -> None:
+        """The facts that stand in one place: each has its name, and its value behind it. Here ``_``
+        stands for a space in a name."""
+        for name, value in wanted.items():
+            fact = page.locator(
+                f"{place} > div", has=page.get_by_text(name.replace("_", " "), exact=True)
+            )
+            expect(fact.locator("dd")).to_have_text(value, timeout=20_000)
 
     def _read(self, page: Any, student: int = STUDENT) -> None:
         page.get_by_label("Student number").fill(str(student))

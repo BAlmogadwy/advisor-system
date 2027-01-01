@@ -7,7 +7,8 @@
    that is stuck on the portal's error page. */
 'use strict';
 
-const SITE = 'http://helper.localhost:8036';
+/* The site, and a copy of it on one's own computer. manifest.json names the same two. */
+const SITES = new Set(['https://smartacademicadviser.online', 'http://helper.localhost:8036']);
 const SITE_PAGE = '/ops/portal-helper/';
 const PORTAL = 'https://eas.taibahu.edu.sa/TaibahReg/';
 const SIGN_IN = `${PORTAL}staffLogin.do?ex=preLogin`;
@@ -194,7 +195,7 @@ const DOES = { open, state, read, renew };
 function fromTheSite({ frameId, url }) {
   if (frameId !== 0 || !url) return false;
   const { origin, pathname } = new URL(url);
-  return origin === SITE && pathname.startsWith(SITE_PAGE);
+  return SITES.has(origin) && pathname.startsWith(SITE_PAGE);
 }
 
 chrome.runtime.onMessage.addListener((message, sender, answer) => {

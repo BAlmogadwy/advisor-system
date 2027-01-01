@@ -183,7 +183,7 @@
     return { form, send, to, path };
   }
 
-  /* How the form is built, for the record of the trial: names only, no value and no key. */
+  /* How the form is built, for the report: names only, no value and no key. */
   function shape({ form, send, to, path }) {
     return {
       method: (form.getAttribute('method') || 'get').toLowerCase(),
