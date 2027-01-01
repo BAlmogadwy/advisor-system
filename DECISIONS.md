@@ -845,6 +845,9 @@
 - **Consequences:** The totals of the page and of its Excel file are those of the timetable, so they are
   lower than before; the rest has a number and a table of its own, "Not on the timetable". A row that is
   no course with classes says what it is instead of how full it is. The page reports an elective as
-  lost only for students whom none of its courses suits. `tests/test_section_planning_sizing.py` makes
+  lost only for students whom none of its courses suits. An elective is in no plan, so its hours are
+  the catalogue's: Generate took three for every one of them, and made classes of 40 where a course of
+  four hours has 25 at most. No elective had other hours on the day of the change.
+  `tests/test_section_planning_sizing.py` makes
   both counts for the same students and compares them course by course, so a rule added to one of them
   alone fails there. Generate reads the data as it is at that moment; the page may be five minutes old.
