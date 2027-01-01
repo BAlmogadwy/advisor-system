@@ -221,11 +221,11 @@ test('a finished plan names each item\'s new times, and a two-section item says 
   };
   const html = String(w.globalRepairPlanItemsHtml({ items: [pair, single] }));
 
-  assert.match(html, /<b>AI352 S1<\/b><span>AI352 S1: MON 10:00-11:15 · WED 10:00-11:15 \| DS201 S1: THU 09:00-10:15 · ready<\/span>/);
+  assert.match(html, /<b>AI352 S1<\/b><span>AI352 S1: Mon 10:00–11:15 · Wed 10:00–11:15; DS201 S1: Thu 09:00–10:15 · ready<\/span>/);
   assert.match(html, /Moves DS201 S1 too<\/span><span>Both sections move together, and Rollback restores both\.<\/span>/);
   assert.match(html, /<b>14<\/b><span>Recovered<\/span>/);
   assert.match(html, /data-global-repair-report="\/ops\/tw\/repair\/runs\/r1\/report\/"/);
-  assert.match(html, /<b>ENGL104 S3<\/b><span>SUN 08:00-09:15 · ready<\/span>/);
+  assert.match(html, /<b>ENGL104 S3<\/b><span>Sun 08:00–09:15 · ready<\/span>/);
   assert.equal((html.match(/Both sections move together/g) || []).length, 1);
   // An item from before 2026-12-21 carries no moves: it still reads as before.
   const old = String(w.globalRepairPlanItemsHtml({ items: [{ status: 'ready', course_key: 'AI101', placement_id: 4, metrics: {}, impact: {}, links: {} }] }));

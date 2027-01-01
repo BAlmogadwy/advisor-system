@@ -54,6 +54,9 @@ START = """data => {
     return RP.repair.run;
   };
 }"""
+#: What is folded away is measured as well.
+UNFOLD = """() => document.querySelectorAll('#twsRpanelBody details, #twsModalBody details')
+  .forEach(part => { part.open = true; })"""
 #: What is wrong with the open dialog, or with the panel when none is open.
 FAULTS = r"""() => {
   const modal = document.getElementById('twsModal');
@@ -143,6 +146,7 @@ class SplitRepairPanelBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
                     page.set_viewport_size({"width": width, "height": 900})
                     for name, script in SCREENS.items():
                         page.evaluate(f"() => {{ closeModal(); {script}; }}")
+                        page.evaluate(UNFOLD)
                         found = [*page.evaluate(FAULTS), *errors]
                         if found:
                             problems[f"{name}, {language} {theme} {width}"] = found

@@ -260,7 +260,7 @@ for (const arabic of [false, true]) test(`the inspector lock control says a lock
 // round through sibling sections is a warning. The Issues tab must not paint
 // the warning as a red critical clash.
 const OVERLAP_HEADS = {
-  en: { critical: 'Same-board time clash', warning: 'Same-board overlap (non-blocking)' },
+  en: { critical: 'Time clash', warning: 'Overlap that does not stop publishing' },
   ar: { critical: 'تعارض زمني داخل اللوحة', warning: 'تداخل زمني داخل اللوحة لا يمنع النشر' },
 };
 for (const arabic of [false, true]) test(`Issues lists a critical overlap under a danger heading and a non-blocking one under a warn heading (${arabic ? 'ar' : 'en'})`, async t => {

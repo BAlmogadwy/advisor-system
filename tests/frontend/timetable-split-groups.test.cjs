@@ -612,7 +612,7 @@ test('a selected lab’s suggestions stand in the rows of the week; the second c
   assert.deepEqual([...h.d.querySelectorAll('.cell.selected')].map(cell => cell.closest('.week-labs, .week-grid').classList.contains('week-grid')), [true, false], 'here and at its lab time');
   const row = free(h, 'TUE', '16:00');
   assert.equal(row.dataset.slotAssistKey, h.w.slotAssistKey('lab', 'TUE', '16:30'));
-  assert.match(row.title, /^TUE 16:30-18:10 \| /);
+  assert.match(row.title, /^Tue 16:30–18:10 · /);
   assert.equal(free(h, 'TUE', '10:50').dataset.slotAssistKey, h.w.slotAssistKey('lab', 'TUE', '10:45'), 'the row the lab time is drawn in');
   assert.equal(free(h, 'TUE', '10:30').dataset.slotAssistKey, undefined, 'one row for each lab time');
   assert.deepEqual(await wrote(h, () => click(h, row)), [], 'the first click shows it');

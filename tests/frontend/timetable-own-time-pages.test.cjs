@@ -413,7 +413,7 @@ test('split: a class with its own time is suggested, protected, dragged and carr
   const protect = () => panel(h).querySelector('.tws-protect-btn[data-protect="time"]');
   protect().click();
   await idle(h);
-  assert.deepEqual([protect().classList.contains('on'), plain(panel(h).querySelector('.tws-protect-panel .tws-protect-note').textContent)], [true, 'protected time SUN 09:00']);
+  assert.deepEqual([protect().classList.contains('on'), plain(panel(h).querySelector('.tws-protect-panel .tws-protect-note').textContent)], [true, 'protected time Sun 09:00']);
   protect().click();
   await idle(h);
   // Let go in the slot it is drawn in, in a week and in a plain table: it stays.

@@ -6,6 +6,7 @@
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 const { read, settle, inLanguage } = require('./student-groups-harness.cjs');
+const { loadSharedUtils } = require('./shared-utils-harness.cjs');
 const { run, option, LONG_KEY } = require('./repair-panel-harness.cjs');
 const { answerTo, electives: listsOf, started, ACTIONS, at, BLOCKED_RUN, BLOCKERS, BOARDS, BUDGET, CAPACITY, FULL, KEYS, keyOf, LABS, LECTURES, MOVES, NO_ANSWER, nothingAgainst, OLD_RUN, outcome, placed,
   PLACEMENTS, plus, refusal, RESULT, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN } = require('./split-page-server.cjs');
@@ -23,7 +24,11 @@ const TEXTS = ['title', 'placeholder', 'aria-label', 'data-slot-assist-title', '
 /* What stays in Latin letters: names a person or the catalogue wrote. */
 const NAMES = ['AI Draft 3', 'Old term', 'New draft', 'A copy', 'Dr. One', 'Dr. Two', 'PROGRAMMING I', 'DISCRETE STRUCTURES', 'CALCULUS II', 'ISLAMIC VALUES', 'ENGLISH LANGUAGE SKILLS II',
   'PRINCIPLES OF STATISTICS', 'AI PROGRAMMING', 'COMPUTER ORGANIZATION', 'DATABASE SYSTEMS', 'PROGRAM ELECTIVE COURSE I', 'Expert Systems', 'Information Retrieval',
-  'Selected Topics in Natural Language Processing and Speech', 'Program Elective Course III', 'Program Elective Course I'];
+  'Selected Topics in Natural Language Processing and Speech', 'Program Elective Course III', 'Program Elective Course I']
+  // A name in capitals is shown in a reader's letters (courseDisplayName).
+  .flatMap(name => [name, loadSharedUtils().courseDisplayName(name)])
+  // The longest first: one may be the beginning of another.
+  .sort((a, b) => b.length - a.length);
 
 /* The exact repair of CS112 S1's Sunday class: one of each mark a time can have. */
 const mended = (n, day, start, exact, extra = {}) => {
@@ -1039,7 +1044,7 @@ const CODE = new RegExp(`^(?:${[...Object.keys(KEYS), ...Object.values(KEYS), 'A
 /* Keys of the keyboard and the names of the solvers; and in a place of their own the name a
    column was saved under. */
 const NAMED = /\((?:Ctrl\+(?:Shift\+)?Z|[SI])\)|\[Tab\]|\bCP-SAT\b|\bLNS\b/g;
-const OWN_PLACE = /^(?:Page Up\/Down|Enter|Esc|Delete|DEL|Ctrl|Shift|Shift\+L|[LTISZ])$|^ESC$|\b(?:Lab|Online) \d/g;
+const OWN_PLACE = /^(?:Page Up\/Down|Enter|Esc|Delete|Del|Ctrl|Shift|Shift\+L|[LTISZ])$|^ESC$|\b(?:Lab|Online) \d/g;
 const LATIN = /[0-9A-Za-z_]*[A-Za-z][0-9A-Za-z_]*/g;
 /* In an Arabic line the parts of a time range, a size, a sum, a signed number or a room change
    places unless they are set apart: by marks, by <bdi>, or by the style sheet. Those of a

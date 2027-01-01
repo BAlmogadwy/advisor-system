@@ -107,7 +107,7 @@ test('English room picker reports no room required without a shortage message an
   vm.runInContext(slice(split, 'async function refreshSelectionBuilderPanels(', 'function renderRpanelSelection('), context);
   await context.refreshSelectionBuilderPanels(body, { id: 1, course_code: 'ENG101', room: 'Old room' }, null);
   assert.match(body.querySelector('#twsRoomCandidates').textContent, /No room required/);
-  assert.match(body.querySelector('#twsRoomCandidates').textContent, /SUN 09:00-12:00/);
+  assert.match(body.querySelector('#twsRoomCandidates').textContent, /Sun 09:00–12:00/);
   assert.match(body.querySelector('#twsRoomCandidates').textContent, /instructor checks still apply/);
   assert.doesNotMatch(body.querySelector('#twsRoomCandidates').textContent, /No rooms found|dedicated/i);
   h.dom.window.close();

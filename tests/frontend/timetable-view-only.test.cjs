@@ -82,10 +82,11 @@ for (const [name, step] of Object.entries(SPLIT_STEPS)) {
 test('split view: what would be refused is not offered', async t => {
   const offered = async canEdit => {
     const h = await split(t, canEdit);
+    h.w.syncSplitScenarioActions();
     const off = selector => h.d.querySelector(selector).disabled;
     return [h.d.querySelector('.cell[data-placement-id="10"]').getAttribute('draggable') === 'false',
       off('#twsDrawerLock'), off('#twsDrawerRemove'), off('[data-protect="section"]'),
-      !h.d.getElementById('twsSelRepair'), !h.d.body.textContent.includes('click a highlighted empty slot')];
+      !h.d.getElementById('twsSelRepair'), h.d.querySelector('#twsGridKeys [data-changes]').hidden];
   };
   assert.deepEqual(await offered(false), Array(6).fill(true));
   assert.deepEqual(await offered(true), Array(6).fill(false));

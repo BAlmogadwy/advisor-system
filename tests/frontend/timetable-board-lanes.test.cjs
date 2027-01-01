@@ -722,7 +722,7 @@ const health = h => h.d.querySelector('.tws-pane .pane-health')?.textContent;
 
 test('split: a pane’s tabs are the board’s lanes, each showing its own sections; the pane names the lane', async t => {
   const h = await split(t);
-  assert.deepEqual(tabs(h), ['G1 4c · 30 st', 'G2 1c · 30 st'], 'before the lanes, the section groups');
+  assert.deepEqual(tabs(h), ['G1 4 courses · 30 students', 'G2 1 course · 30 students'], 'before the lanes, the section groups');
   await h.w.loadPlanLens({ rerender: true });
   assert.ok(h.requests.includes('/ops/tw/scenarios/1/plan-lens/?lanes=1'));
   assert.deepEqual(tabs(h), ['AI 1', 'AI2 2', 'Shared 2']);
@@ -747,7 +747,7 @@ test('split: a later lens read keeps the tabs; a changed mark moves its section;
   section.click();
   assert.equal(h.w.localStorage.getItem('tw.boardGrouping'), 'section');
   assert.equal(section.getAttribute('aria-pressed'), 'true');
-  assert.deepEqual(tabs(h), ['G1 4c · 30 st', 'G2 1c · 30 st']);
+  assert.deepEqual(tabs(h), ['G1 4 courses · 30 students', 'G2 1 course · 30 students']);
 });
 
 test('split: a pane given another board opens on its first lane, not on the lane it showed before', async t => {

@@ -57,7 +57,7 @@ PRETEND = (
   const press = selector => document.querySelector(selector).click();
   // What only one tab draws.
   const OWN = { issues: '.tws-fix-card', students: '.tws-blocker-course', capacity: '.tws-cap-row', selection: '.tws-sel-field',
-    demand: '#twsBpanelBody tfoot', resources: '#twsBpanelBody .section-head' };
+    demand: '#twsBpanelBody .tws-need', resources: '#twsBpanelBody .section-head' };
   Object.assign(window, {
     press,
     // At rest: twice without a question to the server.
@@ -159,11 +159,10 @@ FAULTS = r"""name => {
   const modal = document.getElementById('twsModal');
   const root = document.querySelector('dialog[open], .dlg-backdrop.open') || (modal?.classList.contains('open') && modal)
     || document.querySelector('.tws-drawer.open, .tws-line details[open] > .fb-panel') || document.querySelector('main') || document.body;
-  // What ends in dots where the window is narrow: the lab periods, and on a small card the codes of
+  // What ends in dots where the window is narrow: on a small card the codes of
   // the class and of its programmes, which their tooltips have in full. The longest of these,
   // "UNKNOWN", does so in a wide window, too.
   const mayBeCut = (text, owner) => {
-    if (owner.closest('.lab-block .note')) return innerWidth < 1900;
     return (innerWidth < 1900 || text.includes('UNKNOWN')) && !/[\u0621-\u064a]/.test(text) && owner.closest('.block-grid .cell > :is(.cid, .plan-badges)');
   };
   const bad = [], lines = [], range = document.createRange(), say = text => `"${text.trim().replace(/\s+/g, ' ').slice(0, 40)}"`;

@@ -50,8 +50,8 @@ const analysed = asked => asked.map(one => one.body.placement_id);
 const moves = h => h.sent.filter(([url]) => url.endsWith('/move/')).map(([url, body]) => [Number(url.match(/\d+/)[0]), body.day, body.start_time]);
 const box = h => [h.$('.tws-guided-resolver')?.classList[1], h.$('.tws-guided-detail')?.textContent];
 const BUILDING = ['loading', 'Building a guided fix...'];
-const offer = h => [box(h)[0], ...texts(h, '.tws-guided-steps span').slice(0, 2).map(text => text.replace(/^1Select |^2.*?(?=[A-Z]{3} \d)/, ''))];
-const OFFERED = ['ready', 'CS112 S1', 'MON 10:30-11:45'];
+const offer = h => [box(h)[0], ...texts(h, '.tws-guided-steps span').slice(0, 2).map(text => text.replace(/^1Select |^2.*?(?=[A-Z][a-z]{2} \d)/, ''))];
+const OFFERED = ['ready', 'CS112 S1', 'Mon 10:30–11:45'];
 
 module.exports = { analysed, ANALYSE, ANALYSED, analysis, box, BUILDING, BY_A_RULE, fix, giveAll, helping, LOSES, moves, NO_ROOM, NOBODY_GAINS, NOTHING, notSolved,
   offer, OFFERED, only10, OUTCOMES, outcomesOf, page, ROOM_TAKEN, texts, when };

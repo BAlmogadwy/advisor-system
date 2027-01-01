@@ -43,8 +43,8 @@ test('word for word, where the check above cannot tell: each name and count in i
   h.w.beginSlotAssist(0, 10);
   await h.rest();
   const at = (day, start) => reads(h.$(`.tws-pane .cell[data-day="${day}"][data-start="${start}"]`).dataset.slotAssistTitle);
-  assert.equal(at('MON', '10:30'), 'الطلاب المتأثرون 2 | توزيع غير متوازن على الأيام | نقص في الجودة بمقدار 84. | إشارات: توزيع غير متوازن على الأيام 84، الطلاب 2');
-  assert.equal(at('WED', '09:00'), 'تعارض مدرس: ‹Dr. One› | المستوى 4: ‹CS240-S1›، الأربعاء ‹09:00–10:15› | إشارات: توزيع غير متوازن على الأيام 84، المدرس');
+  assert.equal(at('MON', '10:30'), 'الطلاب المتأثرون: 2. توزيع غير متوازن على الأيام. نقص في الجودة بمقدار 84.');
+  assert.equal(at('WED', '09:00'), 'تعارض مدرس: ‹Dr. One›. المستوى 4: ‹CS240-S1›، الأربعاء ‹09:00–10:15›. توزيع غير متوازن على الأيام 84.');
 
   // The plans of a class; one that is shared and not taken yet has no counts.
   const plans = {};
@@ -59,14 +59,14 @@ test('word for word, where the check above cannot tell: each name and count in i
   await h.tab('selection');
   assert.ok(all('.tws-sel-field').includes('القاعةبلا قاعة'), all('.tws-sel-field').join(' | '));
   await h.tab('repair');
-  assert.match(reads(h.$('.tws-repair-target')), / · بلا قاعة · ‹DISCRETE STRUCTURES›$/);
+  assert.match(reads(h.$('.tws-repair-target')), / · بلا قاعة · ‹Discrete Structures›$/);
   const badges = id => [...h.card(id).querySelectorAll('.plan-badges')].map(one => [one.textContent, one.title]);
-  assert.deepEqual([badges(14), badges(15), badges(19)], [[['DS2', 'DS2، بلا برنامج | للعدد الزائد']], [['مشتركة', 'مشتركة | زائدة']], []]);
+  assert.deepEqual([badges(14), badges(15), badges(19)], [[['DS2', 'DS2، بلا برنامج · للعدد الزائد']], [['مشتركة', 'مشتركة · زائدة']], []]);
   assert.equal(reads(h.$('#twsPlanLens [data-plan="UNKNOWN"]')), 'بلا برنامج');
 
   await h.click(h.card(19));
   await h.tab('selection');
-  assert.ok(all('.tws-conflict-evidence strong').includes('‹Dr. Two› | ‹STAT103-S1›'));
+  assert.ok(all('.tws-conflict-evidence strong').includes('‹Dr. Two› · ‹STAT103-S1›'));
 
   await h.click(h.card(10));
   await h.tab('selection');
@@ -78,27 +78,27 @@ test('word for word, where the check above cannot tell: each name and count in i
   assert.equal(notice(), '‹CS112 S1› محمية');
 
   await h.tab('issues');
-  assert.ok(all('.tws-issue .title').includes('‹Dr. Two› · ‹STAT103-S1›P1'));
+  assert.ok(all('.tws-issue .title').includes('‹Dr. Two› · ‹STAT103-S1›'));
   await h.tab('students');
   await h.click('.tws-blocker-course');
-  assert.equal(reads(h.$('#twsStatusHover')), '‹CS163› | الطلاب: 10 | الطلبات العالقة: 10 | لقاءاته المضاءة على اللوحات: 2');
+  assert.equal(reads(h.$('#twsStatusHover')), '‹CS163›، الطلاب: 10، الطلبات العالقة: 10. لقاءاته المضاءة على اللوحات: 2.');
   assert.deepEqual([all('.tws-blocker-totals .m'), all('.tws-blocker-count')], [['17الطلاب العالقون', '18الطلبات العالقة', '3التعارضات المسجلة', '2المقررات'], ['10الطلاب', '7الطلاب']]);
   const counted = [];
   for (const tab of ['demand', 'resources']) { h.w.setBpanelTab(tab); await h.rest(); counted.push(reads(h.$('#twsBpanelMeta'))); }
-  assert.deepEqual(counted, ['المقررات: 2 · اللوحات: 2', 'التعارضات: 2']);
+  assert.deepEqual(counted, ['المقررات: 2 · اللوحات: 2 · الطلب: 120 · المقاعد: 180', 'التعارضات: 2']);
   assert.deepEqual(all('#twsBpanelBody td:nth-child(2)'), ['‹CS163-S1›، ‹MATH105-S2›', '‹CS112-S1›، ‹MATH105-S2›']);
 
   h.w.toggleSidebar(true);
   await h.rest();
-  assert.match(reads(h.$('.tws-sec-item[data-code="GS104"]')), /‹AI2 20› ‹DS2 15› ‹بلا برنامج 1›$/);
+  assert.match(reads(h.$('.tws-sec-item[data-code="GS104"]')), /‹AI2 20›‹DS2 15›‹بلا برنامج 1›$/);
   await h.click('.tws-sec-item[data-code="GS104"]');
   assert.equal(reads(h.$('.tws-create-assist-summary b')), '‹GS104 S2›');
-  assert.match(reads(h.$('#twsStatusHover')), /^أفضل هدف ‹GS104 S2›: اللوحة ‹A› · المستوى 2 · معمل الأحد ‹10:45› \| /);
+  assert.match(reads(h.$('#twsStatusHover')), /^أفضل هدف ‹GS104 S2›: اللوحة ‹A› · المستوى 2 · معمل الأحد ‹10:45›\. /);
 
   // What the server left out has a word of its own.
   assert.equal(h.w.createAssistLabel({}), 'المقرر');
-  assert.equal(h.w.createAssistDetail({ critical_count: 2 }), 'التعارضات الحرجة: 2 | مشكلات 2');
-  assert.equal(h.w.createAssistDetail({ warning_count: 1 }), 'التحذيرات: 1 | تحذيرات 1');
+  assert.equal(h.w.createAssistDetail({ critical_count: 2 }), 'التعارضات الحرجة: 2. التعارضات: 2.');
+  assert.equal(h.w.createAssistDetail({ warning_count: 1 }), 'التحذيرات: 1.');
   h.on(/\/clean-room-assignments\/\?/, { ok: true, assignments: [{ placement_id: 14, board_id: 2 }] });
   assert.equal((await h.w.collectCleanRoomAssignments()).items[0].boardLabel, 'اللوحة 2');
   // A board somebody named keeps its name.
