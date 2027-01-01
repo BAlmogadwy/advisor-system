@@ -27,7 +27,13 @@ from core.models import (
     TimetableScenario,
     UserScope,
 )
-from core.services import course_need_page, rate_limit, registration_day, student_otp
+from core.services import (
+    course_need_page,
+    rate_limit,
+    registration_day,
+    student_asks,
+    student_otp,
+)
 from core.services import timetable_feedback as feedback
 from core.services import timetable_feedback_copy as copy
 from core.services.academic_settings import save_defaults
@@ -176,7 +182,8 @@ def _assert_language(html, language):
 
 
 NEW = "/student/timetable-feedback/new/"
-LIST = "/student/timetable-feedback/"
+#: Everything a student asked for (`test_my_requests`), and the list of this alone there used to be.
+LIST, OLD_LIST = "/student/requests/", "/student/timetable-feedback/"
 
 
 def _describe(client, world, about="SA101-M1", language="en"):
@@ -194,12 +201,24 @@ def _send(client, world, about="SA101-M1", language="en", **fields):
     return _post(client, NEW, data, language)
 
 
+def _can_be_asked_for(client, language="en"):
+    """Where "New request" leads for feedback and what it says of it; None where it does not offer it."""
+    menu = _html(_get(client, LIST, language)).split('id="newRequestMenu"', 1)[1].split("</div>")[0]
+    found = re.search(r'<a class="ux-menu-item"([^>]*) data-kind="feedback">(.*?)</a>', menu, re.S)
+    if found is None:
+        return None
+    address = re.search(r'href="([^"]*)"', found[1])
+    assert (address is None) == ('aria-disabled="true"' in found[1])
+    about = found[2].split('<span class="ux-menu-desc">')[1].rsplit("</span>", 1)[0]
+    return (address[1] if address else "", about)
+
+
 def _detail_url(reference):
     return reverse("student_timetable_feedback_detail", args=[reference])
 
 
 def test_the_routes_are_where_the_pages_link_to():
-    assert reverse("student_timetable_feedback_list") == LIST
+    assert reverse("student_timetable_feedback_list") == OLD_LIST
     assert reverse("student_timetable_feedback_new") == NEW
     assert _detail_url("TTF-2026-00001") == "/student/timetable-feedback/TTF-2026-00001/"
 
@@ -208,7 +227,7 @@ def test_the_routes_are_where_the_pages_link_to():
 # Who may see what
 # ---------------------------------------------------------------------------
 
-PAGES = [LIST, NEW, "/student/timetable-feedback/TTF-2026-00001/"]
+PAGES = [OLD_LIST, NEW, "/student/timetable-feedback/TTF-2026-00001/"]
 
 
 @pytest.mark.parametrize("url", PAGES)
@@ -248,7 +267,8 @@ def test_with_the_feature_off_every_page_is_absent(world, settings, url, languag
     html = _html(response)
     assert response.status_code == 404
     _assert_language(html, language)
-    assert copy.strings(language)["unavailable_title"] in html
+    title = student_asks.text if url == OLD_LIST else copy.text
+    assert title("gone" if url == OLD_LIST else "unavailable_title", language) in html
 
 
 @pytest.mark.parametrize("url", PAGES)
@@ -598,7 +618,7 @@ def test_a_missing_choice_is_named_on_its_own_field(world, fields, field, key):
     html = _html(response)
     assert response.status_code == 400
     assert copy.strings("en")[key] in html
-    error_id = re.search(r'<li id="(ttfError-\d+)"', html).group(1)
+    error_id = re.search(r'<p id="(ttfError-\d+)"', html).group(1)
     assert re.search(rf'aria-describedby="[^"]*{error_id}[^"]*" aria-invalid="true"', html)
     assert not TimetableFeedbackPoint.objects.exists()
 
@@ -735,8 +755,11 @@ def test_a_case_shows_the_section_as_it_was_sent_not_as_it_is_now(world):
         start_time="15:00", end_time="16:15"
     )
     html = _html(_get(client, response["Location"]))
-    assert "09:00–10:15" in html and "15:00" not in html
-    assert "SA101" in html and "M1" in html
+    sent = html.split('id="ttfPointsTitle"')[1].split("</section>")[0]
+    assert "09:00–10:15" in sent and "15:00" not in sent
+    assert "SA101" in sent and "M1" in sent
+    # The week beside it is the one of today.
+    assert "15:00" in html.split('id="ttfNow"')[1]
 
 
 def _case_with_messages(world):
@@ -801,47 +824,8 @@ def test_a_withdrawn_point_is_marked(world):
     location = _send(client, world)["Location"]
     TimetableFeedbackPoint.objects.update(withdrawn_at=timezone.now() - timedelta(minutes=1))
     html = _html(_get(client, location))
-    assert 'class="ttf-point is-withdrawn"' in html
+    assert '<li class="fbk-point" data-withdrawn="true">' in html
     assert copy.strings("en")["detail_withdrawn"] in html
-
-
-def test_the_list_shows_each_case_with_its_status_and_live_points(world):
-    client = _client()
-    _send(client, world)
-    _send(client, world, reason="TIME_UNSUITABLE")
-    case = TimetableFeedback.objects.get(student_id=SID)
-    html = _html(_get(client, LIST))
-    assert f'href="{_detail_url(case.reference)}"' in html
-    points = copy.strings("en")["list_points"]
-    assert f'<dt>{points}</dt><dd><bdi dir="ltr">2</bdi></dd>' in html
-    assert copy.status_label("SUBMITTED", "en") in html
-    # A withdrawn point no longer counts.
-    TimetableFeedbackPoint.objects.filter(reason_code="TIME_UNSUITABLE").update(
-        withdrawn_at=timezone.now()
-    )
-    assert f'<dt>{points}</dt><dd><bdi dir="ltr">1</bdi></dd>' in _html(_get(client, LIST))
-
-
-def test_the_list_names_itself_once_and_puts_each_status_beside_its_reference(world):
-    client = _client()
-    _send(client, world)
-    case = TimetableFeedback.objects.get(student_id=SID)
-    html = _html(_get(client, LIST, language="ar"))
-    words = copy.strings("ar")
-    # The page's heading says it on the screen; the section's own is for a
-    # screen reader only.
-    assert f'<h2 class="visually-hidden" id="ttfListTitle">{words["list_title"]}</h2>' in html
-    assert '<ul class="ttf-case-list" role="list">' in html
-    row = html.split('<li class="ttf-case" data-status="SUBMITTED">')[1].split("</li>")[0]
-    head = row.split('<div class="ttf-case-head">')[1].split("</div>")[0]
-    assert f'href="{_detail_url(case.reference)}"' in head
-    assert (
-        f'<span class="ttf-status" data-status="SUBMITTED">{copy.status_label("SUBMITTED", "ar")}'
-        in head
-    )
-    meta = row.split('<dl class="ttf-case-meta">')[1].split("</dl>")[0]
-    for key in ("list_term", "list_sent", "list_points"):
-        assert f"<dt>{words[key]}</dt>" in meta, key
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
@@ -854,9 +838,9 @@ def test_the_form_says_which_of_its_two_steps_this_is(world, language):
         (second, 2, 'id="ttfDescribeTitle"'),
     ):
         expected = copy.text("new_step", language, step=copy.bdi(step), steps=copy.bdi(2))
-        assert f'<p class="ttf-form-step" dir="auto">{expected}</p>' in html, step
-        # Above the step's own question.
-        assert html.index('class="ttf-form-step"') < html.index(question), step
+        # Beside the step's own question.
+        title = html.split('<div class="asked-title">')[1].split("</div>")[0]
+        assert question in title and f'<span class="asked-step">{expected}</span>' in title, step
 
 
 def test_a_form_of_one_step_counts_no_steps(world):
@@ -868,7 +852,7 @@ def test_a_form_of_one_step_counts_no_steps(world):
 
 _TIMES = re.compile("[0-9]{2}:[0-9]{2}" + chr(0x2013) + "[0-9]{2}:[0-9]{2}")
 _KEPT = re.compile(
-    '<span class="ttf-when">[^<]+ <bdi dir="ltr">' + _TIMES.pattern + "</bdi></span>"
+    '<span class="fbk-when">[^<]+ <bdi dir="ltr">' + _TIMES.pattern + "</bdi></span>"
 )
 
 
@@ -889,10 +873,10 @@ def test_a_meeting_keeps_its_day_and_its_times_together(world, language):
         assert times and len(_KEPT.findall(html)) == len(times)
 
 
-def test_an_empty_list_says_so_and_offers_the_form(world):
-    html = _html(_get(_client(), LIST))
-    assert copy.strings("en")["list_empty"] in html
-    assert f'href="{NEW}"' in html
+def test_with_nothing_sent_the_list_offers_the_form(world):
+    client = _client()
+    assert 'id="asksNone"' in _html(_get(client, LIST))
+    assert _can_be_asked_for(client) == (NEW, "To the department")
 
 
 # ---------------------------------------------------------------------------
@@ -903,15 +887,18 @@ def test_an_empty_list_says_so_and_offers_the_form(world):
 def test_the_sidebar_link_shows_for_students_and_marks_every_feedback_page(world):
     client = _client()
     home = _html(_get(client, reverse("student_home")))
-    here = rf'class="nav-a nav-own nav-link active" href="{LIST}"[^>]*aria-current="page"'
+    here = rf'class="nav-a nav-own nav-link in-tabs active" href="{LIST}"[^>]*aria-current="page"'
     assert f'href="{LIST}"' in home and not re.search(here, home)
-    for url in (LIST, NEW):
-        assert re.search(here, _html(_get(client, url)))
+    for url in (LIST, NEW, _send(client, world)["Location"]):
+        assert re.search(here, _html(_get(client, url))), url
 
 
-def test_the_sidebar_link_is_absent_while_the_feature_is_off(world, settings):
+def test_with_the_feature_off_the_list_neither_holds_nor_offers_it(world, settings):
+    client = _client()
+    reference = _send(client, world)["Location"].rstrip("/").rsplit("/", 1)[1]
+    assert reference in _html(_get(client, LIST)) and _can_be_asked_for(client) is not None
     settings.TIMETABLE_FEEDBACK_ENABLED = False
-    assert f'href="{LIST}"' not in _home()
+    assert reference not in _html(_get(client, LIST)) and _can_be_asked_for(client) is None
 
 
 def test_staff_never_get_the_student_link(world):
@@ -919,7 +906,7 @@ def test_staff_never_get_the_student_link(world):
 
     staff = User.objects.create_superuser("admin-ttf", password="x")
     request = type("Request", (), {"user": staff})()
-    assert get_sidebar_context(request)["can_timetable_feedback"] is False
+    assert not get_sidebar_context(request).get("can_my_requests")
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
@@ -1010,9 +997,7 @@ def test_while_feedback_is_closed_nothing_says_it_still_reaches_the_advisor(
     )
     setattr(settings, setting, value)
     assert "already recorded" not in _home()
-    html = _html(_get(_client(), LIST))
-    assert str(copy.refusal("NOT_ACCEPTING", "en")) in html
-    assert f'href="{NEW}"' not in html.split("<main", 1)[1]
+    assert _can_be_asked_for(_client()) is None
 
 
 def test_after_saying_no_timetable_was_prepared_the_home_page_shows_the_case(world):
@@ -1065,13 +1050,12 @@ def test_a_full_case_offers_no_further_point(world):
     )
     home = _html(_get(client, reverse("student_home")))
     detail = _html(_get(client, location))
-    listed = _html(_get(client, LIST)).split("<main", 1)[1]
     form = _get(client, NEW)
     assert t["detail_add_point"] not in detail and full in detail
     # Neither "add" nor "send": the service would refuse a point to a full case.
     assert t["home_add_point"] not in home and t["home_send"] not in home
     assert "View my feedback" in home and full in home
-    assert f'href="{NEW}"' not in listed and full in listed
+    assert _can_be_asked_for(client) == ("", full)
     assert form.status_code == 409 and full in _html(form)
     assert not FINGERPRINT.search(_html(form))
 
@@ -1081,7 +1065,7 @@ def test_a_full_case_offers_no_further_point(world):
     home = _html(_get(client, reverse("student_home")))
     assert t["detail_add_point"] in detail and full not in detail
     assert t["home_add_point"] in home and full not in home
-    assert f'href="{NEW}"' in _html(_get(client, LIST)).split("<main", 1)[1]
+    assert _can_be_asked_for(client) == (NEW, "To the department")
     assert _get(client, NEW).status_code == 200
 
 
@@ -1175,8 +1159,7 @@ def test_when_no_new_case_can_open_no_page_offers_a_send_and_each_says_why(world
     assert copy.strings("en")["home_send"] not in home
     assert why in home.split('id="student-home-feedback-refused"', 1)[1].split("</p>", 1)[0]
 
-    listed = _html(_get(client, LIST)).split("<main", 1)[1]
-    assert f'href="{NEW}"' not in listed and why in listed
+    assert _can_be_asked_for(client) == ("", why)
 
     # Refused before anything is written, not after.
     form = _get(client, NEW)
@@ -1201,7 +1184,7 @@ def test_at_the_cap_a_point_still_joins_the_open_case(world):
     t = copy.strings("en")
     assert t["home_add_point"] in _html(_get(client, reverse("student_home")))
     assert t["detail_add_point"] in _html(_get(client, location))
-    assert f'href="{NEW}"' in _html(_get(client, LIST)).split("<main", 1)[1]
+    assert _can_be_asked_for(client) == (NEW, "To the department")
     assert _get(client, NEW).status_code == 200
 
 
@@ -1248,9 +1231,9 @@ def test_once_feedback_closes_an_open_case_is_shown_but_takes_nothing_more(
 
 REFERS_TO = re.compile(r'aria-(?:describedby|labelledby)="([^"]+)"')
 FIELDSET = re.compile(r"<fieldset\b[^>]*>.*?</fieldset>", re.S)
-SUMMARY_ITEM = re.compile(r'<li id="(ttfError-\d+)"><span dir="auto">(.*?)</span>', re.S)
+SUMMARY_ITEM = re.compile(r'<p id="(ttfError-\d+)" dir="auto">(.*?)</p>', re.S)
 FIELD_ERROR = re.compile(
-    r'<p class="ttf-field-error" id="(ttfError-\d+)-field" dir="auto">(.*?)</p>', re.S
+    r'<p class="ux-field-error" id="(ttfError-\d+)-field" dir="auto">(.*?)</p>', re.S
 )
 
 
@@ -1303,7 +1286,10 @@ def test_each_error_is_said_at_its_field_and_every_reference_resolves(world, fie
         opening = fieldset.split(">", 1)[0]
         assert 'role="radiogroup"' in opening, opening
         legend = re.search(r'aria-labelledby="([^"]+)"', opening).group(1)
-        assert f'<legend class="ttf-legend" id="{legend}">' in fieldset, opening
+        # The first step's question is the page's own title.
+        place = main if legend == "ttfAboutLegend" else fieldset
+        name = "h2" if legend == "ttfAboutLegend" else 'legend class="side-h"'
+        assert f'<{name} id="{legend}">' in place, opening
 
     # The error is said twice, the same both times: in the summary, which takes
     # focus, and at its field, which the field names and marks invalid.

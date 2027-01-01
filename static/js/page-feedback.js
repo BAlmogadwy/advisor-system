@@ -4,12 +4,13 @@
    1. What the page says first (what was wrong, or what was done) takes the focus, so that a screen
       reader says it and the keyboard goes on from it.
    2. The staff's list: a tick for all the cases of the page, and how many are ticked.
-   3. The place to write (partials/ttfs_write.html), on a case's own page and in the panel beside the
-      list: the forms that write are tabs, those that hand the case to somebody else are buttons
-      beside who handles it, and the foot closes it or sends what is open. It opens with the form that
-      was refused, or that has words in it. What is done in the panel comes back to the list, narrowed
-      as it is.
-   4. How much may still be written, once that is near. */
+   3. The place to write (partials/ttfs_write.html, and a student's own case), on a case's own page and
+      in the panel beside the list: the forms that write are tabs, where there are several, those that
+      hand the case to somebody else are buttons beside who handles it, and the foot closes it or sends
+      what is open. It opens with the form that was refused, or that has words in it. What is done in
+      the panel comes back to the list, narrowed as it is.
+   4. How much may still be written, once that is near.
+   5. A new one: only what the chosen issue asks for besides. */
 'use strict';
 
 (() => {
@@ -74,8 +75,11 @@
     let last = null;
     const tabs = new Map();
     const openers = new Map();
+    // The question that the foot's own buttons answer: while one of them is written for, it is answered.
+    const asks = foot.querySelector('.asked-question');
     const show = (form, focus) => {
       const saying = says.includes(form);
+      if (asks) asks.hidden = Boolean(form) && !saying;
       for (const one of forms) one.hidden = one !== form;
       for (const [one, send] of sends) send.hidden = one !== form;
       for (const [one, tab] of tabs) tab.classList.toggle('active', one === form);
@@ -90,7 +94,7 @@
     const list = make('div', 'ux-tabs');
     list.setAttribute('role', 'tablist');
     list.setAttribute('aria-label', box.dataset.label);
-    for (const form of says) {
+    for (const form of says.filter((one) => one.dataset.name)) {
       const tab = makeButton('ux-tab', form.dataset.name, () => show(form, false));
       tab.id = `${form.id}Tab`;
       tab.setAttribute('role', 'tab');
@@ -101,7 +105,7 @@
       tabs.set(form, tab);
       list.append(tab);
     }
-    if (says.length) says[0].before(list);
+    if (tabs.size) says[0].before(list);
 
     const back = makeButton('btn btn-outline-secondary', box.dataset.back, () => {
       const from = openers.get(forms.find((form) => !form.hidden));
@@ -140,8 +144,23 @@
     }
   }
 
+  // ── 5 ──
+  function issue(part) {
+    const form = part.querySelector('form[data-ttf-describe]');
+    if (!form) return;
+    const sync = () => {
+      const chosen = form.querySelector('input[name="reason"]:checked')?.value;
+      for (const more of form.querySelectorAll('[data-ttf-for]')) more.hidden = !more.dataset.ttfFor.split(' ').includes(chosen);
+    };
+    form.addEventListener('change', ({ target }) => { if (target.name === 'reason') sync(); });
+    sync();
+  }
+
   writing(document);
   limits(document);
+  issue(document);
+  // A student's newest request, which stands beside the list (page-my-requests.js).
+  document.addEventListener('asked:shown', ({ detail }) => { writing(detail.place); limits(detail.place); });
   document.getElementById('ttfsSide')?.addEventListener('beside:open', ({ target, detail }) => {
     writing(detail.part);
     limits(detail.part);

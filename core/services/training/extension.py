@@ -69,10 +69,17 @@ def _home(student_id: int, language: str) -> dict[str, Any] | None:
     return home_entry(student_id, language)
 
 
+def _asked(student_id: int, language: str) -> list[dict[str, Any]]:
+    from core.services.training.page import asked_rows
+
+    return asked_rows(student_id, language)
+
+
 TRAINING = Extension(
     key=settings_of.KEY,
     prefix="TRN",
     name=("Training letters", "خطابات التدريب"),
+    single=("Training letter", "خطاب تدريب"),
     about=(
         "Students ask for the official letter to a company. The training committee approves it.",
         "يطلب الطالب الخطاب الرسمي الموجّه إلى جهة التدريب، وتعتمده لجنة التدريب.",
@@ -89,6 +96,7 @@ TRAINING = Extension(
     missing=missing,
     programmes=programmes,
     home=_home,
+    asked=_asked,
 )
 
 __all__ = ["TRAINING", "missing", "programmes"]

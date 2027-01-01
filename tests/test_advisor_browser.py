@@ -1198,8 +1198,10 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         # A window made wide has room for both again.
         toggle.click()
         page.set_viewport_size({"width": 1280, "height": 800})
-        sessions.wait_for(state="visible")
-        assert sessions.get_attribute("aria-hidden") is None
+        page.wait_for_function(
+            "!document.getElementById('saConversationDrawer').hasAttribute('aria-hidden')"
+        )
+        assert sessions.is_visible()
         assert not page.locator("#saHistoryBackdrop").is_visible()
 
     def test_arabic_empty_state_uses_formal_starter_questions(self):

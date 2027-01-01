@@ -152,6 +152,10 @@ class AdvisorTimetableTests(_Browsers):
             for fonts in ("", WIDE_FONTS):
                 page = self._open(path, language, fonts)
                 self.assertEqual(page.locator(".sa-timetable").get_attribute("dir"), way)
+                # The catalogue writes its names in capitals. No page does.
+                said = page.locator(".sa-timetable").inner_text()
+                self.assertIn("Probability and Statistics for Engineers", said)
+                self.assertNotRegex(said, "[A-Z]{9}")
                 for width in WIDTHS:
                     where = f"{language}, {width} px, {'wide' if fonts else 'own'} fonts"
                     with self.subTest(where):

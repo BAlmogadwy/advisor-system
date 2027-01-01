@@ -468,15 +468,19 @@ A Pillow or matplotlib drawing routine was rejected for two reasons:
   out as disconnected letters in reverse. A screenshot leaves shaping to the
   browser, and inherits the bidi fixes from #66 for free.
 
+The picture is drawn with the sheets of the site too (`page-student-advisor.css` holds
+the answers of the adviser), a tenth larger and without what only a hand could use; the
+few rules of its own stand in `card.html`.
+
 The picture shows what the chat shows: the week as `plan-week.js` draws it on
 every page, and under it the list of the courses with their full names and times.
 A section without class times, and an old line about its times that cannot be
 read, stay in that list. The card uses a 720 CSS pixel root at device scale 2 (a
 1440-pixel PNG). **Image only**: one option is shown, open; the closed list of the
 sections that stay is left out, because the option's week draws them (an option that
-adds no course has no week, so there the list is shown, open); and unplaced courses
-keep their full reason in compact bidi-safe warning rows rather than large red
-paragraphs.
+adds no course has no week, so there the list is shown, open); and a path to graduation
+shows the courses that are left, each with what it needs itself, and only counts the
+other passed courses.
 
 ### The card URL is signed, not session-authenticated
 
@@ -865,7 +869,7 @@ Use a **separate** BotFather bot and a test student. Never the production bot.
 | 9 | Ask `ما المواد المتبقية لي؟` | Brief ack, then a real Arabic answer about **this** student |
 | 9b | Ask `كم معدلي؟` after linking | No model answer; directs the student to the authenticated web adviser |
 | 9c | Ask to see the current/expected timetable, then ask for a proposed timetable | The complete text answer and authenticated web link arrive first; then one baseline image for the first request and one image per generated option (maximum four) for the second |
-| 9d | With the graduation-image flag enabled, ask `كم فصل باقي لي؟` | The complete text arrives first, followed by one graduation-plan image; the map labels the planning baseline and remains read-only |
+| 9d | With the graduation-image flag enabled, ask `كم فصل باقي لي؟` | The complete text arrives first, followed by one graduation-plan image; the map names each term, says which courses are assumed passed, and remains read-only |
 | 10 | Compare with the web adviser | Same student and stored thread; Telegram still exposes only its reduced evidence profile |
 | 11 | Follow-up (`وماذا عن الفصل القادم؟`) | Understands the prior **safe Telegram** answer without ingesting web/withheld turns |
 | 12 | Ask something that produces a long answer | Split into several messages; sources whole and last |

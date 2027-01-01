@@ -31,7 +31,6 @@ ARABIC_LETTER = re.compile("[" + chr(0x0621) + "-" + chr(0x064A) + "]")
 TABLES = {
     "STRINGS": copy.STRINGS,
     "STATUS": copy.STATUS,
-    "STATUS_EXPLAINED": copy.STATUS_EXPLAINED,
     "REASON": copy.REASON,
     "CLOSE_REASON": copy.CLOSE_REASON,
     "AUTHOR": copy.AUTHOR,
@@ -81,7 +80,6 @@ def test_every_refusal_the_services_can_give_has_words_and_no_word_is_stale():
     ("table", "choices"),
     [
         (copy.STATUS, TimetableFeedbackStatus),
-        (copy.STATUS_EXPLAINED, TimetableFeedbackStatus),
         (copy.REASON, TimetableFeedbackReason),
         (copy.CLOSE_REASON, TimetableFeedbackCloseReason),
         (copy.AUTHOR, TimetableFeedbackAuthorKind),
@@ -197,17 +195,6 @@ def test_the_deck_uses_the_portal_glossary():
         assert term in arabic, term
     # The human advisor, never the AI planning adviser.
     assert "مرشد التخطيط الأكاديمي" not in arabic
-
-
-def test_the_sidebar_link_reads_like_the_deck():
-    """The sidebar writes its words inline, as every sidebar link does; the deck is
-    what they are checked against, the count's words included."""
-    sidebar = (ROOT / "core/templates/core/partials/sidebar.html").read_text(encoding="utf-8")
-    english, arabic = copy.STRINGS["nav"]
-    assert english in sidebar and arabic in sidebar
-    for words in copy.STRINGS["nav_unread"]:
-        before, after = words.split("{count}")
-        assert f"{before}{{{{ timetable_feedback_unread }}}}{after}" in sidebar, words
 
 
 # ---------------------------------------------------------------------------

@@ -22,6 +22,7 @@ reads in the page's own direction around them.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import date, datetime
 
 from django.conf import settings
 from django.utils.html import conditional_escape, format_html
@@ -29,6 +30,7 @@ from django.utils.safestring import SafeString
 
 # The services import nothing from this module, so taking their limits from them
 # keeps every number here single-sourced without an import cycle.
+from core.services import days_said
 from core.services import timetable_feedback as feedback
 from core.services import timetable_feedback_workflow as workflow
 from core.services.student_home_cards import arabic_count
@@ -42,39 +44,23 @@ LANGUAGES = ("en", "ar")
 #: Page wording by key: (English, Arabic). Placeholders are {name}; their values
 #: are escaped unless the caller passes markup it built with `bdi()`.
 STRINGS: Mapping[str, tuple[str, str]] = {
-    # Navigation and the list
-    "nav": ("My timetable feedback", "ملاحظاتي على الجدول"),
-    "list_title": ("My timetable feedback", "ملاحظاتي على الجدول"),
-    "list_intro": (
-        "Feedback you have sent to your academic advisor about your expected timetable.",
-        "الملاحظات المرسلة منك إلى مرشدك الأكاديمي على الجدول المتوقع.",
-    ),
-    "list_empty": (
-        "You have not sent any timetable feedback yet.",
-        "لا توجد ملاحظات مرسلة منك على الجدول حتى الآن.",
-    ),
-    "list_new": ("Send new feedback", "إرسال ملاحظة جديدة"),
-    "list_reference": ("Reference", "الرقم المرجعي"),
-    "list_term": ("Term", "الفصل الدراسي"),
-    "list_sent": ("Sent", "تاريخ الإرسال"),
-    "list_points": ("Points", "عدد النقاط"),
-    "list_open": ("View", "عرض"),
     # The home page
     "home_send": ("Send feedback", "إرسال ملاحظة"),
     "home_view_case": ("View my feedback {reference}", "عرض ملاحظتي {reference}"),
     "home_case_status": ("Status: {status}", "الحالة: {status}"),
     "home_add_point": ("Add another point", "إضافة نقطة أخرى"),
-    "home_all_feedback": ("All my timetable feedback", "جميع ملاحظاتي على الجدول"),
     # «الخطة» is the study plan in this portal, and nothing here promises an effect.
     "registered_notice": (
         "Your registration for term {term} is already recorded, and changes to it are made"
-        " in the university portal. Your feedback still reaches your academic advisor and can"
-        " be taken into account when the next timetables are prepared.",
-        "سبق تسجيلك في الفصل الدراسي {term}، وتُجرى أي تعديلات على التسجيل عبر بوابة"
-        " الجامعة. ومع ذلك تصل ملاحظتك إلى مرشدك الأكاديمي، ويمكن أخذها في الحسبان عند إعداد"
-        " الجداول القادمة.",
+        " in the university portal.",
+        "سبق تسجيلك في الفصل الدراسي {term}، وتُجرى أي تعديلات على التسجيل عبر بوابة الجامعة.",
     ),
-    "no_forecast_title": ("No expected timetable yet", "لا يوجد جدول متوقع حتى الآن"),
+    "registered_still": (
+        "Your feedback still reaches your academic advisor and can be taken into account"
+        " when the next timetables are prepared.",
+        "ومع ذلك تصل ملاحظتك إلى مرشدك الأكاديمي، ويمكن أخذها في الحسبان عند إعداد الجداول"
+        " القادمة.",
+    ),
     "no_forecast_body": (
         "No expected timetable has been prepared for you for term {term} yet. You can let"
         " your academic advisor know.",
@@ -91,7 +77,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "Your feedback goes to your academic advisor, who reads it and replies here.",
         "تصل ملاحظتك إلى مرشدك الأكاديمي، فيطّلع عليها ويرد عليك هنا.",
     ),
-    # Where the student is in the form's two steps, above each step's question.
+    # Where the student is in the form's two steps.
     "new_step": ("Step {step} of {steps}", "الخطوة {step} من {steps}"),
     "new_what_legend": ("What is your feedback about?", "ما موضوع ملاحظتك؟"),
     "new_whole_timetable": ("My expected timetable as a whole", "الجدول المتوقع كاملًا"),
@@ -107,10 +93,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "يتداخل وقتها مع شعبة أخرى في هذا الجدول",
     ),
     "new_no_times": ("No meeting times yet", "لا توجد مواعيد لها بعد"),
-    "new_what_changes_title": (
-        "What feedback can and cannot do",
-        "ما يمكن أن تحققه الملاحظة وما لا يمكن",
-    ),
     "new_what_changes_body": (
         "Your academic advisor and the department read your feedback and can take it into"
         " account when timetables are prepared. Sending it does not change your registration"
@@ -137,17 +119,19 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     "new_change_choice": ("Choose something else", "اختيار موضوع آخر"),
     "section_word": ("Section", "الشعبة"),
+    "cancel": ("Cancel", "إلغاء"),
+    "week_now": ("Your expected timetable now", "الجدول المتوقع حاليًا"),
+    "text_limit": ("At most {max} characters.", "الحد الأقصى لعدد الأحرف: {max}."),
     "list_separator": (", ", "، "),
     "new_reason_legend": ("What is the issue?", "ما المشكلة؟"),
     "new_requested_legend": (
         "Which section would suit you better?",
         "ما الشعبة الأنسب لك؟",
     ),
-    "new_requested_hint": (
-        "Used only for a clash, an unsuitable time or needing another section. Other"
-        " sections of the same course are listed.",
-        "تُستخدم فقط عند اختيار التعارض أو عدم مناسبة الوقت أو الحاجة إلى شعبة أخرى، وتظهر"
-        " هنا الشعب الأخرى للمقرر نفسه.",
+    # Said where every list is shown at once: on a page without its script.
+    "new_requested_when": (
+        "Used only for a clash, an unsuitable time or needing another section.",
+        "تُستخدم فقط عند اختيار التعارض أو عدم مناسبة الوقت أو الحاجة إلى شعبة أخرى.",
     ),
     "new_requested_none": ("No particular section", "لا شعبة محددة"),
     "new_requested_empty": (
@@ -155,11 +139,13 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "لا توجد شعبة أخرى لهذا المقرر في هذا الفصل الدراسي.",
     ),
     "new_missing_legend": ("Which course is missing?", "ما المقرر غير الموجود؟"),
+    "new_missing_when": (
+        "Used only when a course is missing.",
+        "يُستخدم فقط عند اختيار عدم وجود مقرر.",
+    ),
     "new_missing_hint": (
-        "Used only when a course is missing. Courses from your study plan that are not yet"
-        " passed and have a section this term are listed.",
-        "يُستخدم فقط عند اختيار عدم وجود مقرر، وتظهر هنا مقررات خطتك الدراسية غير المجتازة"
-        " التي لها شعبة في هذا الفصل الدراسي.",
+        "Courses from your study plan that are not yet passed and have a section this term.",
+        "مقررات خطتك الدراسية غير المجتازة التي لها شعبة في هذا الفصل الدراسي.",
     ),
     "new_missing_none": ("No course chosen", "لم يُختر مقرر"),
     "new_missing_empty": (
@@ -169,13 +155,9 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     # The free-text field is «تفاصيل إضافية», never «ملاحظة»: that word is the whole
     # feedback, and "part of this note was removed" must not read as the whole case.
     "new_note_label": ("More details", "تفاصيل إضافية"),
-    "new_note_hint": (
-        'Optional, except when the issue is "Something else". At most {max} characters.',
-        "اختيارية، إلا عند اختيار «أمر آخر». الحد الأقصى لعدد الأحرف: {max}.",
-    ),
-    "new_note_hint_plain": (
-        "Optional. At most {max} characters.",
-        "اختيارية. الحد الأقصى لعدد الأحرف: {max}.",
+    "new_note_optional": (
+        'Optional, except when the issue is "Something else".',
+        "اختيارية، إلا عند اختيار «أمر آخر».",
     ),
     "new_privacy": (
         "Your academic advisor and the department can read this. Please do not include"
@@ -217,22 +199,18 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     # One case
     "detail_title": ("Feedback {reference}", "الملاحظة {reference}"),
-    "detail_term": ("Term", "الفصل الدراسي"),
-    "detail_status": ("Status", "الحالة"),
-    "detail_progress": ("Progress", "مراحل الملاحظة"),
-    # Read after each step's name, for a screen reader; the dots show it to the eye.
-    "detail_step_done": ("done", "مكتملة"),
-    "detail_step_current": ("current step", "المرحلة الحالية"),
-    "detail_step_next": ("to come", "قادمة"),
-    "detail_sent": ("Sent", "تاريخ الإرسال"),
+    "detail_sent": ("Sent", "أُرسلت في"),
     "detail_points_title": ("What you sent", "ما أرسلته"),
+    "detail_goes_to": (
+        "Your academic advisor will read it and reply here.",
+        "سيطّلع عليها مرشدك الأكاديمي ويرد عليك هنا.",
+    ),
+    "detail_actions": ("What can be done now", "ما يمكن فعله الآن"),
     "detail_whole_timetable": ("Your expected timetable as a whole", "الجدول المتوقع كاملًا"),
     "detail_no_forecast": ("No expected timetable was prepared", "لم يُعدّ جدول متوقع"),
     "detail_section": ("{course}, section {section}", "{course}، الشعبة {section}"),
-    "detail_reason": ("Issue", "المشكلة"),
     "detail_requested_section": ("A section that would suit you better", "الشعبة الأنسب"),
     "detail_requested_course": ("Missing course", "المقرر غير الموجود"),
-    "detail_note": ("More details", "التفاصيل الإضافية"),
     "detail_note_removed": (
         "Part of the details of this point was removed.",
         "حُذف جزء من التفاصيل الإضافية لهذه النقطة.",
@@ -243,10 +221,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "كما ظهرت في الجدول المتوقع:",
     ),
     "detail_thread_title": ("Messages", "الرسائل"),
-    "detail_thread_empty": (
-        "No messages yet. Your academic advisor will reply here.",
-        "لا توجد رسائل بعد، وسيرد مرشدك الأكاديمي هنا.",
-    ),
     "detail_message_corrected": ("This message was corrected.", "صُحّحت هذه الرسالة."),
     "detail_message_removed": ("Part of this message was removed.", "حُذف جزء من هذه الرسالة."),
     "detail_other_term": (
@@ -264,29 +238,21 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "Feedback {reference} already holds the most points allowed ({max}).",
         "تحتوي الملاحظة {reference} على الحد الأقصى لعدد النقاط: {max}.",
     ),
-    "detail_back": ("All my timetable feedback", "جميع ملاحظاتي على الجدول"),
     # What the student can do on a case. Each action is offered only where the
     # service would take it; where it would not, its refusal takes its place.
     "detail_errors_title": ("Nothing was changed", "لم يُغيَّر شيء"),
     "detail_reply_label": ("Your reply", "ردك"),
-    "detail_reply_hint": (
-        "Please answer the question in the messages above. At most {max} characters.",
-        "يُرجى الإجابة عن السؤال الوارد في الرسائل أعلاه. الحد الأقصى لعدد الأحرف: {max}.",
-    ),
     "detail_reply_send": ("Send reply", "إرسال الرد"),
     "detail_follow_up_label": ("Add a message", "إضافة رسالة"),
-    "detail_follow_up_hint": (
-        "It is added to this feedback. Messages that can still be added: {left}. At most"
-        " {max} characters each.",
-        "تُضاف الرسالة إلى هذه الملاحظة. عدد الرسائل التي يمكن إضافتها: {left}. الحد الأقصى"
-        " لعدد الأحرف في كل رسالة: {max}.",
+    "detail_follow_ups_left": (
+        "Messages that can still be added: {left}",
+        "عدد الرسائل التي يمكن إضافتها: {left}",
     ),
     "detail_follow_up_send": ("Add message", "إضافة الرسالة"),
     "detail_answer_title": ("Is the answer enough?", "هل الرد كافٍ؟"),
     "detail_answer_open": (
-        "If it is, this feedback can be closed. If something is still not resolved, it can"
-        " be reopened until {date}.",
-        "إذا كان كافيًا فيمكن إغلاق هذه الملاحظة، وإذا بقي شيء دون حل فيمكن إعادة فتحها حتى {date}.",
+        "It can be reopened until {date}.",
+        "يمكن إعادة فتحها حتى {date}.",
     ),
     "detail_helpful_legend": (
         "Was the answer helpful? (optional)",
@@ -296,13 +262,8 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "detail_helpful_no": ("No", "لا"),
     "detail_confirm_send": ("Close this feedback", "إغلاق هذه الملاحظة"),
     "detail_reopen_label": ("What is still not resolved?", "ما الذي لم يُحل بعد؟"),
-    "detail_reopen_hint": ("At most {max} characters.", "الحد الأقصى لعدد الأحرف: {max}."),
+    "detail_reopen": ("Reopen", "إعادة فتحها"),
     "detail_reopen_send": ("Reopen this feedback", "إعادة فتح هذه الملاحظة"),
-    "detail_withdraw_title": ("No longer needed?", "لم تعد لازمة؟"),
-    "detail_withdraw_body": (
-        "This feedback can be withdrawn. A withdrawal cannot be undone.",
-        "يمكن سحب هذه الملاحظة، ولا يمكن التراجع عن السحب.",
-    ),
     "detail_withdraw_case": ("Withdraw this feedback", "سحب هذه الملاحظة"),
     "detail_withdraw_point": ("Withdraw this point", "سحب هذه النقطة"),
     # The confirmation before a withdrawal, which works without JavaScript.
@@ -322,11 +283,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     "confirm_point_yes": ("Withdraw the point", "سحب النقطة"),
     "confirm_keep": ("Keep it", "الإبقاء عليها"),
-    # Something the student may read that they have not seen yet.
-    "unread": ("New", "جديد"),
-    # The sidebar link's count, read by screen readers; the badge itself is hidden
-    # from them.
-    "nav_unread": ("New: {count}", "جديد: {count}"),
     # The banner on the home page, for this term's feedback.
     "banner_reply_title": ("Your reply is needed", "يلزم ردك"),
     "banner_reply_body": (
@@ -376,34 +332,6 @@ STATUS: Mapping[str, tuple[str, str]] = {
     "ANSWERED": ("Answered", "تم الرد"),
     "CLOSED": ("Closed", "مغلقة"),
     "WITHDRAWN": ("Withdrawn", "مسحوبة"),
-}
-
-#: What a status means for the student, shown under it. Once a case is being
-#: handled, the department may be the one acting on it, so these name nobody: the
-#: messages below say who wrote.
-STATUS_EXPLAINED: Mapping[str, tuple[str, str]] = {
-    "SUBMITTED": (
-        "Your academic advisor will read it and reply here.",
-        "سيطّلع عليها مرشدك الأكاديمي ويرد عليك هنا.",
-    ),
-    "IN_REVIEW": (
-        "It is being looked at.",
-        "يجري الاطلاع عليها حاليًا.",
-    ),
-    "NEEDS_INFORMATION": (
-        "More information is needed from you; see the messages below.",
-        "يلزم مزيد من المعلومات منك؛ يُرجى الاطلاع على الرسائل أدناه.",
-    ),
-    "FORWARDED": (
-        "It has been passed to the department.",
-        "أُحيلت الملاحظة إلى القسم.",
-    ),
-    "ANSWERED": (
-        "There is an answer; see the messages below.",
-        "صدر رد على ملاحظتك؛ يُرجى الاطلاع على الرسائل أدناه.",
-    ),
-    "CLOSED": ("This feedback is closed.", "أُغلقت هذه الملاحظة."),
-    "WITHDRAWN": ("This feedback was withdrawn.", "سُحبت هذه الملاحظة."),
 }
 
 #: The issues a student picks, in their own first-person voice.
@@ -699,6 +627,14 @@ def date_html(value: object) -> SafeString:
     return format_html('<bdi dir="ltr" class="ttf-date">{}</bdi>', value)
 
 
+def day_html(value: date | datetime, language: str) -> SafeString:
+    """A day inside a sentence, by its name: "Thursday 31 December"."""
+    the_day = days_said.as_day(value)
+    return format_html(
+        '<time datetime="{}">{}</time>', the_day.isoformat(), days_said.weekday(value, language)
+    )
+
+
 def strings(language: str) -> dict[str, str]:
     """Every page string without placeholders, in ``language``, for templates.
 
@@ -730,10 +666,6 @@ def plain(key: str, language: str, **params: object) -> str:
 
 def status_label(code: str, language: str) -> str:
     return _pick(STATUS.get(code, (code, code)), language)
-
-
-def status_explained(code: str, language: str) -> str:
-    return _pick(STATUS_EXPLAINED.get(code, ("", "")), language)
 
 
 def reason_label(code: str, language: str) -> str:

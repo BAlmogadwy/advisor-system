@@ -1,86 +1,87 @@
 {% extends "core/base.html" %}
-{% load static %}
+{% load static icons terms %}
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}الحالات المحالة{% else %}Escalated cases{% endif %}{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-feedback.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'css/page-advisor-inbox.css' %}?v=1">{% endblock %}
+
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}الحالات المحالة{% else %}Escalated cases{% endif %}{% endblock %}
 
-{% block page_intro %}
-  <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}أسئلة تعذّر على المرشد الافتراضي حسمها بأمان، إضافة إلى ما طلب الطلاب أن يطّلع عليه شخص مختص. ويقتصر العرض على الحالات المسندة إلى هذا الحساب، وحالات الطلاب الذين يرشدهم، وحالات الأقسام المشمولة بصلاحياته.{% else %}Questions the virtual adviser could not safely resolve, plus any a student asked a person to look at. You see only cases assigned to you, cases belonging to students you advise, and cases in departments you cover.{% endif %}</p>
-{% endblock %}
+{% block page_chips %}{% info "aiAbout" %}{% if LANGUAGE_CODE == 'ar' %}أسئلة تعذّر على المرشد الافتراضي حسمها بأمان، إضافة إلى ما طلب الطلاب أن يطّلع عليه شخص مختص. ويقتصر العرض على الحالات المسندة إلى هذا الحساب، وحالات الطلاب الذين يرشدهم، وحالات الأقسام المشمولة بصلاحياته.{% else %}Questions the virtual advisor could not safely resolve, and any that a student asked a person to look at. You see only cases assigned to you, cases of students you advise, and cases in departments you cover.{% endif %}{% endinfo %}{% endblock %}
+
+{% block content_fill %} data-fill="viewport"{% endblock %}
 
 {% block content %}
-<form class="card p-3 mb-3 ai-filters" method="get">
-  <div class="ai-filter">
-    <label for="f-status">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</label>
-    <select id="f-status" name="status">
-      <option value="">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}Any{% endif %}</option>
-      {% for value, label in statuses %}
-        <option value="{{ value }}" {% if filters.status == value %}selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div class="ai-filter">
-    <label for="f-reason">{% if LANGUAGE_CODE == 'ar' %}السبب{% else %}Reason{% endif %}</label>
-    <select id="f-reason" name="reason">
-      <option value="">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}Any{% endif %}</option>
-      {% for value, label in reasons %}
-        <option value="{{ value }}" {% if filters.reason == value %}selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div class="ai-filter">
-    <label for="f-program">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Programme{% endif %}</label>
-    <select id="f-program" name="program">
-      <option value="">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}Any{% endif %}</option>
-      {% for code in programmes %}
-        <option value="{{ code }}" {% if filters.program == code %}selected{% endif %}>{{ code }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div class="ai-filter ai-filter-check">
-    <label for="f-mine">
-      <input type="checkbox" id="f-mine" name="mine" value="1" {% if filters.mine %}checked{% endif %}>
-      {% if LANGUAGE_CODE == 'ar' %}المسندة إليّ{% else %}Assigned to me{% endif %}
-    </label>
-  </div>
-  <button class="btn btn-primary" type="submit">{% if LANGUAGE_CODE == 'ar' %}تصفية{% else %}Filter{% endif %}</button>
-</form>
+{% comment %}
+  The cases this person may see, already narrowed by the view: a tab for each state with its number,
+  "Mine", and the two filters that are set less often. On a computer a case opens beside the list,
+  from its own page, and can be answered there.
+{% endcomment %}
+<div class="tab-line fbk-line ai-line">
+  <div class="ux-overflow"><nav class="ux-tabs" aria-label="{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}">
+    {% for tab in tabs %}<a class="ux-tab" href="?{{ tab.query }}"{% if tab.current %} aria-current="page"{% endif %}>{{ tab.label }}<span class="ux-tab-count"><bdi dir="ltr">{{ tab.count }}</bdi></span></a>{% endfor %}
+    <a class="ux-tab" href="?{{ all_cases.query }}"{% if all_cases.current %} aria-current="page"{% endif %}>{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}<span class="ux-tab-count"><bdi dir="ltr">{{ all_cases.count }}</bdi></span></a>
+  </nav></div>
+  <form class="tab-line-end page-find" method="get" id="aiFind">
+    {% if filters.status %}<input type="hidden" name="status" value="{{ filters.status }}">{% endif %}
+    <details class="fb-more" id="aiFilters">
+      <summary class="btn btn-sm btn-outline-secondary">{% icon "filter" 15 %}{% if LANGUAGE_CODE == 'ar' %}عوامل التصفية{% else %}Filters{% endif %}{% if chips %}<span class="n">{{ chips|length }}</span>{% endif %}</summary>
+      <div class="fb-panel" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}عوامل التصفية{% else %}Filters{% endif %}">
+        <label>{% if LANGUAGE_CODE == 'ar' %}السبب{% else %}Why{% endif %}<select class="form-select" id="f-reason" name="reason">
+          <option value="">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}Any{% endif %}</option>
+          {% for value, label in reasons %}<option value="{{ value }}"{% if filters.reason == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></label>
+        <label>{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Programme{% endif %}<select class="form-select" id="f-program" name="program">
+          <option value="">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}Any{% endif %}</option>
+          {% for code in programmes %}<option value="{{ code }}"{% if filters.program == code %} selected{% endif %}>{{ code }}</option>{% endfor %}
+        </select></label>
+        <div class="fb-panel-foot">{% if chips %}<a class="btn btn-sm btn-link" href="{% url 'advisor_inbox' %}">{% if LANGUAGE_CODE == 'ar' %}مسح عوامل التصفية{% else %}Clear the filters{% endif %}</a>{% endif %}<button class="btn btn-sm btn-primary" type="submit">{% if LANGUAGE_CODE == 'ar' %}تطبيق{% else %}Apply{% endif %}</button></div>
+      </div>
+    </details>
+    <label class="tick"><input type="checkbox" id="f-mine" name="mine" value="1" autocomplete="off"{% if filters.mine %} checked{% endif %}><span>{% if LANGUAGE_CODE == 'ar' %}المسندة إليّ{% else %}Mine{% endif %}</span></label>
+  </form>
+</div>
+{% if chips %}
+<ul class="list-chips" role="list">{% for chip in chips %}<li><span>{{ chip.label }}</span><a href="?{{ chip.query }}">{% icon "close" 14 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}إزالة هذه التصفية{% else %}Take this filter off{% endif %}: {{ chip.label }}</span></a></li>{% endfor %}</ul>
+{% endif %}
 
-<div class="card p-0">
-  <div class="table-wrap">
-    <table class="table ai-cases">
-      <caption class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}الحالات المحالة إلى المرشدين{% else %}Escalated adviser cases{% endif %}</caption>
-      <thead>
-        <tr>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الرقم المرجعي{% else %}Reference{% endif %}</th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}وقت الإرسال{% else %}Submitted{% endif %}</th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Programme{% endif %}</th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الطالب{% else %}Student{% endif %}</th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}السبب{% else %}Reason{% endif %}</th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}السؤال{% else %}Question{% endif %}</th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}مسندة إلى{% else %}Assigned{% endif %}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in cases %}
-          <tr>
-            <th scope="row"><a href="{% url 'advisor_inbox_case' reference=row.case.reference %}">{{ row.case.reference }}</a></th>
-            <td>{{ row.case.created_at|date:"j M Y" }}</td>
-            <td><span class="ai-status ai-status-{{ row.case.status|lower }}">{{ row.status_label }}</span></td>
-            <td>{{ row.student.program|default:"—" }}</td>
-            <td>{{ row.student.name|default:"—" }}<br><small class="ai-muted">{{ row.case.student_id }}</small></td>
-            <td>{{ row.reason_label }}</td>
-            <td class="ai-question" dir="auto">{{ row.question|default:"—" }}</td>
-            <td>{{ row.case.assigned_adviser_id|default:"—" }}</td>
+<div class="work app-fill ai-work">
+  <div class="list-pane">
+    {% if cases %}
+    <div class="table-wrap bleed">
+      {# The roles are written out: as blocks the table is displayed otherwise, and a browser then drops them. #}
+      <table class="table ai-list" id="aiList" role="table" aria-label="{% if LANGUAGE_CODE == 'ar' %}الحالات المحالة{% else %}Escalated cases{% endif %}" data-beside="advisor-cases">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">{% if LANGUAGE_CODE == 'ar' %}الرقم المرجعي{% else %}Reference{% endif %}</th>
+            <th role="columnheader" scope="col">{% if LANGUAGE_CODE == 'ar' %}السؤال{% else %}Question{% endif %}</th>
+            <th role="columnheader" scope="col">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</th>
+            <th role="columnheader" scope="col">{% if LANGUAGE_CODE == 'ar' %}مسندة إلى{% else %}With{% endif %}</th>
           </tr>
-        {% empty %}
-          {% comment %}Why it is empty: the filters, which can be cleared from here, or
-          nothing passed to this person yet.{% endcomment %}
-          <tr><td colspan="8" class="ai-empty">{% if filtered %}{% if LANGUAGE_CODE == 'ar' %}لا توجد حالات تطابق عوامل التصفية هذه.{% else %}No cases match these filters.{% endif %} <a href="{% url 'advisor_inbox' %}">{% if LANGUAGE_CODE == 'ar' %}مسح عوامل التصفية{% else %}Clear the filters{% endif %}</a>{% else %}{% if LANGUAGE_CODE == 'ar' %}لم تُحَل إليك أي حالة بعد.{% else %}No case has been escalated to you yet.{% endif %}{% endif %}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+        </thead>
+        <tbody role="rowgroup">
+          {% for row in cases %}
+          <tr role="row" data-ref="{{ row.case.reference }}">
+            <th role="rowheader" scope="row" class="ai-ref"><a href="{% url 'advisor_inbox_case' reference=row.case.reference %}"><bdi dir="ltr">{{ row.case.reference }}</bdi></a><small><time datetime="{{ row.sent.at|date:'c' }}" title="{{ row.sent.day }}">{{ row.sent.ago|default:row.sent.day|capfirst }}</time></small></th>
+            <td role="cell" class="ai-asked"><p><bdi>{{ row.question|default:"–" }}</bdi></p><small>{% if row.student.name %}<bdi>{{ row.student.name|person_name }}</bdi>{% endif %}<bdi dir="ltr">{{ row.case.student_id }}</bdi>{% if row.student.program %}<bdi dir="ltr">{{ row.student.program }}</bdi>{% endif %}</small></td>
+            <td role="cell" class="ai-state"><span class="pill-status" data-status="{{ row.case.status }}">{{ row.status_label }}</span><small>{{ row.reason_label }}</small></td>
+            <td role="cell" class="ai-with"{% if not row.with.name %} data-none{% endif %}><span>{% if LANGUAGE_CODE == 'ar' %}مسندة إلى{% else %}With{% endif %}: </span>{% if row.with.me %}{% if LANGUAGE_CODE == 'ar' %}أنت{% else %}You{% endif %}{% elif row.with.name %}<bdi>{{ row.with.name|person_name }}</bdi>{% else %}–{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if total > cases|length %}<div class="list-foot"><p>{% if LANGUAGE_CODE == 'ar' %}المعروض: <bdi dir="ltr">{{ cases|length }}</bdi> من <bdi dir="ltr">{{ total }}</bdi>{% else %}Shown: {{ cases|length }} of {{ total }}{% endif %}</p></div>{% endif %}
+    {% else %}
+    {# Why it is empty: the filters, which can be cleared from here, or nothing passed to this person yet. #}
+    <div class="empty-state" id="aiEmpty">{% if filtered %}{% icon "search" 28 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا توجد حالات تطابق عوامل التصفية هذه.{% else %}No cases match these filters.{% endif %}</p><a class="btn btn-outline-secondary" href="{% url 'advisor_inbox' %}">{% if LANGUAGE_CODE == 'ar' %}مسح عوامل التصفية{% else %}Clear the filters{% endif %}</a>{% else %}{% icon "check" 28 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لم تُحَل إليك أي حالة بعد.{% else %}No case has been escalated to you yet.{% endif %}</p>{% endif %}</div>
+    {% endif %}
   </div>
+  {% if cases %}{% if LANGUAGE_CODE == 'ar' %}{% include "core/partials/beside.html" with key="advisor-cases" id="aiSide" label="الحالة المختارة" close="إغلاق" %}{% else %}{% include "core/partials/beside.html" with key="advisor-cases" id="aiSide" label="The chosen case" close="Close" %}{% endif %}{% endif %}
 </div>
 {% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/advisor-words.js' %}?v=1" defer></script>
+<script src="{% static 'js/page-advisor-inbox.js' %}?v=4" defer></script>
+<script src="{% static 'js/list-page.js' %}?v=1" defer></script>{% endblock %}

@@ -1053,8 +1053,7 @@ def test_the_staff_link_and_count_are_for_staff_only(people, who, offered):
     context = get_sidebar_context(request)
     assert context["can_timetable_requests_staff"] is offered
     assert context["timetable_requests_staff_count"] == (1 if offered else 0)
-    if who != "student":
-        assert context["timetable_requests_unread"] == 0
+    assert ("my_requests_unread" in context) is (who == "student")
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
@@ -1065,7 +1064,7 @@ def test_the_student_is_told_how_many_requests_have_news_until_they_open_them(pe
 
     def told(who: Client, url: str = STUDENT_PAGE) -> int | None:
         html = page(who, language, url)
-        link = nav_link(html, reverse("student_timetable_request_list"))
+        link = nav_link(html, reverse("student_requests"))
         assert link
         # One number for one thing: the page that builds a timetable carries none.
         assert badge(nav_link(html, reverse("student_timetable_start"))) is None

@@ -21,7 +21,7 @@
     {% if can_send %}<li><span class="stp-step" id="stpStepSend" data-is="next"><i aria-hidden="true">3</i><span>{% if LANGUAGE_CODE == 'ar' %}الإرسال{% if to_department %} إلى القسم{% else %} إلى مرشدي{% endif %}{% elif to_department %}Send to the department{% else %}Send to my advisor{% endif %}</span></span></li>{% endif %}
   </ol></div>{% endblock %}
 
-{% block page_header_right %}<span class="ph-chip stp-of" id="stpOf" hidden></span>{% if has_requests %}<a class="btn btn-outline-secondary ph-desk" href="{% url 'student_timetable_request_list' %}">{% if LANGUAGE_CODE == 'ar' %}طلباتي{% else %}My requests{% endif %}</a>{% endif %}{% endblock %}
+{% block page_header_right %}<span class="ph-chip stp-of" id="stpOf" hidden></span>{% if has_requests %}<a class="btn btn-outline-secondary ph-desk" href="{% url 'student_requests' %}">{% if LANGUAGE_CODE == 'ar' %}طلباتي{% else %}My requests{% endif %}</a>{% endif %}{% endblock %}
 
 {% block content %}
 <div class="stp-page bleed" id="stpRoot" data-state="loading" data-language="{{ LANGUAGE_CODE|default:'en' }}"

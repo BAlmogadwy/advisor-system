@@ -364,15 +364,15 @@ def test_only_a_student_who_is_signed_in_can_press_and_only_press(people, name):
 
 
 def list_of(language: str = "en") -> Tag | None:
-    page = soup(client(language).get(reverse("student_timetable_request_list")))
-    return page.select_one("#ttrMine #ttrNeeds")
+    page = soup(client(language).get(reverse("student_requests")))
+    return page.select_one("#asks #ttrNeeds")
 
 
 def listed(language: str = "en") -> list[dict[str, object]]:
     part = list_of(language)
     if part is None:
         return []
-    assert read(part.select_one("h2")) == words("mine_title", language)
+    assert read(part.select_one("h2 > span")) == words("mine_title", language)
     return [
         {
             "course": read(row.select_one("h3")),
@@ -554,9 +554,7 @@ def test_the_home_page_says_when_there_is_a_seat(world, language):
     both = said(copy.listed([SECTIONS, NO_SECTION], language))
     assert read(part.select_one("h2")) == words("home_seat", language, courses=both)
     assert read(part.select_one("p")) == seats
-    assert part.select_one("a.btn")["href"] == (
-        f"{reverse('student_timetable_request_list')}#ttrNeeds"
-    )
+    assert part.select_one("a.btn")["href"] == (f"{reverse('student_requests')}#ttrNeeds")
 
 
 def test_a_section_where_there_was_none_is_news_and_a_full_one_is_not(world):

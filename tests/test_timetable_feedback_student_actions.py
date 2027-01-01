@@ -99,7 +99,7 @@ def _offers(html, case):
         "confirm": 'id="ttfConfirmForm"' in html,
         "reopen": 'id="ttfReopenForm"' in html,
         "withdraw_case": f'href="{_url("withdraw", case)}"' in html,
-        "withdraw_point": 'class="ttf-point-action"' in html,
+        "withdraw_point": ' aria-describedby="ttfPoint-' in html,
     }
 
 
@@ -148,11 +148,7 @@ def test_inside_its_window_an_answer_says_until_when_it_can_be_reopened(world):
     client, case = _case_in(world, "ANSWERED", answered_days_ago=3)
     until = (case.answered_at + timedelta(days=14)).astimezone(timezone.get_current_timezone())
     html = _page(client, case)
-    # A date inside a sentence is kept on one line (ttf-date).
-    assert (
-        f'<bdi dir="ltr" class="ttf-date">{until:%Y-%m-%d}</bdi>'
-        in html.split('id="ttfAnswer"', 1)[1]
-    )
+    assert str(copy.day_html(until, "en")) in html.split('id="ttfAnswer"', 1)[1]
 
 
 def test_with_every_follow_up_used_the_page_says_so_instead_of_offering_one(world):
@@ -168,13 +164,10 @@ def test_with_every_follow_up_used_the_page_says_so_instead_of_offering_one(worl
 def test_the_follow_up_form_counts_what_is_left(world):
     client, case = _case_in(world, "SUBMITTED")
     workflow.follow_up(student_id=SID, reference=case.reference, body="one")
-    hint = copy.text(
-        "detail_follow_up_hint",
-        "en",
-        left=copy.bdi(workflow.MAX_FOLLOW_UPS - 1),
-        max=copy.bdi(workflow.STUDENT_TEXT_MAX_CHARS),
-    )
-    assert str(hint) in _page(client, case)
+    left = copy.text("detail_follow_ups_left", "en", left=copy.bdi(workflow.MAX_FOLLOW_UPS - 1))
+    form = _page(client, case).split('id="ttfFollowUpForm"')[1].split("</form>")[0]
+    assert f'id="ttfFollowUpAbout">{left}</p>' in form
+    assert f'maxlength="{workflow.STUDENT_TEXT_MAX_CHARS}"' in form
 
 
 def test_each_live_point_gets_a_link_named_by_its_point(world):
@@ -182,7 +175,7 @@ def test_each_live_point_gets_a_link_named_by_its_point(world):
     gone = case.points.get(note="point 0")
     TimetableFeedbackPoint.objects.filter(pk=gone.pk).update(withdrawn_at=timezone.now())
     html = _page(client, case)
-    assert html.count('class="ttf-point-action"') == 2
+    assert html.count(' aria-describedby="ttfPoint-') == 2
     assert _url("withdraw_point", case, gone.pk) not in html
     for point in case.points.filter(withdrawn_at__isnull=True):
         assert (
@@ -319,7 +312,7 @@ def test_a_reply_that_cannot_be_sent_is_said_at_its_field_and_keeps_the_text(wor
     assert response.status_code == 400
     message = str(copy.refusal(code, "en"))
     assert message in _summary(html)
-    assert f'<p class="ttf-field-error" id="ttfError-0-field" dir="auto">{message}</p>' in html
+    assert f'<p class="ux-field-error" id="ttfError-0-field" dir="auto">{message}</p>' in html
     assert re.search(r'id="ttfReply"[^>]*aria-describedby="ttfReplyHint ttfError-0-field"', html)
     assert re.search(r'id="ttfReply"[^>]*aria-invalid="true"', html)
     if code == "BODY_TOO_LONG":
@@ -337,7 +330,9 @@ def test_the_other_texts_are_checked_and_kept_the_same_way(world, route, field):
     response = _post(client, _url(route, case), {"body": " "})
     html = _html(response)
     assert response.status_code == 400
-    assert re.search(rf'id="{field}"[^>]*aria-describedby="{field}Hint ttfError-0-field"', html)
+    assert re.search(
+        rf'id="{field}"[^>]*aria-describedby="[^"]*{field}Hint ttfError-0-field"', html
+    )
 
 
 def test_an_action_the_case_has_moved_past_is_refused_and_the_page_shows_it_as_it_is(world):
@@ -527,26 +522,30 @@ def _badge(html):
 
 def test_news_is_marked_on_the_list_the_sidebar_and_the_home_card_until_opened(world):
     client, case = _case_in(world, "IN_REVIEW")
+
+    def row(html):
+        return re.search(rf'<a class="asks-row[^>]*data-ref="{case.reference}"[^>]*>', html)[0]
+
     listed = _html(_get(client, LIST))
-    assert "ttf-unread" not in listed.split("<main", 1)[1] and _badge(listed) is None
+    assert "data-unread" not in row(listed) and _badge(listed) is None
 
     at = _news(case)
     listed = _html(_get(client, LIST))
-    row = listed.split('class="ttf-case-link"', 1)[1].split("</a>", 1)[0]
-    assert (
-        f'class="ttf-unread"><span class="ttf-unread-dot" aria-hidden="true"></span>{T["unread"]}'
-        in row
-    )
+    assert "data-unread" in row(listed)
     assert _badge(listed) == (1, 1)
     home = _html(_get(client, reverse("student_home")))
     assert 'id="student-home-feedback-banner"' in home and _badge(home) == (1, 1)
+    # Shown beside the list nobody has opened it: it stays new, and so does what was done to it.
+    beside = _html(_get(client, _url("detail", case), beside="first"))
+    assert _badge(beside) == (1, 1)
+    assert TimetableFeedback.objects.get(pk=case.pk).student_seen_at is None
 
     # Opening the case is seeing it: its own page already counts it as seen.
     opened = _page(client, case)
     assert _badge(opened) is None
     case.refresh_from_db()
     assert case.student_seen_at == at
-    assert "ttf-unread" not in _html(_get(client, LIST)).split("<main", 1)[1]
+    assert "data-unread" not in row(_html(_get(client, LIST)))
 
 
 def test_a_refused_action_marks_the_case_seen_as_its_page_shows_it(world):
@@ -595,7 +594,7 @@ def _sidebar_queries(user, rf):
     feedback_queries = [
         q["sql"] for q in queries.captured_queries if "timetable_feedback" in q["sql"]
     ]
-    return context["timetable_feedback_unread"], feedback_queries
+    return context.get("my_requests_unread", 0), feedback_queries
 
 
 def test_staff_pages_pay_no_query_for_the_students_badge(world, rf):
@@ -638,7 +637,7 @@ def test_an_answer_leads_the_home_page_until_its_window_closes(world):
     banner = _banner(_html(_get(client, reverse("student_home"))))
     assert 'data-kind="answer"' in banner
     until = (case.answered_at + timedelta(days=14)).astimezone(timezone.get_current_timezone())
-    assert f'<bdi dir="ltr" class="ttf-date">{until:%Y-%m-%d}</bdi>' in banner
+    assert str(copy.day_html(until, "en")) in banner
 
     TimetableFeedback.objects.filter(pk=case.pk).update(
         answered_at=timezone.now() - timedelta(days=30)

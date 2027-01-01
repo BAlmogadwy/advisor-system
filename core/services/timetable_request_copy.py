@@ -46,6 +46,7 @@ Kind = TimetableRequestChange.Kind
 language_of = shared.language_of
 bdi = shared.bdi
 date_html = shared.date_html
+day_html = shared.day_html
 author_label = shared.author_label
 _pick = pick = shared._pick
 _render = shared._render
@@ -292,19 +293,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "build_another": ("Build another timetable", "بناء جدول آخر"),
     # All of the student's requests
     "all_requests": ("All my requests", "كل طلباتي"),
-    "mine_intro": (
-        "The timetables you sent, the newest first.",
-        "الجداول التي أرسلتها، والأحدث أولًا.",
-    ),
-    "mine_none_title": ("Nothing sent yet", "لم يُرسل شيء بعد"),
-    "mine_none": (
-        "Build a timetable, then send it to {who}. What happens to it appears here.",
-        "يمكن بناء جدول ثم إرساله إلى {who}، وتظهر هنا مراحل الطلب والرد عليه.",
-    ),
-    "mine_none_closed": (
-        "What happens to a timetable you send appears here.",
-        "تظهر هنا مراحل أي جدول يُرسل والرد عليه.",
-    ),
     "unsent_title": ("What you wrote was not sent", "نص لم يُرسل"),
     "unsent_help": ("It can be copied from here.", "يمكن نسخه من هنا."),
     "errors_title": ("Nothing was changed", "لم يُغيَّر شيء"),
@@ -653,16 +641,6 @@ def explained(case: TimetableRequest, language: str, *, can_send: bool) -> str:
 def name_html(name: object) -> SafeString:
     """A name inside a sentence: apart from it, and in the direction it is written in."""
     return format_html("<bdi>{}</bdi>", name)
-
-
-#: The codes of the days in the order of `date.weekday`.
-_WEEKDAYS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
-
-
-def day_html(day: date, language: str) -> SafeString:
-    """A day by its name and its date: "Wednesday 2026-12-30"."""
-    name = shared.day_label(_WEEKDAYS[day.weekday()], language)
-    return format_html("{} {}", name, date_html(day.isoformat()))
 
 
 def last_day_text(day: date | None, language: str) -> SafeString:
