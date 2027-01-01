@@ -11,6 +11,8 @@
 .el-state:empty { display: none; }
 
 /* ── One elective: its name, its courses, and what can be done ── */
+/* The width of the board decides how its rows are laid out: on a page it is not the window's. */
+.el-board { container: el / inline-size; }
 .el-elective { padding-block: 16px; }
 .el-elective + .el-elective { border-top: 1px solid var(--line); }
 .el-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
@@ -44,6 +46,29 @@ p.el-doubt { padding-block: 12px 0; border-top: 1px solid var(--line); font-size
 .el-option:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
 .el-offer > .ux-choice-status:empty { display: none; }
 
+/* ── With who needs an elective and who can take its courses (the page "Term setup") ── */
+.el-row:is(.el-labels, :has(> .el-can)) { grid-template-columns: 5rem minmax(0, 1.5fr) minmax(0, 1fr) 11rem var(--control-h-sm); }
+.el-option.el-row:has(> .el-can) { grid-template-columns: 5rem minmax(0, 1.5fr) minmax(0, 1fr) 11rem; }
+.el-labels, .el-label { color: var(--t2); font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
+.el-labels { min-height: 0; padding-block: 8px 2px; }
+.el-labels > .el-label { grid-column: 4 / -1; }
+.el-label .ux-info { margin-block: -9px; vertical-align: middle; }
+/* The frame of the list is 13px wide at its end. */
+.el-search:has(> .el-label) { display: grid; grid-template-columns: minmax(0, 1fr) calc(11rem + 13px); align-items: center; gap: 0 12px; }
+.el-labels + .el-courses { padding-block-start: 0; border-top: 1px solid var(--line); }
+.el-can { display: flex; align-items: center; gap: 8px; color: var(--t1); font-size: var(--text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.el-bar { flex: none; inline-size: 72px; block-size: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.el-bar::before { content: ""; display: block; inline-size: calc(var(--w) * 1%); block-size: 100%; border-radius: 3px; background: var(--text-brand); }
+.el-bar[data-tone="warning"]::before { background: var(--amber); }
+.el-need { margin: 0; margin-inline-start: auto; color: var(--t1); font-size: var(--text-sm); font-weight: 600; }
+.el-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding-block: 8px 0; }
+.el-foot > .el-actions { padding-block: 0; }
+p.el-state { display: flex; align-items: center; gap: 6px; margin: 0; margin-inline-start: auto; padding: 0; color: var(--sev-ok); font-size: var(--text-sm); font-weight: 600; }
+p.el-state[data-tone="warning"] { color: var(--sev-warning-ink); }
+.el-idle { padding-block: 14px 4px; border-top: 1px solid var(--line); }
+.el-idle > summary { inline-size: fit-content; color: var(--t1); font-size: var(--text-sm); font-weight: 600; cursor: pointer; }
+.el-idle-all { margin: 0; padding-block: 16px; color: var(--t2); font-size: var(--text-sm); }
+
 /* ── Under the body ── */
 .el-alert { flex: none; margin: 0 20px 10px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--sev-warning-bg); color: var(--sev-warning); font-size: var(--text-sm); font-weight: 600; }
 .el-ask { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--sev-warning-bg); }
@@ -52,14 +77,28 @@ p.el-doubt { padding-block: 12px 0; border-top: 1px solid var(--line); font-size
 /* Save while a save is out: it keeps the keyboard, and looks as a button out of use does. */
 .el-dialog .btn[aria-disabled="true"] { opacity: .5; cursor: default; }
 
-@media (max-width: 560px) {
-  .el-dialog { width: calc(100vw - 16px); max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
-  .el-which, .el-state { padding-inline: 16px; }
-  /* The name and the rest take lines of their own, the button stays beside them. */
+/* The name and the rest take lines of their own, the button stays beside them. */
+@container el (max-width: 504px) {
   .el-row { grid-template-columns: minmax(0, 1fr) auto; padding-block: 8px; }
   .el-row > * { grid-column: 1; }
   .el-row > .btn { grid-column: 2; grid-row: 1 / span 3; }
   .el-option { grid-template-columns: minmax(0, 1fr); min-height: 44px; }
+}
+/* With numbers there is one column more, and they stand under their bar. */
+@container el (max-width: 640px) {
+  .el-row:is(.el-labels, :has(> .el-can)) { grid-template-columns: minmax(0, 1fr) 6.5rem var(--control-h-sm); padding-block: 8px; }
+  .el-option.el-row:has(> .el-can) { grid-template-columns: minmax(0, 1fr) 6.5rem; }
+  .el-search:has(> .el-label) { grid-template-columns: minmax(0, 1fr) calc(6.5rem + 13px); }
+  .el-row:has(> .el-can) > * { grid-column: 1; }
+  .el-row:has(> .el-can) > .el-can { grid-column: 2; grid-row: 1 / span 3; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .el-row:has(> .el-can) > .btn { grid-column: 3; grid-row: 1 / span 3; }
+  .el-row.el-labels { padding-block: 8px 2px; }
+  .el-labels > [aria-hidden] { display: none; }
+  .el-labels > .el-label { grid-column: 2 / -1; }
+}
+@media (max-width: 560px) {
+  .el-dialog { width: calc(100vw - 16px); max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
+  .el-which, .el-state { padding-inline: 16px; }
   .el-ask p { flex-basis: 100%; }
   .el-ask .btn { flex: 1; }
 }

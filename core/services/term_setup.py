@@ -32,7 +32,7 @@ from core.services.reporting import (
     build_planning_demand,
     counts_as_demand,
 )
-from core.services.section_limits import saved_limits
+from core.services.section_limits import saved_limits, teaches
 from core.services.section_plan_pipeline import size_demand
 from core.services.section_planning import Sizes, size_by_rule, slot_declared_limits
 from core.services.student_sections import cohort_of_student_section
@@ -198,18 +198,24 @@ def _sections(
 ) -> list[dict[str, Any]]:
     """The rows of the plan, each with what the programmes say of it themselves.
 
-    ``programme_limits`` is the limit each programme has saved for that course, and
-    ``default_max`` the one that holds where none has: that of the elective it fills, or the
-    rule. ``ours`` is a course this department teaches.
+    ``limit_programmes`` are the programmes a limit of that course is saved for,
+    ``programme_limits`` has the limit of each that has one, and ``default_max`` is the one that
+    holds where none has: that of the elective it fills, or the rule. ``ours`` is a course this
+    department teaches.
     """
     sides = (setup.side,)
-    limits = saved_limits(setup.programmes, {row["course_code"] for row in rows}, sides=sides)
+    codes = {row["course_code"] for row in rows}
+    limits = saved_limits(setup.programmes, codes, sides=sides)
+    teaching = teaches(codes)
     picks = [pick for demand in demands for pick in demand.elective_picks]
     of_slots = slot_declared_limits(picks, {}, sides=sides, own_limits=False)
     home = course_department.homes()
     for row in rows:
         code = row["course_code"]
         row["ours"] = course_department.taught_by(code, home) == setup.department
+        row["limit_programmes"] = [
+            program for program in setup.programmes if program in teaching.get(code, {})
+        ]
         row["programme_limits"] = {
             program: limits[program, code]
             for program in setup.programmes

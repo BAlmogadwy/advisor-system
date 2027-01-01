@@ -1,0 +1,608 @@
+/* "Term setup" (core/term_setup_views.py): what a department decides before a term's timetable,
+   step by step and for one side at a time.
+
+   The page has no values of its own (ADR-038). Each step saves where the other screens save, and
+   the numbers of all steps are one answer of the server, asked for again while somebody chooses.
+   The electives are drawn by timetable-electives.js, as in the window of the timetable pages.
+   What is being set up, and the step, stand in the page's address. */
+(function () {
+  'use strict';
+  const AR = document.documentElement.lang === 'ar';
+  const ELECTIVES = window.TimetableElectives;
+  const SAID = ELECTIVES.WORDS;
+  const SIDES = ['M', 'F'];
+  const LAST = 3;
+  const MOST = 500;   // the highest limit a course can have
+  const STATE = '/ops/term-setup/state/', LIMITS = '/ops/section-planning/limits/';
+  const DEPARTMENTS = JSON.parse(q('tsDepartments').textContent);
+  const TERMS = [...q('tsTerm').options].map(one => one.value);
+  const root = q('tsRoot');
+  const isolate = text => `\u2066${text}\u2069`;
+  const count = (n, english, arabic) => (AR ? pluralAr(n, arabic) : `${n} ${english}${n === 1 ? '' : 's'}`);
+  const sectionsOf = n => count(n, 'section', { one: 'شعبة واحدة', two: 'شعبتان', few: '{n} شعب', many: '{n} شعبة', other: '{n} شعبة' });
+
+  const WORDS = AR ? {
+    join: '، ', arrow: '←', fills: '→', term: (year, term) => `${year} الفصل ${term}`,
+    students: n => `الطلاب: ${n}`, plan: 'برنامج',
+    side: 'اختر شطر الطلاب (M) أو الطالبات (F).', department: 'اختر القسم.', programme: 'اختر برنامجاً واحداً على الأقل.',
+    empty: n => `لم يُختر لها مقرر: ${n}`, without: n => `طلاب بلا مقرر: ${n}`, covered: 'اختيرت كلها', idle: 'غير مطلوبة',
+    counting: 'جارٍ الحساب…', noElectives: 'لا مقررات اختيارية في خطط هذه البرامج.',
+    facts: { students: 'الطلاب', courses: 'المقررات', sections: 'الشعب', without: 'طلاب بلا مقرر اختياري', unknown: 'طلاب بلا شطر مسجَّل' },
+    ours: 'مقررات هذا القسم', others: 'مقررات الأقسام الأخرى', group: (courses, sections) => `المقررات: ${courses}، الشعب: ${sections}`,
+    hours: 'الساعات', max: 'الحد الأقصى للشعبة', each: 'في كل شعبة', was: n => `كان ${n}`, maxOf: (code, name) => `الحد الأقصى لشعبة ${code} ${name}`,
+    fillsSlot: slots => `يملأ الخانة الاختيارية ${slots}`, unusable: 'لا يمكن استخدام المقررات المختارة', emptyMeans: 'معنى «لم يُختر مقرر»',
+    off: n => `خارج الجدول: ${n}`,
+    maxMeans: side => `${side === 'F' ? 'للطالبات' : 'للطلاب'} فقط. الرقم الرمادي هو القاعدة العامة: 25 أو 40 أو 50 مقعداً، أو حد المقرر الاختياري الذي يملؤه المقرر. اكتب فوقه لتضع حدّك، أو امسحه لتعود إليه.`,
+    limits: (n, side) => `حدود لم تُحفظ بعد، ${side === 'F' ? 'للطالبات' : 'للطلاب'} فقط: ${n}`, limitsSaved: side => `حُفظت الحدود، ${side === 'F' ? 'للطالبات' : 'للطلاب'} فقط.`,
+    wrong: code => `${code}: رقم صحيح من 1 إلى ${MOST}.`, limitsKept: 'لم تُحفظ الحدود.',
+    limitsChanged: codes => `غيّر شخص آخر هذه الحدود أثناء تعديلك: ${codes}. راجعها ثم احفظ.`,
+    noRecord: 'تعذّر تسجيل التغيير في سجل التدقيق. حاول مرة أخرى.',
+    first: 'احفظ تعديلاتك أو تراجع عنها أولاً.', next: 'متابعة', saveNext: 'حفظ ومتابعة', save: 'حفظ', generate: 'توليد الجدول…',
+    ready: 'توليد الجدول', open: 'فتح نافذة التوليد', stay: 'البقاء هنا',
+    sum: { term: 'الفصل الدراسي', side: 'الشطر', programmes: 'البرامج' }, sides: { M: 'طلاب (M)', F: 'طالبات (F)' },
+  } : {
+    join: ', ', arrow: '→', fills: '←', term: (year, term) => `${year} Term ${term}`,
+    students: n => `${n} student${n === 1 ? '' : 's'}`, plan: 'Programme',
+    side: 'Choose Male (M) or Female (F).', department: 'Choose a department.', programme: 'Choose at least one programme.',
+    empty: n => `No course chosen: ${n}`, without: n => `Students without a course: ${n}`, covered: 'All chosen', idle: 'None needed',
+    counting: 'Calculating…', noElectives: 'The plans of these programmes have no electives.',
+    facts: { students: 'Students', courses: 'Courses', sections: 'Sections', without: 'Students without an elective course', unknown: 'Students with no recorded section' },
+    ours: 'Courses of this department', others: 'Courses of other departments', group: (courses, sections) => `${courses} course${courses === 1 ? '' : 's'}, ${sectionsOf(sections)}`,
+    hours: 'Hours', max: 'Max per section', each: 'In each', was: n => `was ${n}`, maxOf: (code, name) => `Max per section of ${code} ${name}`,
+    fillsSlot: slots => `Fills elective slot ${slots}`, unusable: 'The chosen courses cannot be used', emptyMeans: 'What “No course chosen” means',
+    off: n => `Not on the timetable: ${n}`,
+    maxMeans: side => `For ${side === 'F' ? 'women' : 'men'} only. A grey number is the general rule: 25, 40 or 50 seats, or the limit of the elective that the course fills. Type over it to set your own, or empty it to go back.`,
+    limits: (n, side) => `Not saved yet: ${n} limit${n === 1 ? '' : 's'}, for ${side === 'F' ? 'women' : 'men'} only`, limitsSaved: side => `Limits saved, for ${side === 'F' ? 'women' : 'men'} only.`,
+    wrong: code => `${code}: a whole number from 1 to ${MOST}.`, limitsKept: 'The limits were not saved.',
+    limitsChanged: codes => `Somebody else has changed these limits meanwhile: ${codes}. Look at them, then save.`,
+    noRecord: 'The change could not be recorded in the audit log. Try again.',
+    first: 'Save or undo your changes first.', next: 'Continue', saveNext: 'Save and continue', save: 'Save', generate: 'Generate timetable…',
+    ready: 'Generate the timetable', open: 'Open the Generate window', stay: 'Stay here',
+    sum: { term: 'Term', side: 'Section', programmes: 'Programmes' }, sides: { M: 'Male (M)', F: 'Female (F)' },
+  };
+  // Refused because another number is on file by now.
+  const MOVED = ['preview_stale', 'limit_changed'];
+
+  /* ── What is being set up ────────────────────────────────────── */
+
+  let choice = null;       // {term: '1448/2', side, department, programmes}
+  let step = 1;
+  let answer = null;       // what the server said last about this choice
+  let counted = '';        // the lists of electives its numbers were counted with
+  let countedIn = null;    // by programme and elective, the courses of those lists
+  let failure = '';        // why there is no answer
+  let lists = null;        // the electives of this choice, and what is being changed in them
+  const boards = new Map();   // by programme, where they are drawn
+  const typed = new Map();    // by course code, a limit that is typed and not saved
+  let busy = '';           // what the page is doing, in words: nothing can be pressed meanwhile
+  let writing = false;     // a save is out
+  let said = null;         // {words, bad}: what came of a press, until something else is done
+
+  const departmentOf = code => DEPARTMENTS.find(one => one.code === code);
+  /* Those of the department that this person may see, for that side. */
+  const offered = ({ department, side }) => (departmentOf(department)?.programmes || []).filter(one => !side || side in one.students);
+  const sidesOf = department => SIDES.filter(side => (departmentOf(department) ? [departmentOf(department)] : DEPARTMENTS)
+    .some(one => one.programmes.some(each => side in each.students)));
+
+  /* What was asked for, as far as it can be set up. What is left open has one answer, or none yet. */
+  function settled({ term, side, department, programmes = [] }) {
+    const its = { term: TERMS.includes(term) ? term : TERMS[0], department: departmentOf(department) ? department : '' };
+    if (DEPARTMENTS.length === 1) its.department = DEPARTMENTS[0].code;
+    const sides = sidesOf(its.department);
+    its.side = sides.includes(side) ? side : sides.length === 1 ? sides[0] : '';
+    const codes = offered(its).map(one => one.code);
+    const named = codes.filter(code => programmes.includes(code));
+    its.programmes = named.length ? named : codes;
+    return its;
+  }
+  /* What the first step still needs: the words, and the field they are about. */
+  function missing() {
+    if (!choice.side) return [WORDS.side, q('tsSide').querySelector('input')];
+    if (!choice.department) return [WORDS.department, q('tsDepartment')];
+    return choice.programmes.length ? null : [WORDS.programme, q('tsProgrammes').querySelector('input')];
+  }
+  /* Nothing of the choice before it stays on the page. */
+  function choose(its) {
+    choice = its;
+    lists = ELECTIVES.lists({ read: request, write: request }, ...choice.term.split('/'));
+    answer = null;
+    failure = '';
+    said = null;
+    typed.clear();
+    boards.clear();
+    q('tsPlans').replaceChildren();
+    wanted += 1;
+  }
+
+  function address() {
+    const [year, term] = choice.term.split('/');
+    const its = { year, term, section: choice.side, department: choice.department, programs: choice.programmes.join(), step };
+    return `${location.pathname}?${Object.entries(its).filter(([, value]) => value).map(([name, value]) => `${name}=${encodeURIComponent(value).replaceAll('%2C', ',')}`).join('&')}`;
+  }
+  function fromAddress() {
+    const its = new URLSearchParams(location.search), at = Number(its.get('step'));
+    return {
+      its: settled({
+        term: `${its.get('year')}/${its.get('term')}`, side: its.get('section'), department: its.get('department'), programmes: its.get('programs')?.split(','),
+      }),
+      at: q('tsSteps').querySelector(`[data-step="${at}"]`) ? at : 1,
+    };
+  }
+
+  /* ── The server ──────────────────────────────────────────────── */
+
+  /* A GET, or a POST when there is a body: {data}, or why it was refused. */
+  async function request(url, body) {
+    let response = null, data = null, slip = null;
+    try {
+      response = await fetch(url, body ? _injectCsrf({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) : {});
+      data = await response.json();
+    } catch (error) { slip = error; }
+    if (response?.ok && data) return { data };
+    const failed = window.TimetableRequestFailure.read(response?.ok ? null : response, data, slip);
+    const own = typeof data?.error === 'string' ? window.TimetableSaid.refusalSaid(data.error) : '';
+    return {
+      code: data?.code || 'FAILED', status: response?.status || 0, wait: Number(response?.headers.get('Retry-After')) || 0,
+      message: !failed.ended && own && (!AR || /[\u0600-\u06FF]/.test(own)) ? own : failed.text,
+    };
+  }
+
+  const unsavedLists = () => Object.fromEntries(lists.changed().map(({ programme }) => [programme, lists.mappings(programme, choice.side)]));
+  /* The lists on the page are others than the ones that were counted. */
+  const stale = () => Boolean(answer) && JSON.stringify(unsavedLists()) !== counted;
+  const coursesIn = (programme, slot) => lists.view(programme, choice.side).electives.find(one => one.code === slot)?.courses.map(one => one.code).join();
+
+  /* The numbers are asked for one at a time. What was chosen meanwhile is asked for next. */
+  let wanted = 0, asking = null, timer = 0;
+  function ask() {
+    wanted += 1;
+    failure = '';
+    asking ||= untilCounted().finally(() => { asking = null; });
+    return asking;
+  }
+  function askSoon() {
+    clearTimeout(timer);
+    timer = setTimeout(ask, 400);
+  }
+  async function untilCounted() {
+    for (;;) {
+      clearTimeout(timer);
+      if (missing() || writing) return;
+      const mine = wanted, sent = unsavedLists();
+      const [year, semester] = choice.term.split('/');
+      const result = await request(STATE, { year, semester, section: choice.side, program: choice.programmes.join(), lists: sent });
+      if (mine !== wanted) continue;
+      if (result.status === 429) {
+        await new Promise(done => setTimeout(done, 1000 * (result.wait || 10)));
+        continue;
+      }
+      if (result.data) {
+        // For lists that were changed meanwhile its numbers say nothing.
+        if (JSON.stringify(unsavedLists()) === JSON.stringify(sent) && take(result.data, sent)) return;
+        continue;
+      }
+      // The plan or its courses are others by now: what still fits is asked for.
+      if (result.code === 'INVALID_MAPPING' && await readAgain(Object.keys(sent)) && JSON.stringify(unsavedLists()) !== JSON.stringify(sent)) continue;
+      if (mine !== wanted) continue;
+      failure = result.message;
+      draw();
+      return;
+    }
+  }
+  /* Numbers that were asked for before a save, or during it, can be from before it. */
+  async function alone(write) {
+    writing = true;
+    wanted += 1;
+    try { return await write(); } finally { writing = false; }
+  }
+  async function readAgain(programmes) {
+    for (const programme of programmes) if ((await lists.read(programme)).code) return false;
+    boards.forEach((board, programme) => board.show(lists, programme, choice.side));
+    return true;
+  }
+  /* Whether its numbers are for the lists on the page. They are not when somebody else has saved
+     one that is being changed here: the changes stand on the new one from now on. */
+  function take(data, sent) {
+    const before = JSON.stringify(answer?.programmes.map(one => one.lists)), rows = JSON.stringify(answer?.sections);
+    const changing = lists.changed().map(one => one.programme);
+    const theirs = data.programmes.filter(one => lists.take({ ...one.lists, programmes: data.may.electives }).includes(choice.side)).map(one => ({ programme: one.code, side: choice.side }));
+    const mine = theirs.filter(one => changing.includes(one.programme));
+    answer = data;
+    counted = JSON.stringify(sent);
+    const current = !stale();
+    countedIn = current ? new Map(data.programmes.flatMap(one => one.lists.slots.map(slot => [`${one.code} ${slot.code}`, coursesIn(one.code, slot.code)]))) : null;
+    if (mine.length) said = { words: SAID.changed(ELECTIVES.named(mine)), bad: true };
+    drawPlans(JSON.stringify(data.programmes.map(one => one.lists)) !== before);
+    if (JSON.stringify(data.sections) !== rows) drawSections();
+    draw();
+    return current;
+  }
+
+  /* ── The electives ───────────────────────────────────────────── */
+
+  /* Who needs an elective, or undefined when nobody does. Nobody knows who is left without a
+     course while the courses are others than the ones that were counted. */
+  function needs(programme, slot) {
+    const its = answer.programmes.find(one => one.code === programme).needs[slot];
+    return its && { ...its, without: countedIn?.get(`${programme} ${slot}`) === coursesIn(programme, slot) ? its.without : null };
+  }
+  const emptySlots = () => answer.programmes.flatMap(one => Object.keys(one.needs).filter(slot => !coursesIn(one.code, slot)));
+
+  function drawPlans(again) {
+    if (!boards.size) {
+      const plans = answer.programmes.filter(one => one.lists.slots.length);
+      const idle = one => !Object.keys(one.needs).length;
+      plans.sort((one, two) => idle(one) - idle(two));
+      q('tsPlans').innerHTML = String(safeHtml`${!plans.length && safeHtml`<p class="ts-none">${WORDS.noElectives}</p>`}
+        ${plans.map(one => safeHtml`<section class="ts-plan" aria-labelledby="tsPlan-${one.code}"><h3 class="${choice.programmes.length === 1 ? 'visually-hidden' : ''}" id="tsPlan-${one.code}">${WORDS.plan} <bdi>${one.code}</bdi></h3>
+          ${!lists.may(one.code, choice.side) && safeHtml`<p class="ts-only">${SAID.viewOnly}</p>`}<div data-board="${one.code}"></div></section>`)}`);
+      q('tsPlans').querySelectorAll('[data-board]').forEach(box => {
+        const programme = box.dataset.board;
+        boards.set(programme, ELECTIVES.board(box, words => electiveChanged(programme, words), { needs, means: 'tsCanMeans', level: 4 }));
+      });
+    } else if (!again) {
+      boards.forEach(board => board.update());
+      return;
+    }
+    boards.forEach((board, programme) => board.show(lists, programme, choice.side));
+  }
+  function electiveChanged(programme, words) {
+    q('tsNews').textContent = words;
+    said = null;
+    // A later version of a plan offers what this one does.
+    answer.programmes.filter(one => one.lists.base === programme).forEach(one => boards.get(one.code)?.show(lists, one.code, choice.side));
+    draw();
+    askSoon();
+  }
+
+  /* ── The sections and their limits ───────────────────────────── */
+
+  const rowsOf = () => answer.sections.filter(row => !row.off_timetable);
+  /* The limit the programmes have set for a course themselves, or null. */
+  const ownLimit = row => (Object.keys(row.programme_limits).length ? row.max_per_section : null);
+  /* What stands in a field: a limit, null for none, or undefined for what is no limit. The digits
+     of any keyboard are read. */
+  function limitIn(text) {
+    const digits = text.replace(/[٠-٩۰-۹]/g, one => one.charCodeAt(0) & 0xF).trim();
+    if (!digits) return null;
+    return /^\d+$/.test(digits) && Number(digits) >= 1 && Number(digits) <= MOST ? Number(digits) : undefined;
+  }
+  /* The sections of a course, with the limit that stands in its field. */
+  function sizeOf(row) {
+    const limit = typed.has(row.course_code) ? limitIn(typed.get(row.course_code)) : undefined;
+    if (limit === undefined) return { max: row.max_per_section, sections: row.num_sections, each: row.avg_per_section };
+    const max = limit ?? row.default_max;
+    const sections = Math.max(1, Math.ceil(row.total_students / max));
+    return { max, sections, each: Math.ceil(row.total_students / sections) };
+  }
+  const total = (rows, sections) => rows.reduce((sum, row) => sum + sections(row), 0);
+  const turned = (before, now) => (before === now ? now : `${before} ${WORDS.arrow} ${now}`);
+
+  function rowHtml(row) {
+    const name = courseDisplayName(row.course_name), slots = row.slots.join(WORDS.join);
+    const limits = Object.entries(row.programme_limits);
+    const alike = !limits.length || (limits.length === row.limit_programmes.length && new Set(limits.map(([, limit]) => limit)).size === 1);
+    const field = answer.may.limits && row.limit_programmes.length > 0;
+    return safeHtml`<tr role="row" data-key="${row.course_key}" data-code="${row.course_code}">
+      <th scope="row" role="rowheader"><bdi class="el-code">${row.course_code}</bdi></th>
+      <td role="cell"><bdi>${name}</bdi>${slots && safeHtml` <span class="ts-slot" title="${WORDS.fillsSlot(slots)}">${WORDS.fills} <bdi>${slots}</bdi></span>`}
+        ${row.no_course && safeHtml` <span class="ts-together"><span class="ts-pill">${row.no_course === 'not_published' ? SAID.none : WORDS.unusable}</span>${row.no_course === 'not_published' && safeHtml` <button type="button" class="ux-info" aria-label="${WORDS.emptyMeans}" aria-describedby="tsEmptyMeans">${SIGN}</button>`}</span>`}</td>
+      <td role="cell" class="n" data-label="${WORDS.hours}">${row.credit_hours}</td>
+      <td role="cell" class="n" data-label="${WORDS.facts.students}">${row.total_students}</td>
+      <td role="cell" class="n" data-label="${WORDS.max}"><span class="ts-max"><small data-part="was"></small>${field
+        ? safeHtml`<input type="text" inputmode="numeric" class="form-control form-control-compact" autocomplete="off" value="${ownLimit(row)}" placeholder="${row.default_max}" aria-label="${WORDS.maxOf(row.course_code, name)}">`
+        : safeHtml`<span data-rule="${ownLimit(row) === null ? 'true' : 'false'}">${row.max_per_section}</span>`}</span>${!alike && safeHtml`<small class="ts-apart">${limits.map(([programme, limit], index) => safeHtml`${index > 0 && WORDS.join}<bdi>${programme}</bdi> ${limit}`)}</small>`}</td>
+      <td role="cell" class="n" data-label="${WORDS.facts.sections}" data-part="sections"></td>
+      <td role="cell" class="n" data-label="${WORDS.each}" data-part="each"></td></tr>`;
+  }
+  const SIGN = safeHtml`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/></svg>`;
+
+  function drawSections() {
+    const held = fieldOf(document.activeElement);
+    const caret = held && [held.code, held.key, document.activeElement.selectionStart];
+    const rows = rowsOf(), off = answer.sections.filter(row => row.off_timetable);
+    const group = (body, title, some) => {
+      q(body).innerHTML = String(safeHtml`${some.length > 0 && safeHtml`<tr role="row" class="ts-group"><th colspan="7" scope="rowgroup" role="rowheader">${title} <small></small></th></tr>`}${some.map(rowHtml)}`);
+    };
+    group('tsOurs', WORDS.ours, rows.filter(row => row.ours));
+    group('tsOthers', WORDS.others, rows.filter(row => !row.ours));
+    q('tsLimits').hidden = !rows.length;
+    q('tsNobody').hidden = rows.length > 0;
+    q('tsLimitsOnly').hidden = answer.may.limits;
+    q('tsMaxMeans').textContent = WORDS.maxMeans(choice.side);
+    q('tsOff').hidden = !off.length;
+    q('tsOff').querySelector('summary').textContent = WORDS.off(off.length);
+    q('tsOff').querySelector('ul').innerHTML = String(safeHtml`${off.map(row => safeHtml`<li><bdi class="el-code">${row.course_code}</bdi> <bdi>${courseDisplayName(row.course_name)}</bdi> <small>${WORDS.students(row.total_students)}</small></li>`)}`);
+    typed.forEach((text, code) => fieldsOf(code).forEach(field => { field.value = text; }));
+    drawSizes();
+    if (!caret) return;
+    const again = fieldsOf(caret[0]).find(field => fieldOf(field).key === caret[1]);
+    again?.focus();
+    again?.setSelectionRange(caret[2], caret[2]);
+  }
+  const fieldOf = element => (element?.matches?.('.ts-max > input') ? element.closest('tr').dataset : null);
+  /* A limit belongs to a code, and two courses can have one code. */
+  const fieldsOf = code => [...q('tsLimits').querySelectorAll('.ts-max > input')].filter(field => fieldOf(field).code === code);
+
+  /* What follows from the limits that stand in the fields. */
+  function drawSizes() {
+    const rows = rowsOf();
+    [['tsOurs', rows.filter(row => row.ours)], ['tsOthers', rows.filter(row => !row.ours)]].forEach(([body, some]) => {
+      const head = q(body).querySelector('.ts-group small');
+      if (head) head.textContent = WORDS.group(some.length, total(some, row => sizeOf(row).sections));
+    });
+    q('tsLimits').querySelectorAll('[data-key]').forEach(tr => {
+      const row = rows.find(one => one.course_key === tr.dataset.key && one.course_code === tr.dataset.code);
+      const { max, sections, each } = sizeOf(row);
+      const part = name => tr.querySelector(`[data-part="${name}"]`);
+      const text = typed.get(row.course_code);
+      tr.toggleAttribute('data-changed', typed.has(row.course_code));
+      part('was').textContent = max === row.max_per_section ? '' : WORDS.was(row.max_per_section);
+      part('sections').textContent = turned(row.num_sections, sections);
+      part('each').textContent = each;
+      tr.querySelector('.ts-max > input')?.setAttribute('aria-invalid', String(typed.has(row.course_code) && limitIn(text) === undefined));
+    });
+    const facts = [['students', answer.students], ['courses', rows.length], ['sections', turned(total(rows, row => row.num_sections), total(rows, row => sizeOf(row).sections))],
+      answer.without_elective && ['without', answer.without_elective, 'warning'], answer.no_section && ['unknown', answer.no_section, 'warning']].filter(Boolean);
+    q('tsFacts').innerHTML = String(safeHtml`${facts.map(([name, value, tone]) => safeHtml`<div data-tone="${tone || ''}"><dt>${WORDS.facts[name]}</dt><dd>${value}</dd></div>`)}`);
+  }
+  function limitTyped(field) {
+    const { code } = fieldOf(field);
+    const row = answer.sections.find(one => one.course_code === code);
+    if (limitIn(field.value) === ownLimit(row)) typed.delete(code); else typed.set(code, field.value);
+    fieldsOf(code).forEach(one => { if (one !== field) one.value = field.value; });
+    said = null;
+    drawSizes();
+    draw();
+  }
+
+  /* ── The page around the steps ───────────────────────────────── */
+
+  /* What stands under the name of each step, and whether something is missing there. */
+  function stepLines() {
+    const [year, term] = choice.term.split('/');
+    const what = missing() ? { words: '' } : { words: `${WORDS.term(year, term)}${WORDS.join}${isolate(choice.programmes.join(' + '))}`, tone: 'ok' };
+    if (!answer) return [what, { words: '' }, { words: '' }];
+    const empty = emptySlots().length, needed = answer.programmes.some(one => Object.keys(one.needs).length), waiting = { words: '…' };
+    const electives = empty ? { words: WORDS.empty(empty), tone: 'warning' } : !needed ? { words: WORDS.idle, tone: 'ok' } : stale() ? waiting
+      : answer.without_elective ? { words: WORDS.without(answer.without_elective) } : { words: WORDS.covered, tone: 'ok' };
+    return [what, electives, stale() ? waiting : { words: sectionsOf(total(rowsOf(), row => sizeOf(row).sections)), tone: 'ok' }];
+  }
+  function unsaved() {
+    if (lists.changed().length) return SAID.unsaved(ELECTIVES.named(lists.changed()));
+    return typed.size ? WORDS.limits(typed.size, choice.side) : '';
+  }
+  const CHECK = safeHtml`<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
+
+  function draw() {
+    const waiting = step > 1 && !answer, left = unsaved(), last = step === LAST;
+    root.toggleAttribute('data-wait', waiting);
+    root.toggleAttribute('data-stale', stale());
+    root.querySelectorAll('[data-panel]').forEach(panel => {
+      panel.hidden = Number(panel.dataset.panel) !== step;
+      panel.inert = Boolean(busy);
+    });
+    setText(q('tsWait').querySelector('p'), waiting ? failure || WORDS.counting : '');
+    q('tsRetry').hidden = !waiting || !failure;
+
+    stepLines().forEach(({ words, tone = '' }, index) => {
+      const button = root.querySelector(`[data-step="${index + 1}"]`), now = index + 1 === step;
+      if (now) button.setAttribute('aria-current', 'step'); else button.removeAttribute('aria-current');
+      button.dataset.is = now ? 'now' : tone === 'ok' ? 'done' : '';
+      button.querySelector('i').innerHTML = String(safeHtml`${button.dataset.is === 'done' ? CHECK : index + 1}`);
+      button.querySelector('small').dataset.tone = tone;
+      setText(button.querySelector('small'), words);
+    });
+
+    q('tsSideTop').hidden = step === 1;
+    SIDES.forEach(side => [q('tsSide'), q('tsSideTop')].forEach(box => {
+      const radio = box.querySelector(`input[value="${side}"]`);
+      radio.checked = choice.side === side;
+      radio.disabled = !sidesOf(choice.department).includes(side);
+    }));
+
+    const now = busy ? { words: busy } : said || (answer && failure ? { words: failure, bad: true } : { words: left });
+    setText(q('tsSays').querySelector('span:last-child'), now.words);
+    q('tsSays').dataset.tone = now.bad ? 'warning' : now.words && now.words === left ? 'unsaved' : '';
+    q('tsBack').hidden = step === 1;
+    q('tsUndo').hidden = !left;
+    q('tsNext').hidden = last && !left && answer?.may.timetable === false;
+    q('tsNext').textContent = left ? (last ? WORDS.save : WORDS.saveNext) : last ? WORDS.generate : WORDS.next;
+    ['tsUndo', 'tsNext', 'tsBack'].forEach(id => q(id).setAttribute('aria-disabled', String(Boolean(busy))));
+  }
+  // What did not change is not said again.
+  function setText(element, words) { if (element.textContent !== String(words)) element.textContent = words; }
+  function say(words, field = null) {
+    said = { words, bad: true };
+    draw();
+    field?.focus();
+  }
+
+  function drawChoice() {
+    q('tsTerm').value = choice.term;
+    if (q('tsDepartment')) q('tsDepartment').value = choice.department;
+    const programmes = offered(choice);
+    q('tsProgrammesField').hidden = !programmes.length;
+    q('tsProgrammes').innerHTML = String(safeHtml`${programmes.map(one => safeHtml`<label class="ts-tick"><input type="checkbox" value="${one.code}"><bdi>${one.code}</bdi>${choice.side && safeHtml`<small>${WORDS.students(one.students[choice.side])}</small>`}</label>`)}`);
+    q('tsProgrammes').querySelectorAll('input').forEach(box => { box.checked = choice.programmes.includes(box.value); });
+  }
+
+  /* ── From step to step ───────────────────────────────────────── */
+
+  function go(to, words = null) {
+    step = to;
+    said = words;
+    history.pushState(null, '', address());
+    arrive();
+  }
+  function arrive() {
+    draw();
+    root.querySelector(`[data-panel="${step}"] > h2`).focus({ preventScroll: true });
+    q('tsSteps').scrollIntoView?.({ block: 'nearest' });
+  }
+  /* Whether the step can be left. Nothing that was changed is lost without a word. */
+  function free() {
+    if (busy) return false;
+    if (unsaved()) say(WORDS.first);
+    return !unsaved();
+  }
+  function goTo(to) {
+    if (to === step || !free()) return;
+    const needed = to > 1 && missing();
+    if (needed) say(...needed); else go(to);
+  }
+  function chosenAgain(its, { ticks = false } = {}) {
+    choose(its);
+    if (!ticks) drawChoice();
+    history.replaceState(null, '', address());
+    draw();
+    if (!missing()) (step > 1 ? ask : askSoon)();
+  }
+  async function next() {
+    if (busy) return;
+    const needed = missing();
+    if (needed) { say(...needed); return; }
+    if (unsaved()) {
+      if (await save() && step < LAST) go(step + 1, said);
+      return;
+    }
+    if (step < LAST) go(step + 1); else generate();
+  }
+
+  /* ── Saving ──────────────────────────────────────────────────── */
+
+  async function save() {
+    const wrong = [...typed].find(([, text]) => limitIn(text) === undefined);
+    if (wrong) {
+      say(WORDS.wrong(isolate(wrong[0])), fieldsOf(wrong[0])[0]);
+      return false;
+    }
+    return during(SAID.saving, lists.changed().length ? saveLists : saveLimits);
+  }
+  async function during(words, what) {
+    busy = words;
+    draw();
+    try { return await what(); } finally { busy = ''; draw(); }
+  }
+  async function saveLists() {
+    const current = !stale();
+    const answers = await alone(lists.save);
+    const [saved, refused] = [answers.filter(one => !one.code), answers.filter(one => one.code)];
+    // A list that is another one by now is read again.
+    const again = new Set();
+    for (const { programme } of refused.filter(one => one.code in ELECTIVES.OUTDATED)) if (await readAgain([programme])) again.add(programme);
+    // What was counted is what is saved now.
+    if (current && !refused.length) counted = JSON.stringify(unsavedLists());
+    ask();
+    const good = saved.length > 0 && `${SAID.saved(ELECTIVES.named(saved))}${refused.length ? '.' : ''}`;
+    said = { words: [good, refused.length > 0 && ELECTIVES.why(refused, again)].filter(Boolean).join(' '), bad: refused.length > 0 };
+    return !refused.length;
+  }
+  async function saveLimits() {
+    const body = { programs: choice.programmes, changes: [...typed].map(([code, text]) => ({ course_code: code, side: choice.side, max_capacity: limitIn(text), all_programmes: false })) };
+    const onPage = new Map(answer.sections.map(row => [row.course_code, row.programme_limits]));
+    const planned = await request(LIMITS, { ...body, dry_run: true });
+    if (!planned.data) return refusedLimits(planned);
+    const { changes, preview_token: token } = planned.data;
+    // Nobody replaces a number that was not on the page.
+    let others = [...new Set(changes.filter(one => one.old !== (onPage.get(one.course_code)?.[one.program] ?? null)).map(one => one.course_code))];
+    if (!others.length && changes.length) {
+      const saved = await alone(() => request(LIMITS, { ...body, dry_run: false, preview_token: token }));
+      if (!saved.data && !MOVED.includes(saved.code)) return refusedLimits(saved);
+      if (!saved.data) others = body.changes.map(one => one.course_code);
+    }
+    if (!others.length) typed.clear();
+    const before = answer;
+    await ask();
+    // Without an answer the numbers on the page are the ones from before the save.
+    if (answer === before) answer = null;
+    said = others.length ? { words: WORDS.limitsChanged(others.map(isolate).join(WORDS.join)), bad: true } : { words: WORDS.limitsSaved(choice.side) };
+    return !others.length;
+  }
+  function refusedLimits({ code, message }) {
+    said = { words: `${WORDS.limitsKept} ${code === 'audit_unavailable' ? WORDS.noRecord : message}`, bad: true };
+    return false;
+  }
+  function undo() {
+    if (busy) return;
+    typed.clear();
+    lists.undo();
+    said = null;
+    drawPlans(true);
+    drawSections();
+    draw();
+    if (stale()) askSoon();
+    (q('tsNext').hidden ? q('tsBack') : q('tsNext')).focus();
+  }
+
+  /* ── The end: today's Generate window, filled in ─────────────── */
+
+  async function generate() {
+    // The summary has the numbers as they are now. Why there are none is said where they stand.
+    if (asking || !answer || stale()) await during(WORDS.counting, () => asking || ask());
+    if (!answer || stale()) return;
+    const [year, term] = choice.term.split('/');
+    const rows = [[WORDS.sum.term, WORDS.term(year, term)], [WORDS.sum.side, WORDS.sides[choice.side]], [WORDS.sum.programmes, choice.programmes.join(', ')],
+      [WORDS.facts.sections, total(rowsOf(), row => row.num_sections)], answer.without_elective && [WORDS.facts.without, answer.without_elective]].filter(Boolean);
+    const open = await dlg.confirm({
+      title: WORDS.ready, body: String(safeHtml`<dl class="ts-sum">${rows.map(([name, value]) => safeHtml`<div><dt>${name}</dt><dd><bdi>${value}</bdi></dd></div>`)}</dl>`),
+      confirmText: WORDS.open, cancelText: WORDS.stay, waitForClose: true,
+    });
+    if (open) window.location.assign(`/timetable-workspace/?${new URLSearchParams({ generate: 1, year, term, section: choice.side, programs: choice.programmes.join() })}`);
+  }
+
+  /* ── What a press does ───────────────────────────────────────── */
+
+  q('tsSteps').addEventListener('click', event => {
+    const button = event.target.closest('[data-step]');
+    if (button) goTo(Number(button.dataset.step));
+  });
+  q('tsBack').addEventListener('click', () => goTo(step - 1));
+  q('tsNext').addEventListener('click', next);
+  q('tsUndo').addEventListener('click', undo);
+  q('tsRetry').addEventListener('click', () => { ask(); draw(); });
+  q('tsForm').addEventListener('submit', event => { event.preventDefault(); next(); });
+  q('tsForm').addEventListener('change', event => {
+    const { target } = event;
+    if (target === q('tsTerm')) chosenAgain({ ...choice, term: target.value });
+    else if (target === q('tsDepartment')) chosenAgain(settled({ ...choice, department: target.value, programmes: [] }));
+    else if (target.type === 'checkbox') chosenAgain({ ...choice, programmes: [...q('tsProgrammes').querySelectorAll('input:checked')].map(one => one.value) }, { ticks: true });
+    else chosenAgain(settled({ ...choice, side: target.value }));
+  });
+  q('tsSideTop').addEventListener('change', event => {
+    if (free()) chosenAgain(settled({ ...choice, side: event.target.value })); else draw();
+  });
+  q('tsLimits').addEventListener('input', event => { if (fieldOf(event.target)) limitTyped(event.target); });
+  // Down the limits and up again, as in a sheet.
+  q('tsLimits').addEventListener('keydown', event => {
+    const by = { ArrowDown: 1, Enter: 1, ArrowUp: -1 }[event.key];
+    if (!by || !fieldOf(event.target) || event.isComposing) return;
+    event.preventDefault();
+    const fields = [...q('tsLimits').querySelectorAll('.ts-max > input')];
+    fields[fields.indexOf(event.target) + by]?.select();
+  });
+  q('tsPlans').addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.defaultPrevented && [...boards.values()].some(board => board.stepBack())) event.preventDefault();
+  });
+  window.addEventListener('popstate', () => {
+    if (!free()) { history.pushState(null, '', address()); return; }
+    const { its, at } = fromAddress();
+    if (JSON.stringify(its) !== JSON.stringify(choice)) {
+      choose(its);
+      drawChoice();
+      if (!missing()) ask();
+    }
+    step = missing() ? 1 : at;
+    said = null;
+    arrive();
+  });
+  window.addEventListener('beforeunload', event => { if (unsaved()) event.preventDefault(); });
+
+  const { its, at } = fromAddress();
+  choose(its);
+  step = missing() ? 1 : at;
+  history.replaceState(null, '', address());
+  drawChoice();
+  if (!missing()) ask();
+  draw();
+})();

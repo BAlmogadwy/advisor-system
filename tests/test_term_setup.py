@@ -9,8 +9,7 @@
   elective it fills, or the rule.
 - Everybody is offered their own programmes and sides only, and told what they may change.
 
-The students and what they are recommended are invented. AI2 is a later version of AI, and both
-are of one department.
+The department is in ``tests/term_setup_support.py``: AI, and AI2, a later version of it.
 """
 
 from __future__ import annotations
@@ -25,14 +24,11 @@ from django.urls import reverse
 
 from core.authz import _rate_buckets
 from core.models import (
-    Course,
-    ElectiveCourse,
     ElectiveMappingScope,
     Programme,
     ProgrammeRequirement,
     SectionLimit,
     Student,
-    StudentCourse,
     TermElective,
 )
 from core.services import term_setup
@@ -42,19 +38,12 @@ from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ensure_role_g
 from core.services.reporting import clear_aggregate_cache
 from core.services.timetable_generate import generate_workspace_scenario
 from tests.access_kit import college, department, person, role
-from tests.electives_support import map_elective, save_electives, version_now
+from tests.electives_support import save_electives, version_now
 from tests.section_limits_support import save_limit
+from tests.term_setup_support import MEN, TERM, WOMEN, YEAR, build, on_the_list, passed
 from tests.test_section_planning_sizing import _recommend_each, _students
 
 pytestmark = pytest.mark.django_db
-
-YEAR, TERM = 1448, 1
-#: Half of the men of AI have passed what AI472 asks for.
-MEN, WOMEN, LATER = (
-    range(541000001, 541000041),
-    range(541000041, 541000071),
-    range(543000001, 543000021),
-)
 
 
 @pytest.fixture(autouse=True)
@@ -66,65 +55,9 @@ def _fresh_state():
     clear_aggregate_cache()
 
 
-def _plan(program: str, code: str, *, hours: int = 3, kind: str = "Mandatory") -> None:
-    ProgrammeRequirement.objects.create(
-        program=program,
-        course_code=code,
-        course_name=f"{code} NAME",
-        credit_hours=hours,
-        type=kind,
-        programme_term=7,
-    )
-
-
 @pytest.fixture(autouse=True)
-def ai(monkeypatch: pytest.MonkeyPatch) -> None:
-    """40 men and 30 women of AI, and 20 men of AI2 with half of their courses.
-
-    AI1 and AI3 are electives of both plans. AI1 has AI471 on both lists, AI3 nothing, and
-    nobody needs AI5. AI331 has 4 hours, MATH205 is another college's, and AI492 is a project.
-    """
-    Course.objects.create(course_code="MATH205", description="CALCULUS II", is_external=True)
-    for program in ("AI", "AI2"):
-        _plan(program, "AI331", hours=4)
-        _plan(program, "MATH205")
-        _plan(program, "AI492")
-        for slot in ("AI1", "AI3", "AI5"):
-            _plan(program, slot, kind="Program Elective")
-    for code, asks in (("AI471", ""), ("AI472", "AI331"), ("AI473", "AI999"), ("AI474", "")):
-        ElectiveCourse.objects.create(
-            programme="AI",
-            course_code=code,
-            course_name=f"{code} NAME",
-            credit_hours=3,
-            prerequisites_csv=asks,
-        )
-    _map("AI1", "AI471")
-    _students("AI", MEN[0], len(MEN), section="M")
-    _students("AI", WOMEN[0], len(WOMEN), section="F")
-    _students("AI2", LATER[0], len(LATER), section="M")
-    _passed("AI331", MEN[:20])
-    wants = {sid: ["AI331", "MATH205", "AI1", "AI3", "AI492"] for sid in (*MEN, *WOMEN)}
-    wants |= {sid: ["MATH205", "AI1"] for sid in LATER}
-    _recommend_each(monkeypatch, wants, builder=True)
-
-
-def _map(slot: str, code: str, *, sides: str = "MF") -> None:
-    map_elective(
-        sides=sides,
-        academic_year=str(YEAR),
-        term=TERM,
-        programme="AI",
-        placeholder_code=slot,
-        elective=ElectiveCourse.objects.get(course_code=code),
-    )
-
-
-def _passed(code: str, students: Any, status: str = "passed") -> None:
-    course, _ = Course.objects.get_or_create(course_code=code)
-    StudentCourse.objects.bulk_create(
-        StudentCourse(student_id=sid, course=course, status=status) for sid in students
-    )
+def _a_department(monkeypatch: pytest.MonkeyPatch) -> None:
+    build(monkeypatch)
 
 
 def _rows(*pairs: tuple[str, str]) -> list[dict[str, str]]:
@@ -174,7 +107,7 @@ def test_the_sections_are_the_ones_generate_makes(programmes: str, side: str) ->
 
 
 def test_an_elective_says_who_needs_it_who_can_take_what_and_who_has_none() -> None:
-    _map("AI3", "AI472", sides="M")
+    on_the_list("AI3", "AI472", sides="M")
     found = _numbers("M")
 
     assert _needs(found, "AI") == {
@@ -206,8 +139,8 @@ def test_an_elective_says_who_needs_it_who_can_take_what_and_who_has_none() -> N
 
 
 def test_nobody_can_take_a_course_they_know_already() -> None:
-    _passed("AI474", MEN[:3])
-    _passed("AI474", MEN[3:10], status="studying")
+    passed("AI474", MEN[:3])
+    passed("AI474", MEN[3:10], status="studying")
 
     assert _needs(_numbers("M"), "AI")["AI1"]["can"]["AI474"] == 30
 
@@ -228,7 +161,7 @@ def test_a_course_of_the_plan_cannot_fill_an_elective_as_well(monkeypatch) -> No
 
 
 def test_each_side_has_its_own_list_and_numbers() -> None:
-    _map("AI3", "AI474", sides="F")
+    on_the_list("AI3", "AI474", sides="F")
 
     assert _needs(_numbers("M"), "AI")["AI3"]["without"] == 40
     women = _numbers("F")
@@ -348,8 +281,28 @@ def test_an_elective_without_a_limit_has_the_one_of_what_it_fills() -> None:
     assert _limits(_numbers("M"), "AI471") == (33, 15, {"AI": 33, "AI2": 33})
 
 
+def test_a_course_names_the_programmes_its_limit_is_saved_for(client: Client) -> None:
+    """The save takes each course for just these programmes, and refuses one that names none."""
+    ProgrammeRequirement.objects.filter(program="AI2", course_code="AI331").delete()
+    ProgrammeRequirement.objects.filter(course_code="MATH205").delete()
+    said = {row["course_code"]: row["limit_programmes"] for row in _numbers("M")["sections"]}
+    both = ["AI", "AI2"]
+
+    assert said == {"AI331": ["AI"], "AI471": both, "AI3": both, "AI492": both, "MATH205": []}
+    client.force_login(User.objects.create_superuser("boss"))
+    for code, programmes in said.items():
+        change = {"course_code": code, "side": "M", "max_capacity": 7, "all_programmes": False}
+        answer = client.post(
+            reverse("section_plan_save_limits"),
+            json.dumps({"programs": both, "changes": [change], "dry_run": True}),
+            content_type="application/json",
+        ).json()
+        assert [one["program"] for one in answer.get("changes", [])] == programmes
+        assert answer.get("code") == (None if programmes else "course_not_in_programmes")
+
+
 def test_a_course_says_whether_the_department_teaches_it() -> None:
-    _map("AI3", "AI474", sides="M")
+    on_the_list("AI3", "AI474", sides="M")
     ours = {row["course_code"]: row["ours"] for row in _numbers("M")["sections"]}
 
     assert ours == {"AI331": True, "AI471": True, "AI474": True, "AI492": True, "MATH205": False}
