@@ -409,7 +409,10 @@
 - **Consequences:** The code of the row stays AI1 inside the reports, the maps and the links; only
   what a person reads changes. A course being taken counts for one elective, by the rule of the
   forecast. "University Elective" and "Free Elective" rows are no placeholders in this sense and
-  stay as they are.
+  stay as they are. Neither recommender asks for a row, of any of the three kinds, that a course of
+  the running term counts for (`elective_rows_taken`, added 2027-01-01). That is an assumption,
+  so the row is never called passed for it: it brings no hours, opens no course, and is open again
+  after a failed result.
 
 ## ADR-022: The forecast plans university and free electives in either main term
 - **Decision:** In the simulated terms of `student_graduation`, a GSE or FE row may be planned in

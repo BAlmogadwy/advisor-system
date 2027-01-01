@@ -537,10 +537,11 @@ def _planner_context_inner(
         )
 
     # A registered course outside the plan is posted under an open elective row once its grade
-    # lands (FE1 "Free Elective", GSE1 "University Elective"). The recommender knows nothing of it
-    # and proposes the row again; the forecast's own policy says which row the course is counted
-    # for, and the page says so beside the row ("GS311 (registered) likely counts for it"). An
-    # assumption, never a record: the row stays addable.
+    # lands (FE1 "Free Elective", GSE1 "University Elective"). The recommender leaves such a row
+    # out; it stays in the list of the plan, and the page says beside it which course is counted
+    # for it, by the forecast's own policy ("GS311 (registered) likely counts for it"). An
+    # assumption, never a record: the row stays addable. A recommended one is marked too: the page
+    # may show a planned timetable, of which the recommender knows nothing.
     filled_by = _elective_rows_filled_by(student_id_int, year, term, baseline)
     for rec in recommendations:
         filled = filled_by.get(normalize_code(str(rec["course_code"])))
