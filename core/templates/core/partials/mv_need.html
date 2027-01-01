@@ -1,0 +1,10 @@
+{% load icons %}{% comment %}
+  The question at the end of the line: who needs a place in this section. A field of the page's one
+  form. Takes: need, as section_moves_page makes it; page; t.
+{% endcomment %}<div class="mv-need" id="mvNeed">
+  <label for="mvNeedField">{{ need.title }}</label>
+  <span class="mv-need-in"><input class="form-control" id="mvNeedField" name="need" form="mvForm" type="text" inputmode="numeric" maxlength="20" value="{{ page.asked.need }}" placeholder="{{ t.need_label }}" autocomplete="off" aria-describedby="{% if need.error %}mvNeedError{% else %}mvNeedHint{% endif %}"{% if need.error %} aria-invalid="true"{% endif %}>{% if page.asked.need %}<a class="mv-clear" id="mvNeedClear" href="{{ need.clear }}">{% icon "close" 14 %}<span class="visually-hidden">{{ t.need_clear }}</span></a>{% endif %}</span>
+  {# Another student may have another answer: which part to show is decided afresh. #}
+  <button class="btn btn-outline-secondary" id="mvNeedGo" type="submit" name="show" value="" form="mvForm">{{ t.need_apply }}</button>
+  {% info "mvNeedHint" %}{{ t.need_hint }}{% endinfo %}
+</div>

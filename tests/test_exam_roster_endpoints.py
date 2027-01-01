@@ -736,8 +736,8 @@ def test_the_page_is_arabic_only_when_arabic_is_asked_for(run, committee):
     ).content.decode()
     heading = ("Student lists", "قوائم الطلاب")
     audit = (
-        "Views and downloads of student lists are recorded under your name.",
-        "يُسجَّل عرض قوائم الطلاب وتنزيلها باسمك.",
+        "Views and downloads are recorded under your name",
+        "يُسجَّل العرض والتنزيل باسمك",
     )
     for en, ar in (heading, audit):
         assert en in english and ar not in english

@@ -5435,8 +5435,6 @@ html[dir="rtl"] .page-intro h2 { line-height: 1.5; }
 html[dir="rtl"] :is(.page-intro p, .panel-sub, .empty-hint) { text-wrap: pretty; }
 html[dir="rtl"] body:not(.tws-root) :is(input, textarea)::placeholder { font-weight: 400; }
 
-/* The exam rosters' lookup: its fixed period column must hold "08:00-10:00". */
-html[dir="rtl"] main.exam-rosters-page .et-lookup-table th.et-col-period { width: 128px; }
 @media (max-width: 480px) {
   /* The advisor portfolio's three export buttons share one phone line at the
      Latin button step: any one that wrapped would be left alone on its line. */

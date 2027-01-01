@@ -298,12 +298,10 @@ def test_a_reader_sees_in_the_list_which_term_each_timetable_is_of(run, language
     exam_run("Of no term", ["CS"], ["M"])
     dean = client_of(person("dean", role("vice_dean", college())))
     page = text_of(dean.get(reverse("exam_read_page"), HTTP_ACCEPT_LANGUAGE=language))
-    cards = re.findall(r'<li class="rt-card">.*?</li>', page, re.S)
-    assert [re.findall(f'{word} <bdi dir="ltr">(.*?)</bdi>', card) for card in cards] == [
-        [],
-        ["1448/2"],
-        ["1448/1"],
-    ]
+    assert f'<th scope="col" role="columnheader">{word}</th>' in page
+    cells = re.findall(r'<td role="cell" class="rt-term[^>]*>(.*?)</td>', page, re.S)
+    terms = [re.findall('<bdi dir="ltr">(.*?)</bdi>', cell) for cell in cells]
+    assert terms == [[], ["1448/2"], ["1448/1"]]
 
 
 @pytest.mark.parametrize(

@@ -1,95 +1,93 @@
 {% extends "core/base.html" %}
-{% load i18n static %}{% get_current_language as LANGUAGE_CODE %}
-
-{% comment %}
-  One saved exam timetable for reading (core/exam_read_views.py): days, times, courses
-  and rooms. Nothing about a student; the student lists are a page of their own.
-{% endcomment %}
+{% load i18n icons static terms %}{% get_current_language as LANGUAGE_CODE %}
 
 {% block title %}{{ run.label }}{% endblock %}
 {% block main_attrs %}data-exam-read="{{ run.id }}"{% endblock %}
-{% block content_width %}wide{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-read-timetable.css' %}?v=2">{% endblock %}
+{% block main_padding %}rt-page{% endblock %}
+{% block content_fill %} data-fill="viewport"{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-read-timetable.css' %}?v=3">{% endblock %}
+
+{% block page_back %}<a class="ph-back" href="{% url 'exam_read_page' %}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}كل جداول الاختبارات{% else %}All exam timetables{% endif %}</span></a>{% endblock %}
 {% block page_heading %}<bdi>{{ run.label }}</bdi>{% endblock %}
-{% block page_chips %}
-          <span class="ph-chip ph-chip-gray">{% if LANGUAGE_CODE == 'ar' %}حُفظ في{% else %}Saved{% endif %} <bdi dir="ltr">{{ run.saved_at|date:"Y-m-d H:i" }}</bdi></span>
-          <span class="ph-chip ph-chip-gray">{% if LANGUAGE_CODE == 'ar' %}عرض فقط{% else %}View only{% endif %}</span>
-{% endblock %}
-{% block page_intro %}
-      <p class="panel-sub">{% if whole %}{% if LANGUAGE_CODE == 'ar' %}مواعيد الاختبارات وقاعاتها. يشمل هذا الجدول {{ covers }}.{% else %}When and where the exams are. This timetable covers {{ covers }}.{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}يشمل هذا الجدول {{ covers }}. تشمل أدوارك {{ yours }}: قوائم الطلاب وملفات الأقسام هنا لهذه البرامج فقط.{% else %}This timetable covers {{ covers }}. Your roles cover {{ yours }}: student lists and department files here are for those only.{% endif %}{% endif %}</p>
-      {% if exam_term and exam_term != running_term %}<p class="panel-sub">{% if LANGUAGE_CODE == 'ar' %}جدول اختبارات الفصل <bdi dir="ltr">{{ exam_term }}</bdi>. الفصل الجاري هو <bdi dir="ltr">{{ running_term }}</bdi>.{% else %}Exam timetable of term <bdi dir="ltr">{{ exam_term }}</bdi>. The running term is <bdi dir="ltr">{{ running_term }}</bdi>.{% endif %}</p>{% endif %}
-      <div class="rt-actions">
-        <a class="btn btn-sm btn-outline-secondary" href="{% url 'exam_read_page' %}">{% if LANGUAGE_CODE == 'ar' %}كل جداول الاختبارات{% else %}All exam timetables{% endif %}</a>
-        {% if has_lists %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'exam_rosters_page' %}?run={{ run.id }}">{% if LANGUAGE_CODE == 'ar' %}قوائم الطلاب{% else %}Student lists{% endif %}</a>{% endif %}
-        {% if whole and readable %}<a class="btn btn-sm btn-export" href="{% url 'exam_timetable_export' run.id %}">{% if LANGUAGE_CODE == 'ar' %}الجدول كاملاً (Excel){% else %}Whole timetable (Excel){% endif %}</a>{% endif %}
-      </div>
-{% endblock %}
+{% block page_chips %}<span class="ph-chip">{% if LANGUAGE_CODE == 'ar' %}حُفظ في{% else %}Saved{% endif %} <bdi dir="ltr">{{ run.saved_at|date:"Y-m-d H:i" }}</bdi></span> <span class="ph-chip">{% if LANGUAGE_CODE == 'ar' %}عرض فقط{% else %}View only{% endif %}{% if whole %}{% info "examReadCovers" %}{% if LANGUAGE_CODE == 'ar' %}يشمل هذا الجدول {{ covers }}.{% else %}This timetable covers {{ covers }}.{% endif %}{% endinfo %}{% endif %}</span>{% endblock %}
+
+{% block page_header_right %}{% if files %}<details class="fb-more ph-sign-menu rt-files" id="examReadFilesBox">
+        <summary class="btn btn-outline-secondary ph-sign">{% icon "file" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}ملفات الأقسام{% else %}Department files{% endif %}</span></summary>
+        <form class="fb-panel" id="examReadFiles" data-url="{% url 'exam_department_export' run.id %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}ملفات الأقسام (Excel){% else %}Department files (Excel){% endif %}">
+          {% csrf_token %}
+          <fieldset><legend>{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Departments{% endif %}</legend>
+            {% for one in files.departments %}<label class="tick"><input type="checkbox" name="departments" value="{{ one.id }}" checked> <bdi>{{ one.name }}</bdi></label>{% endfor %}
+          </fieldset>
+          <fieldset class="rt-sides"><legend>{% if LANGUAGE_CODE == 'ar' %}فئة الطلاب{% else %}Student group{% endif %}</legend>
+            {% for side in files.genders %}<label class="tick"><input type="checkbox" name="genders" value="{{ side }}" checked> {% if side == 'M' %}{% if LANGUAGE_CODE == 'ar' %}طلاب{% else %}Male{% endif %}{% elif side == 'F' %}{% if LANGUAGE_CODE == 'ar' %}طالبات{% else %}Female{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}غير محدد{% else %}Unspecified{% endif %}{% endif %}</label>{% endfor %}
+          </fieldset>
+          <div class="fb-panel-foot"><p id="examReadFilesStatus" role="status" aria-live="polite"></p><button type="submit" class="btn btn-export">{% icon "download" 16 %}{% if LANGUAGE_CODE == 'ar' %}تنزيل{% else %}Download{% endif %}</button></div>
+        </form>
+      </details>{% endif %}{% if whole and readable %}<a class="btn btn-export ph-sign" href="{% url 'exam_timetable_export' run.id %}">{% icon "download" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}الجدول كاملاً (Excel){% else %}Whole timetable (Excel){% endif %}</span></a>{% endif %}{% endblock %}
 
 {% block content %}
-  {% if not readable %}
-  <div class="empty-state">{% if LANGUAGE_CODE == 'ar' %}لا يمكن فتح هذا الجدول المحفوظ بإصدار التطبيق الحالي.{% else %}This saved timetable cannot be opened by this application version.{% endif %}</div>
-  {% else %}
-  {% if figures %}
-  <dl class="rt-figures">
-    <div><dt>{% if LANGUAGE_CODE == 'ar' %}الاختبارات{% else %}Exams{% endif %}</dt><dd>{{ figures.exams }}</dd></div>
-    <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd>{{ figures.students|default_if_none:"—" }}</dd></div>
-    <div><dt>{% if LANGUAGE_CODE == 'ar' %}التعارضات{% else %}Clashes{% endif %}</dt><dd>{{ figures.clashes|default_if_none:"—" }}</dd></div>
-    <div><dt>{% if LANGUAGE_CODE == 'ar' %}طلاب تجاوزوا الحد اليومي{% else %}Students over the daily limit{% endif %}</dt><dd>{{ figures.over_limit|default_if_none:"—" }}</dd></div>
-  </dl>
-  {% endif %}
-
-  {% if files %}
-  <details class="rt-files">
-    <summary>{% if LANGUAGE_CODE == 'ar' %}ملفات الأقسام (Excel){% else %}Department files (Excel){% endif %}</summary>
-    <form id="examReadFiles" data-url="{% url 'exam_department_export' run.id %}">
-      {% csrf_token %}
-      <fieldset><legend>{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Departments{% endif %}</legend>
-        <div class="rt-choices">{% for one in files.departments %}<label class="chip-toggle"><input type="checkbox" name="departments" value="{{ one.id }}" checked><bdi>{{ one.name }}</bdi></label>{% endfor %}</div>
-      </fieldset>
-      <fieldset><legend>{% if LANGUAGE_CODE == 'ar' %}فئة الطلاب{% else %}Student group{% endif %}</legend>
-        <div class="rt-choices">{% for side in files.genders %}<label class="chip-toggle"><input type="checkbox" name="genders" value="{{ side }}" checked>{% if side == 'M' %}{% if LANGUAGE_CODE == 'ar' %}طلاب{% else %}Male{% endif %}{% elif side == 'F' %}{% if LANGUAGE_CODE == 'ar' %}طالبات{% else %}Female{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}غير محدد{% else %}Unspecified{% endif %}{% endif %}</label>{% endfor %}</div>
-      </fieldset>
-      <button type="submit" class="btn btn-sm btn-export">{% if LANGUAGE_CODE == 'ar' %}تنزيل{% else %}Download{% endif %}</button>
-      <p id="examReadFilesStatus" class="rt-meta" role="status" aria-live="polite"></p>
-    </form>
-  </details>
-  {% endif %}
-
-  {% if not whole %}
-  <nav class="ux-seg rt-show" aria-label="{% if LANGUAGE_CODE == 'ar' %}الاختبارات المعروضة{% else %}Exams shown{% endif %}">
+{% comment %}
+  One saved exam timetable for reading (core/exam_read_views.py): days, times, courses and rooms.
+  Nothing about a student: the student lists are a page of their own. The roles of the table are
+  written out: as blocks on a phone it is displayed otherwise, and a browser then drops them.
+{% endcomment %}
+{% if has_lists or not whole %}
+<div class="tab-line">
+  {% if has_lists %}<nav class="ux-tabs" aria-label="{% if LANGUAGE_CODE == 'ar' %}عروض جدول الاختبارات{% else %}Exam timetable views{% endif %}">
+    <a class="ux-tab" href="{% url 'exam_read_run' run.id %}" aria-current="page">{% if LANGUAGE_CODE == 'ar' %}الجدول{% else %}Timetable{% endif %}</a>
+    <a class="ux-tab" href="{% url 'exam_rosters_page' %}?run={{ run.id }}">{% if LANGUAGE_CODE == 'ar' %}قوائم الطلاب{% else %}Student lists{% endif %}</a>
+  </nav>{% endif %}
+  {% if not whole and readable %}<div class="tab-line-end rt-show"><nav class="ux-seg" aria-label="{% if LANGUAGE_CODE == 'ar' %}الاختبارات المعروضة{% else %}Exams shown{% endif %}">
     <a class="ux-seg-item" href="?"{% if only_mine %} aria-current="true"{% endif %}>{% if LANGUAGE_CODE == 'ar' %}اختبارات برامجي{% else %}Exams of my programmes{% endif %}</a>
     <a class="ux-seg-item" href="?show=all"{% if not only_mine %} aria-current="true"{% endif %}>{% if LANGUAGE_CODE == 'ar' %}كل الاختبارات{% else %}All exams{% endif %}</a>
-  </nav>
-  {% endif %}
-
-  {% for day in days %}
-  <section class="rt-block" aria-labelledby="rt-day-{{ forloop.counter }}">
-    <h2 class="rt-title" id="rt-day-{{ forloop.counter }}"><bdi>{{ day.name }}</bdi></h2>
-    <div class="rt-scroll" tabindex="0" role="region" aria-labelledby="rt-day-{{ forloop.counter }}">
-      <table class="rt-table">
-        <thead><tr>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الوقت{% else %}Time{% endif %}</th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
-          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}القاعات{% else %}Rooms{% endif %}</th>
-          {% if whole %}<th scope="col">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</th>{% endif %}
+  </nav></div>{% endif %}
+</div>
+{% endif %}
+{% if not whole or exam_term and exam_term != running_term %}
+<div class="page-note" data-tone="info" role="note">{% icon "info" 16 %}<div class="page-note-words">{% if not whole %}<p>{% if LANGUAGE_CODE == 'ar' %}يشمل هذا الجدول {{ covers }}. تشمل أدوارك {{ yours }}: قوائم الطلاب وملفات الأقسام هنا لهذه البرامج فقط.{% else %}This timetable covers {{ covers }}. Your roles cover {{ yours }}: student lists and department files here are for those only.{% endif %}</p>{% endif %}{% if exam_term and exam_term != running_term %} <p>{% if LANGUAGE_CODE == 'ar' %}جدول اختبارات الفصل <bdi dir="ltr">{{ exam_term }}</bdi>. الفصل الجاري هو <bdi dir="ltr">{{ running_term }}</bdi>.{% else %}Exam timetable of term <bdi dir="ltr">{{ exam_term }}</bdi>. The running term is <bdi dir="ltr">{{ running_term }}</bdi>.{% endif %}</p>{% endif %}</div></div>
+{% endif %}
+{% if figures and readable %}
+<dl class="fig-line" id="examReadFigures">
+  <div><dt>{% if LANGUAGE_CODE == 'ar' %}الاختبارات{% else %}Exams{% endif %}</dt><dd>{{ figures.exams }}</dd></div>
+  <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd>{{ figures.students }}</dd></div>
+  <div{% if figures.some.clashes %} data-tone="critical"{% endif %}><dt>{% if LANGUAGE_CODE == 'ar' %}التعارضات{% else %}Clashes{% endif %}</dt><dd>{{ figures.clashes }}</dd></div>
+  <div{% if figures.some.over_limit %} data-tone="warning"{% endif %}><dt>{% if LANGUAGE_CODE == 'ar' %}طلاب تجاوزوا الحد اليومي{% else %}Students over the daily limit{% endif %}</dt><dd>{{ figures.over_limit }}</dd></div>
+</dl>
+{% endif %}
+<div class="work app-fill">
+  <div class="list-pane">
+    {% if not readable %}
+    <div class="empty-state">{% icon "alert" 28 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لا يمكن فتح هذا الجدول المحفوظ بإصدار التطبيق الحالي.{% else %}This saved timetable cannot be opened by this application version.{% endif %}</p></div>
+    {% elif days %}
+    <div class="table-wrap bleed" tabindex="0" role="region" aria-label="{% if LANGUAGE_CODE == 'ar' %}الاختبارات{% else %}Exams{% endif %}">
+      <table class="table rt-table rt-exams" role="table" aria-label="{{ run.label }}">
+        <thead role="rowgroup"><tr role="row">
+          <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}الوقت{% else %}Time{% endif %}</th>
+          <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
+          <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}القاعات{% else %}Rooms{% endif %}</th>
+          {% if whole %}<th scope="col" role="columnheader" class="num">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</th>{% endif %}
         </tr></thead>
-        <tbody>
+        {% for day in days %}
+        <tbody role="rowgroup">
+          <tr class="table-group-row" role="row"><th scope="rowgroup" role="rowheader" colspan="{% if whole %}4{% else %}3{% endif %}"><bdi>{{ day.name }}</bdi></th></tr>
           {% for exam in day.exams %}
-          <tr>
-            <td><bdi dir="ltr">{{ exam.period|default:"—" }}</bdi></td>
-            <td><strong><bdi>{{ exam.code }}</bdi></strong>{% if exam.name %} <span class="rt-name" dir="auto">{{ exam.name }}</span>{% endif %}</td>
-            <td>{% if exam.online %}{% if LANGUAGE_CODE == 'ar' %}إلكتروني{% else %}Online{% endif %}{% elif exam.rooms %}<bdi dir="ltr">{{ exam.rooms|join:", " }}</bdi>{% else %}—{% endif %}</td>
-            {% if whole %}<td>{{ exam.students|default_if_none:"—" }}</td>{% endif %}
+          <tr role="row">
+            <td role="cell" class="rt-time{% ifchanged exam.period %}{% else %} rt-again{% endifchanged %}"><bdi dir="ltr">{{ exam.period|default:"–" }}</bdi></td>
+            <th scope="row" role="rowheader"><span class="rt-course"><bdi class="rt-code">{{ exam.code }}</bdi>{% if exam.name %} <bdi>{{ exam.name|course_name }}</bdi>{% endif %}</span></th>
+            <td role="cell"{% if not exam.online and not exam.rooms %} class="rt-none"{% endif %}>{% if exam.online %}{% if LANGUAGE_CODE == 'ar' %}إلكتروني{% else %}Online{% endif %}{% elif exam.rooms %}<bdi dir="ltr">{{ exam.rooms|join:", " }}</bdi>{% else %}–{% endif %}</td>
+            {% if whole %}<td role="cell" class="num" data-label="{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}">{{ exam.students }}</td>{% endif %}
           </tr>
           {% endfor %}
         </tbody>
+        {% endfor %}
       </table>
     </div>
-  </section>
-  {% empty %}
-  <div class="empty-state">{% if only_mine %}{% if LANGUAGE_CODE == 'ar' %}لا توجد اختبارات لبرامجك في هذا الجدول.{% else %}No exams of your programmes in this timetable.{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}لا توجد اختبارات في هذا الجدول.{% else %}This timetable has no exams.{% endif %}{% endif %}</div>
-  {% endfor %}
-  {% endif %}
+    {% else %}
+    <div class="empty-state">{% icon "calendar" 28 %}<p class="empty-title">{% if only_mine %}{% if LANGUAGE_CODE == 'ar' %}لا توجد اختبارات لبرامجك في هذا الجدول.{% else %}No exams of your programmes in this timetable.{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}لا توجد اختبارات في هذا الجدول.{% else %}This timetable has no exams.{% endif %}{% endif %}</p></div>
+    {% endif %}
+  </div>
+</div>
 {% endblock %}
 
-{% block extra_js %}{% if files %}<script src="{% static 'js/page-exam-read.js' %}?v=1"></script>{% endif %}{% endblock %}
+{% block extra_js %}{% if files %}<script src="{% static 'js/list-page.js' %}?v=1" defer></script>
+<script src="{% static 'js/page-exam-read.js' %}?v=2" defer></script>{% endif %}{% endblock %}
