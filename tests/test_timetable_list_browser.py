@@ -7,7 +7,7 @@ dark. What the rows hold is in tests/test_timetable_list.py; the timetables are 
 
 from __future__ import annotations
 
-from core.models import TimetableScenario
+from core.models import ScenarioStudentMap, TimetableScenario
 from tests.access_kit import keep_superuser, lesson
 from tests.access_kit import timetable as made
 from tests.live_server_idle import live_server_paused
@@ -50,6 +50,10 @@ class TheListOfTimetablesTests(_Browsers):
         self.long = made(LONG, ["CS", "CS2", "IS", "IS2"], "F")
         TimetableScenario.objects.filter(pk=self.long.pk).update(
             status="published", created_by="the-superuser"
+        )
+        ScenarioStudentMap.objects.bulk_create(
+            ScenarioStudentMap(scenario=self.long, student_id=number, primary_term=4)
+            for number in range(1, 121)
         )
         self.old = made("Last term", ["AI"])
         TimetableScenario.objects.filter(pk=self.old.pk).update(academic_year="1447", term="2")
