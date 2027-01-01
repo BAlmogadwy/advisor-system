@@ -62,7 +62,7 @@ _FEEDBACK_WAITS = (*feedback_staff.WAITING_ON_STAFF, TimetableFeedback.Status.FO
 #: (English, Arabic)
 WORDS: dict[str, tuple[str, str]] = {
     "requests": ("Timetable requests", "طلبات الجداول"),
-    "feedback": ("Timetable feedback", "ملاحظات الطلاب على الجداول"),
+    "feedback": ("Timetable feedback", "ملاحظات الجداول"),
     "questions": ("Escalated cases", "الحالات المحالة"),
     "rooms": ("Meetings without a room", "لقاءات بلا قاعة"),
     "clashes": ("Students with a clash", "طلاب لديهم تعارض"),

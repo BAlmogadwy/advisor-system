@@ -1,0 +1,87 @@
+{% load icons terms %}{% comment %}
+  What can be done with a case: who handles it, and a form for each move the service would take from
+  this person now, each naming the version the page showed. Without the scripts they stand one under
+  another. With them (page-feedback.js) the three that write are tabs, those that hand it to somebody
+  else are buttons beside who handles it, and the foot closes it or sends what is open: on the case's
+  own page and in the panel beside the list alike. Takes what the case page has.
+{% endcomment %}<section class="side-sec fbk-write" id="ttfsActions" aria-labelledby="ttfsActionsTitle" data-label="{{ t.composer_label }}" data-back="{{ t.cancel }}">
+  <h2 class="visually-hidden" id="ttfsActionsTitle">{{ t.actions_title }}</h2>
+  {% if not case.over %}<div class="fbk-hand">
+    <p>{{ t.case_handler }}: {% if case.handler %}<b dir="auto">{{ case.handler }}</b>{% else %}<b>{{ t.nobody }}</b>{% endif %}</p>
+    <div class="fbk-moves">{% if offered.take %}<form method="post" action="{% url 'staff_timetable_feedback_action' case.reference %}" id="ttfsTakeForm">{% csrf_token %}<input type="hidden" name="action" value="take"><input type="hidden" name="version" value="{{ case.version }}"><button type="submit" class="btn btn-sm btn-outline-secondary">{% if taking_over %}{{ t.action_take_over }}{% else %}{{ t.action_take }}{% endif %}</button></form>{% endif %}</div>
+  </div>{% endif %}
+  {% if view_only %}<p class="fbk-quiet">{{ view_only }}</p>{% endif %}
+  {% if offered.answer %}
+  <form method="post" action="{% url 'staff_timetable_feedback_action' case.reference %}" class="fbk-form" id="ttfsAnswerForm" data-name="{{ t.short_answer }}"{% if refused_action == "answer" %} data-refused{% endif %} data-say novalidate>
+    {% csrf_token %}<input type="hidden" name="action" value="answer"><input type="hidden" name="version" value="{{ case.version }}">
+    <h3 class="side-h fbk-form-title">{{ t.action_answer_title }}</h3>
+    {% include "core/partials/fbk_field.html" with field_id="ttfsAnswer" label=t.action_answer_label hint=text_hint value=values.answer_body error=error_for.answer_body text_max=text_max rows=4 about=language_hint %}
+    <div class="ux-field">
+      <div class="fbk-label"><label class="ux-field-label" for="ttfsAnswerTemplate">{{ t.action_template_label }}</label>{% info "ttfsAnswerTemplateHint" %}{{ t.action_template_hint }}{% endinfo %}</div>
+      <select class="form-select" id="ttfsAnswerTemplate" name="template" aria-describedby="ttfsAnswerTemplateHint{% if error_for.answer_template %} {{ error_for.answer_template.id }}-field{% endif %}"{% if error_for.answer_template %} aria-invalid="true"{% endif %}>
+        <option value="">{{ t.template_none }}</option>
+        {% for key, name in templates %}<option value="{{ key }}"{% if values.answer_template == key %} selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+      {% if error_for.answer_template %}<p class="ux-field-error" id="{{ error_for.answer_template.id }}-field" dir="auto">{{ error_for.answer_template.html }}</p>{% endif %}
+    </div>
+    <div class="fbk-send"><button type="submit" class="btn btn-primary">{{ t.action_answer }}</button></div>
+  </form>
+  {% endif %}
+  {% if offered.ask %}
+  <form method="post" action="{% url 'staff_timetable_feedback_action' case.reference %}" class="fbk-form" id="ttfsAskForm" data-name="{{ t.short_ask }}"{% if refused_action == "ask" %} data-refused{% endif %} data-say novalidate>
+    {% csrf_token %}<input type="hidden" name="action" value="ask"><input type="hidden" name="version" value="{{ case.version }}">
+    <h3 class="side-h fbk-form-title">{{ t.action_ask_title }}</h3>
+    {% include "core/partials/fbk_field.html" with field_id="ttfsAsk" label=t.action_ask_label hint=text_hint value=values.ask_body error=error_for.ask_body text_max=text_max rows=4 about=language_hint %}
+    <div class="fbk-send"><button type="submit" class="btn btn-primary">{{ t.action_ask }}</button></div>
+  </form>
+  {% endif %}
+  {% if offered.note %}
+  <form method="post" action="{% url 'staff_timetable_feedback_action' case.reference %}" class="fbk-form" id="ttfsNoteForm" data-name="{{ t.short_note }}"{% if refused_action == "note" %} data-refused{% endif %} data-say novalidate>
+    {% csrf_token %}<input type="hidden" name="action" value="note"><input type="hidden" name="version" value="{{ case.version }}">
+    <h3 class="side-h fbk-form-title">{{ t.action_note_title }}</h3>
+    {% include "core/partials/fbk_field.html" with field_id="ttfsNote" label=t.action_note_label hint=text_hint value=values.note_body error=error_for.note_body text_max=text_max rows=4 %}
+    <div class="fbk-send"><button type="submit" class="btn btn-primary">{{ t.action_note }}</button></div>
+  </form>
+  {% endif %}
+  {% if offered.forward %}
+  <form method="post" action="{% url 'staff_timetable_feedback_action' case.reference %}" class="fbk-form" id="ttfsForwardForm" data-name="{{ t.short_forward }}"{% if refused_action == "forward" %} data-refused{% endif %} novalidate>
+    {% csrf_token %}<input type="hidden" name="action" value="forward"><input type="hidden" name="version" value="{{ case.version }}">
+    <h3 class="side-h fbk-form-title">{{ t.action_forward_title }}</h3>
+    {% include "core/partials/fbk_field.html" with field_id="ttfsForward" label=t.action_forward_label hint=text_hint value=values.forward_body error=error_for.forward_body text_max=text_max rows=4 %}
+    <div class="fbk-send"><button type="submit" class="btn btn-primary">{{ t.action_forward }}</button></div>
+  </form>
+  {% endif %}
+  {% if offered.assign %}
+  <form method="post" action="{% url 'staff_timetable_feedback_action' case.reference %}" class="fbk-form" id="ttfsAssignForm" data-name="{{ t.short_assign }}"{% if refused_action == "assign" %} data-refused{% endif %} novalidate>
+    {% csrf_token %}<input type="hidden" name="action" value="assign"><input type="hidden" name="version" value="{{ case.version }}">
+    <h3 class="side-h fbk-form-title">{{ t.action_assign_title }}</h3>
+    <div class="ux-field">
+      <label class="ux-field-label" for="ttfsAssignAdvisor">{{ t.action_assign_label }}</label>
+      <p class="ux-field-hint" id="ttfsAssignAdvisorHint">{{ t.action_assign_hint }}</p>
+      <select class="form-select" id="ttfsAssignAdvisor" name="advisor_id" autocomplete="off" aria-describedby="ttfsAssignAdvisorHint{% if error_for.assign_advisor %} {{ error_for.assign_advisor.id }}-field{% endif %}"{% if error_for.assign_advisor %} aria-invalid="true"{% endif %}>
+        <option value=""></option>
+        {% for number, name in advisors %}<option value="{{ number }}"{% if values.assign_advisor == number %} selected{% endif %}>{{ name|person_name }}</option>{% endfor %}
+      </select>
+      {% if error_for.assign_advisor %}<p class="ux-field-error" id="{{ error_for.assign_advisor.id }}-field" dir="auto">{{ error_for.assign_advisor.html }}</p>{% endif %}
+    </div>
+    <div class="fbk-send"><button type="submit" class="btn btn-primary">{{ t.action_assign }}</button></div>
+  </form>
+  {% endif %}
+  {% if offered.close %}
+  <form method="post" action="{% url 'staff_timetable_feedback_action' case.reference %}" class="fbk-form" id="ttfsCloseForm" data-at="foot" data-name="{{ t.short_close }}"{% if refused_action == "close" %} data-refused{% endif %} novalidate>
+    {% csrf_token %}<input type="hidden" name="action" value="close"><input type="hidden" name="version" value="{{ case.version }}">
+    <h3 class="side-h fbk-form-title">{{ t.action_close_title }}</h3>
+    <div class="ux-field">
+      <label class="ux-field-label" for="ttfsCloseReason">{{ t.action_close_reason }}</label>
+      <select class="form-select" id="ttfsCloseReason" name="reason"{% if error_for.close_reason %} aria-invalid="true" aria-describedby="{{ error_for.close_reason.id }}-field"{% endif %}>
+        <option value=""></option>
+        {% for code, label in close_reasons %}<option value="{{ code }}"{% if values.close_reason == code %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      {% if error_for.close_reason %}<p class="ux-field-error" id="{{ error_for.close_reason.id }}-field" dir="auto">{{ error_for.close_reason.html }}</p>{% endif %}
+    </div>
+    {% include "core/partials/fbk_field.html" with field_id="ttfsClose" label=t.action_close_label hint=text_hint value=values.close_body error=error_for.close_body text_max=text_max rows=3 optional=True %}
+    <div class="fbk-send"><button type="submit" class="btn btn-danger">{{ t.action_close }}</button></div>
+  </form>
+  {% endif %}
+</section>
+<div class="pane-foot fbk-foot" id="ttfsFoot" hidden></div>
