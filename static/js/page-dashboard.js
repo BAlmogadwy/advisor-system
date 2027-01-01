@@ -994,7 +994,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     q('sdMeter').toggleAttribute('hidden', recommended || !picks.length);
     q('sdMeter').firstElementChild.setAttribute('width', String(Math.min(100, (100 * hours) / sdTarget())));
     q('sdNext').innerHTML = picks.length
-      ? safeHtml`${picks.map((one) => safeHtml`<li><button type="button" class="row-in" data-course="${one.slot || ''}"><bdi dir="ltr" class="row-code">${one.code}</bdi><span class="row-name" dir="auto">${one.name}</span><span class="row-end">${one.hours ?? ''}</span></button></li>`)}`
+      ? safeHtml`${picks.map((one) => safeHtml`<li><button type="button" class="row-in" data-course="${one.slot || ''}"><bdi dir="ltr" class="row-code">${one.code}</bdi><span class="row-name"><bdi>${one.name}</bdi></span><span class="row-end">${one.hours ?? ''}</span></button></li>`)}`
       : safeHtml`<li class="db-none">${recommended ? (sd.recommended ? T.sdNoneRecommended : T.sdRecommendFailed) : T.sdNoneToTake}</li>`;
   }
 
@@ -1030,7 +1030,7 @@ const IS_AR = document.documentElement.lang === 'ar';
       return safeHtml`<tr role="row" class="sd-row${c.course_code === sd.chosen ? ' selected' : ''}" data-course="${c.course_code}">
         <td role="cell" class="sd-mark">${sd.next.has(c.course_code) ? safeHtml`<span class="visually-hidden">${T.sdInNext}</span>` : ''}</td>
         <th role="rowheader" scope="row" class="sd-code is-main"><button type="button" class="row-code" aria-current="${String(c.course_code === sd.chosen)}"><bdi dir="ltr">${sdLabel(c)}</bdi>${c.electives?.length ? safeHtml` <small><bdi dir="ltr">${c.course_code}</bdi></small>` : ''}</button></th>
-        <td role="cell" class="sd-name is-main"><div class="sd-named"><span dir="auto">${sdName(c)}</span>${c.status === 'failed' ? safeHtml` <span class="pill-status pill-r">${T.sdFailed}</span>` : ''}${sdNote(c) ? safeHtml` <small>${sdNote(c)}</small>` : ''}</div></td>
+        <td role="cell" class="sd-name is-main"><div class="sd-named"><span><bdi>${sdName(c)}</bdi></span>${c.status === 'failed' ? safeHtml` <span class="pill-status pill-r">${T.sdFailed}</span>` : ''}${sdNote(c) ? safeHtml` <small>${sdNote(c)}</small>` : ''}</div></td>
         <td role="cell" class="sd-state">${sdPill(state)}</td>
         <td role="cell" class="num sd-hours" data-label="${T.sdHours}">${c.credit_hours ?? '–'}</td>
         <td role="cell" class="num sd-in" data-label="${T.sdPlanTerm}">${c.programme_term || '–'}</td>
@@ -1064,13 +1064,13 @@ const IS_AR = document.documentElement.lang === 'ar';
     const needs = c.prerequisites.map((code) => {
       const need = sdNeed(code), other = sd.byCode.get(code);
       const met = !c.missing_prereqs.includes(code);
-      return safeHtml`<li><span class="row-in">${need.code ? safeHtml`<bdi dir="ltr" class="row-code">${code}</bdi>` : ''}<span class="row-name" dir="auto">${need.code ? other?.course_name || '' : need.name}</span><span class="row-end">${other ? sdPill(sdState(other)) : safeHtml`<span class="pill-status ${met ? 'pill-g' : 'pill-muted'}">${met ? T.sdMet : T.sdNotMet}</span>`}</span></span></li>`;
+      return safeHtml`<li><span class="row-in">${need.code ? safeHtml`<bdi dir="ltr" class="row-code">${code}</bdi>` : ''}<span class="row-name"><bdi>${need.code ? other?.course_name || '' : need.name}</bdi></span><span class="row-end">${other ? sdPill(sdState(other)) : safeHtml`<span class="pill-status ${met ? 'pill-g' : 'pill-muted'}">${met ? T.sdMet : T.sdNotMet}</span>`}</span></span></li>`;
     });
     box.innerHTML = safeHtml`
-      <h2 class="side-h sd-title"><bdi dir="ltr">${sdLabel(c)}</bdi> <span dir="auto">${c.electives?.length > 1 ? T.sdElective(c.course_code) : sdName(c)}</span><span class="n sd-end">${c.credit_hours === null ? '' : T.hoursText(c.credit_hours)}</span></h2>
+      <h2 class="side-h sd-title"><bdi dir="ltr">${sdLabel(c)}</bdi> <span><bdi>${c.electives?.length > 1 ? T.sdElective(c.course_code) : sdName(c)}</bdi></span><span class="n sd-end">${c.credit_hours === null ? '' : T.hoursText(c.credit_hours)}</span></h2>
       ${sdNote(c) ? safeHtml`<p class="db-quiet">${sdNote(c)}</p>` : ''}
       <p class="sd-about">${sdPill(sdState(c))}<span>${T.termHeading(c.programme_term)}</span><span>${T.sdWeight(Number(c.importance_score || 0).toFixed(1))}</span></p>
-      ${c.electives?.length > 1 ? safeHtml`<h3>${T.sdElectives}</h3><ul class="rows">${c.electives.map((one) => safeHtml`<li><span class="row-in"><bdi dir="ltr" class="row-code">${one.course_code}</bdi><span class="row-name" dir="auto">${one.course_name}</span><span class="row-end">${sdPill(sdState(one))}</span></span></li>`)}</ul>` : ''}
+      ${c.electives?.length > 1 ? safeHtml`<h3>${T.sdElectives}</h3><ul class="rows">${c.electives.map((one) => safeHtml`<li><span class="row-in"><bdi dir="ltr" class="row-code">${one.course_code}</bdi><span class="row-name"><bdi>${one.course_name}</bdi></span><span class="row-end">${sdPill(sdState(one))}</span></span></li>`)}</ul>` : ''}
       <h3>${T.sdNeedsTitle}</h3>${needs.length ? safeHtml`<ul class="rows">${needs}</ul>` : safeHtml`<p class="db-quiet">${T.sdNeedsNothing}</p>`}
       <h3>${T.sdOpensTitle}</h3>${opens.length ? safeHtml`<p class="sd-tags">${opens.map((code) => safeHtml`<button type="button" class="pill" data-course="${code}"><bdi dir="ltr">${code}</bdi></button>`)}</p>` : safeHtml`<p class="db-quiet">${T.noDownstream}</p>`}`;
   }

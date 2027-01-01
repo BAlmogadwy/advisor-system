@@ -38,6 +38,21 @@ from tests.test_timetable_request_browser import (
 LANGUAGES = ("en", "ar")
 TABLET = {"width": 820, "height": 1100}
 
+#: On a phone the page scrolls as a whole, and nothing in it by itself; and a name in the other
+#: script does not turn the side its block begins at.
+INSIDE = r"""() => {
+  const said = [], name = (el) => `${el.tagName.toLowerCase()} ${el.id || el.className}`;
+  for (const el of document.querySelectorAll('main *')) {
+    if (!el.getClientRects().length || el.matches('input, textarea, select')) continue;
+    const style = getComputedStyle(el);
+    if (/auto|scroll/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 1)
+      said.push(`scrolls inside the page: ${name(el)}`);
+    if (el.dir === 'auto' && style.display !== 'inline')
+      said.push(`takes its side from its words: ${name(el)}`);
+  }
+  return said;
+}"""
+
 #: Names of courses and of people as long as real ones get.
 COURSES = (
     "PROBABILITY AND STATISTICS FOR ENGINEERS",
@@ -135,6 +150,8 @@ class _Panels(_Browsers):
                 if before:
                     before(page)
                 wrong += self._misfits(page, f"{language}, {who}, {path}")
+                page.set_viewport_size({"width": 390, "height": 640})
+                wrong += [f"{language}, {who}, {path}: {one}" for one in page.evaluate(INSIDE)]
                 self._close()
         self.assertEqual(self.trouble, [])
         self.assertEqual(wrong, [], "\n".join(["", *wrong[:60]]))

@@ -1,6 +1,6 @@
 {% load icons terms static %}
       {% with kpis=command_center.kpis %}
-      <dl class="db-figs">
+      <dl class="fig-line">
         <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd>{{ kpis.students }}</dd></div>
         <div><dt>{% if LANGUAGE_CODE == 'ar' %}بلا مرشد{% else %}Without an advisor{% endif %}</dt><dd>{{ kpis.unmapped_students }}</dd></div>
         <div><dt>{% if LANGUAGE_CODE == 'ar' %}يحتاجون إلى متابعة{% else %}Need attention{% endif %}{% info "ovAttention" %}{% if LANGUAGE_CODE == 'ar' %}المعدل أقل من 2.0، أو بلا ساعات مسجّلة.{% else %}GPA below 2.0, or no registered hours.{% endif %}{% endinfo %}</dt><dd>{{ kpis.attention }}</dd></div>
