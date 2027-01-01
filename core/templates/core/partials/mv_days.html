@@ -1,0 +1,23 @@
+{% load icons %}{% comment %}
+  The drawn weeks beside it, day by day: what a phone shows of them, a button a day and one for the
+  whole week, and what any page says without the script. The names are those of partials/week_days.html.
+  Takes: days, as section_moves_page makes them, each with the week now and, where there is one, the
+  week after; key, which begins their ids; t.
+{% endcomment %}<div class="wk-days">
+  <div class="wk-daybar" role="group" aria-label="{{ t.day_label }}">
+    {% for day in days %}<button type="button" class="wk-day-b" data-day="{{ day.day }}" aria-pressed="false"{% if day.changed %} data-changed{% endif %}><span>{{ day.short }}</span> <small>{% for week in day.weeks %}{% if forloop.first or day.changed %}{% if not forloop.first %}<span aria-hidden="true"> › </span>{% endif %}{% if day.changed %}<span class="visually-hidden">{{ week.label }}: </span>{% endif %}{{ week.classes|length }}{% endif %}{% endfor %}</small></button>{% endfor %}
+  </div>
+  {% for day in days %}<section class="wk-day" data-day="{{ day.day }}" aria-labelledby="{{ key }}{{ day.day }}">
+    <h3 id="{{ key }}{{ day.day }}">{{ day.name }}</h3>
+    <div class="mv-beside">
+      {% for week in day.weeks %}<div>
+        {% if week.label %}<h4>{{ week.label }}</h4>{% endif %}
+        {% if week.classes %}<ol role="list">{% for class in week.classes %}<li class="wk-dc{% if class.kind != 'own' %} mv-moved{% endif %}" data-hue="{{ class.hue }}">
+          <span class="wk-dt" dir="ltr">{{ class.start }} <small>{{ class.end }}</small></span>
+          <div class="wk-dw"><strong><bdi dir="ltr">{{ class.code }}</bdi></strong> <bdi dir="ltr" class="wk-ds">{{ class.section }}</bdi>{% if class.online %}<small>{{ t.online }}</small>{% endif %}</div>
+        </li>{% endfor %}</ol>{% else %}<p>{{ t.no_classes }}</p>{% endif %}
+      </div>{% endfor %}
+    </div>
+  </section>{% endfor %}
+  <div class="wk-days-foot"><button type="button" class="wk-day-b wk-day-all" data-day="all" aria-pressed="false">{% icon "grid" 16 %}{{ t.whole_week }}</button></div>
+</div>

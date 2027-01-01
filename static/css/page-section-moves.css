@@ -1,215 +1,335 @@
 /* Moving a student to another section: the list of courses, and the page of one section.
 
-   Loaded after page-staff-feedback.css (the tabs), page-student-planner.css (the numbered parts)
-   and page-timetable-request.css (the cards and the list). The drawn weeks and the course colours
-   are plan-week.css. What is added here is prefixed .mv-. Colours are tokens, which flip for the
-   Deep Navy theme, and distances are logical, so neither the dark theme nor right to left has
-   rules of its own. */
+   The bar, the lines, the work with a panel beside it and the tables are the shared parts of
+   global.css; the drawn weeks and the colours of courses are plan-week.css. What is added here begins
+   with mv-. The width of the page (`mv`) and of the list (`list-pane`) decide the layout, because the
+   menu and the panel take a share of the window. */
 
-@media (min-width: 769px) and (not (pointer: coarse)) {
-  :where(main:has(#mvRoot)) { --control-h: 38px; --control-px: 16px; }
+:is(.mv-secs, .mv-ways, .mv-links, .mv-chs, .mv-better, .mv-worse, .mv-why, .mv-else, .mv-changes) { margin: 0; padding: 0; list-style: none; }
+
+/* ── a course, and its name beside it ── */
+.mv-page .page-header-module .mv-called { font-weight: 500; }
+/* What the bar has no room for beside the name stands under it, as on a phone. */
+@media (min-width: 768.1px) {
+  .mv-page .page-header-left { flex-wrap: wrap; column-gap: 12px; row-gap: 0; }
+  .mv-page .page-header-left:has(> .ph-back) { position: relative; padding-inline-start: 34px; }
+  .mv-page .page-header-left > .ph-back { position: absolute; inset-block: 0; inset-inline-start: -9px; margin: auto 0; }
 }
-.mv[aria-busy="true"] { cursor: progress; }
-.mv > .stp-zone:first-of-type { margin-block-start: 0; }
-/* The numbered parts are the page: their headings are larger than those of the cards. */
-.mv .stp-zh h2 { font-size: var(--text-xl); font-weight: 400; line-height: 1.25; color: var(--ink); }
-.mv .stp-zh h2:lang(ar) { font-weight: 700; line-height: 1.5; }
-.mv-link { font-size: var(--text-sm); font-weight: 600; color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
-.mv-hint { margin-block-start: 8px; }
-.mv-quiet { margin-block-start: 14px; }
-
-/* A field in the head of a part of the page. */
-.mv-field { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.mv-field > label { margin: 0; font-size: var(--text-sm); color: var(--t2); }
-.mv-field > .form-control { inline-size: 68px; text-align: center; font-weight: 600; }
-.mv-field > .form-select { inline-size: auto; max-inline-size: 100%; }
+/* Where the term takes a line of its own, no stroke begins it. */
+@media (max-width: 900px) { .mv-page .ph-chip + .ph-chip { padding-inline-start: 0; border-inline-start: 0; } }
+.mv-code { color: var(--t0); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* ── the list of courses ── */
-.mv-find > .form-control { flex: 0 1 auto; inline-size: 236px; }
-.mv-courses { padding-block: 16px 4px; }
-.mv-courses > h2 { margin-block-end: 0; }
-.mv-courses > .ttr-note { margin-block: 4px 0; }
-.mv-courses > table { margin-block-start: 8px; }
-.mv-courses th > strong { margin-inline-end: 6px; }
-/* Coming back from a section, its course is a little below the top. */
-.mv-courses tbody tr { scroll-margin-block-start: 80px; }
-.mv-courses :is(th, td):last-child { text-align: end; }
-.mv-links { display: flex; flex-wrap: wrap; gap: 6px; }
-.mv-links a {
-  display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding-inline: 10px; border-radius: var(--radius-pill);
-  box-shadow: inset 0 0 0 1px var(--line-strong); font-size: var(--text-sm); color: var(--t3); text-decoration: none;
-}
-.mv-links bdi { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text-brand); }
-.mv-links a:hover { background: var(--brand-soft); }
+.mv-courses { inline-size: 100%; }
+.mv-courses thead th:first-child { inline-size: 40%; }
+.mv-courses tbody th { font-weight: 400; text-align: start; }
+.mv-courses tbody tr:hover > th[scope="row"] { background: var(--surface); }
+/* Coming back from a section, its course stands clear of what stays at the top. */
+.mv-courses tbody tr { scroll-margin-block-start: calc(var(--page-head-h) + 48px); }
+.mv-course { overflow-wrap: break-word; }
+/* On both sides, because a name may run the other way than its page. */
+.mv-code + .mv-called { margin-inline: 8px; }
+.mv-side { color: var(--t3); font-size: var(--text-xs); white-space: nowrap; }
+.mv-code + .mv-side { margin-inline-start: 8px; }
+.mv-links { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.mv-links a { display: inline-flex; align-items: center; gap: 5px; min-block-size: 24px; border-radius: var(--radius-xs); color: var(--t3); font-variant-numeric: tabular-nums; text-decoration: none; }
+.mv-links bdi { color: var(--text-brand); font-weight: 600; }
+.mv-links a:hover bdi { text-decoration: underline; text-underline-offset: 3px; }
 .mv-links a:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 2px; }
+@container list-pane (max-width: 640px) {
+  /* A course as a block: its students on the first line, its sections under it. */
+  .mv-courses, .mv-courses > :is(thead, tbody), .mv-courses > thead > tr { display: block; }
+  .list-pane > .bleed > .mv-courses > thead > tr > th { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+  .mv-courses > tbody > tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 8px 12px; padding: 12px var(--page-pad); border-block-end: 1px solid var(--line); }
+  .mv-courses > tbody > .table-group-row { display: block; padding-block: 0; }
+  .list-pane > .bleed > .mv-courses > tbody > tr > * { inline-size: auto; block-size: auto; min-inline-size: 0; padding: 0; border: 0; background: none; }
+  .list-pane > .bleed > .mv-courses > tbody > .table-group-row > * { display: flex; align-items: center; min-block-size: 40px; }
+  .mv-courses > tbody > tr > td:nth-child(2) { grid-area: 2 / 1 / auto / -1; }
+  .mv-courses > tbody > tr > td.num { color: var(--t3); }
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .mv-links { gap: 8px; }
+  .mv-links a { justify-content: center; box-sizing: border-box; min-inline-size: 64px; min-block-size: 44px; padding-inline: 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
+  .mv-sec { min-block-size: 46px; }
+}
 
-/* ── the sections of a course side by side ──
-   As many beside each other as were asked for, where each still has room. Each has a line above
-   it and one beside it; those at the edge fall outside the list. */
-.mv-secs {
-  --mv-least: 132px;
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(max(var(--mv-least), 100% / var(--mv-columns) - 1px), 1fr));
-  overflow: clip; background: var(--card); border-block-end: 1px solid var(--rule-strong);
+/* ── the page of one section ──
+   On a window that it fills, the sections and the two lines keep their height, and the list and the
+   panel have the rest; where much is said, the rest keeps enough to work in and the page scrolls. */
+.mv { container: mv / inline-size; }
+.mv[aria-busy="true"] { cursor: progress; }
+.mv-part > .tab-line > h2[tabindex], .mv-card-h > h2 { scroll-margin-block-start: calc(var(--page-head-h) + 8px); }
+@media (min-width: 1025px) and (min-height: 640px) {
+  .mv { display: flex; flex-direction: column; }
+  .mv > * { flex: none; }
+  .mv > .mv-part { flex: 1 0 auto; display: flex; flex-direction: column; block-size: 0; min-block-size: min(480px, 100%); }
+  .mv-part > * { flex: none; }
+  .mv-part > .work { flex: 1 1 0; min-block-size: 320px; }
 }
-.mv-sec {
-  position: relative; display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 11px 12px 12px;
-  box-shadow: -1px -1px 0 var(--line); font-size: var(--text-xs); line-height: 1.5; color: var(--t3);
+/* When the section meets is on its card; here where the cards have no room for it. */
+.mv-when:not([data-many]) { display: none; }
+.mv-when:not([data-many]) + .ph-chip { padding-inline-start: 0; border-inline-start: 0; }
+.mv-rows:has(+ .list-foot) { border-block-end: 0; }
+
+/* How many students a section may hold: a field of the page's form, in its bar. */
+.mv-limit { display: flex; align-items: center; gap: 10px; }
+.mv-limit > label { margin: 0; color: var(--t2); font-size: var(--text-sm); }
+.mv-limit > .form-control { inline-size: 58px; font-variant-numeric: tabular-nums; }
+
+/* ── the sections of the course, and the ways to give a place, side by side ── */
+.mv-strip { margin-inline: calc(-1 * var(--page-pad)); padding: 12px var(--page-pad); border-block-end: 1px solid var(--line); }
+.mv-secs, .mv-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 10px; }
+/* A few are not drawn out over the whole of a wide window. */
+:is(.mv-secs, .mv-ways):not(:has(> :nth-child(4))) { max-inline-size: 1200px; }
+:is(.mv-secs, .mv-ways):not(:has(> :nth-child(3))) { max-inline-size: 800px; }
+:is(.mv-secs, .mv-ways):not(:has(> :nth-child(2))) { max-inline-size: 400px; }
+.mv-sec, .mv-way { position: relative; min-inline-size: 0; box-sizing: border-box; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--card); line-height: 1.5; }
+:is(.mv-sec, .mv-way):hover { background: var(--surface); }
+:is(.mv-sec, .mv-way)[data-current] { border-color: var(--teal); background: var(--card); box-shadow: 0 0 0 1px var(--teal); }
+/* The whole of it is the link, and so is all that is said of another way. */
+:is(.mv-sec, .mv-way, .mv-else) a { color: var(--t0); font-weight: 600; font-variant-numeric: tabular-nums; text-decoration: none; }
+:is(.mv-sec, .mv-way, .mv-else) a::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius-sm); }
+:is(.mv-sec, .mv-way, .mv-else) a:focus-visible { outline: none; }
+:is(.mv-sec, .mv-way, .mv-else) a:focus-visible::after { outline: 2px solid var(--text-brand); outline-offset: 2px; }
+
+.mv-sec { container: mv-sec / inline-size; display: grid; }
+.mv-sec-in { display: grid; grid-template: 1fr auto / auto minmax(0, 1fr) auto; align-items: baseline; gap: 0 10px; padding: 8px 12px 9px; }
+.mv-sec-x { --wk-nb: normal; grid-area: 1 / 2; min-inline-size: 0; color: var(--t2); font-size: var(--text-xs); line-height: 20px; }
+.mv-sec-x > span { display: block; }
+.mv-sec-x > .mv-sec-p { color: var(--t3); }
+.mv-sec-n { grid-area: 1 / 3; color: var(--t2); font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
+.mv-sec-n strong { color: var(--t0); font-weight: 600; }
+.mv-bar { grid-area: 2 / 1 / auto / -1; display: block; inline-size: 100%; block-size: 4px; margin-block-start: 8px; border-radius: 2px; background: var(--surface-2); }
+.mv-bar > rect { fill: var(--teal); }
+.mv-sec[data-full] .mv-bar > rect { fill: var(--dot-warning); }
+/* Turned round it stands in front of the link that the whole card is: a press goes through it. */
+html[dir="rtl"] .mv-bar { transform: scaleX(-1); pointer-events: none; }
+/* Too narrow for one line: when it meets stands under its name. */
+@container mv-sec (max-width: 259.9px) {
+  .mv-sec-in { grid-template-rows: auto 1fr auto; }
+  .mv-sec-n { grid-area: 1 / 2 / auto / -1; }
+  .mv-sec-x { grid-area: 2 / 1 / auto / -1; }
+  .mv-bar { grid-row: 3; }
 }
-/* The last row may end early: the line above it goes on to the edge. */
-.mv-sec:last-child::after {
-  content: ""; position: absolute; inset-block: -1px 0; inset-inline-start: 100%; inline-size: 100vw;
-  border-block-start: 1px solid var(--line); border-inline-start: 1px solid var(--line);
-}
-.mv-sec[data-current] { background: var(--sev-ok-bg); box-shadow: inset 0 -3px 0 var(--text-brand), -1px -1px 0 var(--line); }
-.mv-sec-h { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 22px; }
-.mv-sec-h > a { font-variant-numeric: tabular-nums; font-size: var(--text-md); font-weight: 700; color: var(--ink); text-decoration: none; }
-/* The whole cell is the link, and so is all that is said of another way. */
-.mv-sec-h > a::after, .mv-ways a::after, .mv-else a::after { content: ""; position: absolute; inset: 0; }
-.mv-sec-h > a[aria-current] { color: var(--text-brand); }
-.mv-sec:not([data-current]):hover { background: var(--brand-soft); }
-.mv-sec-h > a:focus-visible, .mv-ways a:focus-visible, .mv-else a:focus-visible { outline: none; }
-.mv-sec-h > a:focus-visible::after, .mv-ways a:focus-visible::after, .mv-else a:focus-visible::after { outline: 2px solid var(--text-brand); outline-offset: -3px; }
-.mv-sec-n { font-size: var(--text-sm); color: var(--t2); }
-/* Where the days and the hours do not fit on one line, each has its own. */
-.mv-secs .mv-sec-x > span { display: inline; white-space: normal; }
-.mv-bar { block-size: 6px; margin-block: 3px 4px; border-radius: 3px; overflow: hidden; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.mv-bar > i { display: block; block-size: 100%; background: var(--t4); }
-.mv-sec[data-full] .mv-bar > i { background: var(--sev-warning); }
 /* A course with many sections: what they are called and how full they are. */
-.mv-secs[data-many] { --mv-least: 112px; }
+.mv-secs[data-many] { grid-template-columns: repeat(auto-fill, minmax(106px, 1fr)); }
+.mv-secs[data-many] .mv-sec-in { padding-inline: 10px; }
 .mv-secs[data-many] .mv-sec-x { display: none; }
-
-/* ── somebody who needs a place ── */
-.mv-ask { padding-block-start: 14px; }
-.mv-ask > label { display: block; margin: 0 0 6px; font-size: var(--text-sm); font-weight: 600; color: var(--ink); }
-.mv-ask-f { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
-.mv-ask-f > .form-control { flex: 0 1 220px; min-width: 0; }
-.mv-ask > .ttr-note, .mv-ask > .ttf-field-error { margin-block: 6px 0; }
-.mv-ask > .ttr-note a { font-weight: 600; color: var(--text-brand); }
-.mv-record { display: flex; align-items: flex-start; gap: 6px; margin-block-start: 4px; font-size: var(--text-sm); color: var(--sev-warning-ink); }
-.mv-record > svg { flex: none; margin-block-start: 3px; }
-.mv-say {
-  display: flex; align-items: flex-start; gap: 10px; margin-block-start: 14px; padding: 11px 14px;
-  border-radius: var(--radius-sm); background: var(--sev-warning-bg); color: var(--t1);
+@container mv (min-width: 1060px) {
+  .mv-secs:not([data-many], :has(> :nth-child(8))) { grid: auto / auto-flow minmax(0, 1fr); }
+  .mv-secs:not([data-many]):has(> :nth-child(8)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
-.mv-say > svg { flex: none; margin-block-start: 2px; color: var(--sev-warning-ink); }
-.mv-say > :is(div, span) { min-width: 0; }
-.mv-say strong { font-weight: 600; color: var(--ink); }
-.mv-say p + :is(p, ul), .mv-say ul + p { margin-block-start: 6px; }
-.mv-say[data-kind="ok"] { background: var(--sev-ok-bg); }
-.mv-say[data-kind="ok"] > svg { color: var(--text-brand); }
-.mv-say[data-kind="info"] { background: var(--sev-info-bg); }
-.mv-say[data-kind="info"] > svg { color: var(--sev-info); }
-.mv-say .mv-why { font-size: var(--text-sm); }
+.mv-hint { display: flex; align-items: flex-start; gap: 6px; margin: 8px 0 0; color: var(--t3); font-size: var(--text-xs); line-height: 1.5; }
+.mv-hint[hidden] { display: none; }
+.mv-hint > svg { flex: none; margin-block-start: 1px; }
+.mv-hint[data-tone="critical"] { color: var(--sev-critical); font-size: var(--text-sm); }
 
-/* ── the ways to give the place ── */
-.mv-ways > .stp-opt { position: relative; }
-.mv-ways > .stp-opt[data-current] { background: var(--sev-ok-bg); border-block-end-color: var(--text-brand); }
-.mv-ways > .stp-opt:not([data-current]):hover { background: var(--brand-soft); }
-.mv-ways a { color: inherit; text-decoration: none; }
-.mv-ways a[aria-current] { color: var(--text-brand); }
+.mv-way { display: grid; align-content: start; gap: 1px; padding: 8px 12px 9px; color: var(--t2); font-size: var(--text-xs); }
+.mv-way-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--text-sm); }
+.mv-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: 0; }
+.mv-strip > .mv-more { margin-block: 6px -6px; }
+
+/* ── the line over the list: whose it is, the groups, and who needs a place ── */
+.mv-line { align-items: center; }
+.mv-line > h2 { margin: 0; padding-block: 12px; color: var(--t0); font-size: var(--text-sm); font-weight: 600; line-height: 20px; }
+.mv-line > h2 + .ux-info { margin-inline-start: -18px; }
+.mv-for { margin: 0; color: var(--t2); }
+.mv-line > .tab-line-end { flex-wrap: wrap; gap: 6px 20px; padding-block: 6px; }
+.mv-where > .form-select { inline-size: auto; max-inline-size: 100%; }
+.mv-need { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.mv-need > label { margin: 0; color: var(--t2); font-size: var(--text-sm); }
+.mv-need > .ux-info { margin-inline: -4px -8px; }
+.mv-need-in { position: relative; display: flex; }
+.mv-need-in > .form-control { inline-size: 130px; font-variant-numeric: tabular-nums; }
+.mv-need-in:has(> .mv-clear) > .form-control { padding-inline-end: 32px !important; }
+.mv-clear { position: absolute; inset-block: 0; inset-inline-end: 0; display: grid; place-items: center; inline-size: 32px; border-radius: var(--control-radius); color: var(--t3); }
+.mv-clear:hover { color: var(--t0); }
+
+/* In less than one line, each finds its place by itself. */
+@container mv (min-width: 520px) and (max-width: 1059.9px) {
+  .mv-line > .tab-line-end { display: contents; }
+  :is(.mv-where, .mv-need) { min-block-size: 44px; margin-inline-start: auto; align-content: center; }
+}
+/* A page of the usual width has the question in the same line only without its words: the field and the
+   button say it too. */
+@container mv (min-width: 1060px) and (max-width: 1259.9px) {
+  .mv-need > label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* ── what the search says to that question ── */
+.mv-note { align-items: flex-start; }
+.mv-note > svg { margin-block-start: 1px; }
+.mv-note > .page-note-words > p { display: block; margin: 0; }
+.mv-note strong { color: var(--t0); font-weight: 600; }
+.mv-note p a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.mv-note .mv-why { columns: 2 300px; column-gap: 24px; }
+.mv-open { color: var(--t2); }
+.mv-record { display: flex; align-items: flex-start; gap: 6px; }
+.mv-note > .page-note-words > .mv-record { display: flex; }
+.mv-record > svg { flex: none; margin-block-start: 3px; color: var(--sev-warning); }
 
 /* ── who could leave ── */
-.mv-tabs { margin-block: 14px 12px; }
-.mv-tabs ul { margin: 0; }
-.mv-cols { display: grid; grid-template-columns: minmax(0, 1fr) 364px; gap: 0 24px; align-items: start; }
-.mv-order { padding-block: 10px; border-block-end: 1px solid var(--rule-strong); font-size: var(--text-xs); color: var(--t3); }
-.mv-list th > a { display: inline-block; }
+.mv-list { inline-size: 100%; }
+.mv-list tbody :is(th, td) { padding-block: 7px; line-height: 1.5; vertical-align: baseline; }
+.mv-list tbody th { font-weight: 500; text-align: start; }
 .mv-list tbody tr { cursor: pointer; }
-.mv-list tbody small { cursor: text; }
-.mv-chs { display: grid; gap: 4px; }
-.mv-ch { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
-.mv-ch .stp-to { flex-wrap: nowrap; }
-:is(.mv-better, .mv-worse, .mv-why) { display: grid; gap: 1px; }
-.mv-better li:first-child { font-weight: 600; color: var(--text-brand); }
-.mv-nothing { color: var(--t3); }
-.mv-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 10px 8px; border-block-start: 1px solid var(--line); font-size: var(--text-xs); color: var(--t3); }
-.mv-others { padding-block: 10px; border-block-start: 1px solid var(--line); }
+.mv-list tbody tr:is(:hover, :focus-within) > th { background: var(--surface); }
+.mv-list tbody tr.selected > :is(th, td) { background: var(--sel); }
+.mv-who > a { color: var(--t0); text-decoration: none; }
+.mv-who > a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.mv-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-inline-start: 4px; vertical-align: middle; }
+.mv-list .mv-id { color: var(--t2); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: text; }
+.mv-id > small { margin-inline-start: 4px; color: var(--t3); font-size: inherit; }
+.mv-chs { display: grid; gap: 2px; }
+.mv-change strong { color: var(--t0); font-weight: 600; }
+.mv-to { display: inline-flex; align-items: center; gap: 2px; color: var(--t3); white-space: nowrap; }
+.mv-to > svg { flex: none; }
+:is(.mv-better, .mv-worse) > li { display: inline; }
+:is(.mv-better, .mv-worse) > li + li::before { content: ' · '; color: var(--t4); }
+.mv-better { position: relative; padding-inline-start: 15px; }
+.mv-better::before { content: ''; position: absolute; inset-block-start: .5em; inset-inline-start: 0; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--dot-ok); }
+.mv-worse { color: var(--t2); }
+.mv-nothing { color: var(--t4); }
+.mv-list .mv-why { color: var(--t2); }
+.list-foot > .mv-others { margin-inline-start: auto; }
+@container list-pane (min-width: 640.1px) {
+  .mv-list .mv-what { white-space: nowrap; }
+  .mv-list thead th:first-child { min-inline-size: 170px; }
+}
+@container list-pane (max-width: 640px) {
+  /* A student as a block: the name and the number, what changes, and under it what that does. */
+  .mv-list, .mv-list > :is(thead, tbody), .mv-list > thead > tr { display: block; }
+  .list-pane > .bleed > .mv-list > thead > tr > th { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+  .mv-list > tbody > tr { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 3px 12px; padding: 12px var(--page-pad); border-block-end: 1px solid var(--line); }
+  .list-pane > .bleed > .mv-list > tbody > tr > * { grid-column: 1 / -1; inline-size: auto; block-size: auto; min-inline-size: 0; padding: 0; border: 0; background: none; }
+  .list-pane > .bleed > .mv-list > tbody > tr > .mv-who { grid-column: 1; }
+  .list-pane > .bleed > .mv-list > tbody > tr > .mv-id { grid-column: 2; }
+  html body .mv-list.mv-list > tbody > tr.selected > :first-child { box-shadow: none; }
+  .mv-list > tbody > tr.selected { background: var(--sel); box-shadow: inset 2px 0 0 var(--teal); }
+  html[dir="rtl"] .mv-list > tbody > tr.selected { box-shadow: inset -2px 0 0 var(--teal); }
+  .mv-who > a::after { content: ''; position: absolute; inset: 0; }
+  .mv-id > bdi { position: relative; z-index: 1; }
+  .mv-effect:has(> .mv-nothing) { display: none; }
+  .mv-worse { position: relative; padding-inline-start: 15px; }
+  .mv-worse::before { content: ''; position: absolute; inset-block-start: .5em; inset-inline-start: 0; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--dot-warning); }
+}
 
 /* ── the chosen student ── */
-.mv-card { padding: 16px; }
-.mv-card-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin-block-end: 8px; font-size: var(--text-xs); color: var(--t3); }
-.mv-card-h > h2 { flex: 0 1 auto; min-width: 0; scroll-margin-block-start: 16px; overflow-wrap: anywhere; }
-.mv-card-h > h2 > a { color: var(--ink); text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
-.mv-wh { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; margin-block: 14px 4px; font-size: var(--text-sm); font-weight: 600; color: var(--ink); }
-.mv-wh > span { font-size: var(--text-xs); font-weight: 400; color: var(--t3); }
-.mv-cmp { inline-size: 100%; margin-block-start: 14px; border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); }
-.mv-cmp :is(th, td) { padding-block: 7px; padding-inline: 0 10px; border-block-start: 1px solid var(--line); text-align: start; font-weight: 400; color: var(--t2); }
+#mvWho > .work { --side-w: 400px; }
+.mv-card-h > .beside-name { padding: 0; }
+.mv-card-h a { color: inherit; text-decoration: none; }
+.mv-card-h a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.mv-card-h > .mv-chs { margin-block-start: 6px; }
+.mv-card-h .wk-sw { margin-inline-end: 6px; }
+.mv-card-h > .mv-record { margin-block-start: 6px; color: var(--t1); }
+.mv-both { border-block-start: 1px solid var(--line); }
+.mv-week { padding: 12px var(--page-pad) 14px; }
+.mv-week + .mv-week, .mv-both + .mv-told { border-block-start: 1px solid var(--line); }
+.mv-week > .side-h > .n { margin-inline-start: auto; font-size: var(--text-xs); }
+.mv-cmp { inline-size: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); }
+.mv-cmp :is(th, td) { padding: 6px 0; padding-inline-end: 12px; border-block-end: 1px solid var(--line-soft); color: var(--t2); font-weight: 400; text-align: start; font-variant-numeric: tabular-nums; }
+.mv-cmp tr:last-child > * { border-block-end: 0; }
 .mv-cmp :is(th, td):last-child { padding-inline-end: 0; }
-.mv-cmp thead th { padding-block: 0 6px; border: 0; font-size: var(--text-xs); font-weight: 600; color: var(--t3); }
-.mv-cmp td + td { font-weight: 600; color: var(--ink); }
-.mv-cmp td[data-r="up"] { color: var(--text-brand); }
-.mv-cmp td[data-r="down"] { color: var(--sev-warning-ink); }
-.mv-cmp td > span { display: inline-flex; align-items: center; gap: 5px; }
+.mv-cmp thead th { padding-block: 0 5px; border-block-end: 1px solid var(--line); color: var(--t3); font-size: var(--text-xs); font-weight: 500; }
+.mv-cmp td + td { color: var(--t0); font-weight: 500; }
+.mv-cmp td > span { display: inline-flex; align-items: center; gap: 4px; }
 .mv-cmp svg { flex: none; }
-.mv-key { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-block: 10px; font-size: var(--text-xs); color: var(--t3); }
+.mv-cmp td[data-r="up"] { color: var(--text-brand); }
+.mv-cmp td[data-r="down"] { color: var(--sev-warning); }
+.side-sec > .mv-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-block-end: 8px; color: var(--t3); font-size: var(--text-xs); }
 .mv-key > span { display: inline-flex; align-items: center; gap: 6px; }
-/* What there is to say of the two weeks: under them, or in two columns where the card is wide. */
-.mv-told h3 { margin-block: 18px 6px; font-size: var(--text-sm); font-weight: 600; color: var(--ink); }
-.mv-told .mv-why { margin-block-start: 10px; font-size: var(--text-sm); }
-.mv-told .ttr-note { margin-block-start: 8px; }
-.mv-else li { position: relative; padding-block: 7px; border-block-start: 1px solid var(--line); font-size: var(--text-sm); }
-.mv-else li:hover { background: var(--brand-soft); }
-.mv-else a { font-weight: 600; color: var(--text-brand); text-underline-offset: 3px; }
-.mv-else small { display: block; font-size: var(--text-xs); color: var(--t3); }
-.mv-steps { display: grid; gap: 6px; margin: 0; padding-inline-start: 20px; font-size: var(--text-sm); color: var(--t1); }
-
-/* The page's own width decides, because the sidebar takes a share of the window. */
-@container plb (width > 940px) {
-  .mv-courses th:first-child { inline-size: 36%; }
-  .mv-courses :is(th, td):last-child { inline-size: 84px; }
-  .mv-courses .ttr-list :is(th, td) { padding-block: 11px; }
-  .mv-list table { table-layout: fixed; }
-  .mv-list .ttr-list :is(th, td) { padding: 11px 7px; }
-  .mv-list th:first-child { inline-size: 26%; }
-  .mv-list th:nth-child(2) { inline-size: 29%; }
-  .mv-list [data-group="cannot"] th:nth-child(2) { inline-size: auto; }
-  .mv-list tbody tr:hover > * { background: var(--brand-soft); }
-  .mv-list tbody tr[data-current] > * { background: var(--sev-ok-bg); }
-}
-@container plb (max-width: 1020px) {
-  .mv-cols { grid-template-columns: minmax(0, 1fr); }
-  :is(.mv-weeks, .mv-told) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
-  .mv-told h3:first-child { margin-block-start: 14px; }
-}
-/* Two weeks beside each other only where a day still has room for a code. */
-@container plb (max-width: 690px) {
-  .mv-weeks { grid-template-columns: minmax(0, 1fr); }
-}
-@container plb (max-width: 940px) {
-  /* A course as a card: how many students on the first line, the sections under it. */
-  .mv-courses .stp-t.ttr-list tbody tr { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; }
-  .mv-courses .stp-t.ttr-list tbody tr > th { grid-column: 1; }
-  .mv-courses .stp-t.ttr-list tbody tr > td:last-child { grid-area: 1 / 2; }
-  .mv-courses .ttr-list td:nth-child(2)::before { display: none; }
-  .mv-list .ttr-list tr[data-current] { margin-inline: -10px; padding-inline: 10px; background: var(--sev-ok-bg); }
-}
-@container plb (width > 620px) and (width <= 940px) {
-  /* A student as a card: the name, and beside each other what changes, what it brings and what
-     it costs. */
-  .mv-list .stp-t.ttr-list:not([data-group="cannot"]) tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .mv-list .stp-t.ttr-list:not([data-group="cannot"]) tbody tr > td { grid-column: auto; }
-}
-@container plb (max-width: 620px) {
-  .mv-told { grid-template-columns: minmax(0, 1fr); }
-  .mv-secs, .mv-secs[data-many] { --mv-least: 100px; }
-  .mv-sec { padding: 9px 10px 10px; }
-  .mv-sec-x { display: none; }
+.side-sec > .mv-fits { margin-block-start: 8px; }
+.mv-else > li { position: relative; margin-inline: calc(-1 * var(--page-pad)); padding: 8px var(--page-pad); }
+.mv-else > li + li { border-block-start: 1px solid var(--line-soft); }
+.mv-else > li:hover { background: var(--surface); }
+.mv-else a { display: block; font-weight: 400; }
+.mv-else a:focus-visible::after { outline-offset: -2px; }
+.mv-else small { display: block; color: var(--t3); font-size: var(--text-xs); }
+.mv-steps { display: grid; gap: 6px; margin: 0; padding-inline-start: 18px; color: var(--t1); }
+.mv-steps > li::marker { color: var(--t3); font-variant-numeric: tabular-nums; }
+/* Under the list the panel is wide: the two weeks beside each other, and so what is said of them. */
+@media (max-width: 1024px) {
+  @container mv (min-width: 620px) {
+    .mv-weeks:has(> .mv-week + .mv-week), .mv-card > .mv-told:has(> :nth-child(2)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mv-week + .mv-week, .mv-card > .mv-told > .side-sec + .side-sec { border-block-start: 0; }
+    .mv-week + .mv-week { border-inline-start: 1px solid var(--line); }
+  }
 }
 
+/* ── the days of the weeks in words: on a phone one at a time, and without the script ── */
+:is(.mv-weeks, .mv-room):not(:has([data-week]:not([hidden]))) { display: none; }
+.mv-page .wk-days { padding: 12px var(--page-pad) 14px; }
+/* The ground of a course the page is not about, as in the drawn week. */
+.mv-beside { --wk-h: var(--line-strong); --wk-ht: var(--surface-2); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; }
+.mv-beside h4 { margin: 0 0 6px; color: var(--t3); font-size: var(--text-xs); font-weight: 500; line-height: 1.5; }
+.mv-beside ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.mv-beside p { margin: 0; color: var(--t3); }
+.mv-moved > div { outline: 1.5px solid var(--wk-h); outline-offset: -1.5px; }
+
+/* ── one way to give the place: the week it makes, and what it changes ── */
+.mv-big { padding: 10px var(--page-pad) 12px; }
+.mv-big > .wk-days { margin-inline: calc(-1 * var(--page-pad)); }
+.mv-room { container: wk-room / size; block-size: 600px; }
+.mv-changes > li { padding-block: 8px; }
+.mv-changes > li:first-child { padding-block-start: 0; }
+.mv-changes > li + li { border-block-start: 1px solid var(--line-soft); }
+.mv-changes > li > span { display: block; color: var(--t2); font-size: var(--text-xs); }
+.mv-changes > li > .mv-change { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: var(--text-sm); }
+.mv-kind { color: var(--t3); }
+.side-sec > .mv-stays { margin-block-start: 8px; font-size: var(--text-xs); }
+.mv-next > div { display: flex; align-items: flex-start; gap: 8px; }
+.mv-next > div > svg { flex: none; margin-block-start: 1px; color: var(--sev-info); }
+.mv-next[data-kind="check"] > div > svg { color: var(--text-brand); }
+.mv-next[data-kind="warning"] > div > svg { color: var(--sev-warning); }
+.mv-next strong { color: var(--t0); font-weight: 600; }
+.mv-next p { margin: 0; color: var(--t2); font-size: var(--text-xs); line-height: 1.5; }
+.mv-next > .btn { inline-size: 100%; }
+@media (min-width: 1025px) and (min-height: 640px) {
+  .mv-big { display: flex; flex-direction: column; box-sizing: border-box; }
+  .mv-room { flex: 1 1 0; block-size: auto; min-block-size: 380px; }
+  .mv-part > .work > .mv-told { display: flex; flex-direction: column; }
+  .mv-part > .work > .mv-told > * { flex: none; }
+}
+
+/* ── a narrow page ── */
+/* Under the week, what follows from it stands at its place. */
+@media (max-width: 1024px) { .mv-next { position: static; } }
 @media (max-width: 768px) {
-  .mv-card { padding: 14px 12px; }
-  .mv-card-h { margin-block-end: 14px; }
-  .mv-find > .form-control { flex: 1 1 0; }
-  .mv-links { gap: 8px; }
-  .mv-links a { min-height: 44px; padding-inline: 14px; }
-  .mv-field { inline-size: 100%; margin-inline-start: 0; }
-  .mv-field > .form-select { flex: 1 1 100%; }
-  .mv-ask-f > .form-control { flex: 1 1 100%; }
-  .mv-ask-f > .btn { flex: 1 1 auto; }
-  .mv-ask > .ttr-note { margin-block: 14px 12px; }
-  /* The room around words that are pressed on their own is pressed too, and nothing moves. */
-  .mv-link, .mv-card-h > h2 > a, .mv-ask > .ttr-note a { display: inline-block; margin-block: -14px; padding-block: 14px; }
-  /* Also where the next line begins. */
-  .mv .ttr-back > a, .mv-list th > a { position: relative; }
+  /* With the name, the times and the limit the bar is too high to stay in view. */
+  .mv-page .page-header { position: static; }
+  .mv-page .page-header-right { flex-basis: 100%; }
+  .mv-limit { flex: 1; justify-content: space-between; }
+  .mv-limit > label { font-size: var(--text-base); }
+  .mv-limit > .form-control { inline-size: 72px; }
+  .mv-line > h2 { font-size: var(--text-base); }
+  .mv-line > .tab-line-end { padding-block: 8px 12px; }
+  .mv-clear { inline-size: 44px; }
+  .mv-need-in:has(> .mv-clear) > .form-control { padding-inline-end: 44px !important; }
+  /* Words that are pressed inside a band that is pressed whole, with a finger's place round them. */
+  .mv-note p a { position: relative; z-index: 1; padding-block: 13px; }
+  .mv-else > li { padding-block: 12px; }
+  .mv-card-h > .beside-name > a { display: inline-block; margin-block: -10px; padding-block: 10px; }
+}
+@media (max-width: 640px) {
+  .ph-chip.mv-when { display: block; flex-basis: 100%; white-space: normal; }
+  .mv-secs, .mv-secs[data-many] { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+  .mv-secs:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* A count with its word takes a line of its own where it must. */
+  .mv-sec-in { display: flex; flex-wrap: wrap; justify-content: space-between; align-content: space-between; gap: 0 6px; padding-inline: 10px; }
+  .mv-sec-in > .mv-bar { flex: 0 0 100%; }
+  @container mv-sec (max-width: 129.9px) { .mv-sec-n { flex: 0 0 100%; text-align: start; } }
+  .mv-sec-x { display: none; }
+  .mv-line > .ux-overflow { inline-size: 100%; }
+  .mv-line > .tab-line-end { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .mv-where > .form-select { inline-size: 100%; }
+  .mv-need { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 8px; }
+  .mv-need > label { align-self: center; }
+  .mv-need > .ux-info { grid-area: 1 / 2; margin-inline: -8px 0; }
+  .mv-need-in { grid-column: 1 / 3; }
+  .mv-need-in > .form-control { inline-size: 100%; }
+  /* The ways in a strip that moves sideways. */
+  .mv-ways { display: flex; gap: 8px; margin-inline: calc(-1 * var(--page-pad)); padding: 2px var(--page-pad); overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--page-pad); }
+  .mv-ways::-webkit-scrollbar { display: none; }
+  .mv-way { flex: 0 0 min(230px, 78%); }
+  .mv-room { block-size: 540px; }
 }
