@@ -57,11 +57,22 @@ students' pages are read, and it can only register a student in a section it kno
    upload: while students register, upload both pages online again every few days.
 2. **Look at the counts** on DB Admin → System Defaults, under "What is on file for each term": the
    sections of 1448/2, and how many have a time. The row of 1448/1 must not have moved.
-3. **The electives.** Map the courses of each elective for 1448/2, in the "Map electives" window
-   of the timetable workspace, with 1448 and 2 as its year and term. It may be done before or after
-   the sections. Until then an elective keeps its own name (AI1) in the plans, and no section is offered
-   for it.
+3. **The electives**, for men and for women (ADR-035). Online, in the timetable workspace with a
+   timetable of 1448/2 open (or with 1448 and 2 as its year and term): ⋯ → "Elective courses…", then
+   the courses of each elective for the men and for the women. It may be done before or after the
+   sections. Until then an elective keeps its own name (AI1) in the plans of that side, and no section
+   is offered for it.
    `python manage.py elective_mapping_readiness --year 1448 --term 2 --with-students` lists what is missing.
+   They are typed online only. The local database takes them from there, and is asked first what
+   would change:
+
+   ```sh
+   # on the server
+   sudo docker compose exec -T advisor-web python manage.py term_electives export --year 1448 --term 2 > electives.json
+   # here, with that file
+   python manage.py term_electives take electives.json
+   python manage.py term_electives take electives.json --apply
+   ```
 4. **The planning term** becomes 1448 and 2. The running term stays 1448 and 1. The page shows what
    changes and asks before it saves. From then on the timetables of 1448/1 keep the teachers they
    have (ADR-034).

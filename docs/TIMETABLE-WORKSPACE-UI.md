@@ -230,13 +230,30 @@ padding-aware for `p-0`.
 Year and Sem (they scope the scenario list only). Then the scenario picker
 (capped, ellipsised, full name in its title), its status pill, **New ▾**
 (Generate timetable…, Blank scenario…) and **⋯** (Copy of this scenario…, Edit
-time slots…, Elective mapping…). At the end: Optimise ▾ and Export ▾ (neutral
+time slots…, Elective courses…). At the end: Optimise ▾ and Export ▾ (neutral
 split buttons — they act on the whole scenario) and Publish.
 
 **Generate** opens a dialog with its own Year and Sem (defaulting to the scope),
-programme chips from the known programmes, M / F / Both (Both disabled for the
-new engine) and the engine choice; Generate is primary only there and in the
-empty state. Portfolio (a one-option select the server ignores) is removed.
+programme chips from the known programmes, M or F, and the engine choice; Generate is
+primary only there and in the empty state. Portfolio (a one-option select the server
+ignores) is removed. There is no "Both": men and women have elective lists of their own
+(ADR-035), so one timetable for both would have to choose between them.
+
+*Elective courses (2027-01-01, ADR-035).* One window on both workspace pages
+(`timetable-electives.js` and `.css`, `partials/timetable_electives.html`): the courses
+of each elective of one programme, for the men and for the women, in the term of the
+open timetable, or of Year and Sem when none is open. Rules:
+
+- it shows one programme and one side at a time and keeps what was changed in the others;
+  the line beside Save names every list that is not saved yet;
+- Save sends each changed list, one after the other, and says which were not saved and why;
+- closing it asks first when something is not saved yet;
+- a list somebody else has changed meanwhile is not overwritten: the window reads it
+  again, puts this person's changes on it, and asks to look at it and save;
+- AI2 is a later version of AI and offers the courses of AI too: those show where they
+  come from and are changed on the list of AI;
+- a person sees every programme and changes only the lists of their own role; without
+  any, the button is hidden.
 
 *Class times (2026-12-30, owner: the dialog must look premium, and custom times
 must be savable).* The dialog has a list of class times on one side and a picture

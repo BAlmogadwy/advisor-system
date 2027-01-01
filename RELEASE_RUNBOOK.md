@@ -247,8 +247,8 @@ IMG=ovh-advisor:master-<sha40>-<TAG>
      | grep -c 'TABLE DATA'
    ```
 
-   The count must reach the number of tables, or the release stops. It is 94
-   today: raise it when a migration adds a table.
+   The count must reach the number of tables, or the release stops. It is 95
+   with migration 0110 (94 before it): raise it when a migration adds a table.
 3. **Context.** Only what `Dockerfile.production` copies is unpacked from
    `source.tar` into `$REL/context`: `manage.py site_defaults.json
    requirements.txt config core scheduler telegram_gateway whatsapp_gateway
@@ -466,6 +466,17 @@ sudo docker compose exec -T advisor-web python manage.py keep_timetable_teachers
   the terms: then it happens by itself, and without a list.
 - **After `import_release_seed`** there is nothing to do: that import leaves no
   timetables behind.
+
+### The elective lists of men and women
+
+Migrations 0110 and 0111 give men and women lists of their own (ADR-035). Each side starts with
+the list there was, so nobody sees a change on the day of the release.
+
+- **After a way back** the older program shows the lists of the day of the release. What was typed
+  since stays on file and is there again with the newer program. What is typed in the **older**
+  one is not taken over: type it again after going forward.
+- **From here to the local copy**: `manage.py term_electives`
+  ([the change of term](docs/CHANGE-OF-TERM.md#step-1-the-next-term-is-planned), step 1.3).
 
 ### The list of people
 
