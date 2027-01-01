@@ -140,8 +140,10 @@ SCREENS = {
     "an empty scenario": "press('#twsNewScenario')",
     "a new board": "press('#twsNewBoard')",
     "time slots": "press('#twsSlots')",
-    "electives": """press('#twsElectives'); document.getElementById('twsElecProg').value = 'AI';
-      loadElectivesInto(document.getElementById('twsElecList'))""",
+    "electives": "press('#twsElectives')",
+    "electives, a course to add": "press('#twsElectives'); await rested(); press('[data-elective-open]')",
+    "electives, changed": """press('#twsElectives'); await rested(); press('[data-elective-drop]');
+      press('#electivesDialog .ux-dialog-foot [data-dialog-close]')""",
     "a copy": "press('#twsCopyScenario')",
     "safe moves": "autoFixOneBoard()",
     "clean rooms": "bulkAssignCleanRooms()",

@@ -53,7 +53,7 @@ ALLOWED_MODELS = (
     "core.course",
     "core.courseinstructor",
     "core.electivecourse",
-    "core.electivetermmapping",
+    "core.termelective",
     "core.instructor",
     "core.instructortimerule",
     "core.prerequisite",

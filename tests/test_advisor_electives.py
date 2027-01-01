@@ -196,7 +196,7 @@ def test_an_answer_without_an_elective_stays_as_it_is() -> None:
         connection,
     ) as asked:
         _ask("lookup_course", query="CORE1")
-    assert not any("elective_term_mapping" in one["sql"] for one in asked)
+    assert not any("term_electives" in one["sql"] for one in asked)
 
 
 def test_a_failure_costs_the_names_and_not_the_answer(monkeypatch: pytest.MonkeyPatch) -> None:

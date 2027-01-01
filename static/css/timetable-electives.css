@@ -1,10 +1,12 @@
 /* "Elective courses" (core/partials/timetable_electives.html), the window the timetable
    workspace and its split view share. Its frame, fields, switch and buttons are the design
    system's (.ux-dialog, .fb-search, .ux-seg, .ux-meta, .btn). */
-.el-dialog { width: min(760px, calc(100vw - 32px)); }
+/* The window keeps its size: nothing moves under the pointer when courses are offered, or
+   another programme is read. What comes under the body takes room from the body. */
+.el-dialog { width: min(760px, calc(100vw - 32px)); height: 40rem; }
+.el-dialog > form, .el-dialog .ux-dialog-body { flex: 1 1 auto; }
 .el-which { flex: none; align-items: center; justify-content: space-between; padding: 10px 20px 14px; border-bottom: 1px solid var(--line); }
-/* The window keeps its size while another programme is read. */
-.el-dialog .ux-dialog-body { min-block-size: min(22rem, 50vh); grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0; padding-block: 4px 20px; }
+.el-dialog .ux-dialog-body { align-content: start; gap: 0; padding-block: 4px 20px; }
 .el-state { padding-block: 12px 0; }
 .el-state:empty { display: none; }
 
@@ -17,7 +19,7 @@
 .el-code { color: var(--text-brand); font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 700; white-space: nowrap; }
 .el-courses, .el-options { margin: 0; padding: 0; list-style: none; }
 .el-courses { padding-block: 6px 2px; }
-.el-row { display: grid; grid-template-columns: 5rem minmax(0, 1fr) minmax(0, max-content) 32px; align-items: center; gap: 0 12px; min-height: 38px; }
+.el-row { display: grid; grid-template-columns: 5rem minmax(0, 1fr) minmax(0, max-content) var(--control-h-sm); align-items: center; gap: 0 12px; min-height: 38px; }
 .el-courses .el-row + .el-row { border-top: 1px solid var(--line); }
 /* A code and a name run from left to right, and stand where the row begins. */
 .el-row > bdi { justify-self: start; text-align: start; }
@@ -31,14 +33,16 @@ p.el-doubt { padding-block: 12px 0; border-top: 1px solid var(--line); font-size
 .el-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
 
 /* ── The courses to choose from ── */
-.el-offer { margin-block-start: 10px; border: 1px solid var(--control-edge); border-radius: var(--radius-md); overflow: hidden; }
-.el-find { max-width: none; border-radius: 0; box-shadow: none; }
-.el-options { max-height: 16rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-top: 1px solid var(--line); }
+.el-offer { display: grid; gap: 8px; margin-block-start: 10px; }
+.el-find { max-width: none; }
+.el-find input { min-width: 0; }
+.el-options { max-height: 16rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.el-options:not(:has(> li:not([hidden]))) { display: none; }
 .el-options > li + li { border-top: 1px solid var(--line); }
 .el-option { width: 100%; grid-template-columns: 5rem minmax(0, 1fr) minmax(0, max-content); padding: 6px 12px; border: 0; background: none; font: inherit; cursor: pointer; }
 .el-option:hover { background: var(--teal-dim); }
 .el-option:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
-.el-offer > .ux-choice-status:not(:empty) { padding: 10px 12px; }
+.el-offer > .ux-choice-status:empty { display: none; }
 
 /* ── Under the body ── */
 .el-alert { flex: none; margin: 0 20px 10px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--sev-warning-bg); color: var(--sev-warning); font-size: var(--text-sm); font-weight: 600; }
@@ -52,14 +56,10 @@ p.el-doubt { padding-block: 12px 0; border-top: 1px solid var(--line); font-size
   .el-dialog { width: calc(100vw - 16px); max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
   .el-which { padding-inline: 16px; }
   /* The name and the rest take lines of their own, the button stays beside them. */
-  .el-row { grid-template-columns: minmax(0, 1fr) 44px; padding-block: 8px; }
+  .el-row { grid-template-columns: minmax(0, 1fr) auto; padding-block: 8px; }
   .el-row > * { grid-column: 1; }
   .el-row > .btn { grid-column: 2; grid-row: 1 / span 3; }
   .el-option { grid-template-columns: minmax(0, 1fr); min-height: 44px; }
   .el-ask p { flex-basis: 100%; }
   .el-ask .btn { flex: 1; }
-}
-@media (max-width: 768px), (pointer: coarse) {
-  .el-row > .btn, .el-actions .btn, .el-ask .btn { box-sizing: border-box; min-height: 44px; }
-  .el-row > .btn { min-width: 44px; }
 }

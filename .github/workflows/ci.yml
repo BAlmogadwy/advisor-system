@@ -485,7 +485,6 @@ jobs:
               Course,
               CourseInstructor,
               ElectiveCourse,
-              ElectiveTermMapping,
               Instructor,
               InstructorTimeRule,
               Prerequisite,
@@ -495,6 +494,7 @@ jobs:
               Student,
               StudentCourse,
               StudentTermSection,
+              TermElective,
               TermSection,
               TermSectionMeeting,
               TermSectionProgram,
@@ -660,9 +660,10 @@ jobs:
               credit_hours=3,
               prerequisites_csv=planned_course.course_code,
           )
-          ElectiveTermMapping.objects.create(
+          TermElective.objects.create(
               academic_year="1448",
               term=1,
+              side="F",
               programme="AI",
               placeholder_code="AI1",
               elective=elective,

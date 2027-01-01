@@ -79,6 +79,9 @@ const side = h => h.d.querySelector('input[name="electivesSide"]:checked')?.valu
 const save = async h => { el(h, 'Save').focus(); el(h, 'Save').click(); await settle(); };
 const alert = h => (el(h, 'Alert').hidden ? '' : text(h, 'Alert'));
 const asks = h => !el(h, 'Ask').hidden;
+/* Whether an element has the keyboard. Inside deepEqual two buttons are the same. */
+const on = (h, node) => h.d.activeElement === node;
+const outOfReach = h => [...h.d.querySelectorAll('[data-electives-work]')].map(one => one.inert);
 const sent = h => h.writes.map(({ body }) => [body.programme, body.section, body.seen, ...body.mappings.map(one => `${one.placeholder_code} ${one.course_code}`).sort()]);
 
 test('each elective of the plan is shown with the courses it offers to the chosen side, and what each of them needs', async t => {
@@ -86,7 +89,7 @@ test('each elective of the plan is shown with the courses it offers to the chose
   assert.equal(open(h), true);
   assert.equal(h.reads[0].url, '/ops/electives/mapping/?academic_year=1448&term=2&programme=AI');
   assert.equal(text(h, 'Title'), 'Elective courses · 1448, term 2');
-  assert.deepEqual([text(h, 'State'), text(h, 'Board'), el(h, 'Programme').value, h.d.activeElement], ['Reading the electives…', '', 'AI', el(h, 'Programme')]);
+  assert.deepEqual([text(h, 'State'), text(h, 'Board'), el(h, 'Programme').value, on(h, el(h, 'Programme'))], ['Reading the electives…', '', 'AI', true]);
 
   await h.reads[0].reply({ data: AI() });
   assert.deepEqual([...el(h, 'Programme').options].map(one => one.value), ['AI', 'AI2', 'DS']);
@@ -105,10 +108,10 @@ test('a course is added from a list that stays open, found by its code or its na
   const h = await opened(t);
   button(h, 'AI1', 'Add a course').click();
   const close = button(h, 'AI1', 'Close the list');
-  assert.deepEqual([close.getAttribute('aria-expanded'), h.d.getElementById(close.getAttribute('aria-controls')).hidden, h.d.activeElement], ['true', false, field(h, 'AI1')]);
+  assert.deepEqual([close.getAttribute('aria-expanded'), h.d.getElementById(close.getAttribute('aria-controls')).hidden, on(h, field(h, 'AI1'))], ['true', false, true]);
   assert.deepEqual(offer(h, 'AI1').map(([name]) => name), ['AI411 Expert Systems', 'AI487 Selected Topics in AI'], 'not the one it has');
 
-  type(h, 'AI1', 'topics sel');
+  type(h, 'AI1', 'topics ai4');
   assert.deepEqual(offer(h, 'AI1').map(([name]) => name), ['AI487 Selected Topics in AI'], 'every word typed, in any order');
   type(h, 'AI1', 'zzz');
   assert.deepEqual([offer(h, 'AI1'), plain(section(h, 'AI1').querySelector('[data-part="no-match"]').textContent)], [[], 'No course matches.']);
@@ -120,12 +123,12 @@ test('a course is added from a list that stays open, found by its code or its na
   type(h, 'AI1', '٤٨٧');
   press(h, 'Enter');
   assert.deepEqual(courses(h, 'AI1').map(([name]) => name), ['AI463 Information Retrieval', 'AI487 Selected Topics in AI']);
-  assert.deepEqual([field(h, 'AI1').value, h.d.activeElement, text(h, 'Status')], ['', field(h, 'AI1'), 'Added to AI1: AI487']);
+  assert.deepEqual([field(h, 'AI1').value, on(h, field(h, 'AI1')), text(h, 'Status')], ['', true, 'Added to AI1: AI487']);
 
   add(h, 'AI1', 'AI411').focus();
   add(h, 'AI1', 'AI411').click();
   assert.deepEqual([offer(h, 'AI1'), plain(section(h, 'AI1').querySelector('[data-part="no-match"]').textContent)], [[], 'No other course of the electives catalogue fits.']);
-  assert.equal(h.d.activeElement, field(h, 'AI1'), 'the keyboard stays in the list');
+  assert.ok(on(h, field(h, 'AI1')), 'the keyboard stays in the list');
   drop(h, 'AI1', 'AI463').click();
   drop(h, 'AI1', 'AI411').click();
   assert.deepEqual([...section(h, 'AI1').querySelector('.el-options').childNodes].map(one => one.nodeName), ['LI', 'LI'], 'rows, and nothing between them');
@@ -137,11 +140,12 @@ test('a course is added from a list that stays open, found by its code or its na
   assert.equal(h.writes[0].url, '/ops/electives/mapping/set/');
   assert.deepEqual(h.writes[0].body, { academic_year: '1448', term: 2, programme: 'AI', section: 'M', seen: 'm1',
     mappings: [{ placeholder_code: 'AI1', course_code: 'AI487' }, { placeholder_code: 'AI1', course_code: 'AI463' }, { placeholder_code: 'AI1', course_code: 'AI411' }] });
-  assert.deepEqual([text(h, 'Note'), el(h, 'Save').disabled, el(h, 'Save').getAttribute('aria-disabled'), h.d.activeElement], ['Saving…', false, 'true', el(h, 'Save')]);
+  assert.deepEqual([text(h, 'Note'), el(h, 'Save').disabled, el(h, 'Save').getAttribute('aria-disabled'), on(h, el(h, 'Save'))], ['Saving…', false, 'true', true]);
+  assert.deepEqual(outOfReach(h), [true, true]);
   await save(h);
   assert.equal(h.writes.length, 1, 'pressed again while it saves');
   await h.writes[0].reply({ data: { ok: true, version: 'm2' } });
-  assert.deepEqual([isOpen(h), h.said, h.d.activeElement], [false, [['Electives saved: AI (M)', false]], h.d.getElementById('origin')]);
+  assert.deepEqual([isOpen(h), h.said, on(h, h.d.getElementById('origin'))], [false, [['Electives saved: AI (M)', false]], true]);
 });
 
 test('the keyboard goes on where a course was added or taken away', async t => {
@@ -149,23 +153,23 @@ test('the keyboard goes on where a course was added or taken away', async t => {
   const remove = code => { drop(h, 'AI1', code).focus(); drop(h, 'AI1', code).click(); };
   assert.equal(drop(h, 'AI1', 'AI411').getAttribute('aria-label'), 'Remove AI411');
   remove('AI411');
-  assert.deepEqual([h.d.activeElement, text(h, 'Status')], [drop(h, 'AI1', 'AI463'), 'Removed from AI1: AI411'], 'the next one');
+  assert.deepEqual([on(h, drop(h, 'AI1', 'AI463')), text(h, 'Status')], [true, 'Removed from AI1: AI411'], 'the next one');
   remove('AI487');
-  assert.equal(h.d.activeElement, drop(h, 'AI1', 'AI463'), 'the last one is gone: the one before it');
+  assert.ok(on(h, drop(h, 'AI1', 'AI463')), 'the last one is gone: the one before it');
   remove('AI463');
-  assert.equal(h.d.activeElement, button(h, 'AI1', 'Add a course'), 'none is left');
+  assert.ok(on(h, button(h, 'AI1', 'Add a course')), 'none is left');
 
   h.d.activeElement.click();
   add(h, 'AI1', 'AI411').click();
-  assert.equal(h.d.activeElement, add(h, 'AI1', 'AI463'), 'the next one');
+  assert.ok(on(h, add(h, 'AI1', 'AI463')), 'the next one');
   add(h, 'AI1', 'AI487').click();
-  assert.equal(h.d.activeElement, add(h, 'AI1', 'AI463'), 'the last one is gone: the one before it');
+  assert.ok(on(h, add(h, 'AI1', 'AI463')), 'the last one is gone: the one before it');
   button(h, 'AI1', 'Close the list').click();
-  assert.deepEqual([h.d.activeElement, offer(h, 'AI1')], [button(h, 'AI1', 'Add a course'), []]);
+  assert.deepEqual([on(h, button(h, 'AI1', 'Add a course')), offer(h, 'AI1')], [true, []]);
 
   button(h, 'AI1', 'Add a course').click();
   button(h, 'AI2', 'Add a course').click();
-  assert.deepEqual([buttons(h, 'AI1'), buttons(h, 'AI2'), h.d.activeElement], [['Add a course'], ['Close the list'], field(h, 'AI2')], 'one list at a time');
+  assert.deepEqual([buttons(h, 'AI1'), buttons(h, 'AI2'), on(h, field(h, 'AI2'))], [['Add a course'], ['Close the list'], true], 'one list at a time');
   drop(h, 'AI1', 'AI411').click();
   assert.deepEqual(offer(h, 'AI2')[0], ['AI411 Expert Systems', 'Needs CS112, AI201'], 'the open list hears of a change in another elective');
 });
@@ -175,7 +179,7 @@ test('men and women have lists of their own, and a side without a course can tak
   await choose(h, 'side', 'F');
   assert.deepEqual([courses(h, 'AI1'), buttons(h, 'AI1'), buttons(h, 'AI2')], [[], ['Add a course', 'Copy from men'], ['Add a course']], 'nothing to copy for AI2');
   button(h, 'AI1', 'Copy from men').click();
-  assert.deepEqual([courses(h, 'AI1'), buttons(h, 'AI1'), h.d.activeElement], [[['AI463 Information Retrieval']], ['Add a course'], button(h, 'AI1', 'Add a course')]);
+  assert.deepEqual([courses(h, 'AI1'), buttons(h, 'AI1'), on(h, button(h, 'AI1', 'Add a course'))], [[['AI463 Information Retrieval']], ['Add a course'], true]);
   button(h, 'AI2', 'Add a course').click();
   add(h, 'AI2', 'AI411').click();
   await choose(h, 'side', 'M');
@@ -222,10 +226,16 @@ test('the list of the first version is drawn on after it was saved beside one th
   assert.deepEqual([isOpen(h), el(h, 'Programme').value, side(h)], [true, 'AI2', 'M'], 'the one that was refused is shown');
   assert.equal(alert(h), 'Electives saved: AI (M). Not saved: AI2 (M). The server answered with error 500. Try again.');
   assert.deepEqual([courses(h, 'AI1'), courses(h, 'AI2'), text(h, 'Note'), h.said], [[], [], 'Not saved yet: AI2 (M)', []]);
-  assert.equal(h.d.activeElement, el(h, 'Save'), 'the keyboard is where it was');
+  assert.ok(on(h, el(h, 'Save')), 'the keyboard is where it was');
   await save(h);
   assert.deepEqual(sent(h).at(-1), ['AI2', 'M', 'v1']);
   assert.equal(alert(h), '');
+  await h.writes.at(-1).reply({ code: 'FAILED', message: '' });
+  await choose(h, 'programme', 'AI');
+  button(h, 'AI2', 'Add a course').click();
+  add(h, 'AI2', 'AI487').click();
+  await save(h);
+  assert.deepEqual(sent(h).at(-1), ['AI', 'M', 'm2', 'AI2 AI487'], 'changed again after it was saved');
 });
 
 test('what fits no more is pointed out, and goes with the next save', async t => {
@@ -289,6 +299,23 @@ test('a list somebody else has changed meanwhile is read again, and what was cha
   assert.deepEqual([text(h, 'Note'), el(h, 'Save').disabled], ['', true], 'nothing is left to save');
 });
 
+test('a list that was read again is the one a later version of the plan draws on, and a course gone from the catalogue keeps its name', async t => {
+  const h = await opened(t, { answer: AI2(), from: { ...START, programme: 'AI2' } });
+  await choose(h, 'programme', 'AI');
+  await h.reads[1].reply({ data: AI() });
+  await choose(h, 'side', 'F');
+  button(h, 'AI2', 'Add a course').click();
+  add(h, 'AI2', 'AI487').click();
+  await save(h);
+  await h.writes[0].reply({ code: 'INVALID_MAPPING', message: 'AI2 -> AI487: course not found in catalogue' });
+  const { AI487: _gone, ...left } = COURSES;
+  await h.reads[2].reply({ data: AI({ courses: left, slots: SLOTS.map(slot => ({ ...slot, fits: ['AI411', 'AI463'] })), lists: { M: list('m3', [['AI1', 'AI411']]), F: list('f1') } }) });
+  assert.deepEqual(courses(h, 'AI2'), [['AI487 Selected Topics in AI', 'Needs 80 credit hours', 'Does not fit this elective any more. It goes when you save.']]);
+  await choose(h, 'side', 'M');
+  await choose(h, 'programme', 'AI2');
+  assert.deepEqual([h.reads.length, courses(h, 'AI1')], [3, [['AI411 Expert Systems', 'Needs CS112, AI201', 'From the list of AI']]]);
+});
+
 test('a list refused for another reason keeps its changes and says why', async t => {
   const h = await opened(t);
   drop(h, 'AI1', 'AI463').click();
@@ -303,6 +330,7 @@ test('a list refused for another reason keeps its changes and says why', async t
     assert.equal(h.reads.length - before, reads, answer.code);
     if (reads) await h.reads.at(-1).reply({ data: AI() });
     assert.deepEqual([alert(h), text(h, 'Note'), el(h, 'Save').disabled, isOpen(h)], [words, 'Not saved yet: AI (M)', false, true], answer.code);
+    assert.deepEqual([el(h, 'Save').getAttribute('aria-disabled'), ...outOfReach(h)], ['false', false, false], 'all can be changed again');
   }
   await save(h);
   await h.writes.at(-1).reply({ code: 'LIST_CHANGED', message: 'Somebody else has changed this list meanwhile.' });
@@ -324,13 +352,13 @@ test('changes are not lost without a question, however the window is left', asyn
     () => el(h, 'Dialog').dispatchEvent(new h.w.Event('cancel', { cancelable: true }))]) {
     last.focus();
     leave();
-    assert.deepEqual([isOpen(h), asks(h), h.d.activeElement], [true, true, el(h, 'Stay')]);
+    assert.deepEqual([isOpen(h), asks(h), on(h, el(h, 'Stay'))], [true, true, true]);
     press(h, 'Escape');
-    assert.deepEqual([isOpen(h), asks(h), h.d.activeElement], [true, false, last], 'Escape is no answer to the question: back to where it was');
+    assert.deepEqual([isOpen(h), asks(h), on(h, last)], [true, false, true], 'Escape is no answer to the question: back to where it was');
   }
   press(h, 'Escape');
   el(h, 'Stay').click();
-  assert.deepEqual([isOpen(h), asks(h), h.d.activeElement], [true, false, last]);
+  assert.deepEqual([isOpen(h), asks(h), on(h, last)], [true, false, true]);
   press(h, 'Escape');
   button(h, 'AI2', 'Add a course').click();
   add(h, 'AI2', 'AI411').click();
@@ -338,7 +366,7 @@ test('changes are not lost without a question, however the window is left', asyn
   button(h, 'AI2', 'Close the list').click();
   close().click();
   el(h, 'Leave').click();
-  assert.deepEqual([isOpen(h), h.d.activeElement, h.writes], [false, h.d.getElementById('origin'), []]);
+  assert.deepEqual([isOpen(h), on(h, h.d.getElementById('origin')), h.writes], [false, true, []]);
 
   open(h);
   await h.reads[2].reply({ data: AI() });
@@ -350,10 +378,10 @@ test('Escape leaves one thing at a time: the words typed, the list, the window',
   button(h, 'AI1', 'Add a course').click();
   type(h, 'AI1', 'expert');
   press(h, 'Escape');
-  assert.deepEqual([field(h, 'AI1').value, offer(h, 'AI1').length, h.d.activeElement], ['', 2, field(h, 'AI1')]);
+  assert.deepEqual([field(h, 'AI1').value, offer(h, 'AI1').length, on(h, field(h, 'AI1'))], ['', 2, true]);
   add(h, 'AI1', 'AI411').focus();
   press(h, 'Escape');
-  assert.deepEqual([isOpen(h), h.d.activeElement], [true, button(h, 'AI1', 'Add a course')]);
+  assert.deepEqual([isOpen(h), on(h, button(h, 'AI1', 'Add a course'))], [true, true]);
   button(h, 'AI1', 'Add a course').click();
   el(h, 'Programme').focus();
   press(h, 'Escape');
@@ -365,14 +393,16 @@ test('a window left while its save is out says later what came of it', async t =
     [{ data: { ok: true, version: 'm2' } }, ['Electives saved: AI (M)', false]],
     [{ code: 'LIST_CHANGED', message: 'Somebody else has changed this list meanwhile.' }, ['Not saved: AI (M). Somebody else has changed this list meanwhile.', true]],
   ]) {
-    const h = await opened(t);
-    drop(h, 'AI1', 'AI463').click();
-    await save(h);
-    press(h, 'Escape');
-    assert.equal(isOpen(h), false);
-    open(h);
-    await h.writes[0].reply(answer);
-    assert.deepEqual([h.said, h.reads.length, alert(h), isOpen(h)], [[said], 2, '', true], 'another window by now');
+    for (const another of [false, true]) {
+      const h = await opened(t);
+      drop(h, 'AI1', 'AI463').click();
+      await save(h);
+      press(h, 'Escape');
+      assert.equal(isOpen(h), false);
+      if (another) open(h);
+      await h.writes[0].reply(answer);
+      assert.deepEqual([h.said, h.reads.length, alert(h), isOpen(h)], [[said], another ? 2 : 1, '', another]);
+    }
   }
 });
 
@@ -381,8 +411,10 @@ test('electives that could not be read are asked for again; a plan chosen meanwh
   open(h);
   await h.reads[0].reply({ code: 'NETWORK' });
   assert.equal(text(h, 'State'), 'The electives could not be read. Try again');
-  h.d.querySelector('[data-electives-retry]').click();
-  assert.deepEqual([text(h, 'State'), h.d.activeElement], ['Reading the electives…', el(h, 'Programme')]);
+  const retry = h.d.querySelector('[data-electives-retry]');
+  retry.focus();
+  retry.click();
+  assert.deepEqual([text(h, 'State'), on(h, el(h, 'Programme'))], ['Reading the electives…', true]);
   await h.reads[1].reply({ data: AI() });
   assert.equal(courses(h, 'AI1').length, 1);
 
@@ -451,6 +483,8 @@ for (const [name, at] of Object.entries(PAGES)) {
   test(`${name}: the window starts from the open timetable, saves, and the page says so`, async t => {
     const h = await at.open('en');
     t.after(() => h.w.close());
+    const reads = [];
+    h.on(/\/electives\/mapping\/\?.*programme=(\w*)$/, (_h, [, programme]) => { reads.push(programme); return AI(); });
     await h.click(at.button);
     assert.deepEqual([text(h, 'Title'), el(h, 'Programme').value, side(h)], ['Elective courses · 1448, term 2', 'AI', 'M']);
     assert.deepEqual(courses(h, 'AI1').map(([course]) => course), ['AI463 Information Retrieval']);
@@ -476,7 +510,10 @@ for (const [name, at] of Object.entries(PAGES)) {
     h.on(/\/electives\/mapping\/set\/$/, { ok: true, version: 'm9' });
     await h.click('#electivesSave');
     assert.deepEqual(h.sent, [['/ops/electives/mapping/set/', { academic_year: '1448', term: '2', programme: 'AI', section: 'M', seen: 'm1', mappings: [] }]]);
-    assert.deepEqual([el(h, 'Dialog').open, h.notices.map(plain), h.d.activeElement], [false, ['Electives saved: AI (M)'], at.back(h)]);
+    assert.deepEqual([el(h, 'Dialog').open, h.notices.map(plain), on(h, at.back(h))], [false, ['Electives saved: AI (M)'], true]);
+    await h.click(at.button);
+    assert.deepEqual([reads, courses(h, 'AI1').length], [['AI', 'AI', 'AI'], 1], 'read each time it opens, and after another person’s change');
+    await h.click('#electivesDialog [data-dialog-close]');
     assert.deepEqual(h.errors, []);
   });
 }
