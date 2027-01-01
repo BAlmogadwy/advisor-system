@@ -29,7 +29,7 @@
   </div>
 </details>
 {# Shown while the open timetable is of another term than the running one; the script fills in the two terms the server names. #}
-<span id="examRunTerm" class="ph-chip et-run-term" hidden>{% if LANGUAGE_CODE == 'ar' %}الفصل <bdi dir="ltr" data-term="own"></bdi>، والفصل الجاري <bdi dir="ltr" data-term="running"></bdi>{% else %}Term <bdi dir="ltr" data-term="own"></bdi>, the running term is <bdi dir="ltr" data-term="running"></bdi>{% endif %}</span>
+<span id="examRunTerm" class="ph-chip et-run-term" hidden>{% if LANGUAGE_CODE == 'ar' %}الفصل <bdi dir="ltr" data-term="own"></bdi><span class="et-term-running">، والفصل الجاري <bdi dir="ltr" data-term="running"></bdi></span>{% else %}Term <bdi dir="ltr" data-term="own"></bdi><span class="et-term-running">, the running term is <bdi dir="ltr" data-term="running"></bdi></span>{% endif %}</span>
 {% endblock %}
 
 {% block page_header_right %}<div id="examRunActions" class="et-run-actions ux-toolbar" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}إجراءات هذا الجدول{% else %}This timetable{% endif %}" hidden>
@@ -72,7 +72,7 @@
     <section id="examHealthStrip" class="et-figs" aria-label="{% if LANGUAGE_CODE == 'ar' %}أرقام الجدول في آخر فحص{% else %}The timetable's figures at the latest check{% endif %}">
       <span class="et-fig" data-health="courses"><span class="et-fig-name">{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</span> <b data-health-value>—</b></span>
       <button type="button" class="et-fig" data-health="clashes" data-open-drill="conflicts" aria-controls="kpiDrill" aria-expanded="false"><span class="et-fig-name">{% if LANGUAGE_CODE == 'ar' %}التعارضات{% else %}Clashes{% endif %}</span> <b data-health-value>—</b><span class="et-fig-change" data-health-change dir="ltr" aria-hidden="true"></span><span class="visually-hidden" data-health-said></span></button>
-      <button type="button" class="et-fig" data-health="over-limit" data-open-drill="overload" aria-controls="kpiDrill" aria-expanded="false"><span class="et-fig-name">{% if LANGUAGE_CODE == 'ar' %}تجاوز الحد اليومي{% else %}Over daily limit{% endif %}</span> <b data-health-value>—</b><span class="et-fig-change" data-health-change dir="ltr" aria-hidden="true"></span><span class="visually-hidden" data-health-said></span></button>
+      <button type="button" class="et-fig" data-health="over-limit" data-open-drill="overload" aria-controls="kpiDrill" aria-expanded="false"><span class="et-fig-name">{% if LANGUAGE_CODE == 'ar' %}تجاوز الحد<span class="et-fig-more"> اليومي</span>{% else %}Over <span class="et-fig-more">daily </span>limit{% endif %}</span> <b data-health-value>—</b><span class="et-fig-change" data-health-change dir="ltr" aria-hidden="true"></span><span class="visually-hidden" data-health-said></span></button>
       <button type="button" class="et-fig" data-health="multi-day" data-open-drill="same-day-pairs" aria-controls="kpiDrill" aria-expanded="false"><span class="et-fig-name">{% if LANGUAGE_CODE == 'ar' %}اختباران فأكثر في اليوم{% else %}2 or more a day{% endif %}</span> <b data-health-value>—</b><span class="et-fig-change" data-health-change dir="ltr" aria-hidden="true"></span><span class="visually-hidden" data-health-said></span></button>
       <span class="et-fig" data-health="seats"><span class="et-fig-name">{% if LANGUAGE_CODE == 'ar' %}إشغال المقاعد{% else %}Seats used{% endif %}</span> <b data-health-value>—</b><span class="et-fig-change" data-health-change dir="ltr" aria-hidden="true"></span><span class="visually-hidden" data-health-said></span></span>
       <span class="et-fig" data-health="rooms"><span class="et-fig-name">{% if LANGUAGE_CODE == 'ar' %}مشكلات القاعات{% else %}Room problems{% endif %}</span> <b data-health-value>—</b><span data-health-links hidden><button type="button" class="et-fig-link" data-open-drill="room-unassigned" aria-controls="kpiDrill" aria-expanded="false" hidden></button><button type="button" class="et-fig-link" data-open-drill="room-double" aria-controls="kpiDrill" aria-expanded="false" hidden></button></span><span class="et-fig-change" data-health-change dir="ltr" aria-hidden="true"></span><span class="visually-hidden" data-health-said></span></span>
@@ -261,11 +261,11 @@
         </div>
         {# The open exam, one at a time. The script fills it; only what never changes is written here. #}
         <aside id="examInspector" class="work-side et-inspector" aria-labelledby="examInspectorTitle" hidden>
+          <div class="et-inspector-head">
+            <h3 id="examInspectorTitle" class="et-inspector-title" tabindex="-1"><bdi id="examInspectorCode" dir="ltr"></bdi> <span id="examInspectorName" class="et-inspector-name"></span></h3>
+            <button id="examInspectorClose" type="button" class="btn btn-icon btn-ghost" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق تفاصيل الاختبار{% else %}Close exam details{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إغلاق تفاصيل الاختبار{% else %}Close exam details{% endif %}">{% icon "close" 16 %}</button>
+          </div>
           <div class="side-sec">
-            <div class="et-inspector-head">
-              <h3 id="examInspectorTitle" class="et-inspector-title" tabindex="-1"><bdi id="examInspectorCode" dir="ltr"></bdi> <span id="examInspectorName" class="et-inspector-name"></span></h3>
-              <button id="examInspectorClose" type="button" class="btn btn-icon btn-ghost" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق تفاصيل الاختبار{% else %}Close exam details{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إغلاق تفاصيل الاختبار{% else %}Close exam details{% endif %}">{% icon "close" 16 %}</button>
-            </div>
             <p id="examInspectorMeta" class="et-inspector-meta"></p>
             <dl class="et-facts">
               <div><dt>{% if LANGUAGE_CODE == 'ar' %}الموعد{% else %}Time{% endif %}</dt><dd id="examInspectorWhen" tabindex="-1"></dd></div>

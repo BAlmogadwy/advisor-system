@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import AuditLog, ExamTimetableJob, ExamTimetableRun
-from core.services import exam_jobs
+from core.services import days_said, exam_jobs
 from core.services.exam_jobs import JobProgress
 from core.services.exam_roster_view import RosterViewCache
 from core.services.exam_run_store import OVERWRITE_ACTION
@@ -80,6 +80,7 @@ def test_save_rewrites_the_opened_timetable_and_adds_no_run(changed):
     assert _board(json.loads(run.result_json)) == _board(saved) != _board(source)
     # The page shows "saved" from the answer itself, as from the detail view.
     assert saved["saved_at"] == run.saved_at.isoformat()
+    assert saved["saved_said"] == days_said.moment(run.saved_at, "en")
     detail = client.get(reverse("exam_timetable_detail", args=[run.pk])).json()
     assert detail["run_revision"] == 1
     assert detail["saved_at"] == run.saved_at.isoformat()
@@ -214,6 +215,33 @@ def test_the_history_shows_one_row_per_timetable_last_saved_first(changed):
     run = ExamTimetableRun.objects.get(pk=source["run_id"])
     assert listed[0]["saved_at"] == run.saved_at.isoformat()
     assert listed[0]["created_at"] == run.created_at.isoformat()
+
+
+def test_when_a_timetable_was_saved_is_told_in_the_words_of_the_page(built):
+    """The day as every page says it (days_said), beside the moment itself."""
+    client, source, board = built
+    url = reverse("exam_timetable_detail", args=[source["run_id"]])
+    job_id, _, _ = _run_as_job(client, _job_save_payload(source, board, 0))
+    answers = {
+        "the list": lambda **lang: client.get(reverse("exam_timetable_list"), **lang).json()[
+            "runs"
+        ][0],
+        "the timetable": lambda **lang: client.get(url, **lang).json(),
+        "a job's answer": lambda **lang: client.get(
+            reverse("exam_timetable_job_result", args=[job_id]), **lang
+        ).json(),
+    }
+    this_year = timezone.localtime().replace(month=1, day=3, hour=9, minute=5)
+    for saved_at, english, arabic in (
+        (this_year, "3 January 09:05", "3 يناير 09:05"),
+        (this_year.replace(year=2024), "3 January 2024 09:05", "3 يناير 2024 09:05"),
+    ):
+        ExamTimetableRun.objects.update(saved_at=saved_at)
+        raw = ExamTimetableRun.objects.get(pk=source["run_id"]).saved_at.isoformat()
+        for where, answer in answers.items():
+            for language, said in (("en", english), ("ar", arabic)):
+                told = answer(HTTP_ACCEPT_LANGUAGE=language)
+                assert (told["saved_at"], told["saved_said"]) == (raw, said), (where, language)
 
 
 def test_cached_student_lists_are_not_served_for_the_version_a_save_replaced(changed):

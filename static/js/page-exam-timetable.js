@@ -40,6 +40,7 @@ const T = {
   pinCourse: IS_AR ? 'تثبيت المقرر' : 'Pin course',
   updatePin: IS_AR ? 'تحديث التثبيت' : 'Update pin',
   choosePinCourse: IS_AR ? 'اختر مقرراً محدداً للاختبار' : 'Choose a selected course',
+  chooseOne: IS_AR ? 'اختر' : 'Choose',
   choosePinDay: IS_AR ? 'اختر اليوم' : 'Choose a day',
   choosePinPeriod: IS_AR ? 'اختر الفترة' : 'Choose a period',
   pinNotSelected: IS_AR ? 'أعد تحديد هذا المقرر أو ألغِ تثبيته.' : 'Reselect this course or remove its pin.',
@@ -127,6 +128,8 @@ function showExamView(view) {
     if (name === shown) $(id).setAttribute('aria-current', 'page');
     else $(id).removeAttribute('aria-current');
   }
+  // The setup's foot goes with it: the other views end with the room for "Back to top".
+  $('examBuildPanel').querySelector('.pane-foot').hidden = shown !== 'setup';
   if (shown === 'setup') scheduleSetupRender();
 }
 
@@ -425,7 +428,7 @@ function inputError(message, field) {
 
 function readExamScope() {
   const programs = getCheckedValues('progList');
-  const sections = getCheckedValues('secList');
+  const sections = checkedGroups();
   if (!programs.length) return inputError(T.noPrograms);
   if (!sections.length) return inputError(T.noSections);
   return { programs, sections };
@@ -659,6 +662,9 @@ function updateChipCount(containerId, countId, total) {
 function getCheckedValues(containerId) {
   return [...$(containerId).querySelectorAll('input:checked')].map(cb => cb.value);
 }
+
+// The student groups in the server's order, whatever order they are shown in.
+const checkedGroups = () => getCheckedValues('secList').sort();
 
 function escapeAttr(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({
@@ -1210,7 +1216,7 @@ function collectLoadedRunPayload(mode, { label: named = null } = {}) {
     periods,
     max_per_day: maxPerDay,
     programs: getCheckedValues('progList'),
-    sections: getCheckedValues('secList'),
+    sections: checkedGroups(),
     selected_courses: selectedCourses,
     selected_course_entries: getCheckedCourseEntries(),
     pinned,
@@ -1464,12 +1470,12 @@ const JOB_TEXT = {
     ? 'اكتملت العملية دون حفظ جدول جديد، لكن تعذّر تحميل تقريرها هنا.'
     : 'It finished without saving a new timetable, but its report could not be loaded here.',
   noMoves: IS_AR
-    ? 'لم يُنقل أي اختبار، فلم يُحفظ شيء. يوضّح التقرير أسفل شريط أدوات التعديل السبب.'
-    : 'No exam was moved, so nothing was saved. The report under the editing toolbar says why.',
+    ? 'لم يُنقل أي اختبار، فلم يُحفظ شيء. يوضّح التقرير أعلى الجدول السبب.'
+    : 'No exam was moved, so nothing was saved. The report above the timetable says why.',
   // Optimize found nothing better: the same "finished, saved nothing" ending as a Fix that moved nothing.
   optimiseNoBetter: IS_AR
-    ? 'لم يُعثر على جدول أفضل، فلم يُحفظ شيء. تجد التفاصيل في التقرير أسفل شريط أدوات التعديل.'
-    : 'No better timetable was found, so nothing was saved. The report under the editing toolbar has the details.',
+    ? 'لم يُعثر على جدول أفضل، فلم يُحفظ شيء. تجد التفاصيل في التقرير أعلى الجدول.'
+    : 'No better timetable was found, so nothing was saved. The report above the timetable has the details.',
   // A Fix seen from elsewhere: the report belongs to the page that asked for it.
   movedNothing: IS_AR ? 'لم يُنقل أي اختبار، فلم يُحفظ شيء.' : 'No exam was moved, so nothing was saved.',
   notSaved: reason => {
@@ -2903,7 +2909,7 @@ function editorSignature() {
     label: $('etLabel').value.trim(),
     days: generateDayLabels(), dayCount: $('etNumDays').value.trim(), periods,
     maxPerDay: $('etMaxPerDay').value.trim(),
-    programs: getCheckedValues('progList').sort(), sections: getCheckedValues('secList').sort(),
+    programs: getCheckedValues('progList').sort(), sections: checkedGroups(),
     relaxThin: $('etRelaxThin').checked,
     thinThreshold: $('etRelaxThin').checked ? $('etThinThreshold').value.trim() : '',
     randomize: $('etRandomize').checked, courses, pins, links, locks, placements,
@@ -3696,10 +3702,9 @@ function renderRunHeader() {
   $('examRunActions').hidden = !data;
   const courses = data ? data.courses_count ?? data.schedule?.length ?? 0 : 0;
   const students = data ? data.students_count ?? 0 : 0;
-  // When the run on the board was saved: a Save rewrites it in place.
-  const savedAt = data && _currentRunId
-    ? fmtDate(_savedResultData?.saved_at || _savedResultData?.created_at || data.saved_at || data.created_at) : '';
-  const key = data ? `${courses}|${students}|${savedAt}` : '';
+  // When the run on the board was saved, as the server says it: a Save rewrites it in place.
+  const saved = data && _currentRunId ? _savedResultData || data : null;
+  const key = data ? `${courses}|${students}|${saved?.saved_at || ''}` : '';
   if (key === _runHeaderKey) return;
   _runHeaderKey = key;
   meta.hidden = !data;
@@ -3709,11 +3714,10 @@ function renderRunHeader() {
   }
   const comma = IS_AR ? '، ' : ', ';
   const nodes = [document.createTextNode(`${RUN_HEAD_TEXT.courses(courses)}${comma}${RUN_HEAD_TEXT.students(students)}`)];
-  if (savedAt) {
-    // Latin digits in an Arabic line: isolated, so the date and time read in order.
-    const when = document.createElement('bdi');
-    when.dir = 'ltr';
-    when.textContent = savedAt;
+  if (saved?.saved_said) {
+    const when = document.createElement('time');
+    when.dateTime = saved.saved_at;
+    when.textContent = saved.saved_said;
     nodes.push(document.createTextNode(`${comma}${RUN_HEAD_TEXT.saved} `), when);
   }
   meta.replaceChildren(...nodes);
@@ -3742,7 +3746,7 @@ $('examDiscardBtn')?.addEventListener('click', () => {
 // stays clear of it.
 function updateBoardFootBlock() {
   const height = $('examLockRefusal').getBoundingClientRect().height;
-  examPage.style.setProperty('--et-foot-block', `${height ? Math.ceil(height + 16) : 0}px`);
+  examPage.style.setProperty('--et-foot-block', `${height ? Math.ceil(height + 8) : 0}px`);
 }
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateBoardFootBlock).observe($('examLockRefusal'));
 
@@ -3757,6 +3761,13 @@ function closePop(details, { focus = false } = {}) {
 }
 const closeRunSwitcher = options => closePop($('examHistoryDetails'), options);
 for (const details of document.querySelectorAll('details.et-pop')) {
+  // The panel ends inside the window, wherever its button stands; more of it scrolls.
+  details.addEventListener('toggle', () => {
+    const panel = details.querySelector('.et-pop-panel');
+    if (!details.open) return;
+    panel.style.setProperty('--et-pop-room', `${Math.max(240, Math.floor(innerHeight - panel.getBoundingClientRect().top - 8))}px`);
+    panel.scrollIntoView?.({ block: 'nearest' });
+  });
   details.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || !details.open) return;
     event.preventDefault();
@@ -3949,7 +3960,7 @@ function cloneData(data) {
 const recordedCount = value => (Number.isFinite(value) ? value : null);
 function showRecordedCount(element, value) {
   const count = recordedCount(value);
-  if (count != null) { element.textContent = count; return; }
+  if (count != null) { element.textContent = shownCount(count); return; }
   element.innerHTML = `<span aria-hidden="true">—</span><span class="visually-hidden">${IS_AR ? 'لم يُحسب' : 'Not calculated'}</span>`;
 }
 
@@ -4109,7 +4120,7 @@ function renderHealthStrip() {
     if (!cell) return;
     if (note && cell.title !== note) cell.title = note;
     const shown = cell.querySelector('[data-health-value]');
-    write(shown, value == null ? '—' : String(value));
+    write(shown, value == null ? '—' : typeof value === 'number' ? shownCount(value) : String(value));
     if (value == null) shown.setAttribute('aria-hidden', 'true');
     else shown.removeAttribute('aria-hidden');
     shown.classList.toggle('is-warn', warn);
@@ -5518,6 +5529,7 @@ function roomSectionsMarkup(row) {
   return [examSectionMarkup(row), row.room_group ? safeHtml`<small class="et-room-group">${IS_AR ? 'مجموعة القاعة:' : 'Room group:'} <bdi>${row.room_group}</bdi></small>` : ''];
 }
 
+const AR_ENROLLMENTS = { one: 'تسجيل مقرر واحد', two: 'تسجيلا مقررين', few: '{n} تسجيلات مقررات', many: '{n} تسجيل مقرر', other: '{n} تسجيل مقرر' };
 function updateSectionMappingNotice() {
   const notice = $('examSectionMappingNotice');
   if (!notice) return;
@@ -5527,8 +5539,8 @@ function updateSectionMappingNotice() {
   notice.hidden = !missing && !ambiguous;
   const previous = hasCurrentEvaluation() ? '' : (IS_AR ? 'آخر تحقق: ' : 'Last checked: ');
   const message = previous + (IS_AR
-    ? `${missing} تسجيل مقرر دون شعبة مسجلة، و${ambiguous} تسجيل مقرر له عدة شعب محتملة. راجع سجلات التسجيل لتأكيد الشعب.`
-    : `${missing} course enrollments without a recorded section, ${ambiguous} with multiple possible sections. Review the enrollment records to confirm their sections.`);
+    ? `${[missing && `${arabicCount(missing, AR_ENROLLMENTS)} دون شعبة مسجلة`, ambiguous && `${missing ? ambiguous : arabicCount(ambiguous, AR_ENROLLMENTS)} بعدة شعب محتملة`].filter(Boolean).join('، و')}. راجع سجلات التسجيل لتأكيد الشعب.`
+    : `${[missing && `${plural(missing, 'course enrollment has', 'course enrollments have')} no recorded section`, ambiguous && `${missing ? plural(ambiguous, 'has', 'have') : plural(ambiguous, 'course enrollment has', 'course enrollments have')} several possible sections`].filter(Boolean).join(', and ')}. Confirm the sections in the enrollment records.`);
   if ($('examSectionMappingText').textContent !== message) $('examSectionMappingText').textContent = message;
   const button = $('examSectionMappingReview');
   button.hidden = !mapping?.details?.length;
@@ -5570,8 +5582,8 @@ function updateDrillActionAvailability() {
 
 function revealExamChip(chip) {
   selectAgendaDayOf(chip);
-  // The page owns vertical navigation. Only the day column stays fixed when
-  // scrolling sideways; period headings scroll away with the timetable.
+  // To the middle of whatever scrolls the board; sideways, the column that
+  // stays in view must not cover the card.
   chip.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'auto' });
   const grid = $('schedGrid');
   const viewport = grid.getBoundingClientRect();
@@ -5919,8 +5931,8 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
   }
 
   // KPIs
-  $('kCourses').textContent  = data.courses_count ?? data.qa?.total_courses ?? 0;
-  $('kStudents').textContent = data.students_count ?? data.qa?.total_students ?? 0;
+  $('kCourses').textContent  = shownCount(data.courses_count ?? data.qa?.total_courses ?? 0);
+  $('kStudents').textContent = shownCount(data.students_count ?? data.qa?.total_students ?? 0);
   $('kSlots').textContent    = data.qa?.slots_used ?? 0;
   $('kMaxDay').textContent   = data.qa?.max_exams_per_day_per_student ?? 0;
   showRecordedCount($('kMultiExamDay'), data.qa?.multi_exam_day_students);
@@ -5931,11 +5943,11 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
     : `Students with more than ${mpd} a day`;
 
   const overLimit = data.qa?.students_over_limit_per_day ?? data.qa?.students_over_2_per_day ?? 0;
-  $('kOver2').textContent = overLimit;
+  $('kOver2').textContent = shownCount(overLimit);
   $('kOver2').className   = 'v' + (overLimit > 0 ? ' warn' : '');
 
   const cc = data.qa?.conflict_count ?? 0;
-  $('kConflicts').textContent = cc;
+  $('kConflicts').textContent = shownCount(cc);
   $('kConflicts').className   = 'v' + (cc > 0 ? ' warn' : '');
 
   // Credit KPIs
@@ -5943,7 +5955,7 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
   $('kMaxCredit').textContent = maxCr;
   $('kMaxCredit').className   = 'v' + (maxCr > 8 ? ' warn' : '');
   const hd = data.qa?.heavy_day_students ?? 0;
-  $('kHeavyDay').textContent = hd;
+  $('kHeavyDay').textContent = shownCount(hd);
   $('kHeavyDay').className   = 'v' + (hd > 0 ? ' warn' : '');
 
   // Room KPIs
@@ -5989,6 +6001,7 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
     const primaryLabel = copyMap.dataset[labelKey] || primaryStatus;
     const primaryEl = $('kStatusPrimary');
     primaryEl.textContent = primaryLabel;
+    primaryEl.title = primaryLabel; // A narrow line cuts it short.
     primaryEl.dataset.tone = ({
       clean: 'ok',
       clean_with_approved_thin_conflicts: 'ok',
@@ -6201,8 +6214,9 @@ function weekDayFactsMarkup(entries) {
   const shown = shownCount(total);
   const seats = IS_AR ? arabicCount(total, AR_DAY_SEATS, shown) : `${shown} seat${total === 1 ? '' : 's'}`;
   const [count, unit] = seats.startsWith(shown) ? [shown, seats.slice(shown.length)] : [seats, ''];
-  const hint = IS_AR ? 'المقاعد: مقعد لكل طالب في كل اختبار' : 'Seats: one for each student in each exam';
-  return safeHtml`<span class="et-week-day-facts" title="${hint}">${exams}<span class="et-week-day-seats">${IS_AR ? '، ' : ', '}${count}<span class="et-week-day-unit">${unit}</span></span></span>`;
+  // A narrow head cuts the line short: it is whole in its title.
+  const whole = IS_AR ? `${exams}، ${seats}: مقعد لكل طالب في كل اختبار` : `${exams}, ${seats}: one for each student in each exam`;
+  return safeHtml`<span class="et-week-day-facts" title="${whole}">${exams}<span class="et-week-day-seats">${IS_AR ? '، ' : ', '}${count}<span class="et-week-day-unit">${unit}</span></span></span>`;
 }
 
 // A day's column head: its name, what it holds and its lock. Its place in the
@@ -6672,7 +6686,7 @@ function renderScheduleGrid(schedule, slots) {
     scrollAgendaTabIntoView(container.querySelector('[data-agenda-day][aria-selected="true"]'));
   }
   observeBoardCells();
-  updateExamGridGeometry();
+  observeExamGrid();
   if (_foundExamIdentity) {
     const found = currentExamByIdentity(_foundExamIdentity);
     [...container.querySelectorAll('.et-course')].find(chip => chip.dataset.course === found?.course_code)?.classList.add('et-found-exam');
@@ -6822,7 +6836,7 @@ function renderPinDayOptions(days) {
   if (selectedIdentity) select.dataset.dayIdentity = selectedIdentity;
   const retainedIdentity = select.dataset.dayIdentity;
   const choices = days.map(day => [day, daySaid(day), examDayIdentity(day)]);
-  pinOptions('examPinDay', choices, T.choosePinDay);
+  pinOptions('examPinDay', choices, T.chooseOne);
   if (retainedIdentity) {
     select.value = choices.find(([, , identity]) => identity === retainedIdentity)?.[0] || '';
   }
@@ -7006,7 +7020,7 @@ function renderPinEditor() {
   pinOptions('examPinCourse', courses.map(course => [course.course_code, `${course.course_code} — ${courseDisplayName(course.course_name) || course.course_code}`, pinIdentity(course)]), T.choosePinCourse);
   pinCoursePicker.sync();
   renderPinDayOptions(context.days);
-  pinOptions('examPinPeriod', context.periods.map(period => [period, period]), T.choosePinPeriod);
+  pinOptions('examPinPeriod', context.periods.map(period => [period, period]), T.chooseOne);
   $('applyExamPin').disabled = !_coursesLoaded || Boolean(context.error) || !$('examPinCourse').value || !$('examPinDay').value || !$('examPinPeriod').value;
   $('applyExamPin').textContent = groupPin($('examPinCourse').value) ? T.updatePin : T.pinCourse;
   $('clearExamPins').classList.toggle('d-none', !pins.length);
@@ -7541,8 +7555,8 @@ function openExamMoveDialog(code, { from = null } = {}) {
     ? (IS_AR ? 'نقل الاختبارات المرتبطة: ' : 'Move linked exams: ') + members.join(IS_AR ? '، ' : ', ')
     : (IS_AR ? 'نقل الاختبار: ' : 'Move exam: ') + `${entry.course_code} — ${courseDisplayName(entry.course_name) || entry.course_code}`;
   $('examMoveHelp').textContent = `${entry.day === 'OVERFLOW' ? INSPECTOR_TEXT.notPlaced() : MOVE_TEXT.now(placeSaid(entry.day, entry.period))}${members.length > 1 ? `. ${MOVE_TEXT.together()}` : ''}`;
-  pinOptions('examMoveDay', uniqueByOrder(_currentResultData.slots.map(slot => slot.day)).map(day => [day, daySaid(day)]), T.choosePinDay);
-  pinOptions('examMovePeriod', uniqueByOrder(_currentResultData.slots.map(slot => slot.period)).map(period => [period, period]), T.choosePinPeriod);
+  pinOptions('examMoveDay', uniqueByOrder(_currentResultData.slots.map(slot => slot.day)).map(day => [day, daySaid(day)]), T.chooseOne);
+  pinOptions('examMovePeriod', uniqueByOrder(_currentResultData.slots.map(slot => slot.period)).map(period => [period, period]), T.chooseOne);
   $('examMoveDay').value = entry.day === 'OVERFLOW' ? '' : entry.day;
   $('examMovePeriod').value = entry.day === 'OVERFLOW' ? '' : entry.period;
   const dialog = $('examMoveDialog');
@@ -9549,13 +9563,6 @@ function renderConflictMatrix(conflicts, courses) {
 let _historyPage = 1;
 let _historyRequest = 0;
 
-function fmtDate(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const pad = n => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 async function loadHistory(page) {
   const requestedPage = page === undefined ? _historyPage : Math.max(1, Number(page) || 1);
   const request = ++_historyRequest;
@@ -9587,18 +9594,16 @@ async function loadHistory(page) {
     }
 
     $('historyList').innerHTML = String(safeHtml`${runs.map(r => {
-      // Last saved: Save changes rewrites a timetable in place.
-      const dt = fmtDate(r.saved_at || r.created_at);
       // The server says it per timetable once roles decide; before that, the page does.
       const canCopy = r.can_edit !== false;
       const canDelete = r.can_delete ?? CAN_DELETE_EXAM_TIMETABLE;
       const between = IS_AR ? '، ' : ', ';
       const term = r.exam_term ? (IS_AR ? `الفصل ${isolateLtr(r.exam_term)}` : `Term ${r.exam_term}`) : '';
-      const facts = [dt, term, canCopy ? '' : (IS_AR ? 'عرض فقط' : 'View only')].filter(Boolean).join(between);
+      const beside = [term, canCopy ? '' : (IS_AR ? 'عرض فقط' : 'View only')].filter(Boolean).map(fact => `${between}${fact}`).join('');
       const open = `${IS_AR ? 'تحميل الجدول' : 'Load run'}: ${[r.label, term].filter(Boolean).join(between)}`;
       const copy = `${IS_AR ? 'نسخ الجدول' : 'Copy run'}: ${r.label}`;
       const remove = `${IS_AR ? 'حذف الجدول' : 'Delete run'}: ${r.label}`;
-      return safeHtml`<div class="et-history-item${String(r.id) === String(_currentRunId) ? ' active' : ''}" data-id="${r.id}"><button type="button" class="et-run-info" aria-label="${open}"><strong><bdi>${r.label}</bdi></strong><small>${facts}</small></button>${canCopy
+      return safeHtml`<div class="et-history-item${String(r.id) === String(_currentRunId) ? ' active' : ''}" data-id="${r.id}"><button type="button" class="et-run-info" aria-label="${open}"><strong><bdi>${r.label}</bdi></strong><small><time datetime="${r.saved_at}">${r.saved_said}</time>${beside}</small></button>${canCopy
         ? safeHtml`<button type="button" class="btn btn-icon btn-ghost et-copy-btn" data-id="${r.id}" data-label="${r.label}" title="${copy}" aria-label="${copy}" aria-haspopup="dialog">${uiIcon('copy', 16)}</button>` : ''}${canDelete
         ? safeHtml`<button type="button" class="btn btn-icon btn-ghost et-del-btn" data-id="${r.id}" data-label="${r.label}" title="${remove}" aria-label="${remove}">${uiIcon('trash', 16)}</button>` : ''}</div>`;
     })}`);
@@ -10137,7 +10142,12 @@ function updateExamGridGeometry() {
   if (strip) grid.style.setProperty('--et-agenda-strip-block', `${Math.ceil(strip.getBoundingClientRect().height)}px`);
   syncInspectorCover();
 }
-if (typeof ResizeObserver !== 'undefined' && $('schedGrid')) {
-  new ResizeObserver(updateExamGridGeometry).observe($('schedGrid'));
+const _examGridSizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateExamGridGeometry);
+function observeExamGrid() {
+  const grid = $('schedGrid');
+  _examGridSizes?.disconnect();
+  for (const part of [grid, grid?.querySelector('.et-agenda-days')]) if (part) _examGridSizes?.observe(part, { box: 'border-box' });
+  updateExamGridGeometry();
 }
+observeExamGrid();
 window.addEventListener('resize', updateExamGridGeometry);

@@ -3,44 +3,25 @@
 The jsdom suite (tests/frontend/exam-linked.test.cjs) covers every state with
 fake answers. This loads a run the real build made with a link (MATH101 and
 IS201, pinned together; the IS students sit both, so the warnings show), and
-lays out what linking adds - the builder section with its warnings, the grouped
+lays out what linking adds - the setup's part with its warnings, the framed
 cards on the board and the alignment dialog - at 1366px and at phone width
 (375px), in English and in Arabic, in the design's font and in a wide one
 (Verdana, DejaVu Sans), so a layout that only fits the fonts of the machine
 running it fails anywhere. Linking two courses that sit apart goes through the
-dialog to the real Check. The cards' "with X" labels are measured against
-every card colouring, light and dark, for WCAG AA contrast. Nothing leaves the
+dialog to the real Check. What a card says is measured against every colouring
+of the cards, light and dark, for WCAG AA contrast. Nothing leaves the
 machine (tests/browser_isolation.py).
 """
 
 from __future__ import annotations
 
-import os
-import re
-
-# Playwright's synchronous API runs through a greenlet; fixture creation is
-# synchronous ORM work while Django serves the page on its own thread.
-os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
-
-import pytest
-from django.conf import settings
-from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
-from django.contrib.staticfiles.testing import StaticLiveServerTestCase
-from django.test import Client
-
-from core.models import ExamTimetableRun, ProgrammeRequirement
+from core.models import ProgrammeRequirement
 from core.services.exam_timetable import build_enrolled_sets_with_meta, build_exam_timetable
-from core.services.rbac import ROLE_EXAM_COMMITTEE, ensure_role_groups
+from tests.exam_page_browser_case import ExamPageBrowserCase, expect
 from tests.exam_source_factory import EXAM_TERM
 from tests.exam_student_export_fixture import DAYS, PERIODS, PINS, build_population
-from tests.test_exam_rosters_browser import WIDE_FONT
+from tests.test_design_contrast_browser import MEASURE
 
-playwright_api = pytest.importorskip("playwright.sync_api")
-expect = playwright_api.expect
-sync_playwright = playwright_api.sync_playwright
-
-LABEL = "Linked exams fixture"
 # Everything under a container that pokes out of its content box, everything
 # in a table cell that spills out of its cell, every code in a left-to-right
 # isolate broken over two lines, and how far the page scrolls sideways.
@@ -69,8 +50,8 @@ FITS = """(id) => {
     left: box.left, right: box.right, viewport: window.innerWidth,
   };
 }"""
-# Each linked group inside its timetable cell, each card inside its group,
-# each "with X" label inside its card, and no code broken over two lines.
+# Each linked group inside its timetable cell, each card inside its group, what the
+# frame round them says, and no code broken over two lines.
 GROUPS = """() => {
   const inside = (inner, outer) => {
     const a = inner.getBoundingClientRect(), b = outer.getBoundingClientRect();
@@ -82,59 +63,40 @@ GROUPS = """() => {
     cards: [...group.querySelectorAll('.et-course')].map(card => card.dataset.course),
     inCell: inside(group, group.closest('td, .et-agenda-period')),
     cardsInGroup: [...group.querySelectorAll('.et-course')].every(card => inside(card, group)),
-    labelsInCards: [...group.querySelectorAll('.et-link-label')].every(label => inside(label, label.closest('.et-course'))),
-    labels: [...group.querySelectorAll('.et-link-label')].map(label => label.textContent.trim()),
+    said: group.getAttribute('aria-label'),
     broken: [...group.querySelectorAll('bdi[dir=ltr]')].filter(node => {
       const range = document.createRange(); range.selectNodeContents(node); return range.getClientRects().length > 1;
     }).map(node => node.textContent),
   }));
 }"""
-# Each "with X" label on a card in view against the card it sits on, as the
-# WCAG contrast ratio; None where the backdrop is translucent (not measured).
-CONTRAST = """() => {
-  const rgb = value => (value.match(/[\\d.]+/g) || []).map(Number);
-  const channel = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
-  const luminance = ([r, g, b]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-  const backdrop = node => {
-    for (let at = node; at; at = at.parentElement) {
-      const c = rgb(getComputedStyle(at).backgroundColor);
-      if (c.length === 3 || c[3] === 1) return c;
-      if (c[3] > 0) return null;
-    }
-    return [255, 255, 255];
-  };
-  return [...document.querySelectorAll('#schedGrid .et-course:not(.et-review-muted) .et-link-label')].map(label => {
-    const back = backdrop(label);
-    const a = luminance(rgb(getComputedStyle(label).color)), b = back && luminance(back);
-    return [label.closest('.et-course').dataset.course, back ? (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) : null];
-  });
+# Everything a card says, with its contrast against what the card is coloured.
+CONTRAST = (
+    "() => {"
+    + MEASURE
+    + """
+return [...document.querySelectorAll('#schedGrid .et-course:not(.et-review-muted) :is(.et-course-code, .et-count, .et-term-badge, .et-related-count)')]
+  .filter(node => shown(node) && ownText(node)).map(node => [node.closest('.et-course').dataset.course, node.className, contrastOf(node)]);
 }"""
+)
+SIZES = ["1-30", "31-60", "61-100", "101-150", "151-200", "201-plus"]
 
 
-class ExamLinkedBrowserTests(StaticLiveServerTestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        super().setUpClass()
-        cls._pw = sync_playwright().start()
-        cls.browser = cls._pw.chromium.launch()
+class ExamLinkedBrowserTests(ExamPageBrowserCase):
+    label = "Linked exams fixture"
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.browser.close()
-        cls._pw.stop()
-        super().tearDownClass()
-
-    def setUp(self) -> None:
+    def populate(self) -> None:
         build_population()
         # A plan name as long as real ones get, so every place that shows a
-        # name - the chosen-course chips, the link table, the dialog - has to fit it.
+        # name - the chosen courses, the links, the dialog - has to fit it.
         ProgrammeRequirement.objects.filter(program="IS", course_code="PHYS103").update(
             course_name="PHYSICS FOR BUSINESS AND MANAGEMENT INFORMATION SYSTEMS STUDENTS"
         )
+
+    def saved_run(self) -> int:
         _, meta = build_enrolled_sets_with_meta(of=EXAM_TERM)
         identity = {code: row["course_identity"] for code, row in meta.items()}
         result = build_exam_timetable(
-            label=LABEL,
+            label=self.label,
             days=DAYS,
             periods=PERIODS,
             pinned=PINS,
@@ -152,50 +114,13 @@ class ExamLinkedBrowserTests(StaticLiveServerTestCase):
             of=EXAM_TERM,
         )
         assert result.get("status") == "ok", result
-        self.run = ExamTimetableRun.objects.get(pk=result["run_id"])
         # The IS students sit both linked courses: the warning the page shows.
         self.clash = result["qa"]["linked_exams"]["students_in_two_linked_courses"]
         assert self.clash > 0
+        return result["run_id"]
 
-    def _page(self, language: str, viewport: dict[str, int], wide_font: bool = False):
-        ensure_role_groups()
-        user = get_user_model().objects.create_user(
-            username=f"linked-{language}-{get_user_model().objects.count()}", password="unused"
-        )
-        user.groups.add(Group.objects.get(name=ROLE_EXAM_COMMITTEE))
-        client = Client()
-        client.force_login(user)
-        context = self.browser.new_context(
-            locale="ar" if language == "ar" else "en-US",
-            extra_http_headers={"Accept-Language": language},
-            viewport=viewport,
-        )
-        context.add_cookies(
-            [
-                {
-                    "name": settings.SESSION_COOKIE_NAME,
-                    "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                    "url": self.live_server_url,
-                },
-                {
-                    "name": settings.LANGUAGE_COOKIE_NAME,
-                    "value": language,
-                    "url": self.live_server_url,
-                },
-            ]
-        )
-        self.addCleanup(context.close)
-        if wide_font:
-            context.add_init_script(WIDE_FONT)
-        page = context.new_page()
-        errors: list[str] = []
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        self.addCleanup(lambda: self.assertEqual(errors, []))
-        page.goto(f"{self.live_server_url}/exam-timetable/")
-        page.locator("#examHistorySummary").click()
-        page.locator("#historyList .et-history-item", has_text=LABEL).locator(
-            ".et-run-info"
-        ).click()
+    def _page(self, language: str, width: int, **look):
+        page = self.open_page(language, width, **look)
         expect(page.locator("#schedGrid .et-link-group")).to_have_count(1)
         return page
 
@@ -213,17 +138,15 @@ class ExamLinkedBrowserTests(StaticLiveServerTestCase):
         return groups
 
     def _pin(self, page, code: str) -> None:
+        """Pins it, or takes its pin off: in the panel of the exam, as on every size of screen."""
         card = page.locator(f'#schedGrid .et-course[data-course="{code}"]')
-        if not self._agenda(page):
-            card.locator("[data-exam-pin]").click()
-            return
-        # The agenda's cards have no Pin button: it is in the panel a tap opens.
-        day = card.evaluate("node => node.closest('[data-agenda-panel]').dataset.agendaPanel")
-        page.locator(f'#schedGrid [data-agenda-day="{day}"]').click()
-        card.click()
+        if self._agenda(page):
+            day = card.evaluate("node => node.closest('[data-agenda-panel]').dataset.agendaPanel")
+            page.locator(f'#schedGrid [data-agenda-day="{day}"]').click()
+        card.locator("[data-exam-details]").focus()
+        page.keyboard.press("Enter")
         expect(page.locator("#examInspector")).to_be_visible()
         pin = page.locator("#examInspectorPin")
-        # The board's Pin toggles the card: so does the panel's.
         before = pin.get_attribute("aria-pressed")
         pin.click()
         expect(pin).to_have_attribute("aria-pressed", "false" if before == "true" else "true")
@@ -239,23 +162,25 @@ class ExamLinkedBrowserTests(StaticLiveServerTestCase):
 
     def _assert_layout(self, language: str, width: int, wide_font: bool) -> None:
         where = f"{language} {width}px{' wide font' if wide_font else ''}"
-        page = self._page(language, {"width": width, "height": 900}, wide_font)
+        page = self._page(language, width, wide_font=wide_font, touch=width < 600)
         # The board: one group, both cards inside it, each naming the other.
         groups = self._groups(page)
         self.assertEqual(len(groups), 1, where)
         group = groups[0]
         self.assertEqual(sorted(group["cards"]), ["IS201", "MATH101"], where)
         self.assertTrue(
-            group["inCell"] and group["cardsInGroup"] and group["labelsInCards"],
+            group["inCell"] and group["cardsInGroup"],
             f"{where}: {group}",
         )
         self.assertEqual(group["broken"], [], where)
-        partner = "مع" if language == "ar" else "with"
-        self.assertEqual(
-            sorted(group["labels"]), sorted([f"{partner} IS201", f"{partner} MATH101"]), where
-        )
-        # The builder: the link, its time and the warning, inside the section.
-        page.locator("#examSetupSummary").click()
+        for code in group["cards"]:
+            self.assertIn(code, group["said"], f"{where}: the frame does not name {code}")
+        self._assert_fits(page, "linkBar", where)
+        # Two exams that sit apart, free to be linked.
+        for code in ("PHYS103 (1)", "PHYS103 (2)"):
+            self._pin(page, code)
+        # The setup: the link, its time and the warning, inside the part.
+        page.locator("#examSetupTab").click()
         editor = page.locator("#examLinkEditor")
         expect(editor).to_be_visible()
         editor.scroll_into_view_if_needed()
@@ -263,11 +188,8 @@ class ExamLinkedBrowserTests(StaticLiveServerTestCase):
         expect(page.locator("#examLinkWarnings")).to_be_visible()
         expect(page.locator("#examLinkWarningList li").first).to_contain_text(str(self.clash))
         self._assert_fits(page, "examLinkEditor", where)
-        self._assert_fits(page, "linkBar", where)
         # Linking two courses that sit apart: the dialog fits, and the real
         # Check accepts the board it leaves.
-        for code in ("PHYS103 (1)", "PHYS103 (2)"):
-            self._pin(page, code)
         for code in ("PHYS103 (1)", "PHYS103 (2)"):
             search = page.locator("#examLinkCourseSearch")
             search.click()
@@ -276,12 +198,6 @@ class ExamLinkedBrowserTests(StaticLiveServerTestCase):
         # The chosen courses, as chips, before they are linked.
         expect(page.locator("#examLinkPending .et-link-chip")).to_have_count(2)
         self._assert_fits(page, "examLinkEditor", f"{where}, two courses chosen")
-        # The page's chip shape, never a pill of its own.
-        radii = page.evaluate(
-            """() => ['#examLinkPending .et-link-chip', '#progList .et-chip']
-              .map(selector => getComputedStyle(document.querySelector(selector)).borderTopLeftRadius)"""
-        )
-        self.assertEqual(radii[0], radii[1], where)
         page.locator("#applyExamLink").click()
         dialog = page.locator("#examLinkDialog")
         expect(dialog).to_be_visible()
@@ -295,15 +211,16 @@ class ExamLinkedBrowserTests(StaticLiveServerTestCase):
         expect(dialog).to_be_hidden()
         expect(page.locator("#schedGrid .et-link-group")).to_have_count(2)
         expect(page.locator("#examLinkRows tr")).to_have_count(2)
+        self._assert_fits(page, "examLinkEditor", f"{where}, two links")
+        page.locator("#examTimetableTab").click()
         page.locator("#checkDraftBtn").click()
         expect(page.locator("#examCheckStatus")).to_contain_text(
-            "تم التحقق" if language == "ar" else "Checked"
+            "تم الفحص" if language == "ar" else "Checked"
         )
         expect(page.locator("#examEditorRequestError")).to_be_hidden()
-        self._assert_fits(page, "examLinkEditor", f"{where}, two links")
         for group in self._groups(page):
             self.assertTrue(
-                group["inCell"] and group["cardsInGroup"] and group["labelsInCards"],
+                group["inCell"] and group["cardsInGroup"],
                 f"{where}: {group}",
             )
             self.assertEqual(group["broken"], [], where)
@@ -316,31 +233,40 @@ class ExamLinkedBrowserTests(StaticLiveServerTestCase):
         for language in ("en", "ar"):
             self._assert_layout(language, 375, wide_font=False)
 
-    def test_linked_labels_are_legible_on_every_card_colouring(self) -> None:
-        # Small text (11px) needs 4.5:1, in each review colouring and theme.
-        page = self._page("en", {"width": 1366, "height": 900})
-        page.emulate_media(reduced_motion="reduce")
-        measured = 0
+    def test_what_a_card_says_reads_on_every_colouring(self) -> None:
+        # Small text needs 4.5:1, whatever the cards are coloured by, in each theme.
         for theme in ("light", "dark"):
-            page.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
-            for mode in ("size", "neutral", "students"):
-                page.locator(f'#examReviewMode label:has(input[value="{mode}"])').click()
+            page = self._page("en", 1366, theme=theme)
+            page.emulate_media(reduced_motion="reduce")
+            linked = '#schedGrid .et-course[data-course="MATH101"]'
+            for size in SIZES:
+                page.evaluate(
+                    "([card, size]) => { document.querySelector(card).dataset.examSize = size; }",
+                    [linked, size],
+                )
+                self._assert_legible(page, (theme, size))
+            modes = page.locator("#examReviewMode option").evaluate_all(
+                "options => options.map(option => option.value)"
+            )
+            self.assertEqual(modes[:3], ["size", "term", "students"])
+            for mode in modes[1:]:
+                page.locator("#examReviewMode").select_option(mode)
+                if mode == "term":
+                    # The plan both exams are in: the others step back.
+                    page.locator("#examReviewPlan").select_option("IS")
                 if mode == "students":
-                    page.locator(
-                        '#schedGrid .et-course[data-course="MATH101"] [data-exam-related]'
-                    ).click()
+                    page.locator(linked).click()
                     expect(
                         page.locator('#schedGrid .et-course[data-course="IS201"]')
-                    ).to_have_class(re.compile(r"\bet-related-conflict\b"))
-                ratios = page.evaluate(CONTRAST)
-                self.assertEqual(
-                    sorted(code for code, _ in ratios), ["IS201", "MATH101"], (theme, mode)
-                )
-                for code, ratio in ratios:
-                    self.assertIsNotNone(ratio, (theme, mode, code))
-                    self.assertGreaterEqual(ratio, 4.5, (theme, mode, code))
-                    measured += 1
-        self.assertEqual(measured, 12)
+                    ).to_contain_class("et-related-conflict")
+                self._assert_legible(page, (theme, mode))
+            page.context.close()
+
+    def _assert_legible(self, page, where) -> None:
+        measured = page.evaluate(CONTRAST)
+        self.assertGreaterEqual(len({code for code, _, _ in measured}), 2, where)
+        low = [one for one in measured if one[2] is None or one[2] < 4.5]
+        self.assertEqual(low, [], where)
 
     def test_linked_exams_fit_in_a_wide_font(self) -> None:
         for language in ("en", "ar"):

@@ -1,230 +1,137 @@
-"""The run header and the changes tray in Chromium (docs/EXAM-TIMETABLE-UI.md, stage 4).
+"""The bar of an open exam timetable in Chromium (docs/EXAM-TIMETABLE-UI.md, section 10).
 
-The jsdom suite (tests/frontend/exam-header-tray.test.cjs) covers what the
-header, its menus and the tray say and do; this lays them out for real. At
-1440, 1152, 768 and 390 px, in English and Arabic, light and dark, in the
-design's font and in a wide one (Verdana, as CI's Linux fonts render): the
-header keeps the timetable's name, its saved timetables and its actions apart,
-folding the actions under the name on a phone, and nothing scrolls sideways.
-The menus and the saved timetables open inside the window, over what is under
-them, and answer the keyboard; on a phone a menu is a sheet across the header.
-The tray sticks to the foot of the window while the board runs on under it,
-stops above the board's end so the last row is never under it, and holds the
-one filled button; what scrolls into view stops clear of it, and what the
-keyboard brings into view from above stops below the board's stuck toolbar
-(stage 8). What waits says
-why in text that reads at 4.5:1, light and dark. Nothing leaves the machine
-(tests/browser_isolation.py).
+What the bar, its menus and its panels say and do is the jsdom suite's
+(tests/frontend/exam-header-tray.test.cjs); this lays them out for real, from
+1440 to 320 px, in English and Arabic, in the design's font and in a wide one
+(Verdana, as CI's Linux fonts render). The name, what is not saved, and the
+actions keep apart; a phone has Save beside the name and the other actions
+under it. The menus and the panels open inside the window, over what is under
+them, and Escape closes them and gives the keyboard back. A long list of saved
+timetables scrolls by itself and leaves the way to a new one in view. What is
+not saved stays said while the board scrolls, Save is the one filled button,
+and what the keyboard brings into view stops clear of the days of its week,
+which stay above it, and of the board's end. What waits says why in text that
+reads at 4.5:1, light and dark.
 """
 
 from __future__ import annotations
 
-import math
-import os
-import re
-
-# Playwright's synchronous API runs through a greenlet; fixture creation is
-# synchronous ORM work while Django serves the page on its own thread.
-os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
-
-import pytest
-from django.conf import settings
-from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
-from django.contrib.staticfiles.testing import StaticLiveServerTestCase
-from django.core.cache import cache
-from django.test import Client, override_settings
-
-from core import authz
-from core.models import ExamTimetableRun
-from core.services.exam_timetable import build_exam_timetable
-from core.services.rbac import ROLE_EXAM_COMMITTEE, ensure_role_groups
+from core.services.academic_settings import save_defaults
+from tests.exam_page_browser_case import DAYS, LABEL, P1, P2, ExamPageBrowserCase, expect
 from tests.exam_source_factory import EXAM_TERM
-from tests.exam_student_export_fixture import build_population, save_payload, saved_payload
 from tests.live_server_idle import live_server_paused
 from tests.test_design_contrast_browser import MEASURE
-from tests.test_exam_rosters_browser import WIDE_FONT
 
-playwright_api = pytest.importorskip("playwright.sync_api")
-expect = playwright_api.expect
-sync_playwright = playwright_api.sync_playwright
-
-WORK_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu"]
-#: Fifteen days in three week grids: a board taller than any window here.
-DAYS = [f"W{week}-{day}" for week in (1, 2, 3) for day in WORK_DAYS]
-P1, P2 = "08:00-10:00", "13:00-15:00"
-PLACES = [
-    {"course_code": "MATH101", "day": "W1-Sun", "period": P1},
-    {"course_code": "IS201", "day": "W1-Sun", "period": P1},
-    {"course_code": "CS101", "day": "W1-Mon", "period": P2},
-    {"course_code": "PHYS103 (1)", "day": "W2-Wed", "period": P1},
-    {"course_code": "PHYS103 (2)", "day": "W3-Thu", "period": P2},
-]
-LABEL = "Spring finals"
-SAVED_AT = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
-
-#: How the header is laid out: its texts cut short, its controls overlapping,
-#: outside it or broken over two lines, their heights, whether the actions sit
-#: under the name, and how far anything scrolls sideways.
-HEAD = """() => {
+#: The bar: everything in it that is pressed, and the name. What is outside the bar or the window,
+#: what lies on something else, what broke over two lines, and the heights.
+BAR = """() => {
   const box = node => node.getBoundingClientRect();
-  const apart = (a, b) => { const x = box(a), y = box(b);
-    return x.right <= y.left + 1 || y.right <= x.left + 1 || x.bottom <= y.top + 1 || y.bottom <= x.top + 1; };
-  const inside = (inner, outer) => { const a = box(inner), b = box(outer);
-    return a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1; };
-  const wraps = node => { const [first, ...rest] = node.getClientRects(); return rest.some(rect => rect.top - first.top > first.height / 2); };
-  const head = document.getElementById('examRunHeader');
-  const name = head.querySelector('.et-run-id');
-  const title = document.getElementById('examRunTitle');
-  const meta = document.getElementById('examRunSummary');
-  const switcher = document.getElementById('examHistorySummary');
-  const actions = document.getElementById('examRunActions');
-  const controls = [...actions.querySelectorAll('.btn')].filter(node => box(node).width > 0);
-  const main = document.getElementById('main-content');
+  const bar = document.querySelector('.page-header');
+  const name = bar.querySelector('.page-header-module');
+  const controls = [...bar.querySelectorAll('button, summary, a[href]')]
+    .filter(node => node.checkVisibility({ checkVisibilityCSS: true }) && box(node).width > 1
+      && !node.closest('.et-pop-panel, .ux-menu, .page-header-module'));
+  const said = node => node.id || node.className;
+  const meet = (a, b) => { const x = box(a), y = box(b);
+    return Math.min(x.right, y.right) - Math.max(x.left, y.left) > 1 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 1; };
+  const wraps = node => { const range = document.createRange(); range.selectNodeContents(node);
+    const lines = [...range.getClientRects()].filter(line => line.width > 1 && line.height > 8);
+    return lines.some(line => line.top > lines[0].bottom - 2); };
+  const all = [name, ...controls];
+  const frame = box(bar), save = box(document.getElementById('saveLoadedBtn')), title = box(name);
   return {
-    title: title.textContent.trim(), meta: meta.textContent.trim(),
-    cut: [title, meta, switcher].filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.id),
-    switcherWraps: wraps(switcher.firstElementChild),
-    controls: controls.map(node => node.id),
-    overlap: controls.flatMap((a, i) => controls.slice(i + 1).filter(b => !apart(a, b)).map(b => `${a.id}/${b.id}`)),
-    spills: [switcher, ...controls].filter(node => !inside(node, head)).map(node => node.id),
-    wrapped: controls.filter(wraps).map(node => node.id),
-    heights: controls.map(node => box(node).height),
-    folded: box(actions).top >= box(name).bottom - 1,
-    apart: apart(name, actions),
+    controls: controls.map(said),
+    overlap: all.flatMap((a, i) => all.slice(i + 1).filter(b => meet(a, b)).map(b => `${said(a)} / ${said(b)}`)),
+    outside: all.filter(node => { const one = box(node);
+      return one.left < -1 || one.right > innerWidth + 1 || one.top < frame.top - 1 || one.bottom > frame.bottom + 1; }).map(said),
+    wrapped: controls.filter(wraps).map(said),
+    heights: controls.map(node => [said(node), Math.round(box(node).height)]),
+    nameCut: name.scrollWidth > name.clientWidth + 1,
+    saveBesideName: Math.min(save.bottom, title.bottom) - Math.max(save.top, title.top) > title.height / 2,
+    actionsUnderName: box(document.getElementById('examExportBtn')).top >= title.bottom - 1,
     page: document.documentElement.scrollWidth - innerWidth,
-    main: main.scrollWidth - main.clientWidth,
   };
 }"""
-#: Where an open menu or panel is: inside the window, below what opened it,
-#: on top of what is under it, and (a menu) across its bar on a phone.
+#: The terms named in the bar that are seen, and what of the bar lies on them.
+TERM = """node => {
+  const box = one => one.getBoundingClientRect(), own = box(node);
+  return { said: [...node.querySelectorAll('bdi')].filter(one => !one.closest('.et-term-running') || box(one.closest('.et-term-running')).width > 1).map(one => one.textContent),
+    over: [...document.querySelectorAll('.page-header-module, .page-header summary, .page-header button')]
+      .filter(one => one.checkVisibility({ checkVisibilityCSS: true }) && !one.closest('.et-pop-panel, .ux-menu'))
+      .filter(one => { const its = box(one); return Math.min(its.right, own.right) - Math.max(its.left, own.left) > 1
+        && Math.min(its.bottom, own.bottom) - Math.max(its.top, own.top) > 1; }).map(one => one.id || one.className) };
+}"""
+#: An open menu or panel against the window and what opened it, and whether it is on top at its
+#: first line and its last.
 OPENED = """([selector, opener]) => {
-  const panel = document.querySelector(selector);
-  const box = panel.getBoundingClientRect();
+  const panel = document.querySelector(selector), box = panel.getBoundingClientRect();
   const from = document.querySelector(opener).getBoundingClientRect();
-  const bar = document.getElementById('examRunActions').getBoundingClientRect();
-  const head = document.getElementById('examRunHeader').getBoundingClientRect();
-  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + Math.min(box.height / 2, 24));
-  return { shown: box.width > 0 && box.height > 0, left: box.left, right: box.right, top: box.top,
-           width: box.width, openerBottom: from.bottom, barLeft: bar.left, barRight: bar.right,
-           headLeft: head.left, headRight: head.right, headBottom: head.bottom,
-           onTop: Boolean(hit && panel.contains(hit)), window: innerWidth,
-           focused: document.activeElement && document.activeElement.id };
+  const on = y => { const hit = document.elementFromPoint(box.left + box.width / 2, y); return Boolean(hit && panel.contains(hit)); };
+  return { shown: box.width > 0 && box.height > 0, left: box.left, right: box.right, top: box.top, bottom: box.bottom,
+    openerBottom: from.bottom, width: innerWidth, height: innerHeight,
+    onTop: on(box.top + Math.min(box.height / 2, 24)) && on(box.bottom - Math.min(box.height / 2, 8)),
+    sideways: panel.scrollWidth - panel.clientWidth };
 }"""
-#: The tray against the window and the board: where it is, the board's last
-#: row, what spills out of it, the filled buttons in the header and tray, and
-#: whether the page's back-to-top button (fixed in the window's corner) is up
-#: and on the tray.
-TRAY = """() => {
+#: The menus and the panels of the bar and of the lines under it: each with what opens it.
+OPENERS = [
+    ("#examExportMenu", "#examExportBtn"),
+    ("#examImproveMenu", "#examImproveBtn"),
+    (".et-switcher-panel", "#examHistorySummary"),
+    (".et-changes-panel", "#examChangesSummary"),
+    (".et-summary-panel", "#examSummaryDetails > summary"),
+    (".et-help-panel", "#examEditingHelpDetails > summary"),
+]
+#: The list of saved timetables in its panel: what scrolls, and where the way to a new one is.
+SWITCHER = """() => {
   const box = node => node.getBoundingClientRect();
-  const inside = (inner, outer) => { const a = box(inner), b = box(outer);
-    return a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1; };
-  const tray = document.getElementById('examChangesTray');
+  const panel = document.querySelector('.et-switcher-panel'), list = document.getElementById('historyList');
+  return { listScrolls: list.scrollHeight - list.clientHeight, panelScrolls: panel.scrollHeight - panel.clientHeight,
+    list: box(list).height, newBottom: box(panel.querySelector('.et-pop-foot a')).bottom,
+    panelBottom: box(panel).bottom, height: innerHeight };
+}"""
+#: Scrolls what the board scrolls in to its end; what of the bar is then in the window, and which
+#: buttons of the page are filled.
+AT_THE_END = """() => {
+  const { scroller } = examWorkspaceViewport(document.getElementById('schedGrid'));
+  scroller.scrollTop = scroller.scrollHeight;
+  const inView = id => { const one = document.getElementById(id).getBoundingClientRect(); return one.width > 0 && one.top >= 0 && one.bottom <= innerHeight; };
+  return { scrolled: scroller.scrollTop, title: inView('examTrayTitle'), save: inView('saveLoadedBtn'),
+    filled: [...document.querySelectorAll('main .btn-primary')].filter(node => node.checkVisibility({ checkVisibilityCSS: true })).map(node => node.id) };
+}"""
+#: Scrolls the board so that an exam of it ends 10 px under its first line (at the foot: begins
+#: 10 px over its last), and gives the keyboard, without a scroll, to what Tab reaches just after
+#: that exam's button (before it). Shift+Tab (Tab) then brings the exam into view.
+OUT_OF_SIGHT = """atFoot => {
   const grid = document.getElementById('schedGrid');
-  // The board's last row; the phone agenda's last period of the day it shows.
-  const rows = grid.classList.contains('et-agenda')
-    ? [...grid.querySelectorAll('.et-agenda-day:not([hidden]) .et-agenda-period')]
-    : [...grid.querySelectorAll('tbody tr')].filter(row => box(row).height > 0);
-  const main = document.getElementById('main-content');
-  const shownButtons = selector => [...document.querySelectorAll(selector)].filter(node => box(node).width > 0);
-  const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-  const corner = document.getElementById('backToTop');
-  return {
-    top: box(tray).top, bottom: box(tray).bottom, height: innerHeight,
-    cornerUp: corner.classList.contains('visible'), onCorner: meet(box(corner), box(tray)),
-    mainBottom: box(main).bottom,
-    gridTop: box(grid).top, gridBottom: box(grid).bottom, lastRowBottom: box(rows[rows.length - 1]).bottom,
-    spills: shownButtons('#examChangesTray .btn').filter(node => !inside(node, tray)).map(node => node.id),
-    overflow: tray.scrollWidth - tray.clientWidth,
-    filled: shownButtons('#examRunHeader .btn-primary, #examChangesTray .btn-primary').map(node => node.id),
-    page: document.documentElement.scrollWidth - innerWidth,
-  };
+  const { scroller } = examWorkspaceViewport(grid);
+  const stops = [...grid.querySelectorAll('button, a[href], [tabindex]')].filter(node => node.tabIndex >= 0 && node.getClientRects().length);
+  const exams = stops.filter(node => node.matches('[data-exam-details]'));
+  const exam = atFoot ? exams.at(-1) : exams[1];
+  const pane = scroller.getBoundingClientRect(), at = exam.getBoundingClientRect();
+  const before = scroller.scrollTop;
+  scroller.scrollTop += atFoot ? at.top - Math.min(innerHeight, pane.bottom) + 10 : at.bottom - Math.max(0, pane.top) - 10;
+  stops[stops.indexOf(exam) + (atFoot ? -1 : 1)].focus({ preventScroll: true });
+  return { course: exam.closest('.et-course').dataset.course, scrolled: scroller.scrollTop, before };
 }"""
-#: Scrolls <main> so the board's top is at the window's top.
-BOARD_TOP = """() => {
-  const main = document.getElementById('main-content');
-  main.scrollTop += document.getElementById('schedGrid').getBoundingClientRect().top - main.getBoundingClientRect().top;
-}"""
-#: Scrolls <main> so that the shown day's last exam starts just below the
-#: window: the phone's agenda is one day, which may end inside the window.
-LAST_EXAM_BELOW = """() => {
-  const main = document.getElementById('main-content');
-  const last = [...document.querySelectorAll('#schedGrid .et-agenda-day:not([hidden]) .et-course')].at(-1);
-  main.scrollTop += last.getBoundingClientRect().top - innerHeight - 20;
-}"""
-#: The page's back-to-top button has come up (it does on scrolling past
-#: 400 px) and stopped sliding.
-CORNER_UP = """() => {
-  const corner = document.getElementById('backToTop');
-  return corner.classList.contains('visible') && corner.getAnimations().length === 0;
-}"""
-#: Scrolls <main> to its end.
-PAGE_END = "() => { const main = document.getElementById('main-content'); main.scrollTop = main.scrollHeight; }"
-#: The first course below the window, brought into view the shortest way
-#: (as a browser does for the keyboard's focus), against the tray.
-NEAREST = """() => {
-  const chip = [...document.querySelectorAll('#schedGrid .et-course')]
-    .find(node => node.getBoundingClientRect().top > innerHeight);
-  if (!chip) return null;
-  chip.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-  const tray = document.getElementById('examChangesTray').getBoundingClientRect();
-  const box = chip.getBoundingClientRect();
-  const foot = document.getElementById('examBoardFoot');
-  return { chipTop: box.top, chipBottom: box.bottom, trayTop: tray.top, trayBottom: tray.bottom,
-           block: getComputedStyle(document.getElementById('main-content')).getPropertyValue('--et-foot-block').trim(),
-           foot: foot.getBoundingClientRect().height, offset: parseFloat(getComputedStyle(foot).bottom),
-           padding: parseFloat(getComputedStyle(document.getElementById('main-content')).paddingBottom) };
-}"""
-#: Puts the board's top at the window's top (the toolbar sticks there from 768
-#: px), then a card's button some way down the board, or its card, 20 px up
-#: under the toolbar's bottom edge. With `card`, the card takes the focus as
-#: the page's script gives it; else what follows the button takes it, without
-#: a scroll, so that Shift+Tab goes back to the button.
-UNDER_THE_TOOLBAR = """({ card }) => {
-  const main = document.getElementById('main-content');
-  const toolbar = document.getElementById('examEditToolbar');
-  const grid = document.getElementById('schedGrid');
-  main.scrollTop += grid.getBoundingClientRect().top - main.getBoundingClientRect().top;
-  const tabbable = [...grid.querySelectorAll('button, a[href], [tabindex]')]
-    .filter(node => node.tabIndex >= 0 && !node.disabled && node.getClientRects().length);
-  const button = tabbable.find(node => node.closest('.et-course')
-    && node.getBoundingClientRect().top > toolbar.getBoundingClientRect().bottom + 100);
-  const target = card ? button.closest('.et-course') : button;
-  main.scrollTop += target.getBoundingClientRect().top - (toolbar.getBoundingClientRect().bottom - 20);
-  const bar = toolbar.getBoundingClientRect();
-  const before = {
-    sticky: toolbar.classList.contains('et-toolbar-sticky'), barTop: bar.top, barBottom: bar.bottom,
-    targetTop: target.getBoundingClientRect().top, course: target.closest('.et-course').dataset.course,
-    what: `${target.tagName} ${target.getAttribute('aria-label') || target.className}`,
-  };
-  if (card) target.focus();
-  else tabbable[tabbable.indexOf(button) + 1].focus({ preventScroll: true });
-  return before;
-}"""
-#: What has the keyboard's focus against the toolbar, and whether it is on top
-#: at its middle (nothing covers it there).
-FOCUS_BELOW_TOOLBAR = """() => {
-  const focused = document.activeElement;
-  const bar = document.getElementById('examEditToolbar').getBoundingClientRect();
-  const box = focused.getBoundingClientRect();
+#: The exam that has the keyboard, against the days of its week (they stay at the top of the board)
+#: and the board's end; and whether nothing lies over its middle.
+IN_SIGHT = """() => {
+  const card = document.activeElement.closest('.et-course');
+  if (!card) return { course: null, focused: document.activeElement.outerHTML.slice(0, 120) };
+  const box = card.getBoundingClientRect();
+  const { scroller } = examWorkspaceViewport(document.getElementById('schedGrid'));
+  const head = card.closest('table').querySelector('thead th:nth-child(2)').getBoundingClientRect();
   const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-  return { course: focused.closest('.et-course')?.dataset.course ?? null,
-           what: `${focused.tagName} ${focused.getAttribute('aria-label') || focused.className}`,
-           top: box.top, bottom: box.bottom, barBottom: bar.bottom, window: innerHeight,
-           onTop: Boolean(hit && focused.contains(hit)) };
+  return { course: card.dataset.course, top: box.top, bottom: box.bottom, head: head.bottom,
+    end: Math.min(innerHeight, scroller.getBoundingClientRect().bottom), onTop: Boolean(hit && card.contains(hit)) };
 }"""
-#: The texts stage 4 shows, by kind, each kind with how many of it there
-#: should be (None: at least one), measured at its worst contrast.
+#: The words of the bar while a move is unsaved, each kind with how many of it there are (None: at
+#: least one): the exports wait, and say why under their muted names.
 TEXTS = {
     "#examRunTitle": 1,
-    "#examRunSummary": 1,
-    "#examHistorySummary > span:first-child": 1,
-    "#examSavedCount": 1,
-    # With a move unsaved every export waits: its name muted, its reason said.
-    "#examExportMenu [data-menu-reason]": 3,
-    "#examExportMenu .ux-menu-item .ux-menu-title": 3,
     "#examTrayTitle": 1,
-    "#examChangeCount": 1,
+    "#examExportMenu [data-menu-reason]": 3,
+    ".et-changes-panel .et-change-item *": None,
     "#examQuickMetrics *": None,
 }
 CONTRAST = (
@@ -238,272 +145,157 @@ return Object.fromEntries(selectors.map(selector => [selector,
 )
 
 
-@override_settings(EXAM_JOBS_ENABLED=False)
-class ExamHeaderTrayBrowserTests(StaticLiveServerTestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        super().setUpClass()
-        cls._pw = sync_playwright().start()
-        cls.browser = cls._pw.chromium.launch()
+class ExamHeaderTrayBrowserTests(ExamPageBrowserCase):
+    def _move_one(self, page) -> None:
+        self.move_through_the_panel(page, "MATH101", DAYS[-1], P1)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.browser.close()
-        cls._pw.stop()
-        super().tearDownClass()
+    def _parts_keep_apart(self, page, where: str, *, two_lines: bool, wide_font=False) -> dict:
+        """Nothing in the bar lies on something else, leaves it, breaks over two lines or is cut."""
+        facts = page.evaluate(BAR)
+        for control in ("examHistorySummary", "examImproveBtn", "examExportBtn", "saveLoadedBtn"):
+            self.assertIn(control, facts["controls"], where)
+        self.assertEqual(facts["overlap"], [], where)
+        self.assertEqual(facts["outside"], [], where)
+        self.assertEqual(facts["wrapped"], [], where)
+        self.assertLessEqual(facts["page"], 0, f"{where}: scrolls sideways")
+        if not wide_font:
+            self.assertFalse(facts["nameCut"], f"{where}: the name is cut")
+        self.assertEqual(facts["actionsUnderName"], two_lines, f"{where}: {facts}")
+        if two_lines:
+            self.assertTrue(facts["saveBesideName"], f"{where}: {facts}")
+        return facts
 
-    def setUp(self) -> None:
-        cache.clear()
-        authz._rate_buckets.clear()
-        build_population()
-        ensure_role_groups()
-        result = build_exam_timetable(
-            label=LABEL,
-            days=DAYS,
-            periods=[P1, P2],
-            pinned=PLACES,
-            seed=7,
-            assign_rooms=True,
-            rebalance_invigilators=False,
-            of=EXAM_TERM,
-        )
-        assert result.get("status") == "ok", result
-        run = ExamTimetableRun.objects.get(pk=result["run_id"])
-        payload = saved_payload(run)
-        # Nothing pinned, so any exam may be moved.
-        payload["pinned"] = []
-        save_payload(run, payload)
-        self.run_id = run.pk
-
-    def _page(
-        self,
-        language: str,
-        width: int,
-        *,
-        theme: str = "light",
-        height: int = 900,
-        wide_font: bool = False,
-    ):
-        # Pages opened before stay open, and may still be asking for the run list.
-        with live_server_paused(self.server_thread):
-            user = get_user_model().objects.create_user(
-                username=f"head-{language}-{get_user_model().objects.count()}"
-            )
-            user.groups.add(Group.objects.get(name=ROLE_EXAM_COMMITTEE))
-            client = Client()
-            client.force_login(user)
-        context = self.browser.new_context(
-            locale="ar" if language == "ar" else "en-US",
-            extra_http_headers={"Accept-Language": language},
-            viewport={"width": width, "height": height},
-        )
-        context.add_cookies(
-            [
-                {
-                    "name": settings.SESSION_COOKIE_NAME,
-                    "value": client.cookies[settings.SESSION_COOKIE_NAME].value,
-                    "url": self.live_server_url,
-                },
-                {
-                    "name": settings.LANGUAGE_COOKIE_NAME,
-                    "value": language,
-                    "url": self.live_server_url,
-                },
-            ]
-        )
-        self.addCleanup(context.close)
-        context.add_init_script(
-            f"try {{ localStorage.setItem('theme', {theme!r}); "
-            "localStorage.setItem('exam-timetable-live-update', 'off'); } catch (error) {}"
-        )
-        if wide_font:
-            context.add_init_script(WIDE_FONT)
-        page = context.new_page()
-        errors: list[str] = []
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        self.addCleanup(lambda: self.assertEqual(errors, []))
-        page.goto(f"{self.live_server_url}/exam-timetable/?run={self.run_id}")
-        expect(page.locator("#examRunTitle")).to_have_text(LABEL)
-        if width <= 600:
-            # The phone's day agenda shows one day's cards.
-            expect(
-                page.locator("#schedGrid.et-agenda .et-agenda-day:not([hidden]) .et-course").first
-            ).to_be_visible()
-        else:
-            expect(page.locator("#schedGrid .et-course").first).to_be_visible()
-        page.evaluate("async () => { await document.fonts.ready; return true; }")
-        return page
-
-    def _agenda(self, page) -> bool:
-        return page.evaluate("document.getElementById('schedGrid').classList.contains('et-agenda')")
-
-    def _close_panel(self, page) -> None:
-        # A move made from the panel leaves it open on the exam, a sheet over a phone.
-        if page.locator("#examInspector").is_visible():
-            page.locator("#examInspectorClose").click()
-            expect(page.locator("#examInspector")).to_be_hidden()
-
-    def _short_phone(self, page) -> None:
-        """The phone agenda is one day: only a short window makes it taller than the window."""
-        if self._agenda(page):
-            page.set_viewport_size({"width": 390, "height": 400})
-
-    def _move_one(self, page, *, crowd: bool = False) -> None:
-        """An unsaved change: the first movable exam to the last day.
-
-        The phone's agenda shows one day, so a board "taller than the window"
-        needs a crowded day: with `crowd` it also moves every other exam to the last
-        day's first period (the board does not need it, its three weeks are tall).
-        """
-        if self._agenda(page):
-            # The agenda's cards have no Move button: a tap opens the panel,
-            # and Move is there.
-            page.locator("#schedGrid .et-agenda-day:not([hidden]) .et-course").first.click()
-            expect(page.locator("#examInspector")).to_be_visible()
-            page.locator("#examInspectorMove").click()
-            expect(page.locator("#examMoveDialog")).to_be_visible()
-        else:
-            mover = page.locator('#schedGrid .et-course[draggable="true"]').first
-            mover.locator("[data-exam-move]").click()
-        page.locator("#examMoveDay").select_option(DAYS[-1])
-        page.locator("#examMovePeriod").select_option(P1)
-        page.locator("#confirmExamMove").click()
-        expect(page.locator("#examChangesTray")).to_be_visible()
-        self._close_panel(page)
-        if crowd and self._agenda(page):
-            codes = page.evaluate(
-                "() => [...document.querySelectorAll('#schedGrid .et-course')].map(card => card.dataset.course)"
-            )
-            for code in codes:
-                card = page.locator(f'#schedGrid .et-course[data-course="{code}"]')
-                where = card.evaluate(
-                    "node => [node.closest('[data-agenda-panel]').dataset.agendaPanel,"
-                    " node.closest('[data-period]').dataset.period]"
-                )
-                if where == [DAYS[-1], P1]:
-                    continue
-                page.locator(f'#schedGrid [data-agenda-day="{where[0]}"]').click()
-                card.click()
-                expect(page.locator("#examInspector")).to_be_visible()
-                page.locator("#examInspectorMove").click()
-                expect(page.locator("#examMoveDialog")).to_be_visible()
-                page.locator("#examMoveDay").select_option(DAYS[-1])
-                page.locator("#examMovePeriod").select_option(P1)
-                page.locator("#confirmExamMove").click()
-                expect(page.locator("#examMoveDialog")).to_be_hidden()
-                self._close_panel(page)
-
-    def test_the_header_keeps_its_parts_apart_and_folds_at_four_widths(self) -> None:
-        looks = [("light", False), ("dark", False), ("light", True)]
+    def test_the_bar_keeps_its_parts_apart_at_every_width(self) -> None:
         for language in ("en", "ar"):
-            for theme, wide_font in looks:
-                for width in (1440, 1152, 768, 390):
-                    where = f"{language} {theme} {width}px{' wide font' if wide_font else ''}"
-                    page = self._page(language, width, theme=theme, wide_font=wide_font)
-                    facts = page.evaluate(HEAD)
-                    self.assertEqual(facts["title"], LABEL, where)
-                    self.assertRegex(facts["meta"], SAVED_AT, where)
-                    self.assertEqual(facts["cut"], [], f"{where}: {facts}")
-                    self.assertFalse(facts["switcherWraps"], f"{where}: the switcher's label broke")
-                    self.assertIn("examImproveBtn", facts["controls"], where)
-                    self.assertIn("examExportBtn", facts["controls"], where)
-                    self.assertEqual(facts["overlap"], [], where)
-                    self.assertEqual(facts["spills"], [], f"{where}: {facts}")
-                    self.assertTrue(facts["apart"], f"{where}: the name and the actions overlap")
-                    # The app's control heights: 32 px with a mouse, 40 px from
-                    # 768 px down, and a 44 px touch target on a phone.
-                    least = 44 if width <= 600 else 40 if width <= 768 else 32
-                    self.assertTrue(
-                        all(height >= least - 0.5 for height in facts["heights"]),
-                        f"{where}: {facts['heights']}",
-                    )
-                    if width > 600:
-                        self.assertEqual(facts["wrapped"], [], where)
-                    else:
-                        # A phone: the actions are a row of their own under the name.
-                        self.assertTrue(facts["folded"], f"{where}: {facts}")
-                    if width == 1440 and not wide_font:
-                        # Room to spare: the actions sit beside the name.
-                        self.assertFalse(facts["folded"], f"{where}: {facts}")
-                    self.assertLessEqual(facts["page"], 0, f"{where}: the page scrolls sideways")
-                    self.assertLessEqual(facts["main"], 0, f"{where}: the page scrolls sideways")
+            for wide_font in (False, True):
+                for width in (1440, 1100, 940, 820, 390, 320):
+                    page = self.open_page(language, width, wide_font=wide_font)
+                    for unsaved in (False, True):
+                        where = (
+                            f"{language} {width}px{' Verdana' * wide_font}{' unsaved' * unsaved}"
+                        )
+                        if unsaved:
+                            self._move_one(page)
+                        facts = self._parts_keep_apart(
+                            page, where, two_lines=width <= 912, wide_font=wide_font
+                        )
+                        self.assertEqual("examChangesSummary" in facts["controls"], unsaved, where)
+                        # With a mouse 32 px (28 the quiet ones), 44 px for a finger.
+                        least = 44 if width <= 768 else 28
+                        low = [one for one in facts["heights"] if one[1] < least]
+                        self.assertEqual(low, [], where)
                     page.context.close()
 
-    def test_the_menus_and_the_saved_timetables_open_in_the_window_and_answer_the_keyboard(
+    def test_beside_the_whole_menu_the_bar_folds_sooner(self) -> None:
+        # The menu beside the page takes some 200 px more once its reader has opened it.
+        for language in ("en", "ar"):
+            for width in (1280, 1024, 820):
+                page = self.open_page(language, width, whole_menu=True)
+                self._move_one(page)
+                self._parts_keep_apart(page, f"{language} {width}px", two_lines=width <= 1024)
+                page.context.close()
+
+    def test_a_timetable_of_another_term_names_both_terms_and_keeps_its_own_name(self) -> None:
+        with live_server_paused(self.server_thread):
+            save_defaults(1448, 2, 1448, 2)
+        for language in ("en", "ar"):
+            for width in (1440, 1100, 940, 820, 390, 320):
+                where = f"{language} {width}px"
+                page = self.open_page(language, width)
+                self._move_one(page)
+                expect(page.locator("#examRunTerm")).to_be_visible()
+                self._parts_keep_apart(page, where, two_lines=width <= 912)
+                # Its own term always; the running one too, but where the line has no room for it.
+                term = page.locator("#examRunTerm").evaluate(TERM)
+                self.assertEqual(term["said"], ["1448/1"] + ["1448/2"] * (width != 940), where)
+                self.assertEqual(term["over"], [], f"{where}: {term}")
+                page.context.close()
+
+    def test_the_menus_and_panels_open_in_the_window_and_give_the_keyboard_back(self) -> None:
+        for language in ("en", "ar"):
+            for width, height in ((1440, 900), (1100, 700), (390, 740), (320, 640)):
+                page = self.open_page(language, width, height=height)
+                self._move_one(page)
+                for panel, opener in OPENERS:
+                    where = f"{language} {width}x{height} {panel}"
+                    page.locator(opener).click()
+                    expect(page.locator(panel)).to_be_visible()
+                    if panel.startswith(".et-"):  # Given the room there is, once it is open.
+                        page.wait_for_function(
+                            "panel => document.querySelector(panel).style.cssText", arg=panel
+                        )
+                    facts = page.evaluate(OPENED, [panel, opener])
+                    self.assertTrue(facts["shown"], where)
+                    self.assertGreaterEqual(facts["left"], 0, f"{where}: {facts}")
+                    self.assertLessEqual(facts["right"], facts["width"], f"{where}: {facts}")
+                    self.assertGreaterEqual(
+                        facts["top"], facts["openerBottom"] - 1, f"{where}: {facts}"
+                    )
+                    self.assertLessEqual(facts["bottom"], facts["height"], f"{where}: {facts}")
+                    self.assertLessEqual(facts["sideways"], 0, f"{where}: {facts}")
+                    self.assertTrue(facts["onTop"], f"{where}: something covers it: {facts}")
+                    page.keyboard.press("Escape")
+                    expect(page.locator(panel)).to_be_hidden()
+                    expect(page.locator(opener)).to_be_focused()
+                # The arrows walk a menu (Department files cannot be used before Save, and is stepped
+                # over), Tab leaves it closed, and a press beside an open panel closes it.
+                page.locator("#examExportBtn").focus()
+                page.keyboard.press("ArrowDown")
+                expect(page.locator("#exportXlsx")).to_be_focused()
+                page.keyboard.press("ArrowDown")
+                expect(page.locator("#examStudentDataBtn")).to_be_focused()
+                page.keyboard.press("Tab")
+                expect(page.locator("#examExportMenu")).to_be_hidden()
+                page.locator("#examHistorySummary").click()
+                expect(page.locator(".et-switcher-panel")).to_be_visible()
+                page.locator("#examExportBtn").click()
+                expect(page.locator(".et-switcher-panel")).to_be_hidden()
+                expect(page.locator("#examExportMenu")).to_be_visible()
+                page.context.close()
+
+    def _list_of(self, page, rows: int, **changes) -> None:
+        """Answers the list of saved timetables with the one there is, `rows` times."""
+
+        def answer(route) -> None:
+            got = route.fetch()
+            data = got.json()
+            data["runs"] = [{**data["runs"][0], **changes} for _ in range(rows)]
+            route.fulfill(response=got, json=data)
+
+        page.route("**/ops/exam-timetable/list/*", answer)
+        page.evaluate("loadHistory(1)")
+        expect(page.locator("#historyList .et-history-item")).to_have_count(rows)
+
+    def test_a_long_list_of_saved_timetables_scrolls_by_itself_over_the_way_to_a_new_one(
         self,
     ) -> None:
         for language in ("en", "ar"):
-            for width in (1440, 390):
-                where = f"{language} {width}px"
-                page = self._page(language, width)
-                # Export, by the keyboard: open on its first choice.
-                page.locator("#examExportBtn").focus()
-                page.keyboard.press("ArrowDown")
-                expect(page.locator("#examExportMenu")).to_be_visible()
-                expect(page.locator("#exportXlsx")).to_be_focused()
-                facts = page.evaluate(OPENED, ["#examExportMenu", "#examExportBtn"])
-                self._assert_in_window(facts, where)
-                self.assertGreaterEqual(
-                    facts["top"], facts["openerBottom"] - 1, f"{where}: {facts}"
-                )
-                if width == 390:
-                    # A sheet across the header's actions, 12 px in from each side.
-                    self.assertGreaterEqual(
-                        facts["width"],
-                        facts["barRight"] - facts["barLeft"] - 26,
-                        f"{where}: {facts}",
-                    )
-                page.keyboard.press("ArrowDown")
-                expect(page.locator("#departmentFilesBtn")).to_be_focused()
-                page.keyboard.press("Escape")
-                expect(page.locator("#examExportMenu")).to_be_hidden()
-                expect(page.locator("#examExportBtn")).to_be_focused()
-                # Tab leaves a menu closed behind it.
-                page.keyboard.press("ArrowDown")
-                expect(page.locator("#exportXlsx")).to_be_focused()
-                page.keyboard.press("Tab")
-                expect(page.locator("#examExportMenu")).to_be_hidden()
-                # Improve, by the pointer; a click elsewhere closes it.
-                page.locator("#examImproveBtn").click()
-                expect(page.locator("#examImproveMenu")).to_be_visible()
-                facts = page.evaluate(OPENED, ["#examImproveMenu", "#examImproveBtn"])
-                self._assert_in_window(facts, where)
-                page.locator("#examRunTitle").click()
-                expect(page.locator("#examImproveMenu")).to_be_hidden()
-                # The saved timetables: under the header, inside it and the window.
+            for width, height in ((1280, 520), (390, 560)):
+                where = f"{language} {width}x{height}"
+                page = self.open_page(language, width, height=height)
+                self._list_of(page, 10)
                 page.locator("#examHistorySummary").click()
-                expect(page.locator("#historyList .et-run-info").first).to_be_visible()
-                facts = page.evaluate(
-                    OPENED, ["#examHistoryDetails .et-switcher-panel", "#examHistorySummary"]
-                )
-                self._assert_in_window(facts, where)
-                self.assertGreaterEqual(facts["top"], facts["headBottom"], f"{where}: {facts}")
-                self.assertGreaterEqual(facts["left"], facts["headLeft"] - 1, f"{where}: {facts}")
-                self.assertLessEqual(facts["right"], facts["headRight"] + 1, f"{where}: {facts}")
-                page.keyboard.press("Escape")
-                expect(page.locator("#historyList .et-run-info").first).to_be_hidden()
-                expect(page.locator("#examHistorySummary")).to_be_focused()
+                expect(page.locator(".et-switcher-panel")).to_be_visible()
+                facts = page.evaluate(SWITCHER)
+                self.assertGreater(facts["listScrolls"], 20, f"{where}: {facts}")
+                self.assertGreater(facts["list"], 180, f"{where}: {facts}")
+                self.assertLessEqual(facts["panelScrolls"], 1, f"{where}: {facts}")
+                self.assertLessEqual(facts["newBottom"], facts["panelBottom"], f"{where}: {facts}")
+                self.assertLessEqual(facts["panelBottom"], facts["height"], f"{where}: {facts}")
                 page.context.close()
 
     def test_a_row_of_the_saved_timetables_keeps_its_date_and_term_inside_on_a_phone(self) -> None:
-        def only_look(route) -> None:
-            answer = route.fetch()
-            data = answer.json()
-            for run in data["runs"]:
-                run["can_edit"] = run["can_delete"] = False
-            route.fulfill(response=answer, json=data)
-
         for language in ("en", "ar"):
             for width in (390, 320):
-                page = self._page(language, width, wide_font=True)
-                expect(page.locator("#historyList .et-copy-btn")).to_have_count(1)
-                # The longest line there is: after the term it says "View only".
-                page.route("**/ops/exam-timetable/list/*", only_look)
-                page.evaluate("loadHistory(1)")
+                page = self.open_page(language, width, wide_font=True)
+                # The longest line there is: a day of another year, and "View only" after the term.
+                said = "29 سبتمبر 2026 11:39" if language == "ar" else "29 September 2026 11:39"
+                self._list_of(page, 1, can_edit=False, can_delete=False, saved_said=said)
                 expect(page.locator("#historyList .et-copy-btn")).to_have_count(0)
                 page.locator("#examHistorySummary").click()
                 line = page.locator("#historyList .et-run-info small")
                 expect(line).to_be_visible()
+                expect(line.locator("time")).to_have_text(said)
                 expect(line).to_contain_text(str(EXAM_TERM))
                 out = line.evaluate(
                     "node => { const line = node.getBoundingClientRect(),"
@@ -513,125 +305,68 @@ class ExamHeaderTrayBrowserTests(StaticLiveServerTestCase):
                 self.assertLessEqual(out, 1, f"{language} {width}px")
                 page.context.close()
 
-    def _assert_in_window(self, facts: dict, where: str) -> None:
-        self.assertTrue(facts["shown"], where)
-        self.assertGreaterEqual(facts["left"], 0, f"{where}: {facts}")
-        self.assertLessEqual(facts["right"], facts["window"], f"{where}: {facts}")
-        self.assertTrue(facts["onTop"], f"{where}: something covers it: {facts}")
-
-    def test_the_tray_sticks_to_the_window_and_stops_above_the_boards_end(self) -> None:
+    def test_what_is_not_saved_stays_in_sight_with_save_while_the_board_scrolls(self) -> None:
         for language in ("en", "ar"):
-            for width, height in ((1440, 640), (390, 760)):
-                where = f"{language} {width}x{height}"
-                page = self._page(language, width, height=height)
-                self._move_one(page, crowd=True)
-                self._short_phone(page)
-                page.evaluate(BOARD_TOP)
-                page.wait_for_function(CORNER_UP)
-                facts = page.evaluate(TRAY)
-                # The back-to-top button is up, and not on the tray (at 1440 px
-                # it sat on its corner, beside Save).
-                self.assertTrue(facts["cornerUp"], where)
-                self.assertFalse(facts["onCorner"], f"{where}: {facts}")
-                # The board runs on below the window, so the tray is held up
-                # inside it, over the board.
-                self.assertGreater(facts["gridBottom"], facts["height"], f"{where}: {facts}")
-                self.assertLessEqual(facts["bottom"], facts["mainBottom"], f"{where}: {facts}")
-                self.assertLess(facts["top"], facts["gridBottom"], f"{where}: {facts}")
-                self.assertEqual(facts["spills"], [], f"{where}: {facts}")
-                self.assertLessEqual(facts["overflow"], 0, where)
-                # The one filled button on the header and the tray: Save.
-                self.assertEqual(facts["filled"], ["saveLoadedBtn"], where)
-                self.assertLessEqual(facts["page"], 0, f"{where}: the page scrolls sideways")
-                # At the end it stops under the board: the last row is clear.
-                page.evaluate(PAGE_END)
-                page.wait_for_function(CORNER_UP)
-                facts = page.evaluate(TRAY)
-                self.assertLessEqual(
-                    facts["lastRowBottom"], facts["top"] + 0.5, f"{where}: {facts}"
-                )
-                self.assertFalse(facts["onCorner"], f"{where}: {facts}")
-                page.context.close()
+            page = self.open_page(language, 1440, height=640)
+            expect(page.locator("#examChangesTray")).to_be_hidden()
+            expect(page.locator("#saveLoadedBtn")).to_be_disabled()
+            self._move_one(page)
+            expect(page.locator("#checkDraftBtn")).to_be_visible()
+            facts = page.evaluate(AT_THE_END)
+            self.assertGreater(facts["scrolled"], 20, f"{language}: {facts}")
+            self.assertTrue(facts["title"], f"{language}: {facts}")
+            self.assertTrue(facts["save"], f"{language}: {facts}")
+            self.assertEqual(facts["filled"], ["saveLoadedBtn"], language)
+            page.locator("#undoExamBtn").click()
+            expect(page.locator("#examChangesTray")).to_be_hidden()
+            page.context.close()
 
-    def test_what_scrolls_into_view_stops_clear_of_the_tray(self) -> None:
-        # A browser brings the keyboard's focus into view the shortest way:
-        # without room kept for the tray, a course below the window would stop
-        # under it (WCAG 2.4.11).
+    def test_what_the_keyboard_brings_into_view_stops_clear_of_the_days_and_the_end(self) -> None:
+        # A browser brings the focus into view the shortest way: without the room kept for them,
+        # an exam would stop under the days of its week, which stay at the top of the board, or
+        # at the very edge of the board's end (WCAG 2.4.11).
         for language in ("en", "ar"):
-            for width, height in ((1440, 640), (390, 760)):
-                where = f"{language} {width}x{height}"
-                page = self._page(language, width, height=height)
-                self._move_one(page, crowd=True)
-                # The board's weeks run on below the window. The phone's one day
-                # is put below it instead of making the window short: the day's
-                # strip keeps about 88 px at the top and the tray about 281 px at
-                # the bottom, and in less than about 430 px no card fits between
-                # them (the browser then keeps the card below the strip).
-                page.evaluate(LAST_EXAM_BELOW if self._agenda(page) else BOARD_TOP)
-                facts = page.evaluate(NEAREST)
-                self.assertIsNotNone(facts, f"{where}: no course below the window")
-                # The room kept: the foot's height, its gap from the window's
-                # edge (<main>'s padding, then the foot's offset), 8 px of air.
-                gap = facts["offset"] + facts["padding"]
-                self.assertGreater(facts["padding"], 0, where)
-                self.assertEqual(facts["block"], f"{math.ceil(facts['foot'] + gap + 8)}px", where)
-                self.assertLessEqual(facts["chipBottom"], facts["trayTop"] - 4, f"{where}: {facts}")
-                self.assertGreaterEqual(facts["chipTop"], 0, f"{where}: {facts}")
-                # Saved again (undone), the tray goes and so does the room kept.
-                # One Undo per move: the phone's crowded day took one for each exam.
-                for _ in range(len(PLACES) if self._agenda(page) else 1):
-                    page.locator("#undoExamBtn").click()
-                expect(page.locator("#examChangesTray")).to_be_hidden()
-                expect(page.locator("#main-content")).to_have_css("scroll-padding-bottom", "0px")
-                page.context.close()
-
-    def test_what_the_keyboard_brings_into_view_stops_below_the_stuck_toolbar(self) -> None:
-        # From 768 px the board's toolbar sticks at the window's top. What the
-        # keyboard brings into view from above, a card's button or a card given
-        # the focus, stops below it, not under it: the board keeps a margin as
-        # tall as the toolbar (WCAG 2.4.11).
-        for language in ("en", "ar"):
-            for width, height in ((1440, 640), (768, 720)):
-                page = self._page(language, width, height=height)
-                # The page's script marks the toolbar sticky once it has measured it.
-                expect(page.locator("#examEditToolbar.et-toolbar-sticky")).to_be_visible()
-                for card in (False, True):
-                    where = f"{language} {width}x{height} {'a card' if card else 'a button'}"
-                    before = page.evaluate(UNDER_THE_TOOLBAR, {"card": card})
-                    self.assertTrue(before["sticky"], f"{where}: {before}")
-                    self.assertLess(abs(before["barTop"]), 1, f"{where}: {before}")
-                    self.assertLess(before["targetTop"], before["barBottom"], f"{where}: {before}")
-                    if not card:
-                        page.keyboard.press("Shift+Tab")
-                    facts = page.evaluate(FOCUS_BELOW_TOOLBAR)
-                    self.assertEqual(
-                        (facts["course"], facts["what"]), (before["course"], before["what"]), where
-                    )
-                    # Clear of it by the margin's 8 px, room for the focus ring
-                    # (3 px outside a button) to show whole.
-                    self.assertGreaterEqual(
-                        facts["top"], facts["barBottom"] + 6, f"{where}: {facts}"
-                    )
-                    self.assertLessEqual(facts["bottom"], facts["window"], f"{where}: {facts}")
-                    self.assertTrue(facts["onTop"], f"{where}: something covers it: {facts}")
+            # The board scrolls by itself, then the page as a whole.
+            for width, height in ((1440, 640), (820, 480)):
+                page = self.open_page(language, width, height=height)
+                self.move_through_the_panel(page, "PHYS103 (1)", DAYS[0], P2)
+                # The cases behind a figure stand over the board, which is low then.
+                page.locator('[data-health="multi-day"]').click()
+                expect(page.locator("#kpiDrill")).to_be_visible()
+                for at_foot in (False, True):
+                    where = f"{language} {width}x{height} {'at the end' if at_foot else 'under the days'}"
+                    before = page.evaluate(OUT_OF_SIGHT, at_foot)
+                    self.assertNotEqual(before["scrolled"], before["before"], f"{where}: {before}")
+                    page.keyboard.press("Tab" if at_foot else "Shift+Tab")
+                    facts = page.evaluate(IN_SIGHT)
+                    self.assertEqual(facts["course"], before["course"], f"{where}: {facts}")
+                    self.assertGreaterEqual(facts["top"], facts["head"] + 1, f"{where}: {facts}")
+                    self.assertLessEqual(facts["bottom"], facts["end"] - 2, f"{where}: {facts}")
+                    self.assertTrue(facts["onTop"], f"{where}: {facts}")
                 page.context.close()
 
     def test_what_waits_says_why_in_text_that_reads_at_4_5_to_1(self) -> None:
         for theme in ("light", "dark"):
             for language in ("en", "ar"):
                 where = f"{language} {theme}"
-                page = self._page(language, 1440, theme=theme)
+                page = self.open_page(language, 1440, theme=theme)
+                expect(page.locator("#examRunTitle")).to_have_text(LABEL)
                 self._move_one(page)
-                page.locator("#examExportBtn").click()
-                expect(page.locator("#examExportMenu")).to_be_visible()
-                expect(page.locator("#examStudentDataBtn [data-menu-reason]")).to_be_visible()
-                measured = page.evaluate(CONTRAST, list(TEXTS))
+                found: dict = {}
+                for opener, shown in (
+                    ("#examExportBtn", "#examStudentDataBtn [data-menu-reason]"),
+                    ("#examChangesSummary", ".et-change-item"),
+                ):
+                    page.locator(opener).click()
+                    expect(page.locator(shown).first).to_be_visible()
+                    for selector, texts in page.evaluate(CONTRAST, list(TEXTS)).items():
+                        found[selector] = texts or found.get(selector, [])
+                    page.keyboard.press("Escape")
                 for selector, count in TEXTS.items():
-                    found = measured[selector]
                     if count is None:
-                        self.assertGreater(len(found), 0, f"{where}: {selector}")
+                        self.assertGreater(len(found[selector]), 0, f"{where}: {selector}")
                     else:
-                        self.assertEqual(len(found), count, f"{where}: {selector} {found}")
-                    low = [(name, ratio) for name, ratio in found if ratio is None or ratio < 4.5]
+                        self.assertEqual(len(found[selector]), count, f"{where}: {selector}")
+                    low = [one for one in found[selector] if one[1] is None or one[1] < 4.5]
                     self.assertEqual(low, [], f"{where}: {selector}")
                 page.context.close()

@@ -49,7 +49,7 @@ function savedRun() {
     ok: true, run_id: RUN_ID, run_revision: 0, label: 'Spring finals', primary_status: 'clean', status_flags: [],
     input_fingerprint: 'header-inputs', enrollment_source: 'scraper_timetable', exam_term: '1448/1', running_term: '1448/1', assign_rooms: true,
     // No zone: read as local time, the way the page shows it.
-    created_at: '2026-11-29T08:00:00', saved_at: '2026-11-30T09:05:00',
+    created_at: '2026-11-29T08:00:00', saved_at: '2026-11-30T09:05:00+03:00', saved_said: AR ? '30 نوفمبر 09:05' : '30 November 09:05',
     courses: schedule.map(entry => entry.course_code), courses_count: schedule.length, students_count: 120,
     schedule, slots, enrollment_scope: { programs: ['AI', 'CS', 'IS'], sections: ['F', 'M'] },
     credit_map: Object.fromEntries(schedule.map(entry => [entry.course_code, entry.credit_hours])),
@@ -188,12 +188,12 @@ async function page(t, { run = savedRun(), total = 1234, confirm = [], onRequest
 }
 
 const TEXT = AR ? {
-  newTitle: 'جدول جديد', saved: 'الجداول المحفوظة', meta: '4 مقررات، 120 طالباً، حُفظ في 2026-11-30 09:05',
+  newTitle: 'جدول جديد', saved: 'الجداول المحفوظة', meta: '4 مقررات، 120 طالباً، حُفظ في 30 نوفمبر 09:05',
   unsaved: ['تغيير واحد لم يُحفظ', 'تغييران لم يُحفظا', '3 تغييرات لم تُحفظ'], unsavedAny: 'تغييرات لم تُحفظ',
   term: 'الفصل 1448/1، والفصل الجاري 1448/2', discard: 'تجاهل التغييرات غير المحفوظة؟',
   saveFirst: 'توجد تغييرات غير محفوظة. احفظ التغييرات أو حسّن الجدول قبل التصدير.',
 } : {
-  newTitle: 'New timetable', saved: 'Saved timetables', meta: '4 courses, 120 students, saved 2026-11-30 09:05',
+  newTitle: 'New timetable', saved: 'Saved timetables', meta: '4 courses, 120 students, saved 30 November 09:05',
   unsaved: ['1 unsaved change', '2 unsaved changes', '3 unsaved changes'], unsavedAny: 'Unsaved changes',
   term: 'Term 1448/1, the running term is 1448/2', discard: 'Discard unsaved changes?',
   saveFirst: 'Unsaved changes. Save changes or Optimize before exporting.',
@@ -228,9 +228,7 @@ test('an open timetable gives its name, its size and when it was saved; renamed,
   assert.equal(ui.$('examRunSummary').hidden, false);
   assert.equal(text(ui.$('examRunSummary')), TEXT.meta);
   assert.equal(ui.$('examTabLine').hidden, false);
-  const when = ui.$('examRunSummary').querySelector('bdi');
-  assert.equal(when.dir, 'ltr', 'the date and time read in order in Arabic too');
-  assert.equal(when.textContent, '2026-11-30 09:05');
+  assert.equal(ui.$('examRunSummary').querySelector('time').dateTime, '2026-11-30T09:05:00+03:00');
   assert.equal(ui.$('examRunActions').hidden, false);
   assert.equal(ui.$('examImproveAnchor').hidden, false);
   assert.equal(ui.$('examChangesTray').hidden, true, 'nothing unsaved');
@@ -255,7 +253,7 @@ test('one course for two students: the singular, and in Arabic the dual', async 
   run.students_count = 2;
   const ui = await page(t, { run });
   await ui.open();
-  assert.equal(text(ui.$('examRunSummary')), AR ? 'مقرر واحد، طالبان، حُفظ في 2026-11-30 09:05' : '1 course, 2 students, saved 2026-11-30 09:05');
+  assert.equal(text(ui.$('examRunSummary')), AR ? 'مقرر واحد، طالبان، حُفظ في 30 نوفمبر 09:05' : '1 course, 2 students, saved 30 November 09:05');
 });
 
 test('a timetable with no exams on its board has nothing to improve', async t => {
