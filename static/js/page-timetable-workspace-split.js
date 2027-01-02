@@ -11,7 +11,7 @@
 const IS_AR = LANGUAGE_CODE === 'ar';
 /* What both workspace pages say the same way (timetable-said.js). */
 const {
-  ltrIsolate, boardName, withBoardNames, saidName, secondsSaid, creditsSaid, repairCount,
+  ltrIsolate, boardName, withBoardNames, nameDir, saidName, secondsSaid, creditsSaid, repairCount,
   repairModeLabel, repairSaid: saidAsSent, repairState, repairCode, repairHtml, refusalSaid, RESULT_WORDS,
 } = window.TimetableSaid;
 /* In English what the server sends is shown as it is, but a code of its own
@@ -3733,7 +3733,9 @@ function nameSplitScenario() {
   const selector = $('twsScenario');
   for (const option of selector.options) {
     const scenario = option.value && S.scenarios.find(one => String(one.id) === option.value);
-    if (scenario) option.textContent = option.selected ? scenario.name : option.dataset.listed;
+    if (!scenario) continue;
+    option.textContent = option.selected ? scenario.name : option.dataset.listed;
+    option.dir = nameDir(option.textContent);
   }
   selector.title = S.scenarios.find(one => String(one.id) === selector.value)?.name || T.selectScenario;
 }

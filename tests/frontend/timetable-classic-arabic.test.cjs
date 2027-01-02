@@ -114,6 +114,13 @@ test('word for word, where the check above cannot tell: each name and count in i
   h.w.close();
 });
 
+test('a name in one language runs its own way in the title, one in both languages as the page', async () => {
+  const h = await open('ar');
+  const way = h.own(`name => { TW.scenario.name = name; nameScenarioOptions(); return $('twScenario').selectedOptions[0].dir; }`);
+  assert.deepEqual(['Term two', 'المستوى الثاني', 'AI رجال', '1448'].map(name => way(name)), ['auto', 'auto', '', 'auto']);
+  h.w.close();
+});
+
 test('the card of a run says the stage and the failure in Arabic, and a program error in its own words', async () => {
   const job = { job_id: '00000000-0000-0000-0000-000000000001', status: 'failed', last_stage_seen: 'chain' };
   for (const [language, stage, failure] of [['ar', 'نقلات متسلسلة', /^أُعيد تشغيل الخادم قبل بدء العملية/], ['en', 'chain', /^the server restarted before the job/]]) {

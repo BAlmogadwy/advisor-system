@@ -40,6 +40,13 @@ test('a number before the wrong form of its word is found, in one piece or in tw
   h.w.close();
 });
 
+test('a name in one language runs its own way in the title, one in both languages as the page', async () => {
+  const h = await open('ar');
+  const way = h.own(`name => { S.scenarios[0].name = name; nameSplitScenario(); return $('twsScenario').selectedOptions[0].dir; }`);
+  assert.deepEqual(['Term two', 'المستوى الثاني', 'AI رجال', '1448'].map(name => way(name)), ['auto', 'auto', '', 'auto']);
+  h.w.close();
+});
+
 test('a sentence of the server without Arabic is shown as it came, set apart; an Arabic one as it is', async () => {
   const [OPEN, CLOSE] = [0x2066, 0x2069].map(code => String.fromCharCode(code));
   const arabic = await open('ar');

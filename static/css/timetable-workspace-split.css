@@ -7,18 +7,19 @@
    ============================================================ */
 
 /* ── The page's bar: the timetable's name is the title, and the list of the others ── */
-.page-header-module.tws-title { min-inline-size: 0; }
+.page-header-module.tws-title { min-inline-size: 0; max-inline-size: 44ch; }
+/* In a narrow bar the name gives way, not what stands beside it. */
+.tws-title + .page-header-chips { flex: none; }
 .tws-title > select {
   -webkit-appearance: none; appearance: none; field-sizing: content;
-  min-inline-size: 0; max-inline-size: min(44ch, 100%); min-block-size: 32px; margin: -6px 0;
+  min-inline-size: 0; max-inline-size: 100%; min-block-size: 32px; margin: -6px 0;
   padding: 0; padding-inline-end: 22px; border: 0; border-radius: var(--radius-xs);
   background: transparent var(--select-arrow) no-repeat right 2px center / 14px;
   color: inherit; font: inherit; text-overflow: ellipsis; cursor: pointer;
 }
 html[dir="rtl"] .tws-title > select { background-position: left 2px center; }
-/* A name longer than its place is cut at its end, whichever way it runs. (Firefox asks the list for it,
-   the others its chosen line.) */
-.tws-title > select, .tws-title > select > option:checked { unicode-bidi: plaintext; }
+/* The script says which way each line of the list runs; Firefox asks the list itself. */
+.tws-title > select:has(> option:checked[dir="auto"]) { unicode-bidi: plaintext; }
 .tws-title > select > option { background: var(--float); color: var(--t1); font-size: var(--text-sm); font-weight: 400; }
 
 /* ── The line under it ── */

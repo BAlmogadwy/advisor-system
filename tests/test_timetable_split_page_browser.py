@@ -341,18 +341,33 @@ class SplitPageBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
         # the ink is, there the name begins.
         page, _errors = self._open("ar", "light", "")
         title = page.locator("#twsScenario")
-        name = "W" * 8 + "." * 300
-        title.evaluate("(node, name) => { node.selectedOptions[0].textContent = name; }", name)
-        with Image.open(io.BytesIO(title.screenshot())) as picture:
-            grey = ImageOps.invert(picture.convert("L"))
-        # The arrow stands at the left.
-        text = grey.crop((24, 0, grey.width, grey.height))
-        middle = text.width // 2
-        begins, ends = (
-            sum(ImageStat.Stat(text.crop(box)).sum)
-            for box in ((0, 0, middle, text.height), (middle, 0, text.width, text.height))
-        )
-        self.assertGreater(begins, 2 * ends)
+        for name, begins_right in (
+            ("W" * 8 + "." * 300, False),
+            # With words of both languages it is read as the page is.
+            ("W" * 8 + " \u0627" + "." * 300, True),
+        ):
+            page.evaluate("(name) => { S.scenarios[0].name = name; nameSplitScenario(); }", name)
+            with Image.open(io.BytesIO(title.screenshot())) as picture:
+                grey = ImageOps.invert(picture.convert("L"))
+            # The arrow stands at the left.
+            text = grey.crop((24, 0, grey.width, grey.height))
+            middle = text.width // 2
+            left, right = (
+                sum(ImageStat.Stat(text.crop(box)).sum)
+                for box in ((0, 0, middle, text.height), (middle, 0, text.width, text.height))
+            )
+            begins, ends = (right, left) if begins_right else (left, right)
+            self.assertGreater(begins, 2 * ends, name[:12])
+        # Its state and its term stand beside it on the same line, also where two boards just fit.
+        for width in (WIDTHS[0], 1101):
+            page.set_viewport_size({"width": width, "height": 900})
+            long, state, term = (
+                page.locator(one).bounding_box() for one in ("#twsScenario", "#twsState", "#twsSub")
+            )
+            self.assertLess(long["x"] - state["x"] - state["width"], 30, width)
+            for one in (state, term):
+                self.assertLess(long["y"], one["y"], width)
+                self.assertLess(one["y"] + one["height"], long["y"] + long["height"], width)
 
     def test_arabic_words_are_in_naskh(self) -> None:
         page, _errors = self._open("ar", "light", "")

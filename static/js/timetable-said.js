@@ -32,6 +32,9 @@ const planSaid = plan => (IS_AR && plan === 'UNKNOWN' ? 'بلا برنامج' : 
 function withBoardNames(answer) {
   return IS_AR && answer ? JSON.parse(JSON.stringify(answer), (key, value) => (key === 'board_label' ? boardName(value) : value)) : answer;
 }
+/* Which way a timetable's name runs in its list. One longer than its place is cut at its end,
+   whichever way it runs; words of both languages are read as the page is. */
+const nameDir = name => (/[a-z]/i.test(name) && /[\u0600-\u06FF]/.test(name) ? '' : 'auto');
 /* A name a person typed (a board, a teacher, a scenario) inside a sentence stays as it was
    typed, also one that is a word of the server's own, such as a board called F. */
 function saidName(name) {
@@ -740,7 +743,7 @@ const RESULT_WORDS = {
 };
 
 globalThis.TimetableSaid = {
-  ltrIsolate, roomSaid, planSaid, boardName, withBoardNames, saidName, saidDay, saidAt, saidWhen, secondsSaid, creditsSaid, repairCount,
+  ltrIsolate, roomSaid, planSaid, boardName, withBoardNames, nameDir, saidName, saidDay, saidAt, saidWhen, secondsSaid, creditsSaid, repairCount,
   repairModeLabel, repairSaid, repairState, repairCode, repairHtml, saidHtml, serverArabic, serverSaid, refusalSaid, RESULT_WORDS,
 };
 }());

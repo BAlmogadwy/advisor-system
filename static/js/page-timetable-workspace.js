@@ -16,7 +16,7 @@ const IS_AR = (typeof LANGUAGE_CODE === 'string' ? LANGUAGE_CODE : 'en') === 'ar
 /* What the server said, a board's name and the words of a run's results, in the
    page's language: one table for both workspace pages (timetable-said.js). */
 const {
-  boardName, withBoardNames, planSaid, saidDay, saidAt, saidWhen, secondsSaid, creditsSaid, saidHtml, serverSaid, refusalSaid, RESULT_WORDS,
+  boardName, withBoardNames, nameDir, planSaid, saidDay, saidAt, saidWhen, secondsSaid, creditsSaid, saidHtml, serverSaid, refusalSaid, RESULT_WORDS,
 } = window.TimetableSaid;
 const T = {
   draft: IS_AR ? 'مسودة' : 'Draft',
@@ -1604,9 +1604,7 @@ function nameScenarioOptions() {
     const one = open ? TW.scenario : TW.scenarioChoices?.find(row => option.value === String(row.id));
     if (!one) continue;
     option.textContent = open ? one.name : scenarioOptionText(one);
-    // A name longer than its place is cut at its end, whichever way it runs; words of both
-    // languages are read as the page is.
-    option.dir = /[a-z]/i.test(option.textContent) && /[\u0600-\u06ff]/.test(option.textContent) ? '' : 'auto';
+    option.dir = nameDir(option.textContent);
   }
 }
 async function loadScenarios() {
