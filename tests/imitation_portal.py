@@ -128,6 +128,8 @@ class ImitationPortal:
         self.cut: list[str] = []
         #: So many seconds pass before the answer to an enquiry.
         self.late = 0.0
+        #: What is asked of this student is answered when nobody stands here any more.
+        self.holds_up: int | None = None
         self.only_by_script = False
         #: It shows the form, and its first page to everybody who sends a number with it.
         self.forgetful = False
@@ -196,6 +198,9 @@ class ImitationPortal:
             return
         if step not in ("", "preEx"):
             self._over.wait(self.late)
+        while self.holds_up and sent.get("StudentNumber") == str(self.holds_up):
+            if self._over.wait(0.05):
+                break
         if not page.endswith(".do"):
             self._send(request, "", head)
             return

@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import re
 import tempfile
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +69,14 @@ class PortalListBrowserTests(PortalHelperBrowser):
         facts = "".join(f"{name}{became.get(key, '[0-9]+')}" for name, key in names.items())
         said = re.compile(f"^Students{asked}{facts}(Minutes left.*)?$")
         expect(page.locator("#phCount")).to_have_text(said, timeout=within)
+
+    @contextmanager
+    def _in_the_middle_of(self, student: int) -> Iterator[None]:
+        """The portal answers for this student only after the block. So "Stop" is pressed in time, also
+        on a slow computer: nobody after this student is asked for meanwhile."""
+        self.portal.holds_up = student
+        yield
+        self.portal.holds_up = None
 
     def _in_a_hurry(self, folder: str, pause: int = 50, away: int = 50) -> Any:
         """Neither the helper nor the page waits as long as usual: ``pause`` after a failure, and
@@ -199,26 +208,25 @@ class PortalListBrowserTests(PortalHelperBrowser):
         )
 
     def test_it_stops_and_goes_on_with_who_is_left(self) -> None:
-        self.portal.late = 0.5
         page = self._open()
         self._sign_in(page)
-        self._press(page, "Read all students")
-        self._count(page, "1 of 4", read=1)
-        self.assertRegex(page.title(), rf"^25% · {TITLE}")
-        expect(page.locator("#phListSaid")).to_have_text(
-            "Keep this page and the portal’s tab open."
-        )
-        # Nothing else can be read meanwhile.
-        expect(page.get_by_role("button", name="Read from the portal")).to_be_disabled()
-        self._press(page, "Stop")
+        with self._in_the_middle_of(OTHERS[0]):
+            self._press(page, "Read all students")
+            self._count(page, "1 of 4", read=1)
+            self.assertRegex(page.title(), rf"^25% · {TITLE}")
+            expect(page.locator("#phListSaid")).to_have_text(
+                "Keep this page and the portal’s tab open."
+            )
+            # Nothing else can be read meanwhile.
+            expect(page.get_by_role("button", name="Read from the portal")).to_be_disabled()
+            self._press(page, "Stop")
+        # Whoever was being read then is kept too.
         self._ends(page, "Stopped.")
-        done = len(self.portal.plans_of)
-        self.assertLess(done, 4)
         page.wait_for_timeout(1500)
-        self.assertEqual(len(self.portal.plans_of), done)
+        self.assertEqual(self.portal.plans_of, EVERYBODY[:2])
         # Also in a browser that was closed meanwhile.
         page.reload()
-        self._count(page, f"{done} of 4", read=done)
+        self._count(page, "2 of 4", read=2)
         self._press(page, "Go on")
         self._ends(page, "Finished.")
         self._count(page, "4 of 4", read=4, fresh=4, refused=0, failed=0)
@@ -227,16 +235,16 @@ class PortalListBrowserTests(PortalHelperBrowser):
 
     def test_a_page_that_was_opened_before_goes_on_too(self) -> None:
         """It would begin anew, since it knows of no list, and forget who was read."""
-        self.portal.late = 0.5
         page = self._open()
         self._sign_in(page)
         other = page.context.new_page()
         other.goto(page.url)
         expect(other.locator("#phPortal")).to_contain_text("You are signed in there.")
         page.bring_to_front()
-        self._press(page, "Read all students")
-        self._count(page, "2 of 4", read=2)
-        self._press(page, "Stop")
+        with self._in_the_middle_of(OTHERS[1]):
+            self._press(page, "Read all students")
+            self._count(page, "2 of 4", read=2)
+            self._press(page, "Stop")
         self._ends(page, "Stopped.")
         other.bring_to_front()
         self._press(other, "Read all students")
@@ -276,20 +284,19 @@ class PortalListBrowserTests(PortalHelperBrowser):
         self.assertEqual(self.portal.plans_of, [STUDENT, *EVERYBODY])
 
     def test_or_it_begins_again_from_the_first(self) -> None:
-        self.portal.late = 0.5
         page = self._open()
         self._sign_in(page)
         again = page.get_by_role("button", name="Start again from the first")
         expect(again).to_be_hidden()
-        self._press(page, "Read all students")
-        self._count(page, "1 of 4")
-        expect(again).to_be_hidden()
-        self._press(page, "Stop")
+        with self._in_the_middle_of(OTHERS[0]):
+            self._press(page, "Read all students")
+            self._count(page, "1 of 4")
+            expect(again).to_be_hidden()
+            self._press(page, "Stop")
         self._ends(page, "Stopped.")
-        done = self.portal.plans_of[:]
         again.click()
         self._ends(page, "Finished.")
-        self.assertEqual(self.portal.plans_of, [*done, *EVERYBODY])
+        self.assertEqual(self.portal.plans_of, [*EVERYBODY[:2], *EVERYBODY])
 
     def test_without_the_portal_it_ends_at_once_and_then_goes_on_by_itself(self) -> None:
         self.portal.late = 0.5

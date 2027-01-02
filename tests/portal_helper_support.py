@@ -225,6 +225,8 @@ class PortalHelperBrowser(StaticLiveServerTestCase):
         tab.locator("#signIn").click()
         tab.locator("#yes").click()
         expect(page.locator("#phPortal")).to_contain_text("You are signed in there.")
+        # And back to the page, as a person would: behind another tab each press takes a second or two.
+        page.bring_to_front()
         return tab
 
     def _green(self, page: Any) -> list[str]:
