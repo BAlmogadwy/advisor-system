@@ -422,7 +422,11 @@
       .then((data) => {
         if (!wanted()) return;
         if (asking === turn) article.querySelector('.va-bubble > span').textContent = T.thinking;
-        if (data && data.ok && data.tool_results.length) showEvidence(data.tool_results, article);
+        if (!data || !data.ok || !data.tool_results.length) return;
+        // Who reads the end of the conversation goes on reading its end.
+        const atEnd = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 8;
+        showEvidence(data.tool_results, article);
+        if (atEnd) messagesEl.scrollTop = messagesEl.scrollHeight;
       })
       .catch(() => {
         if (!wanted()) return;

@@ -289,7 +289,7 @@ class TheStaffsAssistantTests(_Browsers):
         self.health = {"ok": False, "error": away, "models": []}
         self.read_first = [found(0, 0)]
         self.reply = LocalLLMError(away)
-        page = self._page(self.people.admin)
+        page = self._page(self.people.admin, viewport={"width": 1100, "height": 560})
         self._go(page, PAGE)
         expect(page.locator("#vaNoModel")).to_contain_text(away)
         expect(page.locator("#vaStatus")).to_have_text("Not reachable")
@@ -304,6 +304,7 @@ class TheStaffsAssistantTests(_Browsers):
             held.pop().continue_()
             expect(said).to_have_text(away)
             expect(students).to_contain_text("No verified student matches this search.")
+            expect(students).to_be_in_viewport(ratio=1)
             expect(page.locator(".va-message-assistant")).to_have_count(answers)
             expect(page.locator("#vaDownload")).to_be_hidden()
             page.unroute(f"**{late}")
