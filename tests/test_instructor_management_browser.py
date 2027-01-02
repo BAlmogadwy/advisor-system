@@ -4,9 +4,11 @@ jsdom knows no sizes. tests/frontend/instructor-management.test.cjs covers what 
 
 * On a phone all of a row is there, each thing large enough for a finger, and only the page
   scrolls: in both languages and themes, in the wide font. The bar for the ticked courses stays
-  in sight, and the window to choose in stands at the top, where no keyboard covers it.
+  in sight, and the window to choose in stands at the top, on the part of the screen that a
+  keyboard leaves.
 * On a computer that window is whole on the screen, whichever row asked for it, and its list can
-  be scrolled, with the wheel and with the keys. The page ends where it is seen to end.
+  be scrolled, with the wheel and with the keys. The page ends where it is seen to end, and its
+  rows are no cards.
 * The box that is ticked stays under the finger, or the pointer, though a bar comes above it.
 """
 
@@ -35,14 +37,16 @@ LONG = "SELECTED TOPICS IN NATURAL LANGUAGE PROCESSING AND SPEECH RECOGNITION FO
 ROSTER = "document.querySelector('#imInstructorTable [data-im-edit]')"
 OWN_FONTS = "/* the site's own */"
 
-#: What a finger cannot do in the open tab, or in the window over it, and what stands in its way.
+#: What a finger cannot do in the open tab, or in the window over it, and what stands in its way:
+#: a heading with nothing under it, too.
 FINGER = r"""() => {
   const bad = [], main = document.querySelector('main');
   for (const el of document.querySelectorAll('.im-pane:not([hidden]) *, #caPop *')) {
     if (!el.getClientRects().length) continue;
     const at = el.getBoundingClientRect(), named = el.getAttribute('aria-label') || el.textContent.trim().slice(0, 30) || el.id;
-    const pressed = el.matches('label.im-tick, .ux-seg, button:not(.ux-info, .ux-seg-item), input:not([type="checkbox"]), select, .ca-pop-opt');
-    if (pressed && (at.height < 40 || at.width < 40)) bad.push(`too small for a finger: ${named} ${at.width}x${at.height}`);
+    const pressed = el.matches('label:has(input), .ux-seg, button:not(.ux-info, .ux-seg-item), input:not([type="checkbox"]), select, .ca-pop-opt');
+    if (pressed && (at.height < 44 || at.width < 44)) bad.push(`too small for a finger: ${named} ${at.width}x${at.height}`);
+    if (el.matches('td') && !el.querySelector('input, button') && !el.textContent.trim()) bad.push(`nothing under ${el.dataset.label}`);
     if (['auto', 'scroll'].includes(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1 && el.id !== 'caPopResults') bad.push(`scrolls by itself: ${el.id || el.className}`);
   }
   if (main.scrollWidth > main.clientWidth) bad.push(`the page is ${main.scrollWidth - main.clientWidth}px wider than the screen`);
@@ -128,7 +132,7 @@ class InstructorManagementBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTe
     def _open(self, language: str, theme: str, width: int, height: int, font: str = WIDE_FONT):
         """The page with the courses of the men of AI."""
         page, sent, errors = self._load(
-            language, theme, width, height, font=font, ready=ROSTER, touch=width < 500
+            language, theme, width, height, font=font, ready=ROSTER, touch=width <= 768
         )
         page.select_option("#caProgram", "AI")
         page.wait_for_selector("#caTable tr[data-course='AI302']")
@@ -202,6 +206,23 @@ class InstructorManagementBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTe
                 page.touchscreen.tap(before["x"] + 4, before["y"] + 4)
                 self.assertTrue(tick.locator("input").is_checked())
                 self.assertAlmostEqual(tick.bounding_box()["y"], before["y"], delta=1)
+            # A box that the bar would cover comes out from under it, and can be pressed again.
+            page.locator("#caTable thead .im-tick").evaluate(
+                "(tick) => { const main = document.querySelector('main');"
+                " document.querySelectorAll('#caTable tbody input:checked').forEach(one => one.click());"
+                " main.scrollTop = 0; }"
+            )
+            tick = self._row(page, "AI312").locator(".im-tick")
+            tick.evaluate(
+                "el => { document.querySelector('main').scrollTop += el.getBoundingClientRect().top - 6; }"
+            )
+            page.touchscreen.tap(tick.bounding_box()["x"] + 22, 28)
+            bar = page.locator("#caBulkbar").bounding_box()
+            self.assertAlmostEqual(tick.bounding_box()["y"], bar["y"] + bar["height"], delta=1)
+            tick.tap()
+            self.assertFalse(page.is_visible("#caBulkbar"))
+            for code in ("AI312", "AI314"):
+                self._row(page, code).locator(".im-tick").tap()
             # The bar is over the cards, from side to side; its field comes before its button.
             self.assertEqual(page.evaluate(FINGER), [])
             bar, field, button = (
@@ -238,19 +259,28 @@ class InstructorManagementBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTe
             page.context.close()
 
     def test_on_a_phone_the_window_to_choose_in_stands_at_the_top(self) -> None:
-        for language in ("en", "ar"):
-            page, _, errors = self._open(language, "light", 390, 844)
+        upright, sideways = (390, 844), (568, 320)
+        for language, (width, height) in itertools.product(("en", "ar"), (upright, sideways)):
+            page, _, errors = self._open(language, "light", width, height)
             self._row(page, "AI318").scroll_into_view_if_needed()
             button = self._choose(page, "AI318")
-            held = {"open": True, "whole": True, "top": 8, "wide": 374}
+            held = {"open": True, "whole": True, "top": 8, "wide": width - 16}
             self.assertLessEqual(held.items(), button.evaluate(WINDOW).items())
             self.assertTrue(page.is_visible("#caPopFor"))
             self.assertIn("AI318", page.inner_text("#caPopFor"))
             self.assertEqual(page.evaluate(FINGER), [])
-            page.mouse.move(200, 700)
-            page.mouse.wheel(0, 300)
-            page.wait_for_function("document.querySelector('main').scrollTop > 100")
+            before = page.evaluate("document.querySelector('main').scrollTop")
+            page.mouse.move(4, height / 2)  # Beside the window.
+            page.mouse.wheel(0, -200)
+            page.wait_for_function(f"document.querySelector('main').scrollTop < {before}")
             self.assertLessEqual(held.items(), button.evaluate(WINDOW).items())
+            # The whole list can be read, also when a keyboard leaves 250px of the screen.
+            for seen in (height, 250):
+                page.evaluate(f"caPop.style.setProperty('--seen', '{seen}px')")
+                last = page.locator(".ca-pop-opt").last
+                last.scroll_into_view_if_needed()
+                at = last.bounding_box()
+                self.assertLessEqual(at["y"] + at["height"], seen - 8)
             page.locator(".ca-pop-opt").nth(2).tap()
             expect(self._row(page, "AI318").locator(".ca-teacher")).to_have_count(1)
             self.assertFalse(page.is_visible("#caPop"))
@@ -273,8 +303,25 @@ class InstructorManagementBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTe
             self.assertEqual(errors, [])
             page.context.close()
 
+    def test_on_a_computer_the_rows_are_no_cards(self) -> None:
+        for theme in ("light", "dark"):
+            page, _, errors = self._open("en", theme, 1280, 800)
+            page.locator("#imTabBtnReport").click()
+            page.wait_for_selector("#imReportTable")
+            looks = page.eval_on_selector_all(
+                ".im-table tbody tr",
+                "all => all.map(row => [row.className, getComputedStyle(row).boxShadow,"
+                " getComputedStyle(row).backgroundColor])",
+            )
+            plain = {tuple(look) for look in looks if look[0] != "im-report-totals"}
+            self.assertEqual({look[1:] for look in plain}, {("none", "rgba(0, 0, 0, 0)")}, theme)
+            (total,) = [look for look in looks if look[0] == "im-report-totals"]
+            self.assertNotEqual(total[2], "rgba(0, 0, 0, 0)", "the line of the totals stands out")
+            self.assertEqual(errors, [])
+            page.context.close()
+
     def test_on_a_computer_the_window_is_whole_and_its_list_can_be_scrolled(self) -> None:
-        for language, height in (("en", 800), ("ar", 800), ("en", 560)):
+        for language, height in (("en", 800), ("ar", 800), ("en", 560), ("ar", 400)):
             page, _, errors = self._open(language, "light", 1280, height)
             seen = page.evaluate("""() => {
               const box = document.querySelector('#imTabAssignments .table-wrap').getBoundingClientRect();
@@ -286,8 +333,9 @@ class InstructorManagementBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTe
             for code in (seen[0], seen[len(seen) // 2], seen[-1]):
                 button = self._choose(page, code)
                 at = button.evaluate(WINDOW)
-                held = (at["whole"], at["away"], at["list"])
-                self.assertEqual(held, (True, 6, 200), (language, height, code, at))
+                self.assertEqual((at["whole"], at["away"]), (True, 6), (language, height, code, at))
+                if height > 400:
+                    self.assertEqual(at["list"], 200, "nothing of its list is cut off")
                 self.assertFalse(page.is_visible("#caPopFor"), "its row stands beside it")
                 page.locator("#caPopResults").hover()
                 page.mouse.wheel(0, 60)

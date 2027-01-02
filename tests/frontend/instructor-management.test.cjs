@@ -24,7 +24,7 @@ const COURSES = [
 ];
 const SET_URL = '/ops/instructors/course-assignments/set/';
 
-async function page(t, { arabic = false, access = {}, answer = () => undefined } = {}) {
+async function page(t, { arabic = false, access = {}, answer = () => undefined, visual } = {}) {
   const html = template.replace(/<script[\s\S]*?<\/script>/g, '')
     .replace(/{% if LANGUAGE_CODE == 'ar' %}([\s\S]*?){% else %}([\s\S]*?){% endif %}/g, arabic ? '$1' : '$2')
     .replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
@@ -33,6 +33,7 @@ async function page(t, { arabic = false, access = {}, answer = () => undefined }
     { runScripts: 'outside-only', url: 'http://localhost/instructor-management/' });
   t.after(() => dom.window.close());
   const w = dom.window, d = w.document, posts = [], gets = [], notices = [], confirms = [];
+  w.visualViewport = visual;
   w.eval(read('static/js/shared-utils.js'));
   w.eval(read('static/js/shared-ux.js'));
   w.eval(read('static/js/ux-controls.js'));
@@ -904,6 +905,16 @@ test('its list is scrolled without closing it; the page that is scrolled under i
   add.click();
   scrolled(h, h.d.querySelector('main'));
   assert.ok(isOpen(h), 'on a phone it stands beside no row');
+});
+
+test('the window knows how much of the screen the keyboard leaves', async t => {
+  const visual = Object.assign(new EventTarget(), { height: 800 });
+  const h = await page(t, { visual });
+  const seen = () => h.$('caPop').style.getPropertyValue('--seen');
+  assert.equal(seen(), '', 'all of it, until something changes');
+  visual.height = 420;
+  visual.dispatchEvent(new Event('resize'));
+  assert.equal(seen(), '420px');
 });
 
 test('the window is held by the edge beside its button: under it, or over it where there is more room', async t => {

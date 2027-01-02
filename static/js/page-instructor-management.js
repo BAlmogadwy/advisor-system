@@ -1062,12 +1062,17 @@ const ca = {
   // screen, as far as the page can be scrolled (Safari does not see to that by itself).
   updateBulkBar(ticked = null) {
     const count = this.selectedCourses.size;
+    const bar = $('caBulkbar');
     const page = ticked?.closest('main');
-    const before = page && ticked.getBoundingClientRect().top;
+    const top = () => ticked.closest('label').getBoundingClientRect().top;
+    const before = page && top();
 
-    $('caBulkbar').classList.toggle('d-none', !count);
+    bar.classList.toggle('d-none', !count);
     if (count) $('caBulkCount').textContent = count;
-    if (page) page.scrollTop += ticked.getBoundingClientRect().top - before;
+    if (!page) return;
+    page.scrollTop += top() - before;
+    // On a phone the bar stays at the top of the screen: a box that is under it comes out.
+    page.scrollTop -= Math.max(0, bar.getBoundingClientRect().bottom - top());
   },
 
   // ── Status pills ──
@@ -1415,6 +1420,11 @@ window.addEventListener('scroll', function(event) {
   if (window.matchMedia?.('(max-width: 768px)').matches) return;
   ca.hideAssignPopover();
 }, true);
+
+// How much of the screen is seen: on a phone the popover ends where the keyboard begins.
+window.visualViewport?.addEventListener('resize', function() {
+  $('caPop').style.setProperty('--seen', window.visualViewport.height + 'px');
+});
 
 // Keyboard navigation for popover: Arrow keys highlight, Enter selects the
 // highlighted result (or the first if none), Escape closes. ArrowDown no

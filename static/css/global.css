@@ -843,9 +843,10 @@ html[data-theme="dark"] .mc {
   border-top: 1px solid var(--rule) !important;
 }
 
-/* Cards & panels — bg + shadow only (no teal border) */
+/* Cards & panels — bg + shadow only (no teal border). The tables of the Instructors
+   page are cards on a phone alone: their rows take it there. */
 html[data-theme="dark"] .audit-table-wrap,
-html[data-theme="dark"] .mobile-cards tbody tr {
+html[data-theme="dark"] .mobile-cards:where(:not(.im-table)) tbody tr {
   background: rgba(255,255,255,0.04) !important;
   box-shadow: 0 2px 8px rgba(0,0,0,0.25) !important;
 }
@@ -13978,7 +13979,7 @@ html[dir="rtl"] body select.va-input.va-input { background-position: left 0.75re
   outline: none;
   background: transparent;
   font-size: var(--text-sm);
-  padding: var(--space-2) 0;
+  padding: var(--space-2);
   color: var(--ink);
 }
 
@@ -14066,7 +14067,7 @@ html[dir="rtl"] body select.va-input.va-input { background-position: left 0.75re
 .ca-teacher-name { color: var(--text-brand); font-size: var(--text-sm); font-weight: 500; overflow-wrap: anywhere; }
 .ca-limit { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; }
 .ca-limit-label { color: var(--t3); font-size: var(--text-xs); }
-.ca-limit-input { width: 76px; min-height: var(--control-h); padding: 2px var(--space-2); font-size: var(--field-fs-sm); }
+.ca-limit-input { width: 76px; min-height: 32px; padding: 2px var(--space-2); font-size: var(--text-sm); }
 .ca-teacher-x {
   display: inline-flex; align-items: center; justify-content: center;
   width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
@@ -14080,23 +14081,26 @@ html[dir="rtl"] body select.va-input.va-input { background-position: left 0.75re
 @media (max-width: 768px), (pointer: coarse) {
   #caSection > .ux-seg-item { min-height: calc(var(--control-h) - 6px); }
   .ca-teacher-x { width: 44px; height: 44px; }
-  .ca-limit-input { width: 104px; }
+  .ca-limit-input { width: 104px; min-height: var(--control-h); font-size: var(--field-fs); }
   .ca-assign-add { min-height: 44px; }
 }
 
 /* ── A phone: each row is a card (wireMobileCards), and the page scrolls, not the table ── */
 @media (max-width: 768px) {
-  /* No column wider than the screen: in the Arabic font a text field alone is 400px wide. */
-  .im-pane { grid-template-columns: minmax(0, 1fr); }
+  /* No column wider than the screen: in the Arabic font a text field alone is 400px wide.
+     Its small buttons and fields are as high as the others: 44px. */
+  .im-pane { --control-h-sm: var(--control-h); grid-template-columns: minmax(0, 1fr); }
+  .im-filter-toggle { min-height: var(--control-h); }
   .im-pane .table-wrap { max-height: none !important; overflow: visible !important; border: 0; }
   #imReportContent { display: grid; gap: 12px; }
   .im-table.mobile-cards tbody td { align-items: flex-start; min-width: 0; text-align: start !important; overflow-wrap: anywhere; }
   #imInstructorTable td:nth-child(3) { grid-column: 1 / -1; }
   .im-table.mobile-cards tbody tr:hover td { background: none; }
+  html[data-theme="dark"] .im-table.mobile-cards tbody tr { background: rgba(255,255,255,0.04) !important; box-shadow: 0 2px 8px rgba(0,0,0,0.25) !important; }
   /* What a row leaves empty takes no place on its card. */
   .im-table.mobile-cards tbody td:is(:empty, :not(.ca-assign-cell):has(> .im-none[aria-label])) { display: none; }
   .im-row-actions { justify-content: flex-start; }
-  #imReportTable td:nth-child(3):not(:has(> .im-none)), #imReportTable td:nth-child(3)::before { display: block; }
+  #imReportTable td:nth-child(3):not(:empty, :has(> .im-none)), #imReportTable td:nth-child(3)::before { display: block; }
 
   /* The bar for the ticked courses stays in sight while the cards are scrolled. Its field says
      what it is for. */
@@ -14128,9 +14132,9 @@ html[dir="rtl"] body select.va-input.va-input { background-position: left 0.75re
   .ca-teacher { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; }
   .ca-teacher-x { grid-area: 1 / 2; }
 
-  /* The window to choose in, at the top: the keyboard covers none of it there. The script
-     places it beside the row that asked, in its style attribute. */
-  .ca-pop { inset: 8px 8px auto !important; width: auto; max-height: none !important; }
+  /* The window to choose in, at the top, and no longer than what the keyboard leaves of the
+     screen (--seen). The script places it beside the row that asked, in its style attribute. */
+  .ca-pop { inset: 8px 8px auto !important; width: auto; max-height: calc(var(--seen, 100dvh) - 16px) !important; }
   .ca-pop-for { display: block; }
   .ca-pop-input { min-height: 44px; font-size: var(--field-fs); }
   .ca-pop-results { max-height: 300px; }
