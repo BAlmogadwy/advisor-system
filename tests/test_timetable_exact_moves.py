@@ -46,6 +46,7 @@ from tests.test_timetable_exact_seating import (
     _random_board,
     _sec,
     _student,
+    _two_triangles,
 )
 
 
@@ -344,6 +345,38 @@ def test_a_none_of_highs_presolve_never_raises_a_proven_count(monkeypatch, board
         _check(sections, profiles, tiers, moves)
     assert False in asked and reached
     assert all(options == {"presolve": "off"} for options in reached)
+
+
+def test_highs_is_asked_without_presolve_just_before_a_count_rises(monkeypatch):
+    """And nowhere else, for it takes longer: a "none" of the first two searches only widens
+    the set of weeks. Mutations: ask after one of those too; raise the count after the first
+    "none" of the last search."""
+    real_step, real, steps = tem._Search._integer_step, tem._Lp.whole, []
+
+    def step(self, *args):
+        steps.append([])
+        return real_step(self, *args)
+
+    def whole(self, arrays, keep, caps, holds, goal, worth, seconds, *, presolve=True):
+        got = real(self, arrays, keep, caps, holds, goal, worth, seconds, presolve=presolve)
+        steps[-1].append((worth, presolve, got is not None))
+        return got
+
+    monkeypatch.setattr(tem._Search, "_round", lambda self, *args, **kwargs: None)
+    monkeypatch.setattr(tem._Search, "_integer_step", step)
+    monkeypatch.setattr(tem._Lp, "whole", whole)
+    sections, profiles = _two_triangles()
+    with _flags(tiered=False):
+        best_single_moves(sections, profiles, None, _moves(sections, 3))
+    rises = 0
+    for asked in steps:
+        for number, (worth, presolve, _found) in enumerate(asked):
+            if not presolve:
+                assert number >= 3 and asked[number - 1] == (worth, True, False), asked
+            if number and worth != asked[number - 1][0]:
+                assert asked[number - 1] == (worth - 1, False, False), asked
+                rises += 1
+    assert rises
 
 
 @pytest.mark.parametrize("keep", [1, 2, 5])
