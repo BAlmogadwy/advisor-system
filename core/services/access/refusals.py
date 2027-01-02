@@ -20,6 +20,7 @@ _THINGS = {
     "exam_timetable": ("This exam timetable", "جدول الاختبارات هذا"),
     "programme": ("This programme's list", "قائمة هذا البرنامج"),
     "teacher": ("This teacher", "عضو هيئة التدريس هذا"),
+    "teachers": ("This list of teachers", "كشف المدرسين هذا"),
     "student": ("This student", "هذا الطالب"),
     "report": ("This report", "هذا التقرير"),
     "thing": ("This item", "هذا العنصر"),

@@ -1,6 +1,6 @@
 """One teacher per section: the assignment itself (U1-U25 of the Phase 1 spec).
 
-A ``CourseInstructor`` link means "may teach any section of the course". The
+To be named for a course means "may teach any section of it". The
 engine charges each section to exactly one eligible teacher, or to nobody
 ("teacher to be decided"); clash and the daily cap are hard, the weekly ceiling
 and D10 too; the day-off target, days, idle, stability and the lowest id are
@@ -444,7 +444,7 @@ def test_u13_insertion_order_of_links_sections_and_placements_does_not_matter(fl
         if order:
             people.reverse()
         for person in people:
-            link("AI", "CS114", person, role="primary" if person is people[0] else "co")
+            link("AI", "CS114", person)
         budget(sc, key, 5)
         for label in sorted(times, reverse=bool(order)):
             start = times[label]
@@ -743,7 +743,7 @@ def _two_course_board(flags):
     sc, board = scenario()
     a, b = instructor("Dr A"), instructor("Dr B")
     for person in (a, b):
-        link("AI", "CS114", person, role="primary" if person is a else "co")
+        link("AI", "CS114", person)
     link("AI", "AI201", a)
     budget(sc, alg, 5)
     budget(sc, ml, 2)
@@ -848,7 +848,7 @@ def _three_stored_for_one_teacher(flags):
     sta.persist_assignment(sc.id, sta.load_assignment(sc.id))
     assert engine_rows(sc) == {(key, f"S{n}"): "Dr A" for n in (1, 2, 3)}
     second = instructor("Dr B")
-    link("AI", "AI201", second, role="co")  # one primary link per programme
+    link("AI", "AI201", second)
     return sc, key, row, first, second, s3
 
 
@@ -877,7 +877,7 @@ def test_u17_a_department_pin_counts_toward_d10_against_stored_rows(flags) -> No
     sc, _board = scenario()
     first, second = instructor("Dr A"), instructor("Dr B")
     link("AI", "AI201", first)
-    link("AI", "AI201", second, role="co")
+    link("AI", "AI201", second)
     budget(sc, key, 4)
     for label, person in (("S1", first), ("S2", first), ("S3", second)):
         SectionInstructor.objects.create(
@@ -1054,7 +1054,7 @@ def test_u23_a_teacher_with_a_co_row_on_the_section_is_not_its_primary(flags) ->
     sc, _board = scenario()
     co, other = instructor("Dr Co"), instructor("Dr Other")
     link("AI", "AI201", co)
-    link("AI", "AI201", other, role="co")
+    link("AI", "AI201", other)
     budget(sc, key, 1)
     SectionInstructor.objects.create(
         scenario=sc, course_key=key, section="S1", instructor=co, role="co", source="department"

@@ -21,7 +21,7 @@ from django.test.utils import CaptureQueriesContext
 
 from core.models import (
     AuditLog,
-    CourseInstructor,
+    CourseTeacher,
     Instructor,
     PlannerJob,
     ProgrammeRequirement,
@@ -34,9 +34,10 @@ from core.models import (
 from core.services import db_admin_ops, planner_job_runner, timetable_kept_teachers
 from core.services import section_teacher_assignment as sta
 from core.services.academic_settings import save_defaults
+from core.services.access import writer as access_writer
 from core.services.timetable_kept_teachers import is_due, keep, keep_due, settle
 from core.services.timetable_scenario_copy import copy_timetable_scenario
-from tests.access_kit import department, keep_superuser, person, role
+from tests.access_kit import ACTOR, department, keep_superuser, person, role
 from tests.one_teacher_support import (
     FLAG_ON,
     budget,
@@ -73,15 +74,15 @@ def _terms(*, planned: tuple[int, int], running: tuple[int, int]):
 
 def staffed(year: int, term: int, *, status: str = "draft") -> TimetableScenario:
     """Dr A and Dr B teach AI201, whose three sections meet at one time: one has nobody.
-    AI202 has Dr A; the data science plan has the course too, and names nobody. Nobody is
-    named for AI299: its class says a name of its own."""
+    MA202 is another college's: the department of AI has Dr A for it, and CS, whose plan has the
+    course too, nobody. Nobody is named for AI299: its class says a name of its own."""
     name = f"{year}/{term} {status} {uuid.uuid4().hex[:6]}"
-    sc, board = scenario(name=name, programs=("AI", "DS"))
+    sc, board = scenario(name=name, programs=("AI", "CS"))
     TimetableScenario.objects.filter(pk=sc.pk).update(academic_year=year, term=term, status=status)
     sc.refresh_from_db()
     for key, sections, when in (
         ("AI201::ONE", ("S1", "S2", "S3"), SUNDAY_AT_NINE),
-        ("AI202::TWO", ("S1",), [("MON", "09:00", "10:15")]),
+        ("MA202::TWO", ("S1",), [("MON", "09:00", "10:15")]),
         ("AI299::FREE", ("S1",), [("TUE", "09:00", "10:15")]),
     ):
         budget(sc, key, len(sections))
@@ -96,12 +97,12 @@ def staffed(year: int, term: int, *, status: str = "draft") -> TimetableScenario
 @pytest.fixture
 def people() -> dict[str, Instructor]:
     requirement("AI", "AI201", "ONE")
-    requirement("AI", "AI202", "TWO")
+    requirement("AI", "MA202", "TWO")
     requirement("AI", "AI299", "FREE")
-    requirement("DS", "AI202", "TWO")
+    requirement("CS", "MA202", "TWO")
     out = {name: instructor(f"Dr {name}") for name in "ABC"}
-    for code, name in (("AI201", "A"), ("AI201", "B"), ("AI202", "A")):
-        link("AI", code, out[name], role="primary" if name == "A" else "co")
+    for code, name in (("AI201", "A"), ("AI201", "B"), ("MA202", "A")):
+        link("AI", code, out[name])
     return out
 
 
@@ -121,10 +122,10 @@ def shown(sc: TimetableScenario) -> dict[str, str]:
 
 
 AS_MADE = {
-    "AI201 S1": "Dr B / Dr B",  # Dr A has AI202 as well
+    "AI201 S1": "Dr B / Dr B",  # Dr A has MA202 as well
     "AI201 S2": "Dr A / Dr A",
     "AI201 S3": "tbd / ",
-    "AI202 S1": "Dr A / Dr A",
+    "MA202 S1": "Dr A / Dr A",
     "AI299 S1": "no_links / Free Text",
 }
 
@@ -202,7 +203,7 @@ def _free_times(people):
     _post(client, f"{url}set/", body)
 
 
-#: Without AI202, which is then the data science programme's alone.
+#: Without MA202, which is then in the plan of CS alone.
 PLAN = "course_code,programme_term,credit_hours,type\nAI201,2,3,Mandatory\n"
 CHANGES = {
     "another teacher": lambda people: name_teachers(
@@ -224,6 +225,7 @@ CHANGES = {
         "AI", PLAN, replace_existing=True
     ),
     "no study plan": lambda people: db_admin_ops.delete_program_catalog("AI"),
+    "another department": lambda people: access_writer.move_programme(ACTOR, "AI", "CS"),
 }
 
 
@@ -252,7 +254,6 @@ def test_a_change_of_who_may_teach_leaves_finished_timetables_alone(people, chan
 def test_two_entries_of_one_teacher_become_one_in_a_finished_timetable_too(settings, people):
     from core.models import Person
     from core.services import people_repair
-    from tests.access_kit import ACTOR
 
     settings.ACCESS_ROLES_ENABLED = True
     keep_superuser()
@@ -319,7 +320,14 @@ def test_somebody_without_the_right_keeps_nothing(settings, people):
 # ── Every writer ─────────────────────────────────────────────────
 
 #: The tables the engine picks a section's teacher from.
-ASKED = {"CourseInstructor", "Instructor", "InstructorTimeRule", "ProgrammeRequirement"}
+ASKED = {
+    "CourseTeacher",
+    "ElectiveCourse",
+    "Instructor",
+    "InstructorTimeRule",
+    "Programme",
+    "ProgrammeRequirement",
+}
 WRITES = {
     "save",
     "delete",
@@ -336,6 +344,7 @@ KEEPS = {"keep_due", "_keep_finished_timetables", "settle"}
 #: study plans have a test below: both write through a model they do not name.)
 OTHERS = {
     ("core/management/commands/bench_english_fixture.py", "_shape_incident"): "a test copy",
+    ("core/services/course_teachers.py", "hand_over"): "`people_repair.same` keeps before it",
     ("core/services/db_admin_ops.py", "_clear_votes"): "the weekly meetings",
     ("core/services/db_admin_ops.py", "_restore_votes"): "the weekly meetings",
     ("core/services/people_names.py", "_link"): "whose entry it is",
@@ -395,11 +404,13 @@ def writers() -> set[tuple[str, str]]:
             if "/migrations/" in file:
                 continue
             tree = ast.parse(path.read_text(encoding="utf-8-sig"))
-            for node in ast.walk(tree):
-                if not isinstance(node, ast.FunctionDef):
+            kept: set[ast.AST] = set()
+            for node in ast.walk(tree):  # A function comes before those inside it.
+                if not isinstance(node, ast.FunctionDef) or node in kept:
                     continue
                 calls = [one.func for one in ast.walk(node) if isinstance(one, ast.Call)]
                 if {_name(call) for call in calls} & KEEPS:
+                    kept |= set(ast.walk(node))
                     continue
                 rows = _rows_of_the_tables(node)
                 if any(
@@ -428,7 +439,7 @@ def test_the_stored_teachers_are_exactly_those_that_were_shown(people):
     """A pick that is out of date goes, one never stored is stored, a person's stays."""
     sc = staffed(*THIS)
     rows = SectionInstructor.objects.filter(scenario=sc)
-    rows.filter(course_key="AI202::TWO").delete()  # shown all the same
+    rows.filter(course_key="MA202::TWO").delete()  # shown all the same
     rows.filter(course_key="AI201::ONE", section="S2").update(source="department")
     SectionInstructor.objects.create(
         scenario=sc,
@@ -445,20 +456,20 @@ def test_the_stored_teachers_are_exactly_those_that_were_shown(people):
         "AI201 S1": "kept",
         "AI201 S2": "department",
         "AI201 S3": "registrar",
-        "AI202 S1": "kept",
+        "MA202 S1": "kept",
     }
     sc.refresh_from_db()
-    assert sc.teachers_kept_courses == ["AI201::ONE", "AI202::TWO"]
+    assert sc.teachers_kept_courses == ["AI201::ONE", "MA202::TWO"]
 
 
 def test_a_stored_teacher_who_is_not_shown_any_more_is_not_kept(people):
     sc = staffed(*THIS)
-    CourseInstructor.objects.filter(instructor=people["A"], course_code="AI202").delete()
-    assert shown(sc)["AI202 S1"] == "no_links / Dr A"
+    CourseTeacher.objects.filter(instructor=people["A"], course_key="MA202::TWO").delete()
+    assert shown(sc)["MA202 S1"] == "no_links / Dr A"
     before = shown(sc)
     settle()
     assert shown(sc) == before
-    assert "AI202 S1" not in sources(sc)
+    assert "MA202 S1" not in sources(sc)
 
 
 @pytest.mark.parametrize(
@@ -468,20 +479,20 @@ def test_one_that_was_finished_earlier_keeps_what_was_stored_for_it(people, monk
     """The list changed after that, and the program of then kept nobody's teachers: the page
     shows somebody else by now, and what was stored is all that says who it was."""
     sc = staffed(*THIS)
-    CourseInstructor.objects.filter(course_code="AI202").update(instructor=people["C"])
+    CourseTeacher.objects.filter(course_key="MA202::TWO").update(instructor=people["C"])
     Instructor.objects.filter(pk=people["A"].pk).update(is_active=False)
-    assert shown(sc)["AI202 S1"] == "Dr C / Dr A"
+    assert shown(sc)["MA202 S1"] == "Dr C / Dr A"
     if how == "the command":
         call_command("keep_timetable_teachers", "--apply", stdout=StringIO())
     elif how == "the next change":
-        name_teachers("AI", "AI202", "M", [people["B"].pk])
+        name_teachers("AI", "MA202", "M", [people["B"].pk])
     elif how == "a moved term":
         assert _terms(planned=(1449, 1), running=NEXT).kept == [sc.pk]
     elif how == "publishing it":
         publish(sc, monkeypatch)
     else:
         with sta.request_scope():
-            assert shown(sc)["AI202 S1"] == "Dr C / Dr A"
+            assert shown(sc)["MA202 S1"] == "Dr C / Dr A"
             keep_due()
     assert shown(sc) == AS_MADE
     assert set(sources(sc).values()) == {"kept"}
@@ -491,7 +502,7 @@ def test_a_section_without_a_teacher_stays_without_one(people):
     """Nobody is chosen in it any more, with more teachers to choose from either."""
     sc = staffed(*THIS)
     settle()
-    link("AI", "AI201", people["C"], role="co")
+    link("AI", "AI201", people["C"])
     link("AI", "AI299", people["C"])
     assert shown(sc) == AS_MADE
     row = next(row for row in sta.section_teacher_display(sc.pk).values() if row["status"] == "tbd")
@@ -504,23 +515,23 @@ def test_a_section_without_a_teacher_stays_without_one(people):
 def test_the_classes_say_the_name_that_is_shown(people):
     """A class still says the teacher of before, until somebody runs the timetable again."""
     sc = staffed(*THIS)
-    CourseInstructor.objects.filter(course_code="AI202").update(instructor=people["C"])
-    assert shown(sc)["AI202 S1"] == "Dr C / Dr A"
+    CourseTeacher.objects.filter(course_key="MA202::TWO").update(instructor=people["C"])
+    assert shown(sc)["MA202 S1"] == "Dr C / Dr A"
     settle()
-    assert shown(sc)["AI202 S1"] == "Dr C / Dr C"
+    assert shown(sc)["MA202 S1"] == "Dr C / Dr C"
 
 
 def test_a_section_without_a_place_gets_its_teacher_back_with_it(people):
     sc = staffed(*THIS)
-    ScenarioSectionBudget.objects.filter(scenario=sc, course_code="AI202").delete()
-    row = sc.term_sections.get(course_code="AI202")
+    ScenarioSectionBudget.objects.filter(scenario=sc, course_code="MA202").delete()
+    row = sc.term_sections.get(course_code="MA202")
     placed = SectionPlacement.objects.get(term_section=row)
     placed.delete()
     settle()
-    assert sources(sc)["AI202 S1"] == "kept"
+    assert sources(sc)["MA202 S1"] == "kept"
     # Nobody typed it, so nobody is told that it stands nowhere.
     assert sta.coverage_of(sta.load_assignment(sc.pk))["pins_orphaned"] == []
-    CourseInstructor.objects.all().delete()
+    CourseTeacher.objects.all().delete()
     placed.save(force_insert=True)
     assert sta.section_teacher_display(sc.pk)[row.pk]["name"] == "Dr A"
 
@@ -534,7 +545,7 @@ def test_a_section_whose_week_is_not_whole_keeps_the_teacher_it_holds(settings):
     before = sta.section_teacher_display(sc.pk)
     assert before[world.s1.pk]["status"] == "unknown"
     keep(sc)
-    CourseInstructor.objects.all().delete()
+    CourseTeacher.objects.all().delete()
     after = sta.section_teacher_display(sc.pk)
     assert {pk: one["name"] for pk, one in after.items()} == {
         pk: one["name"] for pk, one in before.items()
@@ -549,16 +560,16 @@ def test_a_section_of_another_timetable_keeps_its_owners_teacher(people):
     """Both show one section, and its teacher is the one it has in its own timetable, by a
     row there or by its classes alone."""
     sc, owner = staffed(*THIS), staffed(*NEXT)
-    shared, when = section(owner, "AI202::TWO", "S9"), [("WED", "09:00", "10:15")]
+    shared, when = section(owner, "MA202::TWO", "S9"), [("WED", "09:00", "10:15")]
     place(owner.boards.get(), shared, when, room="R9")
     sta.prepare_section_teachers(owner.pk, phase="layout")
-    by_name = section(owner, "AI202::TWO", "S8")
+    by_name = section(owner, "MA202::TWO", "S8")
     for one in (owner, sc):
         place(one.boards.get(), by_name, when, room="R8", instructor_name="Dr C")
     place(sc.boards.get(), shared, when, room="R9")
     settle()
     assert kept(sc)
-    assert not {"AI202 S8", "AI202 S9"} & set(sources(sc))
+    assert not {"MA202 S8", "MA202 S9"} & set(sources(sc))
     assert sta.section_teacher_display(sc.pk)[by_name.pk]["name"] == "Dr C"
     assert sta.section_teacher_display(sc.pk)[shared.pk]["name"] == "Dr A"
     SectionInstructor.objects.filter(scenario=owner, section="S9").update(instructor=people["C"])
@@ -569,10 +580,10 @@ def test_a_section_of_another_timetable_keeps_its_owners_teacher(people):
 def test_who_helps_in_a_section_is_not_stored_as_its_teacher_too(people):
     """Nobody has a section twice, and one such section must not stop all the others."""
     sc, other = staffed(*THIS), staffed(*NEXT)
-    mine = section(sc, "AI202::TWO", "S9")
+    mine = section(sc, "MA202::TWO", "S9")
     for one in (sc, other):
         place(one.boards.get(), mine, [("WED", "09:00", "10:15")], instructor_name="Dr A")
-    of_it = {"scenario": sc, "course_key": "AI202::TWO", "section": "S9"}
+    of_it = {"scenario": sc, "course_key": "MA202::TWO", "section": "S9"}
     SectionInstructor.objects.create(
         **of_it, instructor=people["A"], role="lab", source="registrar"
     )
@@ -586,17 +597,17 @@ def test_its_own_section_keeps_its_teacher_once_another_timetable_lets_it_go(peo
     """While two timetables show it, its teacher is read from its classes where no row says
     more. After that only a row counts."""
     sc, other = staffed(*THIS), staffed(*NEXT)
-    mine, when = section(sc, "AI202::TWO", "S9"), [("WED", "09:00", "10:15")]
+    mine, when = section(sc, "MA202::TWO", "S9"), [("WED", "09:00", "10:15")]
     place(sc.boards.get(), mine, when, room="R9", instructor_name="Dr A")
     if by == "a row":
         sta.prepare_section_teachers(sc.pk, phase="layout")
     place(other.boards.get(), mine, when, room="R9")
-    assert ("AI202 S9" in sources(sc)) is (by == "a row")
+    assert ("MA202 S9" in sources(sc)) is (by == "a row")
     settle()
-    assert "AI202 S9" in sources(sc)
-    CourseInstructor.objects.all().delete()
+    assert "MA202 S9" in sources(sc)
+    CourseTeacher.objects.all().delete()
     SectionPlacement.objects.filter(board__scenario=other, term_section=mine).delete()
-    assert shown(sc)["AI202 S9"] == "Dr A / Dr A"
+    assert shown(sc)["MA202 S9"] == "Dr A / Dr A"
 
 
 def test_what_an_undo_brings_back_is_kept_too(people):
@@ -604,7 +615,7 @@ def test_what_an_undo_brings_back_is_kept_too(people):
     sc = staffed(*THIS)
     settle()
     SectionInstructor.objects.filter(scenario=sc).update(source="engine")
-    CourseInstructor.objects.all().delete()
+    CourseTeacher.objects.all().delete()
     assert shown(sc) == AS_MADE
     assert sta.delete_engine_rows(sc.pk) == 0
 
@@ -636,7 +647,7 @@ def test_a_kept_pick_is_nobodys_own_choice(people):
     assert {one.key[:5] + one.key[-3:]: one.typed for one in facts if one.people} == {
         "AI201_S1": False,
         "AI201_S2": True,
-        "AI202_S1": False,
+        "MA202_S1": False,
     }
 
 
@@ -715,11 +726,11 @@ def publish(sc: TimetableScenario, monkeypatch) -> dict:
 
 def test_a_published_timetable_keeps_its_teachers_from_that_moment(people, monkeypatch):
     sc = staffed(*NEXT)
-    CourseInstructor.objects.filter(course_code="AI202").update(instructor=people["C"])
+    CourseTeacher.objects.filter(course_key="MA202::TWO").update(instructor=people["C"])
     assert publish(sc, monkeypatch)["teachers_kept"] is True
     assert kept(sc)
-    CourseInstructor.objects.all().delete()
-    assert shown(sc) == {**AS_MADE, "AI202 S1": "Dr C / Dr C"}
+    CourseTeacher.objects.all().delete()
+    assert shown(sc) == {**AS_MADE, "MA202 S1": "Dr C / Dr C"}
 
 
 def test_moving_the_planned_term_on_settles_the_one_before(people):
@@ -744,8 +755,8 @@ def test_a_term_moved_by_mistake_and_set_back_changes_nothing(people):
     assert (shown(draft), sources(draft)) == first
     draft.refresh_from_db()
     assert draft.teachers_kept_courses is None
-    name_teachers("AI", "AI202", "M", [people["C"].pk])
-    assert shown(draft)["AI202 S1"].startswith("Dr C")
+    name_teachers("AI", "MA202", "M", [people["C"].pk])
+    assert shown(draft)["MA202 S1"].startswith("Dr C")
     assert shown(published) == AS_MADE
 
 
@@ -778,7 +789,7 @@ def test_the_command_says_which_and_does_it_when_told(people):
 
 def test_the_command_names_every_section_that_is_not_what_it_seems(people):
     sc = staffed(*THIS)
-    CourseInstructor.objects.filter(course_code="AI202").update(instructor=people["C"])
+    CourseTeacher.objects.filter(course_key="MA202::TWO").update(instructor=people["C"])
     # From before the program stored any: only its classes name somebody, each its own.
     SectionInstructor.objects.filter(scenario=sc, section="S2").delete()
     second = sc.term_sections.get(section="S2")
@@ -793,7 +804,7 @@ def test_the_command_names_every_section_that_is_not_what_it_seems(people):
     expected = [
         "     AI201::ONE S2: Dr A (its classes said Dr Before, Dr Lab)",
         "     AI201::TWIN S2: Dr B (its classes said Dr Twin)",
-        "     AI202::TWO S1: Dr A (the pages showed Dr C)",
+        "     MA202::TWO S1: Dr A (the pages showed Dr C)",
     ]
     assert command()[1:-1] == expected
     assert command("--apply")[1:-1] == expected
@@ -803,12 +814,12 @@ def test_a_copy_that_an_older_program_made_follows_the_list_again(people):
     """It took the kept teachers along, and not the mark that it does not know."""
     copy = staffed(*NEXT)
     SectionInstructor.objects.filter(scenario=copy).update(source="kept")
-    CourseInstructor.objects.filter(course_code="AI202").update(instructor=people["C"])
-    assert shown(copy)["AI202 S1"] == "Dr A / Dr A"
+    CourseTeacher.objects.filter(course_key="MA202::TWO").update(instructor=people["C"])
+    assert shown(copy)["MA202 S1"] == "Dr A / Dr A"
     said = command("--apply")
     assert said[0] == f"{copy.pk}  1448/2  M  draft: follows the Instructors page again"
     assert said[-1] == "Done: 0 keep them, 1 follow again."
-    assert shown(copy)["AI202 S1"] == "Dr C / Dr A"
+    assert shown(copy)["MA202 S1"] == "Dr C / Dr A"
     assert set(sources(copy).values()) == {"engine"}
     assert command() == ["Nothing to do."]
 
@@ -862,15 +873,15 @@ def test_a_copy_of_a_published_timetable_of_the_planned_term_follows_the_list(pe
     assert (copy.teachers_kept_at, copy.teachers_kept_courses) == (None, None)
     assert set(sources(copy).values()) == {"engine"}
     assert shown(copy) == AS_MADE
-    name_teachers("AI", "AI202", "M", [people["C"].pk])
-    assert shown(copy)["AI202 S1"].startswith("Dr C")
+    name_teachers("AI", "MA202", "M", [people["C"].pk])
+    assert shown(copy)["MA202 S1"].startswith("Dr C")
     assert shown(source) == AS_MADE
 
 
 @pytest.mark.parametrize("how", ["change", "delete", "delete selected"])
 def test_the_study_plan_pages_of_the_site_admin_keep_them_too(people, admin_client, how):
     sc = staffed(*THIS)
-    row = ProgrammeRequirement.objects.get(program="AI", course_code="AI202")
+    row = ProgrammeRequirement.objects.get(program="AI", course_code="MA202")
     page = "/admin/core/programmerequirement/"
     if how == "change":
         form = admin_client.get(f"{page}{row.pk}/change/").context["adminform"].form

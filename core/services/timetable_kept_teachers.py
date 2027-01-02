@@ -17,9 +17,10 @@ What brings the timetables up to date:
 * publishing one, and moving a term (:func:`settle`): it keeps the teachers it shows that
   moment, which followed the list until then;
 * every writer of what the engine picks from first calls :func:`keep_due`: the teachers of a
-  course, a teacher's hours, free times and active mark, and the study plans, which say which
-  programme's teachers a course has. So one that became due unnoticed, such as a draft made
-  for the running term, keeps the teachers it had before that change.
+  course, a teacher's hours, free times and active mark, and the study plans and the catalogue
+  of electives, which say whose students take a course and what it is called. So one that
+  became due unnoticed, such as a draft made for the running term, keeps the teachers it had
+  before that change.
   ``tests/test_timetable_kept_teachers.py`` lists these writers and fails on a new one.
 * ``manage.py keep_timetable_teachers``, for those that were finished before this module, or
   while an older program ran.

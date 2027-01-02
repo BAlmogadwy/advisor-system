@@ -18,7 +18,7 @@ only on student-neutral moves and otherwise acts as a tie-break/ratchet.
   portfolio ranking, LS-v2, chains, and the CP-SAT polisher's accept-gate all
   honour it automatically. The greedy adds a construction-time term (weight 1×,
   folded into its soft bucket) so initial boards are already compact.
-- **Partial assignment:** only sections with a resolved `CourseInstructor`
+- **Partial assignment:** only sections of a course whose teachers are named
   contribute; unassigned courses are invisible to the metric.
 - **Data path:** `build_section_instructor_map_for_scenario` builds
   `{section_id: frozenset[instructor_id]}` once per run, keyed by the same

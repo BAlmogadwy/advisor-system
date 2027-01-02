@@ -923,9 +923,9 @@ TIMETABLE_PR4_INSTRUCTOR_CLASH_ENABLED = os.getenv(
 ).lower() in ("1", "true", "yes", "on")
 
 # When on, the planner's instructor-clash filter sources per-person identity
-# from the structured course links (``CourseInstructor``: who MAY teach a course
-# for a programme) instead of the single opaque free-text name. Without the
-# one-teacher rule below, every linked person is charged with every section of
+# from the lists of who MAY teach a course (``core.services.course_teachers``)
+# instead of the single opaque free-text name. Without the
+# one-teacher rule below, every person named there is charged with every section of
 # the course (a section's meeting clashes if ANY of them is double-booked).
 # Default ON as of 2026-07-16; set ``=false`` and the clash reads the free-text
 # field exactly as before. Sections without links always fall back to the

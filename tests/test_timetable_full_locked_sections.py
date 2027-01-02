@@ -18,6 +18,7 @@ from core.services.timetable_autoplace import WEEKDAYS, auto_place_board
 from core.services.timetable_board_persistence import reset_scenario
 from core.services.timetable_optimizer_v2 import ALL_STRATEGIES
 from core.services.timetable_v2_runner import run_v2_optimisation_guarded
+from tests.teachers_support import may_teach
 
 pytestmark = pytest.mark.django_db
 
@@ -248,7 +249,7 @@ def test_fixed_companion_occupancy_remains_flag_gated(partial_sections, settings
 def test_mandatory_repair_preserves_locked_section_companions_when_enabled(
     partial_sections, settings, repair_pass, enforce
 ):
-    from core.models import CourseInstructor, Instructor
+    from core.models import Instructor
     from core.services.timetable_instructor_cap_repair import (
         repair_instructor_clashes,
         repair_instructor_daily_overloads,
@@ -262,9 +263,7 @@ def test_mandatory_repair_preserves_locked_section_companions_when_enabled(
     settings.TIMETABLE_INSTRUCTOR_DAILY_CAP = 1 if repair_pass == "cap" else 3
     teacher = Instructor.objects.create(full_name="Dr Fixed", normalised_name="dr fixed")
     for code in ("MATH105", "PHYS103"):
-        CourseInstructor.objects.create(
-            program="AI", course_code=code, section="M", instructor=teacher, role="primary"
-        )
+        may_teach("AI", code, teacher)
     if repair_pass == "clash":
         section = TermSection.objects.get(scenario=scenario, course_code="PHYS103")
         SectionPlacement.objects.filter(term_section=section, day="TUE").update(

@@ -1,6 +1,6 @@
 """Per-teacher section limits per course: the engine side.
 
-``CourseInstructor.max_sections`` is the most sections of one course a teacher
+``CourseTeacher.max_sections`` is the most sections of one course a teacher
 may hold in one timetable. A number REPLACES D10 for that teacher on that
 course (any section count, possibly above 2); the meeting-policy cap stays a
 minimum on top; a teacher without a number keeps the default rule; a pin is
@@ -15,7 +15,7 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from core.models import CourseInstructor, SectionInstructor
+from core.models import CourseTeacher, SectionInstructor
 from core.services import section_teacher_assignment as sta
 from core.services.timetable_pr4_instructor import section_resolvers
 from tests.one_teacher_support import (
@@ -26,6 +26,7 @@ from tests.one_teacher_support import (
     requirement,
     scenario,
 )
+from tests.teachers_support import may_teach
 
 
 @pytest.fixture
@@ -35,15 +36,8 @@ def flags(settings):
     return settings
 
 
-def numbered(program: str, code: str, person, limit: int | None, role: str = "primary"):
-    return CourseInstructor.objects.create(
-        program=program,
-        course_code=code,
-        section="M",
-        instructor=person,
-        role=role,
-        max_sections=limit,
-    )
+def numbered(program: str, code: str, person, limit: int | None):
+    return may_teach(program, code, person, most=limit)
 
 
 def held(assignment, key: str, person) -> int:
@@ -68,7 +62,7 @@ def owner_case(flags, sections: int = 8):
     sc, _board = scenario()
     a, c = instructor("Dr A"), instructor("Dr C")
     numbered("AI", "CS112", a, 2)
-    numbered("AI", "CS112", c, 3, role="co")
+    numbered("AI", "CS112", c, 3)
     budget(sc, key, sections, code="CS112")
     return sc, key, a, c
 
@@ -146,7 +140,7 @@ def test_the_exact_solver_adds_nothing_above_the_limit_to_a_pinned_teacher(flags
     sc, _board = scenario()
     a, b = instructor("Dr A"), instructor("Dr B")
     numbered("AI", "CS112", a, 1)
-    numbered("AI", "CS112", b, None, role="co")
+    numbered("AI", "CS112", b, None)
     budget(sc, key, 3, code="CS112")
     SectionInstructor.objects.create(
         scenario=sc, course_key=key, section="S1", instructor=a, source="department"
@@ -165,7 +159,7 @@ def test_a_teacher_without_a_number_still_follows_d10(flags) -> None:
     sc, _board = scenario()
     limited, plain = instructor("Dr Limited"), instructor("Dr Plain")
     numbered("AI", "CS112", limited, 3)
-    numbered("AI", "CS112", plain, None, role="co")
+    numbered("AI", "CS112", plain, None)
     budget(sc, key, 6, code="CS112")
 
     got = sta.load_assignment(sc.id)
@@ -179,51 +173,42 @@ def test_a_teacher_without_a_number_still_follows_d10(flags) -> None:
     assert slot.cap_for(limited.id) == 3
 
 
-# ── Several rows of one teacher ───────────────────────────────────────────
+# ── Several lists with one teacher ────────────────────────────────────────
 
 
-def _two_programme_course(flags):
-    key = requirement("AI", "CS112", "PROGRAMMING I")
-    requirement("AI2", "CS112", "PROGRAMMING I")
-    sc, _board = scenario(programs=("AI", "AI2"))
-    budget(sc, key, 8, code="CS112")
+def _another_colleges_course(flags):
+    """Each department names its own teachers for it, and both are in the timetable."""
+    key = requirement("AI", "MATH112", "CALCULUS I")
+    requirement("CS", "MATH112", "CALCULUS I")
+    sc, _board = scenario(programs=("AI", "CS"))
+    budget(sc, key, 8, code="MATH112")
     return sc, key
 
 
 @pytest.mark.django_db
-def test_two_rows_of_one_teacher_use_the_smaller_number(flags) -> None:
-    sc, key = _two_programme_course(flags)
-    person = instructor("Dr Two Rows")
-    numbered("AI", "CS112", person, 4)
-    numbered("AI2", "CS112", person, 2)
+def test_a_teacher_in_two_lists_has_the_smaller_number(flags) -> None:
+    sc, key = _another_colleges_course(flags)
+    person = instructor("Dr Two Lists")
+    numbered("AI", "MATH112", person, 4)
+    numbered("CS", "MATH112", person, 2)
 
-    resolve, limit = section_resolvers(["AI", "AI2"], "M")
-    assert limit(key, "CS112") == {person.id: 2}
-    assert resolve(key, "CS112") == {person.id}
+    resolve, limit = section_resolvers(["AI", "CS"], "M")
+    assert limit(key, "MATH112") == {person.id: 2}
+    assert resolve(key, "MATH112") == {person.id}
     got = sta.load_assignment(sc.id)
     assert held(got, key, person) == 2
 
 
 @pytest.mark.django_db
-def test_a_blank_row_next_to_a_numbered_row_gives_the_number(flags) -> None:
-    sc, key = _two_programme_course(flags)
-    person = instructor("Dr Mixed Rows")
-    numbered("AI", "CS112", person, None)
-    numbered("AI2", "CS112", person, 3)
+def test_a_blank_number_next_to_another_lists_number_gives_the_number(flags) -> None:
+    sc, key = _another_colleges_course(flags)
+    person = instructor("Dr Mixed Lists")
+    numbered("AI", "MATH112", person, None)
+    numbered("CS", "MATH112", person, 3)
 
-    assert section_resolvers(["AI", "AI2"], "M")[1](key, "CS112") == {person.id: 3}
+    assert section_resolvers(["AI", "CS"], "M")[1](key, "MATH112") == {person.id: 3}
     got = sta.load_assignment(sc.id)
     assert held(got, key, person) == 3
-
-
-@pytest.mark.django_db
-def test_two_rows_of_one_teacher_that_differ_only_in_code_case_use_the_smaller(flags) -> None:
-    key = requirement("AI", "CS112", "PROGRAMMING I")
-    person = instructor("Dr Cases")
-    numbered("AI", "CS112", person, 4)
-    numbered("AI", "cs112", person, 2, role="co")
-
-    assert section_resolvers(["AI"], "M")[1](key, "CS112") == {person.id: 2}
 
 
 @pytest.mark.django_db
@@ -232,10 +217,8 @@ def test_the_limit_resolver_skips_inactive_teachers_and_the_other_gender() -> No
     gone = instructor("Dr Gone", active=False)
     here = instructor("Dr Here")
     numbered("AI", "CS112", gone, 1)
-    numbered("AI", "CS112", here, 2, role="co")
-    CourseInstructor.objects.create(
-        program="AI", course_code="CS112", section="F", instructor=here, max_sections=1
-    )
+    numbered("AI", "CS112", here, 2)
+    may_teach("AI", "CS112", here, side="F", most=1)
 
     assert section_resolvers(["AI"], "M")[1](key, "CS112") == {here.id: 2}
     assert section_resolvers(["AI"], "")[1](key, "CS112") == {}
@@ -250,7 +233,7 @@ def test_a_department_pin_above_the_limit_is_kept_and_nothing_more_is_added(flag
     sc, _board = scenario()
     a, b = instructor("Dr A"), instructor("Dr B")
     numbered("AI", "CS112", a, 2)
-    numbered("AI", "CS112", b, 2, role="co")
+    numbered("AI", "CS112", b, 2)
     budget(sc, key, 6, code="CS112")
     for label in ("S1", "S2", "S3"):
         SectionInstructor.objects.create(
@@ -326,7 +309,7 @@ def test_lowering_a_limit_drops_the_stored_rows_over_it_lowest_rank_kept(flags) 
     sta.persist_assignment(sc.id, sta.propose_layout_assignment(sc.id))
     assert held(sta.load_assignment(sc.id), key, person) == 3
 
-    CourseInstructor.objects.filter(pk=row.pk).update(max_sections=1)
+    CourseTeacher.objects.filter(pk=row.pk).update(max_sections=1)
     sta.invalidate_scope(sc.id)
     got = sta.load_assignment(sc.id)
 
@@ -358,7 +341,7 @@ def test_no_numbers_leave_slots_and_queries_as_they_are(flags) -> None:
     sc, _board = scenario()
     a, c = instructor("Dr A"), instructor("Dr C")
     numbered("AI", "CS112", a, None)
-    numbered("AI", "CS112", c, None, role="co")
+    numbered("AI", "CS112", c, None)
     budget(sc, key, 8, code="CS112")
 
     with CaptureQueriesContext(connection) as plain:
@@ -370,14 +353,14 @@ def test_no_numbers_leave_slots_and_queries_as_they_are(flags) -> None:
     assert section_resolvers(["AI"], "M")[1](key, "CS112") == {}
 
     # the same shape with numbers runs the very same number of queries, and the
-    # course links are read once either way
-    CourseInstructor.objects.filter(instructor=a).update(max_sections=2)
+    # lists of teachers are read once either way
+    CourseTeacher.objects.filter(instructor=a).update(max_sections=2)
     sta.invalidate_scope(sc.id)
     with CaptureQueriesContext(connection) as with_numbers:
         sta.load_assignment(sc.id)
     assert len(with_numbers) == len(plain)
     for captured in (plain, with_numbers):
-        assert sum('FROM "course_instructors"' in q["sql"] for q in captured.captured_queries) == 1
+        assert sum('FROM "course_teachers"' in q["sql"] for q in captured.captured_queries) == 1
 
 
 def test_the_default_cap_is_what_a_slot_without_numbers_always_gave() -> None:
@@ -524,8 +507,8 @@ def test_scheduler_intake_carries_the_smallest_number_of_the_rows_reaching_an_of
     blank = InstructorRow.objects.create(full_name="Dr Blank", normalised_name="dr blank")
     # Dr Both: the slot row says 4, the elective's row says 2: the offering AI1 gets 2.
     numbered("AI", "AI1", both, 4)
-    numbered("AI", "AI463", both, 2, role="co")
-    numbered("AI", "AI1", blank, None, role="co")
+    numbered("AI", "AI463", both, 2)
+    numbered("AI", "AI1", blank, None)
 
     snap = build_snapshot(
         academic_year="1448", term=1, gender="M", programs=["AI"], default_capacity=25

@@ -567,7 +567,7 @@ def _released_board(name: str, *, spare_day: bool, rule_on: bool):
     a, b = ots.instructor("Dr A"), ots.instructor("Dr B")
     x = ots.requirement("AI", "AI301", "X COURSE")
     ots.link("AI", "AI301", a)
-    ots.link("AI", "AI301", b, role="co")
+    ots.link("AI", "AI301", b)
     ots.budget(sc, x, 1)
     for index, day in enumerate(("SUN", "MON", "TUE", "WED")[: 3 if spare_day else 4]):
         pinned = ots.requirement("AI", f"AI40{index}", f"PIN {index}")
@@ -1366,7 +1366,7 @@ def test_the_placers_release_is_repicked_through_the_week_gate(av_on, monkeypatc
 
     sc, key, a = _clash_taken(f"fx4 {gate}", pinned=False)
     b = _person("Dr B")
-    ots.link("AI", "CS101", b, role="co")
+    ots.link("AI", "CS101", b)
     if gate == "no-release-control":
         InstructorTimeRule.objects.filter(instructor=a).delete()
     asked: list[list[str]] = []

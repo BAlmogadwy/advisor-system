@@ -1,9 +1,7 @@
-"""Course-level instructor assignment — model, service, endpoints, load report,
-and the planner write-through.
+"""The addresses of who may teach a course, the load report, and the names on the classes.
 
-Assignment is scenario-independent: a ``CourseInstructor`` ties an instructor to
-``(program, course_code, section M/F)``. The planner resolves the primary at
-section-generation and writes its name into ``TermSectionMeeting.instructor``.
+The lists themselves are in ``test_course_teachers.py``, the courses of a department in
+``test_department_courses.py`` and the save in ``test_teacher_lists.py``.
 """
 
 from __future__ import annotations
@@ -12,12 +10,9 @@ import json
 
 import pytest
 from django.contrib.auth.models import Group, User
-from django.db import IntegrityError
-from django.db.models import ProtectedError
 from django.test import Client
 
 from core.models import (
-    CourseInstructor,
     DeliveryBoard,
     ElectiveCourse,
     Instructor,
@@ -27,14 +22,14 @@ from core.models import (
     TermSectionMeeting,
     TimetableScenario,
 )
-from core.services.course_instructor_assignment import (
-    build_assignable_course_list,
-    reconcile_scenario_instructors,
-)
+from core.services.course_instructor_assignment import reconcile_scenario_instructors
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.timetable_pr4_instructor import build_section_instructor_ids
 from tests.electives_support import map_elective
-from tests.teachers_support import SET_URL, edited_list, name_teachers
+from tests.teachers_support import SET_URL, edited_list, name_teachers, teachers_now
+
+LIST_URL = "/ops/instructors/course-assignments/"
+REPORT_URL = "/ops/instructors/load-report/"
 
 
 def _instructor(name: str, **kw) -> Instructor:
@@ -55,24 +50,6 @@ def _req(program: str, code: str, term: int = 1, credit: int = 3) -> None:
     )
 
 
-def _elective(programme: str, code: str, credit: int = 3) -> ElectiveCourse:
-    return ElectiveCourse.objects.create(
-        programme=programme, course_code=code, course_name=f"{code} name", credit_hours=credit
-    )
-
-
-def _map(
-    programme: str, placeholder: str, elective: ElectiveCourse, year: str = "1448", term: int = 1
-) -> None:
-    map_elective(
-        academic_year=year,
-        term=term,
-        programme=programme,
-        placeholder_code=placeholder,
-        elective=elective,
-    )
-
-
 def _admin_client() -> Client:
     ensure_role_groups()
     user, _ = User.objects.get_or_create(username="ci-admin")
@@ -83,272 +60,51 @@ def _admin_client() -> Client:
     return http
 
 
-# ── Model ────────────────────────────────────────────────────────
+def _courses(http: Client, department: str, **asked) -> dict[str, dict]:
+    """What the page "Instructors" gets of a department's men, by the code of the course."""
+    answer = http.get(LIST_URL, {"department": department, "section": "M", **asked})
+    assert answer.status_code == 200, answer.content
+    return {one["course_code"]: one for one in answer.json()["courses"]}
+
+
+# ── The courses of a department ──────────────────────────────────
 
 
 @pytest.mark.django_db
-def test_one_primary_constraint() -> None:
-    a, b = _instructor("Dr A"), _instructor("Dr B")
-    CourseInstructor.objects.create(
-        program="AI", course_code="AI113", section="M", instructor=a, role="primary"
-    )
-    # a second primary for the same (program, course, section) is rejected
-    with pytest.raises(IntegrityError):
-        CourseInstructor.objects.create(
-            program="AI", course_code="AI113", section="M", instructor=b, role="primary"
-        )
-
-
-@pytest.mark.django_db
-def test_unique_person_per_course_section() -> None:
-    a = _instructor("Dr A")
-    CourseInstructor.objects.create(
-        program="AI", course_code="AI113", section="M", instructor=a, role="primary"
-    )
-    with pytest.raises(IntegrityError):
-        CourseInstructor.objects.create(
-            program="AI", course_code="AI113", section="M", instructor=a, role="co"
-        )
-
-
-@pytest.mark.django_db
-def test_protect_assigned_instructor() -> None:
-    a = _instructor("Dr A")
-    CourseInstructor.objects.create(program="AI", course_code="AI113", section="M", instructor=a)
-    with pytest.raises(ProtectedError):
-        a.delete()
-
-
-# ── Service ──────────────────────────────────────────────────────
-
-
-@pytest.mark.django_db
-def test_naming_teachers_puts_the_primary_first_and_replaces() -> None:
-    a, b, c = _instructor("Dr A"), _instructor("Dr B"), _instructor("Dr C")
-
-    def named() -> list[tuple[int, str]]:
-        rows = CourseInstructor.objects.filter(program="AI", course_code="AI113", section="M")
-        return list(rows.order_by("id").values_list("instructor_id", "role"))
-
-    name_teachers("AI", "AI113", "M", [a.pk, b.pk])
-    assert named() == [(a.pk, "primary"), (b.pk, "co")]
-    # named again: they are replaced
-    name_teachers("AI", "AI113", "M", [c.pk])
-    assert named() == [(c.pk, "primary")]
-    # nobody
-    name_teachers("AI", "AI113", "M", [])
-    assert named() == []
-
-
-# ── Endpoints ────────────────────────────────────────────────────
-
-
-@pytest.mark.django_db
-def test_course_assignments_lists_all_courses_with_state() -> None:
+def test_every_course_is_there_with_its_teachers_or_without() -> None:
     http = _admin_client()
     _req("AI", "AI113")
     _req("AI", "AI212")
     a = _instructor("Dr A")
     name_teachers("AI", "AI113", "M", [a.pk])
 
-    r = http.get("/ops/instructors/course-assignments/", {"program": "AI", "section": "M"})
-    assert r.status_code == 200
-    courses = {c["course_code"]: c for c in r.json()["courses"]}
-    assert courses["AI113"]["instructor"]["full_name"] == "Dr A"
-    assert courses["AI212"]["instructor"] is None  # unassigned still listed
-
-
-# ── Elective placeholder resolution ──────────────────────────────
-
-
-@pytest.mark.django_db
-def test_program_electives_expand_from_catalogue() -> None:
-    """A program-elective placeholder (AI1) is replaced by the department's real
-    ElectiveCourse catalogue; the abstract placeholder is never listed."""
-    _req("AI", "AI201", term=5)  # mandatory
-    _req("AI", "AI1", term=9)  # program-elective placeholder
-    _elective("AI", "AI461")
-    _elective("AI", "AI462")
-
-    rows = build_assignable_course_list("AI", "1448", 1, side="M")
-    by_code = {r["course_code"]: r for r in rows}
-    assert "AI201" in by_code  # mandatory kept
-    assert "AI1" not in by_code  # placeholder replaced, never assignable
-    assert by_code["AI461"]["is_elective"] is True
-    assert by_code["AI461"]["offered_this_term"] is False  # in catalogue, not mapped
-    assert by_code["AI461"]["programme_term"] == 9  # inherits the slot's term
-
-
-@pytest.mark.django_db
-def test_program_electives_from_mapping_when_catalogue_empty() -> None:
-    """IS has no departmental catalogue — its electives live only in the term
-    mapping (elective.programme is blank). They must still surface, flagged as
-    offered this term."""
-    _req("IS", "IS1", term=8)
-    ec = _elective("", "IS481")  # blank programme, mirrors real IS data
-    _map("IS", "IS1", ec, term=1)
-
-    by_code = {r["course_code"]: r for r in build_assignable_course_list("IS", "1448", 1, side="M")}
-    assert "IS1" not in by_code
-    assert by_code["IS481"]["is_elective"] is True
-    assert by_code["IS481"]["offered_this_term"] is True
-
-
-@pytest.mark.django_db
-def test_offered_flag_is_term_scoped() -> None:
-    """offered_this_term reflects the requested term, not any term."""
-    _req("AI", "AI1", term=9)
-    ec = _elective("AI", "AI463")
-    _map("AI", "AI1", ec, term=1)
-
-    t1 = {r["course_code"]: r for r in build_assignable_course_list("AI", "1448", 1, side="M")}
-    t2 = {r["course_code"]: r for r in build_assignable_course_list("AI", "1448", 2, side="M")}
-    assert t1["AI463"]["offered_this_term"] is True
-    assert t2["AI463"]["offered_this_term"] is False  # same catalogue course, not mapped in T2
-
-
-@pytest.mark.django_db
-def test_unresolvable_program_elective_kept_visible() -> None:
-    """A program-elective slot with neither catalogue nor mapping stays visible
-    (a data gap the registrar should see) rather than silently vanishing."""
-    _req("COE", "COE1", term=9)
-    by_code = {
-        r["course_code"]: r for r in build_assignable_course_list("COE", "1448", 1, side="M")
+    courses = _courses(http, "AIDS")
+    assert [one["full_name"] for one in courses["AI113"]["instructors"]] == ["Dr A"]
+    assert courses["AI212"]["instructors"] == []
+    answer = http.get(LIST_URL, {"department": "AIDS", "section": "M"}).json()
+    assert {key: answer[key] for key in ("department", "section", "may_change")} == {
+        "department": "AIDS",
+        "section": "M",
+        "may_change": True,
     }
-    assert "COE1" in by_code
-    assert by_code["COE1"]["is_elective"] is False
 
 
 @pytest.mark.django_db
-def test_free_and_university_placeholders_kept_when_unmapped() -> None:
-    """Free/university electives are other-faculty courses with no departmental
-    catalogue; their slots remain visible until a term mapping fills them."""
-    _req("AI", "FE1", term=6)
-    _req("AI", "GSE1", term=7)
-    by_code = {r["course_code"]: r for r in build_assignable_course_list("AI", "1448", 1, side="M")}
-    assert "FE1" in by_code
-    assert "GSE1" in by_code
-
-
-@pytest.mark.django_db
-def test_assignment_overlays_on_resolved_elective_code() -> None:
-    """An instructor assigned to the real elective code shows against the
-    resolved row — the whole point of resolving placeholders here."""
-    http = _admin_client()
-    _req("AI", "AI1", term=9)
-    _elective("AI", "AI461")
-    a = _instructor("Dr Elec")
-    name_teachers("AI", "AI461", "M", [a.pk])
-
-    r = http.get("/ops/instructors/course-assignments/", {"program": "AI", "section": "M"})
-    courses = {c["course_code"]: c for c in r.json()["courses"]}
-    assert courses["AI461"]["instructor"]["full_name"] == "Dr Elec"
-
-
-@pytest.mark.django_db
-def test_secondary_cohort_shares_base_catalogue_and_mappings() -> None:
-    """Secondary cohorts (AI2) reuse the base cohort's catalogue + mappings, which
-    are keyed only under the base code 'AI'. They must still resolve, not fall
-    back to listing the un-schedulable placeholder."""
-    _req("AI2", "AI1", term=9)  # AI2 plan uses the same placeholder codes as AI
-    _elective("AI", "AI461")  # catalogue lives under the base cohort 'AI'
-    ec = _elective("AI", "AI463")
-    _map("AI", "AI1", ec, term=1)  # mapping also under base 'AI'
-
-    by_code = {
-        r["course_code"]: r for r in build_assignable_course_list("AI2", "1448", 1, side="M")
-    }
-    assert "AI1" not in by_code  # placeholder resolved, not re-listed
-    assert by_code["AI461"]["is_elective"] is True
-    assert by_code["AI463"]["offered_this_term"] is True
-
-
-@pytest.mark.django_db
-def test_mandatory_course_wins_over_same_code_elective_regardless_of_order() -> None:
-    """A real ProgrammeRequirement course keeps its own term/credits/flags even
-    when a same-code catalogue elective exists and the program-elective slot sorts
-    before it (the 'mandatory wins' invariant must be order-independent)."""
-    _req("AI", "AI1", term=3)  # program-elective placeholder — sorts first
-    _req("AI", "AI461", term=9, credit=4)  # mandatory, higher term
-    _elective("AI", "AI461")  # same code also in the catalogue
-
-    by_code = {r["course_code"]: r for r in build_assignable_course_list("AI", "1448", 1, side="M")}
-    row = by_code["AI461"]
-    assert row["is_elective"] is False  # mandatory wins
-    assert row["programme_term"] == 9  # its own term, not the block's min
-    assert row["credit_hours"] == 4
-
-
-@pytest.mark.django_db
-def test_unmapped_slots_are_flagged_placeholder() -> None:
-    """Slots with no resolvable real course stay visible but flagged so the UI can
-    disable assignment (assigning to them would create a dead, unschedulable row)."""
-    coe = {r["course_code"]: r for r in build_assignable_course_list("COE", "1448", 1, side="M")}
-    # COE has no catalogue/mapping under COE or its base — placeholder kept.
-    _req("COE", "COE1", term=9)
-    coe = {r["course_code"]: r for r in build_assignable_course_list("COE", "1448", 1, side="M")}
-    assert coe["COE1"]["is_placeholder"] is True
-
-    _req("AI", "FE1", term=6)  # free-elective slot, unmapped
-    ai = {r["course_code"]: r for r in build_assignable_course_list("AI", "1448", 1, side="M")}
-    assert ai["FE1"]["is_placeholder"] is True
-
-
-@pytest.mark.django_db
-def test_orphan_placeholder_assignment_surfaced_and_clearable() -> None:
-    """A legacy CourseInstructor keyed to a now-resolved placeholder code is
-    surfaced as an is_orphan row so it stays visible and clearable rather than
-    stranded invisibly in the DB."""
-    http = _admin_client()
-    _req("AI", "AI1", term=9)
-    _elective("AI", "AI463")  # AI1 resolves -> 'AI1' is not in the resolved list
-    a = _instructor("Dr Legacy")
-    CourseInstructor.objects.create(
-        program="AI", course_code="AI1", section="M", instructor=a, role="primary"
-    )
-
-    r = http.get("/ops/instructors/course-assignments/", {"program": "AI", "section": "M"})
-    courses = {c["course_code"]: c for c in r.json()["courses"]}
-    assert courses["AI1"]["is_orphan"] is True
-    assert courses["AI1"]["instructor"]["full_name"] == "Dr Legacy"
-
-
-@pytest.mark.django_db
-def test_mapped_electives_visible_across_terms_not_falsely_orphaned() -> None:
-    """A real elective is listed (assignment is term-independent) whatever term is
-    viewed; ``offered_this_term`` tracks the viewed term. Guards against IS-style
-    electives (mapped in T1, catalogue under a blank programme) being mislabeled
-    as clearable orphans when a later term is viewed."""
-    _req("IS", "IS1", term=8)
-    ec = _elective("", "IS481")  # blank-programme catalogue, reachable only via mapping
-    _map("IS", "IS1", ec, term=1)
-
-    t1 = {r["course_code"]: r for r in build_assignable_course_list("IS", "1448", 1, side="M")}
-    t2 = {r["course_code"]: r for r in build_assignable_course_list("IS", "1448", 2, side="M")}
-    assert t1["IS481"]["is_elective"] is True and t1["IS481"]["offered_this_term"] is True
-    # Still a real elective in T2 (assignable), just not offered — NOT an orphan.
-    assert t2["IS481"]["is_elective"] is True
-    assert t2["IS481"]["offered_this_term"] is False
-    assert t2["IS481"].get("is_orphan", False) is False
-
-
-@pytest.mark.django_db
-def test_assignment_to_mapped_elective_not_orphaned_in_other_term() -> None:
-    """End-to-end: an instructor assigned to a mapped elective shows against the
-    real row (never an orphan) even when the viewed term isn't the mapped term."""
+def test_a_teacher_of_an_elective_is_there_in_every_term() -> None:
+    """Offered or not in the term that is asked for."""
     http = _admin_client()
     _req("IS", "IS1", term=8)
-    ec = _elective("", "IS481")
-    _map("IS", "IS1", ec, term=1)
-    a = _instructor("Dr IS")
-    name_teachers("IS", "IS481", "M", [a.pk])
-
-    r = http.get(
-        "/ops/instructors/course-assignments/", {"program": "IS", "section": "M", "term": 2}
+    elective = ElectiveCourse.objects.create(
+        programme="", course_code="IS481", course_name="IS481 name", credit_hours=3
     )
-    courses = {c["course_code"]: c for c in r.json()["courses"]}
-    assert courses["IS481"]["instructor"]["full_name"] == "Dr IS"
-    assert courses["IS481"].get("is_orphan", False) is False
+    map_elective(
+        academic_year="1448", term=1, programme="IS", placeholder_code="IS1", elective=elective
+    )
+    name_teachers("IS", "IS481", "M", [_instructor("Dr IS").pk])
+    for term in (1, 2):
+        row = _courses(http, "IS", year=1448, term=term)["IS481"]
+        assert [one["full_name"] for one in row["instructors"]] == ["Dr IS"]
+        assert row["offered_this_term"] is (term == 1)
 
 
 @pytest.mark.django_db
@@ -364,7 +120,7 @@ def test_the_page_names_a_teacher_and_takes_them_out_again() -> None:
             content_type="application/json",
         )
         assert saved.status_code == 200
-        assert CourseInstructor.objects.filter(course_code="AI113").count() == len(entries)
+        assert len(teachers_now("AI", "AI113")) == len(entries)
 
 
 @pytest.mark.django_db
@@ -374,8 +130,11 @@ def test_rbac_denies_non_advisor() -> None:
     user.groups.clear()
     http = Client()
     http.force_login(user)
-    r = http.get("/ops/instructors/course-assignments/", {"program": "AI", "section": "M"})
+    r = http.get(LIST_URL, {"department": "AIDS", "section": "M"})
     assert r.status_code in (403, 302)
+
+
+# ── The load report ──────────────────────────────────────────────
 
 
 @pytest.mark.django_db
@@ -386,7 +145,7 @@ def test_load_report_course_level() -> None:
     a = _instructor("Dr Load", max_weekly_hours=5)
     name_teachers("AI", "AI113", "M", [a.pk])
     name_teachers("AI", "AI212", "M", [a.pk])
-    r = http.get("/ops/instructors/load-report/")
+    r = http.get(REPORT_URL)
     assert r.status_code == 200
     row = next(x for x in r.json()["rows"] if x["instructor_id"] == a.pk)
     assert row["course_count"] == 2
@@ -394,14 +153,47 @@ def test_load_report_course_level() -> None:
     assert row["load_status"] == "over"  # 7 > 5
 
 
+@pytest.mark.django_db
+def test_load_report_counts_a_course_once_for_each_list() -> None:
+    """One for the men and one for the women, and for another college's course one for each
+    department. Two plans of a department are no two lists."""
+    http = _admin_client()
+    for program, code in (("AI", "AI113"), ("DS", "AI113"), ("AI", "MATH101"), ("IS", "MATH101")):
+        _req(program, code)
+    a = _instructor("Dr Load", max_weekly_hours=12)
+    for program, code, side in (
+        ("AI", "AI113", "M"),
+        ("AI", "AI113", "F"),
+        ("AI", "MATH101", "M"),
+        ("IS", "MATH101", "M"),
+    ):
+        name_teachers(program, code, side, [a.pk])
+
+    (row,) = http.get(REPORT_URL).json()["rows"]
+    for_whom = [
+        (one["course_code"], one["section"], (one["students_of"] or {}).get("name"))
+        for one in row["courses"]
+    ]
+    assert for_whom == [
+        ("AI113", "M", None),
+        ("MATH101", "M", "AI and Data Science"),
+        ("MATH101", "M", "Information Systems"),
+        ("AI113", "F", None),
+    ]
+    assert (row["course_count"], row["distinct_courses"]) == (4, 2)
+    assert (row["total_credit_hours"], row["load_status"]) == (12, "at")
+    (women,) = http.get(REPORT_URL, {"section": "F"}).json()["rows"]
+    assert (women["course_count"], women["total_credit_hours"]) == (1, 3)
+
+
 # ── Planner integration ──────────────────────────────────────────
 
 
 @pytest.mark.django_db
 def test_autoplace_write_through_and_links(settings) -> None:
-    """generate populates scenario.gender/programs; autoplace fans the primary
-    course-instructor name into meetings; build_section_instructor_ids resolves
-    section→instructor from CourseInstructor for the scenario."""
+    """generate populates scenario.gender/programs; autoplace fans the main teacher's
+    name into meetings; build_section_instructor_ids resolves section→instructor from
+    the lists of who may teach a course."""
     sc = TimetableScenario.objects.create(
         academic_year="1448", term="1", name="AI M T1", gender="M", programs=["AI"]
     )
@@ -436,7 +228,7 @@ def test_build_section_instructor_ids_empty_without_gender() -> None:
 @pytest.mark.django_db
 def test_solver_persist_refans_instructor() -> None:
     """A solver persist deletes + recreates meeting rows with a blank instructor.
-    It MUST re-fan the primary CourseInstructor name, or a CP-SAT-backed build
+    It MUST re-fan the name of the course's main teacher, or a CP-SAT-backed build
     (full rebuild / optimal / V2 polish) silently drops the greedy write-through
     and the Instructors export sheet goes blank — the bug this guards against.
     """

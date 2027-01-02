@@ -7,13 +7,16 @@ import json
 import uuid
 
 import pytest
+from django.test import Client
 
 from core.models import (
     AuditLog,
+    CourseTeacher,
     Instructor,
     InstructorTimeRule,
     PlannerJob,
     ProgrammeRequirement,
+    RoleAssignment,
     SectionInstructor,
     SectionPlacement,
     TermSection,
@@ -23,6 +26,7 @@ from core.models import (
 from core.services import section_teacher_assignment as sta
 from core.services.academic_settings import save_defaults
 from core.services.timetable_kept_teachers import settle
+from tests.access_kit import department, person, role
 from tests.one_teacher_support import FLAG_ON, budget, instructor, link, place, requirement
 from tests.one_teacher_support import scenario as new_scenario
 from tests.one_teacher_support import section as new_section
@@ -91,22 +95,25 @@ def choices(section: TermSection, client=None):
     return answer.status_code, answer.json()
 
 
-def send(**body):
-    answer = _admin_client().post(
+def send(client=None, **body):
+    answer = (client or _admin_client()).post(
         "/ops/tw/section-teacher/", json.dumps(body), content_type="application/json"
     )
     return answer.status_code, answer.json()
 
 
-def change(section: TermSection, teacher: Instructor | None, seen: Instructor | None):
+def change(section: TermSection, teacher: Instructor | None, seen: Instructor | None, client=None):
     return send(
-        term_section_id=section.pk, teacher_id=teacher and teacher.pk, seen=seen and seen.pk
+        client,
+        term_section_id=section.pk,
+        teacher_id=teacher and teacher.pk,
+        seen=seen and seen.pk,
     )
 
 
-def take_back(section: TermSection, answer, seen: Instructor | None):
+def take_back(section: TermSection, answer, seen: Instructor | None, client=None):
     """``answer``: what the change that is taken back said."""
-    return send(term_section_id=section.pk, seen=seen and seen.pk, back=answer[1]["back"])
+    return send(client, term_section_id=section.pk, seen=seen and seen.pk, back=answer[1]["back"])
 
 
 def code_of(answer) -> tuple[int, str]:
@@ -168,6 +175,84 @@ def test_the_present_teacher_is_there_after_they_left(kept, people):
     answer = choices(of(kept, "S1"))[1]
     assert answer["teacher_id"] == people["B"].pk
     assert "Dr B" in [one["name"] for one in answer["teachers"]]
+
+
+# ── The course of another department (ADR-042) ────────────────────
+
+
+def committee_of(*departments: str) -> Client:
+    """Who builds their timetables and names the teachers of their courses."""
+    areas = [department(one) for one in departments]
+    its = role(RoleAssignment.Role.TIMETABLE_COMMITTEE, *areas)
+    client = Client()
+    client.force_login(person("of " + " and ".join(departments), its))
+    return client
+
+
+@pytest.fixture
+def builder(settings) -> Client:
+    settings.ACCESS_ROLES_ENABLED = True
+    return committee_of("AIDS")
+
+
+@pytest.fixture
+def both(builder) -> Client:
+    return committee_of("AIDS", "IS")
+
+
+@pytest.fixture
+def of_is(kept, people) -> TermSection:
+    """The students of AI also take IS301, for which IS has named Dr C. Nobody has it yet."""
+    requirement("AI", "IS301", "THREE")
+    link("IS", "IS301", people["C"])
+    row = new_section(kept, "IS301::THREE", "S1")
+    place(kept.boards.get(), row, [("TUE", "09:00", "10:15")], room="R3")
+    return row
+
+
+def offered(section: TermSection, client) -> tuple[list[str], dict | None]:
+    answer = choices(section, client)[1]
+    return [one["name"] for one in answer["teachers"]], answer["chosen_by"]
+
+
+def test_only_those_the_teaching_department_has_named_are_offered(
+    kept, people, of_is, builder, both
+):
+    information_systems = {"name": "Information Systems", "name_ar": "نظم المعلومات"}
+    assert offered(of_is, builder) == (["Dr C"], information_systems)
+    everybody = ["Dr A", "Dr B", "Dr C", "Dr D"]
+    assert offered(of(kept, "S1"), builder) == (["Dr B", "Dr A", "Dr C", "Dr D"], None)
+    # Nobody here is in charge of another college's course, so anybody may teach it.
+    math = new_section(kept, "MATH205::CALCULUS", "S1")
+    place(kept.boards.get(), math, [("WED", "09:00", "10:15")], room="R3")
+    assert offered(math, builder) == (everybody, None)
+    # And whoever names them for that department as well has the whole list.
+    assert offered(of_is, both) == (["Dr C", "Dr A", "Dr B", "Dr D"], None)
+    CourseTeacher.objects.filter(course_key__startswith="IS301").delete()
+    assert offered(of_is, builder) == ([], information_systems)
+
+
+def test_nobody_else_can_be_given_such_a_course(kept, people, of_is, builder, both):
+    for somebody in ("D", "A"):
+        answer = change(of_is, people[somebody], None, builder)
+        assert code_of(answer) == (409, "TEACHER_NOT_NAMED")
+    assert (teacher_of(of_is), records()) == ((None, ""), [])
+    assert change(of_is, people["C"], None, builder)[0] == 200
+    assert teacher_of(of_is) == ("Dr C", "Dr C")
+    assert change(of_is, None, people["C"], builder)[0] == 200
+    assert change(of(kept, "S1"), people["D"], people["B"], builder)[0] == 200
+    assert change(of_is, people["D"], None, both)[0] == 200
+
+
+def test_who_has_such_a_course_keeps_it_and_gets_it_back(kept, people, of_is, builder, both):
+    """Also when IS takes the name off its list, or had never put it there."""
+    assert change(of_is, people["D"], None, both)[0] == 200
+    assert offered(of_is, builder)[0] == ["Dr C", "Dr D"]
+    assert change(of_is, people["D"], people["D"], builder)[1]["changed"] is False
+    answer = change(of_is, people["C"], people["D"], builder)
+    assert offered(of_is, builder)[0] == ["Dr C"]
+    assert take_back(of_is, answer, people["C"], builder)[0] == 200
+    assert teacher_of(of_is) == ("Dr D", "Dr D")
 
 
 # ── The change ───────────────────────────────────────────────────

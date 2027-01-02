@@ -37,7 +37,7 @@ Current ingests hand-edited boards).
 
 ### Identity-source drift
 The greedy resolves a section's instructor as links ∪ free-text; the V2/SA
-gates use `CourseInstructor` links only and ignore the LINKS flag — so a
+gates use the lists of who may teach a course only and ignore the LINKS flag — so a
 free-text-only section is clash-protected during greedy placement but invisible
 to the optimise stages.
 

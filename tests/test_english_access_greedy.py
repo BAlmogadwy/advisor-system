@@ -139,7 +139,7 @@ def _incident(
     )
     e1, e2, s = ots.instructor("Dr E1"), ots.instructor("Dr E2"), ots.instructor("Dr Stat")
     ots.link("AI", code, e1)
-    ots.link("AI", code, e2, role="co")
+    ots.link("AI", code, e2)
     ots.link("AI", "STAT103", s)
     if english_rule:
         for person in (e1, e2):
@@ -221,8 +221,8 @@ def _english_corpus(seed: int, code: str = "ENG102"):
     for name, course_code in (("STAT", "STAT103"), ("Math", "MATH101"), ("Cs", "CS101")):
         ots.link("AI", course_code, ots.instructor(f"Dr {name}"))
     english_teachers = [ots.instructor(f"Dr English {n}") for n in (1, 2, 3)]
-    for index, person in enumerate(english_teachers):
-        ots.link("AI", code, person, role="co" if index else "primary")
+    for person in english_teachers:
+        ots.link("AI", code, person)
     return sc
 
 
@@ -1133,7 +1133,7 @@ def _crowded_programming(code: str, *, shared: int = 60):
     programming = _course(sc, "CS112", "PROGRAMMING I", planned=6, seats=20, demand=105, credit=4)
     ots.link("AI", "CS112", ots.instructor("Dr Programming"))
     for n in range(3):
-        ots.link("AI", code, ots.instructor(f"Dr English {n}"), role="co" if n else "primary")
+        ots.link("AI", code, ots.instructor(f"Dr English {n}"))
     rows, sid = [], 9_100_000
     for index in range(110):
         sid += 1

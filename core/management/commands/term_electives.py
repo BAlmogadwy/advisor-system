@@ -28,6 +28,7 @@ from core.services.elective_lists import lists_to_edit
 from core.services.elective_validation import ElectiveMappingError, replace_mappings
 from core.services.student_helpers import normalize_code
 from core.services.term_electives import SIDES, offered
+from core.services.timetable_kept_teachers import keep_due
 
 #: What the catalogue says of a course besides whose it is and its code.
 DESCRIBED = ("course_name", "category", "credit_hours", "prerequisites_csv")
@@ -102,6 +103,7 @@ def _lists_of(year: str, term: int) -> dict[str, Any]:
 def _take(data: dict[str, Any]) -> list[str]:
     """Let the term of the file have its lists, and say what that changed."""
     year, term = data["academic_year"], data["term"]
+    keep_due()
     said = []
     for course in data["catalogue"]:
         whose = {"programme": course["programme"], "course_code": course["course_code"]}

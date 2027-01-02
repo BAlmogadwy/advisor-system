@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import pytest
 
+from tests.teachers_support import may_teach
+
 _SLOTS = [
     {"start": "09:00", "end": "10:15"},
     {"start": "10:30", "end": "11:45"},
@@ -30,7 +32,6 @@ def _board(placements, *, locked=(), others=(), blocked=(), shared=()):
     ``blocked`` is the scenario's ``[{day, start}]`` protected slots.
     """
     from core.models import (
-        CourseInstructor,
         DeliveryBoard,
         Instructor,
         Room,
@@ -62,9 +63,7 @@ def _board(placements, *, locked=(), others=(), blocked=(), shared=()):
         room_code="R1", department="AI", capacity=50, room_type="lecture", section="M"
     )
     for code, day, start, end in placements:
-        CourseInstructor.objects.create(
-            program="AI", course_code=code, section="M", instructor=instr, role="primary"
-        )
+        may_teach("AI", code, instr)
         ts = TermSection.objects.create(
             scenario=scenario,
             course_key=code,

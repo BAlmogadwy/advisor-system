@@ -831,7 +831,7 @@ def optimize_board(
     overlap_matrix = _bom(scenario.id, {_course_identity(sec) for sec in sections})
 
     # Resolve per-section instructor identity for the daily-session cap (hard
-    # constraint). Uses the same CourseInstructor link source as the greedy /
+    # constraint). Uses the same lists of teachers as the greedy /
     # evaluator, keyed by "course_key|section". No-op (and zero overhead) when
     # both the cap and clash flags are off, so those SA runs are byte-identical.
     from core.services.timetable_optimisation_policy import (

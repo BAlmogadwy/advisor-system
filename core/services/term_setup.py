@@ -13,25 +13,18 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from django.db.models import Count
 
 from core.models import Department, Instructor, Student
 from core.services import course_department
-from core.services.course_identity import programmes_serving_course
-from core.services.course_instructor_assignment import (
-    ListKey,
-    TeacherList,
-    Teachers,
-    lists_on_file,
-    lists_to_wire,
-    teachers_in,
-)
+from core.services.course_teachers import ListKey, TeacherList, TeacherLists, Teachers
 from core.services.elective_lists import lists_to_edit
 from core.services.elective_validation import (
     ElectiveSelection,
+    UnsavedLists,
     programme_variants,
     validate_scope,
 )
@@ -42,6 +35,7 @@ from core.services.reporting import (
     build_planning_demand,
     counts_as_demand,
 )
+from core.services.section_home_report import short_name
 from core.services.section_limits import known_programmes, saved_limits, teaches
 from core.services.section_plan_pipeline import size_demand
 from core.services.section_planning import Sizes, size_by_rule, slot_declared_limits
@@ -49,8 +43,6 @@ from core.services.section_teacher_assignment import most_sections, weekly_sessi
 from core.services.student_sections import cohort_of_student_section
 from core.services.teacher_cover import Taught, share_out
 from core.services.term_electives import SIDES
-from core.services.timetable_online import normalise_course_code
-from core.services.timetable_pr4_instructor import resolvers_of
 
 
 class SetupError(ValueError):
@@ -131,25 +123,9 @@ def numbers(setup: Setup, chosen: Mapping[str, Any]) -> dict[str, Any]:
 
     ``without_elective`` counts the students who need an elective that has no course for them.
     """
-    year, term, side = setup.year, setup.term, setup.side
-    if set(chosen) - set(setup.programmes):
-        raise SetupError("UNKNOWN_PROGRAMME", "A list is of a programme that is not set up.")
-    plans = {code: ElectiveSelection(code, str(year), term, side=side) for code in setup.programmes}
-    unsaved = {(code, side): plans[code].replacement(rows) for code, rows in chosen.items()}
-    demands = {
-        code: build_planning_demand(
-            year,
-            term,
-            code,
-            section=side,
-            # AI2 offers what AI offers, so it changes with the list of AI.
-            unsaved={key: unsaved[key] for key in unsaved if key[0] in programme_variants(code)},
-        )
-        for code in setup.programmes
-    }
-    sized = size_demand(
-        demands.values(), capacity_programs=setup.programmes, rules=Sizes(), with_programs=True
-    )
+    plans = {code: _electives(setup, code) for code in setup.programmes}
+    demands = _demands(setup, setup.programmes, _unsaved(setup, chosen))
+    sized = _sized(demands)
     return {
         "programmes": [
             _programme(code, setup, plans[code], demands[code]) for code in setup.programmes
@@ -163,6 +139,44 @@ def numbers(setup: Setup, chosen: Mapping[str, Any]) -> dict[str, Any]:
         "sections": _sections(sized["plan"], setup, plans, demands.values()),
         "summary": sized["summary"],
     }
+
+
+def _electives(setup: Setup, code: str) -> ElectiveSelection:
+    return ElectiveSelection(code, str(setup.year), setup.term, side=setup.side)
+
+
+def _unsaved(setup: Setup, chosen: Mapping[str, Any]) -> UnsavedLists:
+    """The lists of electives of a request, which are not saved yet."""
+    if set(chosen) - set(setup.programmes):
+        raise SetupError("UNKNOWN_PROGRAMME", "A list is of a programme that is not set up.")
+    return {
+        (code, setup.side): _electives(setup, code).replacement(rows)
+        for code, rows in chosen.items()
+    }
+
+
+def _demands(
+    setup: Setup, programmes: Iterable[str], unsaved: UnsavedLists
+) -> dict[str, PlanningDemand]:
+    """The courses that the students of each of these programmes need in the term."""
+    return {
+        code: build_planning_demand(
+            setup.year,
+            setup.term,
+            code,
+            section=setup.side,
+            # AI2 offers what AI offers, so it changes with the list of AI.
+            unsaved={key: unsaved[key] for key in unsaved if key[0] in programme_variants(code)},
+        )
+        for code in programmes
+    }
+
+
+def _sized(demands: Mapping[str, PlanningDemand]) -> dict[str, Any]:
+    """The sections these programmes need together, as Section Planning has them."""
+    return size_demand(
+        demands.values(), capacity_programs=demands, rules=Sizes(), with_programs=True
+    )
 
 
 def _programme(
@@ -255,105 +269,158 @@ def _sections(
 
 
 def teachers(
-    setup: Setup, rows: Iterable[Mapping[str, Any]], chosen: Iterable[TeacherList]
+    setup: Setup,
+    sections: Iterable[Mapping[str, Any]],
+    chosen: Mapping[str, Any],
+    unsaved: Iterable[TeacherList],
 ) -> dict[str, Any]:
-    """Who may teach each course that a timetable gives times to, and how many of its sections
-    each of them would get (``teacher_cover``). ``rows`` are the ``sections`` of ``numbers``.
+    """Who may teach the courses that a timetable gives times to, and how many of the sections
+    each of them would get (``teacher_cover``). ``sections`` and ``chosen`` are those of
+    ``numbers``.
 
-    The ``lists`` of a course are as they are saved, and its ``hours`` are those of one section.
-    The numbers are counted with the ``chosen`` ones, which are not saved yet, in the place of
-    those: ``given`` by teacher, ``without`` for the sections that have nobody, and the ``hours``
-    everybody would have in all these courses.
+    ``courses`` has a row for each list that this department names the teachers of, with all the
+    sections that go by it (ADR-042). A course it teaches (``ours``) has one list for the whole
+    college: the sections of the other departments' students are counted too, and ``for`` says how
+    many each department has. A course of another college has those of its own students. After
+    them come the other departments' courses that these students need. There are the names only,
+    and who chose them (``chosen_by``).
+
+    The teachers of a row are as they are saved, and its ``hours`` are those of one section. The
+    numbers are counted with the ``unsaved`` lists in the place of the saved ones: ``given`` by
+    teacher, ``without`` for the sections that have nobody, and for each of the ``people`` the
+    ``hours`` they would have in all of it.
     """
-    rows = [row for row in rows if not row["off_timetable"] and not row["no_course"]]
-    chosen = list(chosen)
-    if {one.program for one in chosen} - set(setup.programmes):
-        raise SetupError("UNKNOWN_PROGRAMME", "A list is of a programme that is not set up.")
-    on_file = lists_on_file(setup.side, setup.programmes)
-    counted = {key: teachers_in(links) for key, links in on_file.items()}
-    counted |= {one.key: one.teachers for one in chosen}
-    serving = programmes_serving_course(setup.programmes)
-    lists = [_lists_of(row, serving, counted) for row in rows]
+    lists = TeacherLists(setup.side)
+    new = {one.key: one.teachers for one in unsaved}
+    if any(lists.in_charge(key) != setup.department for key in new):
+        raise SetupError("NOT_THEIRS", "Another department names the teachers of this course.")
+    found = _by_list(setup, sections, chosen, lists)
+    own = {key: one for key, one in found.items() if lists.in_charge(key) == setup.department}
 
-    people = {
-        link.instructor_id: link.instructor
-        for keys in lists
-        for key in keys
-        for link in on_file.get(key, ())
-    }
-    added = {pk for one in chosen for pk, _most in one.teachers}
-    people |= Instructor.objects.in_bulk(added)
+    added = {pk for its in new.values() for pk, _most in its} - lists.people.keys()
+    people = lists.people | Instructor.objects.in_bulk(added)
     if added - people.keys():
         raise SetupError("UNKNOWN_TEACHER", "One of these teachers is not an instructor any more.")
-    active = {pk: one for pk, one in people.items() if one.is_active}
-    weekly = {pk: most for pk, one in active.items() if (most := one.max_weekly_hours or 0) > 0}
+    counted = {key: new.get(key, lists.teachers(key)) for key in own}
+    named = {pk for key in own for pk, _most in (*lists.teachers(key), *counted[key])}
+    active = {pk for pk in named if people[pk].is_active}
+    weekly = {pk: most for pk in active if (most := people[pk].max_weekly_hours or 0) > 0}
 
-    resolve, limit = resolvers_of(
-        ((*key, pk, most) for key, its in counted.items() for pk, most in its if pk in active),
-        serving,
-    )
     taught = [
-        _taught(row, [pk for key in keys for pk, _most in counted.get(key, ())], resolve, limit)
-        for row, keys in zip(rows, lists, strict=True)
+        one.taught(tuple(its for its in counted[key] if its[0] in active), ours=not key.students_of)
+        for key, one in own.items()
     ]
     shares = share_out(taught, weekly)
     hours: Counter[int] = Counter()
-    for one, share in zip(taught, shares, strict=True):
-        hours.update({pk: number * one.hours for pk, number in share.items()})
+    for course, share in zip(taught, shares, strict=True):
+        hours.update({pk: number * course.hours for pk, number in share.items()})
+    titles = course_department.titles()
     return {
         "courses": [
             {
-                "course_key": row["course_key"],
-                "course_code": row["course_code"],
-                "lists": lists_to_wire({key: on_file.get(key, []) for key in keys}),
-                "hours": one.hours,
+                **one.to_wire(),
+                **lists.to_wire(key),
+                "ours": course.ours,
+                "hours": course.hours,
                 "given": share,
-                "without": one.sections - sum(share.values()),
+                "without": course.sections - sum(share.values()),
             }
-            for row, keys, one, share in zip(rows, lists, taught, shares, strict=True)
+            for (key, one), course, share in zip(own.items(), taught, shares, strict=True)
+        ]
+        + [
+            {
+                **one.to_wire(),
+                "course": key.course,
+                "ours": False,
+                "chosen_by": titles[lists.in_charge(key)],
+                "instructors": lists.names(key),
+            }
+            for key, one in found.items()
+            if key not in own
         ],
         "people": [
             {
                 "id": pk,
-                "full_name": one.full_name,
-                "full_name_ar": one.full_name_ar,
-                "is_active": one.is_active,
+                "full_name": people[pk].full_name,
+                "full_name_ar": people[pk].full_name_ar,
+                "is_active": people[pk].is_active,
                 "max_weekly_hours": weekly.get(pk),
                 "hours": hours[pk],
             }
-            for pk, one in sorted(people.items())
+            for pk in sorted(named)
         ],
     }
 
 
-def _lists_of(
-    row: Mapping[str, Any],
-    serving: Callable[[object], list[str]],
-    counted: Mapping[ListKey, Teachers],
-) -> list[ListKey]:
-    """The lists that name a course's teachers: one of each programme whose students sit in it,
-    when that programme teaches it, or has such a list all the same."""
-    code = normalise_course_code(row["course_code"])
-    keys = [(program, code) for program in serving(row["course_key"])]
-    return [key for key in keys if key[0] in row["limit_programmes"] or key in counted]
+@dataclass
+class _Sections:
+    """The sections that go by one list of teachers. ``row`` is the first of their rows in the
+    plans. ``of`` has how many there are for each department, or for the part of it that is set
+    up, and ``mixed`` whether others than that part have some."""
+
+    row: Mapping[str, Any]
+    title: str
+    of: Counter[str] = field(default_factory=Counter)
+    mixed: bool = False
+
+    def taught(self, named: Teachers, *, ours: bool) -> Taught:
+        """The course as the timetable itself reads it: what a section of it takes of a
+        teacher's week, and how many of them each of those ``named`` may have."""
+        hours, sections = self.row["credit_hours"], self.of.total()
+        classes, policy = weekly_sessions(
+            self.row["course_code"], self.row["course_key"], hours, ""
+        )
+        numbers = [(pk, most) for pk, most in named if most is not None]
+        anybody, limits = most_sections(sections, policy, numbers)
+        most = dict.fromkeys((pk for pk, _most in named), anybody or sections) | dict(limits)
+        return Taught(sections, classes, hours or 3, most, ours)
+
+    def to_wire(self) -> dict[str, Any]:
+        each = [{"name": name, "sections": number} for name, number in self.of.items()]
+        return {
+            "course_code": self.row["course_code"],
+            "title": self.title,
+            "sections": self.of.total(),
+            "for": each if self.mixed else [],
+        }
 
 
-def _taught(
-    row: Mapping[str, Any],
-    named: Iterable[int],
-    resolve: Callable[[object, object], set[int]],
-    limit: Callable[[object, object], dict[int, int]],
-) -> Taught:
-    """A course as the timetable itself reads it: what a section of it takes of a teacher's
-    week, who of those ``named`` may teach it, and how many sections of it."""
-    key, code, sections = row["course_key"], row["course_code"], row["num_sections"]
-    classes, policy = weekly_sessions(code, key, row["credit_hours"], "")
-    anybody, own = most_sections(sections, policy, limit(key, code).items())
-    most, may = dict(own), resolve(key, code)
-    return Taught(
-        sections=sections,
-        classes=classes,
-        hours=row["credit_hours"] or 3,
-        most={pk: most.get(pk, anybody or sections) for pk in named if pk in may},
-        ours=row["ours"],
-    )
+def _by_list(
+    setup: Setup,
+    sections: Iterable[Mapping[str, Any]],
+    chosen: Mapping[str, Any],
+    lists: TeacherLists,
+) -> dict[ListKey, _Sections]:
+    """The sections that these programmes need, by the list of teachers they go by, and with them
+    every other section that goes by a list of this department."""
+    found: dict[ListKey, _Sections] = {}
+
+    def add(department: str, programmes: Iterable[str], rows: Iterable[Mapping[str, Any]]) -> None:
+        others = programmes is not setup.programmes
+        whole = sorted(programmes) == course_department.programmes_of(department, lists.homes)
+        name = short_name(programmes) if whole else "/".join(programmes)
+        for row in rows:
+            key = lists.key_of(row["course_key"], department)
+            if row["off_timetable"] or row["no_course"]:
+                continue
+            if others and lists.in_charge(key) != setup.department:
+                continue
+            title = row.get("title") or lists.about(key).name or row["course_name"]
+            one = found.setdefault(key, _Sections(row, title))
+            one.of[name] += row["num_sections"]
+            one.mixed |= others
+
+    add(setup.department, setup.programmes, sections)
+    rest: dict[str, list[str]] = defaultdict(list)
+    for code, department in sorted(lists.homes.items()):
+        if code not in setup.programmes:
+            rest[department].append(code)
+    unsaved = _unsaved(setup, chosen)
+    for department in sorted(rest, key=lambda one: (one != setup.department, one)):
+        # Each department by itself, as its own page has it.
+        add(
+            department,
+            rest[department],
+            _sized(_demands(setup, rest[department], unsaved))["plan"],
+        )
+    return found

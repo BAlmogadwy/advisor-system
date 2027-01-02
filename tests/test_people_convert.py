@@ -19,7 +19,6 @@ from django.db import connection
 from core.models import (
     AcademicAdvisor,
     AuditLog,
-    CourseInstructor,
     Instructor,
     InstructorTimeRule,
     Person,
@@ -31,6 +30,7 @@ from core.services import people_names, people_repair
 from core.services.access import writer
 from core.services.people_names import ACCOUNT, ADVISOR_SCREEN, TEACHER_SCREEN
 from tests.access_kit import ACTOR, department, keep_superuser, person, role
+from tests.teachers_support import may_teach
 from tests.test_people_repair import everything, spellings, students
 
 pytestmark = pytest.mark.django_db
@@ -131,7 +131,7 @@ def test_every_advisor_and_every_teacher_gets_a_person_and_nothing_else_changes(
     sami = account("sami", role("advisor"), link="7")
     advisor("10", MONA)
     row = teacher(SAMI_SPACED, "M")
-    CourseInstructor.objects.create(program="CS", course_code="CS111", section="M", instructor=row)
+    may_teach("CS", "CS111", row)
     InstructorTimeRule.objects.create(
         instructor=row, kind="unavailable", day_mask=1, start_minute=0, end_minute=600
     )

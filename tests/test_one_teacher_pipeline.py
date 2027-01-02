@@ -418,7 +418,7 @@ def _cross_and_pinned():
     sc, board = scenario()
     a, b = instructor("Dr A"), instructor("Dr B")
     link("AI", "AI301", a)
-    link("AI", "AI301", b, role="co")
+    link("AI", "AI301", b)
     for key in (x, p, q):
         budget(sc, key, 1)
     for key, person, day, start in ((p, a, "SUN", "08:00"), (q, b, "MON", "08:00")):
@@ -488,7 +488,7 @@ def _stored_clash():
     a, b = instructor("Dr A"), instructor("Dr B")
     for code in ("AI301", "AI302"):
         link("AI", code, a)
-        link("AI", code, b, role="co")
+        link("AI", code, b)
     for key in (x, y, p):
         budget(sc, key, 1)
     place(board, section(sc, p, "S1"), [("SUN", "09:45", "11:00")], instructor_name="Dr B")
@@ -852,7 +852,7 @@ def test_i14_a_manual_move_keeps_the_rows_and_the_backstop_reports_its_clash(fla
     sc, board = scenario()
     a, b = instructor("Dr A"), instructor("Dr B")
     link("AI", "AI301", a)
-    link("AI", "AI301", b, role="co")  # X could go to Dr B — a re-pick would do that
+    link("AI", "AI301", b)  # X could go to Dr B — a re-pick would do that
     link("AI", "AI302", a)
     link("AI", "AI303", b)
     for key in (x, y, w):
@@ -928,7 +928,7 @@ def test_i14_safe_time_moves_keep_the_rows_and_the_backstop_reports_their_clash(
     a, b = instructor("Dr A"), instructor("Dr B")
     link("AI", "AI301", a)
     link("AI", "AI302", a)
-    link("AI", "AI302", b, role="co")  # Y could go to Dr B — a re-pick would do that
+    link("AI", "AI302", b)  # Y could go to Dr B — a re-pick would do that
     link("AI", "AI303", b)
     for key in (x, y, w):
         budget(sc, key, 1)
@@ -999,7 +999,7 @@ def _repair_fixture():
     a, b = instructor("Dr A"), instructor("Dr B")
     for code in ("AI101", "DS201"):
         link("AI", code, a)
-        link("AI", code, b, role="co")
+        link("AI", code, b)
     return sc, placement
 
 
@@ -1090,7 +1090,7 @@ def _create_fixture():
     sc, board = scenario()
     a, b = instructor("Dr A"), instructor("Dr B")
     link("AI", "AI301", a)
-    link("AI", "AI301", b, role="co")
+    link("AI", "AI301", b)
     link("AI", "AI302", a)
     link("AI", "AI303", b)
     for key in (x, y, z):

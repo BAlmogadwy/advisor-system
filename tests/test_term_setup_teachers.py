@@ -1,17 +1,21 @@
 """The fourth step of "Term setup": who may teach each course, and which sections have nobody.
 
-- Each course of the coming timetable has the lists that name its teachers, as they are saved, and
-  what the timetable reads of them: the same people, numbers, classes and hours.
+- Each course of the coming timetable has the list that names its teachers, as it is saved, and
+  what the timetable reads of it: the same people, numbers, classes and hours.
+- A course the department teaches has all its sections there, those of other departments' students
+  too. Of another department's course the page has the names alone.
 - The sections are shared out among them (``tests/test_teacher_cover.py`` has the rules).
 - A list that somebody is still choosing counts as the saved one would, and nothing is stored.
 - Who may not see the teachers on the page "Instructors" does not see them here.
 
-The department is in ``tests/term_setup_support.py``: AI, and AI2, a later version of it.
+The department is in ``tests/term_setup_support.py``: it sets up AI, and AI2, a later version of it.
+Two more programmes of it, DS and DS2, have no students here.
 """
 
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from typing import Any
 
 import pytest
@@ -20,10 +24,10 @@ from django.test import Client
 from django.urls import reverse
 
 from core.authz import _rate_buckets
-from core.models import CourseInstructor, Instructor, ProgrammeRequirement, UserScope
+from core.models import CourseTeacher, Instructor, ProgrammeRequirement, UserScope
 from core.services import section_teacher_assignment as sta
 from core.services import term_setup
-from core.services.course_instructor_assignment import list_version, teacher_lists_of
+from core.services.course_teachers import TeacherLists, list_version, teacher_lists_of
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ensure_role_groups
 from core.services.reporting import clear_aggregate_cache
 from core.services.timetable_generate import generate_workspace_scenario
@@ -31,8 +35,8 @@ from tests.access_kit import department, person, programme, role
 from tests.one_teacher_support import FLAG_ON, instructor
 from tests.section_limits_support import save_limit
 from tests.teachers_support import edited_list, name_teachers
-from tests.term_setup_support import MEN, TERM, YEAR, build, in_plan, on_the_list
-from tests.test_section_planning_sizing import _recommend_each
+from tests.term_setup_support import LATER, MEN, TERM, YEAR, build, in_plan, on_the_list
+from tests.test_section_planning_sizing import _recommend_each, _students
 
 pytestmark = pytest.mark.django_db
 
@@ -62,7 +66,7 @@ def staff() -> dict[str, int]:
 def _teachers(*chosen: dict[str, Any], side: str = "M", programmes: str = "AI,AI2"):
     setup = term_setup.setup_of(str(YEAR), TERM, side, programmes.split(","))
     found = term_setup.numbers(setup, {})
-    return term_setup.teachers(setup, found["sections"], teacher_lists_of(list(chosen)))
+    return term_setup.teachers(setup, found["sections"], {}, teacher_lists_of(list(chosen)))
 
 
 def _course(found: dict[str, Any], code: str) -> dict[str, Any]:
@@ -80,44 +84,89 @@ def ids(*people: int) -> list[dict[str, int]]:
 # ── What the step shows ───────────────────────────────────────────
 
 
-def test_each_course_has_its_lists_and_how_its_sections_are_shared_out(staff) -> None:
+def test_each_course_has_its_list_and_how_its_sections_are_shared_out(staff) -> None:
     a, b, c = staff.values()
     name_teachers("AI", "AI331", "M", [b, a])
-    name_teachers("AI", "MATH205", "M", [c])
-    name_teachers("AI2", "MATH205", "M", [a, c], {a: 1})
+    name_teachers("AI", "MATH205", "M", [c, a], {a: 1})
     name_teachers("AI", "AI331", "F", [c])  # The women's list is another one.
+    name_teachers("IS", "MATH205", "M", [b])  # And so is what IS has for its own students.
     found = _teachers()
 
     course = _course(found, "AI331")
-    its, later = course["lists"]
-    assert (its["program"], its["course_code"]) == ("AI", "AI331")
-    assert its["version"] == list_version(((b, None), (a, None)))
-    assert [(one["id"], one["full_name"]) for one in its["instructors"]] == [
+    assert (course["course"], course["students_of"]) == ("AI331::AI331_NAME", "")
+    assert course["version"] == list_version(((b, None), (a, None)))
+    assert [(one["id"], one["full_name"]) for one in course["instructors"]] == [
         (b, "Dr B"),
         (a, "Dr A"),
     ]
-    assert (later["program"], later["version"], later["instructors"]) == (
-        "AI2",
-        list_version(()),
-        [],
-    )
+    assert (course["ours"], course["sections"], course["for"]) == (True, 2, [])
     assert (course["given"], course["without"]) == ({b: 1, a: 1}, 0)
-    # Whoever one of the programmes names may teach it: they sit in it together.
-    both = _course(found, "MATH205")
-    assert [[each["id"] for each in one["instructors"]] for one in both["lists"]] == [[c], [a, c]]
-    assert (both["given"], both["without"]) == ({c: 1, a: 1}, 0)
-    assert (course["hours"], both["hours"]) == (4, 3)
+    other = _course(found, "MATH205")
+    assert (other["students_of"], other["ours"], "chosen_by" in other) == ("AIDS", False, False)
+    assert [(one["id"], one["max_sections"]) for one in other["instructors"]] == [(c, None), (a, 1)]
+    assert (other["given"], other["without"]) == ({c: 1, a: 1}, 0)
+    assert (course["hours"], other["hours"]) == (4, 3)
     assert _hours(found) == {a: (4 + 3, None), b: (4, None), c: (3, None)}
 
 
-def test_a_course_that_nobody_is_named_for_has_empty_lists_and_all_its_sections_without() -> None:
+def test_a_course_that_nobody_is_named_for_has_all_its_sections_without() -> None:
     course = _course(_teachers(), "AI471")
-    empty = list_version(())
-    assert [(one["program"], one["version"], one["instructors"]) for one in course["lists"]] == [
-        ("AI", empty, []),
-        ("AI2", empty, []),
-    ]
+    assert (course["version"], course["instructors"]) == (list_version(()), [])
     assert (course["given"], course["without"]) == ({}, 2)
+
+
+def _students_of_is_need(monkeypatch, *codes: str) -> None:
+    """20 men of IS, with these courses in their plan, beside the students of ``build``."""
+    for code in codes:
+        in_plan("IS", code)
+    theirs = _students("IS", 545000001, 20, section="M")
+    wants = {sid: ["AI331", "MATH205", "AI1"] for sid in MEN}
+    wants |= {sid: ["MATH205", "AI1"] for sid in LATER}
+    _recommend_each(monkeypatch, wants | dict.fromkeys(theirs, list(codes)), builder=True)
+
+
+def test_the_sections_of_another_departments_students_need_our_teachers_too(
+    monkeypatch, staff
+) -> None:
+    """Each department has sections of its own, and one list names the teachers of them all."""
+    a = staff["A"]
+    _students_of_is_need(monkeypatch, "AI331", "MATH205")
+    name_teachers("IS", "AI331", "M", [a], {a: 2})  # The same list, whoever's students.
+    found = _teachers()
+    course = _course(found, "AI331")
+    assert course["for"] == [{"name": "AI/AI2", "sections": 2}, {"name": "IS", "sections": 1}]
+    assert (course["sections"], course["given"], course["without"]) == (3, {a: 2}, 1)
+    # A course of another college has the sections of our own students alone.
+    assert (_course(found, "MATH205")["sections"], _course(found, "MATH205")["for"]) == (2, [])
+
+
+def test_the_rest_of_the_department_counts_when_a_part_is_set_up(monkeypatch) -> None:
+    course = _course(_teachers(programmes="AI2"), "AI471")
+    assert course["for"] == [{"name": "AI2", "sections": 1}, {"name": "AI/DS/DS2", "sections": 1}]
+
+
+def test_of_another_departments_course_there_are_the_names_alone(monkeypatch, staff) -> None:
+    """IS chooses who teaches it, and whoever is switched off is nobody to wait for."""
+    a, b, c = staff.values()
+    in_plan("AI", "IS201")
+    wants = {sid: ["AI331", "IS201"] for sid in MEN}
+    _recommend_each(monkeypatch, wants, builder=True)
+    name_teachers("IS", "IS201", "M", [a, b], {a: 1})
+    name_teachers("AI", "AI331", "M", [c])
+    Instructor.objects.filter(pk=b).update(is_active=False)
+    found = _teachers()
+    course = _course(found, "IS201")
+    assert course == {
+        "course_code": "IS201",
+        "title": "IS201 NAME",
+        "sections": 1,
+        "for": [],
+        "course": "IS201::IS201_NAME",
+        "ours": False,
+        "chosen_by": {"name": "Information Systems", "name_ar": "نظم المعلومات"},
+        "instructors": [{"full_name": "Dr A", "full_name_ar": ""}],
+    }
+    assert [one["id"] for one in found["people"]] == [c]
 
 
 def test_only_what_a_timetable_gives_times_to_needs_a_teacher() -> None:
@@ -145,7 +194,7 @@ def test_who_is_switched_off_is_still_named_and_gets_nothing(staff) -> None:
     Instructor.objects.filter(pk=a).update(is_active=False, max_weekly_hours=12)
     found = _teachers()
     course = _course(found, "AI331")
-    assert [one["id"] for one in course["lists"][0]["instructors"]] == [a, b]
+    assert [one["id"] for one in course["instructors"]] == [a, b]
     assert (course["given"], course["without"]) == ({b: 2}, 0)
     assert {one["id"]: one["is_active"] for one in found["people"]} == {a: False, b: True}
     assert _hours(found)[a] == (0, None)
@@ -164,14 +213,8 @@ def test_two_courses_of_one_code_have_the_teachers_of_their_own_plans(monkeypatc
     )
     name_teachers("AI", "AI201", "M", [a])
     name_teachers("AI2", "AI201", "M", [b])
-    found = {
-        one["course_key"]: ([each["program"] for each in one["lists"]], set(one["given"]))
-        for one in _teachers()["courses"]
-    }
-    assert found == {
-        "AI201::AI201_NAME": (["AI"], {a}),
-        "AI201::ANOTHER_COURSE": (["AI2"], {b}),
-    }
+    found = {one["course"]: set(one["given"]) for one in _teachers()["courses"]}
+    assert found == {"AI201::AI201_NAME": {a}, "AI201::ANOTHER": {b}}
 
 
 def test_the_teachers_hours_go_to_the_departments_own_courses_first(staff) -> None:
@@ -194,8 +237,7 @@ def test_the_timetable_that_is_made_reads_the_same(settings, monkeypatch, staff)
     Instructor.objects.filter(pk=c).update(is_active=False)
     save_limit("AI", "AI331", 8, sides="M")  # 5 sections: nobody gets more than 2 without a number.
     name_teachers("AI", "AI331", "M", [a, b, c], {b: 3})
-    name_teachers("AI", "AI471", "M", [b])
-    name_teachers("AI2", "AI471", "M", [a, b], {b: 1})
+    name_teachers("AI", "AI471", "M", [b, a], {b: 1})
     read: dict[str, Any] = {}
     share_out = term_setup.share_out
 
@@ -208,13 +250,14 @@ def test_the_timetable_that_is_made_reads_the_same(settings, monkeypatch, staff)
     built = generate_workspace_scenario(
         YEAR, TERM, ["AI", "AI2"], section="M", scenario_name="the same", run_autoplace=True
     )
-    slots = sta.collect_slots(built["scenario"]["id"])
+    lists, slots = TeacherLists("M"), defaultdict(list)
+    for slot in sta.collect_slots(built["scenario"]["id"]):
+        slots[lists.key_of(slot.course_key, "AIDS").course].append(slot)
 
     # AI3 has no course yet. The timetable plans it under its own name, which nobody teaches.
-    planned = {slot.course_key for slot in slots} - {"AI3::AI3_NAME"}
-    assert planned == {one["course_key"] for one in found["courses"]}
+    assert slots.keys() - {"AI3::AI3_NAME"} == {one["course"] for one in found["courses"]}
     for course, taught in zip(found["courses"], read["courses"], strict=True):
-        its = [slot for slot in slots if slot.course_key == course["course_key"]]
+        its = slots[course["course"]]
         assert len(its) == taught.sections
         for slot in its:
             assert slot.nominal_sessions == taught.classes
@@ -226,8 +269,8 @@ def test_the_timetable_that_is_made_reads_the_same(settings, monkeypatch, staff)
             }
     made = sta.load_assignment(built["scenario"]["id"])
     for course in found["courses"]:
-        keys = [slot.key for slot in slots if slot.course_key == course["course_key"]]
-        assert sum(made.teacher[key] is None for key in keys) >= course["without"]
+        nobody = [slot for slot in slots[course["course"]] if made.teacher[slot.key] is None]
+        assert len(nobody) >= course["without"]
 
 
 # ── While somebody is choosing ────────────────────────────────────
@@ -237,10 +280,10 @@ def test_a_list_still_being_chosen_counts_as_the_saved_one_would(staff) -> None:
     a, b, c = staff.values()
     name_teachers("AI", "AI331", "M", [a])
     name_teachers("AI", "MATH205", "M", [c])
-    before = list(CourseInstructor.objects.order_by("pk").values())
+    before = list(CourseTeacher.objects.order_by("pk").values())
     lists = [
         edited_list("AI", "AI331", [{"id": b, "max_sections": 1}, {"id": a}]),
-        edited_list("AI2", "AI471", ids(c)),
+        edited_list("AI", "AI471", ids(c)),
         edited_list("AI", "MATH205", []),
     ]
     found = _teachers(*lists)
@@ -248,14 +291,14 @@ def test_a_list_still_being_chosen_counts_as_the_saved_one_would(staff) -> None:
     course = _course(found, "AI331")
     assert (course["given"], course["without"]) == ({b: 1, a: 1}, 0)
     # What is saved is still said beside it, with the version that a save is asked for.
-    assert [one["id"] for one in course["lists"][0]["instructors"]] == [a]
+    assert [one["id"] for one in course["instructors"]] == [a]
     assert _course(found, "AI471")["given"] == {c: 2}
     assert _course(found, "MATH205")["without"] == 2
     assert _hours(found) == {a: (4, None), b: (4, None), c: (2 * 3, None)}
-    assert list(CourseInstructor.objects.order_by("pk").values()) == before
+    assert list(CourseTeacher.objects.order_by("pk").values()) == before
 
     name_teachers("AI", "AI331", "M", [b, a], {b: 1})
-    name_teachers("AI2", "AI471", "M", [c])
+    name_teachers("AI", "AI471", "M", [c])
     name_teachers("AI", "MATH205", "M", [])
     saved = _teachers()
     for code in ("AI331", "AI471", "MATH205"):
@@ -264,13 +307,15 @@ def test_a_list_still_being_chosen_counts_as_the_saved_one_would(staff) -> None:
     assert _hours(saved) == _hours(found)
 
 
-def test_a_teacher_who_is_gone_or_a_programme_that_is_not_set_up_is_refused(staff) -> None:
+def test_a_teacher_who_is_gone_or_another_departments_course_is_refused(staff) -> None:
     with pytest.raises(term_setup.SetupError) as refused:
         _teachers(edited_list("AI", "AI331", ids(staff["A"], 999_999)))
     assert refused.value.code == "UNKNOWN_TEACHER"
-    with pytest.raises(term_setup.SetupError) as refused:
-        _teachers(edited_list("AI2", "AI471", ids(staff["A"])), programmes="AI")
-    assert refused.value.code == "UNKNOWN_PROGRAMME"
+    in_plan("IS", "IS201")
+    for theirs in (("IS", "IS201"), ("IS", "MATH205")):
+        with pytest.raises(term_setup.SetupError) as refused:
+            _teachers(edited_list(*theirs, ids(staff["A"])))
+        assert refused.value.code == "NOT_THEIRS"
 
 
 # ── Who may ask ───────────────────────────────────────────────────
@@ -296,10 +341,13 @@ def test_the_page_gets_them_with_what_is_still_being_chosen(roles, staff) -> Non
     assert answer.status_code == 200, answer.content
     course = _course(answer.json()["teachers"], "AI331")
     assert (course["given"], course["without"]) == ({str(staff["A"]): 2}, 0)
-    assert not CourseInstructor.objects.exists()
+    assert not CourseTeacher.objects.exists()
 
-    refused = _ask(head, teachers=[{"program": "AI"}])
+    refused = _ask(head, teachers=[{"course": "AI331"}])
     assert (refused.status_code, refused.json()["code"]) == (400, "BAD_LISTS")
+    refused = _ask(head, teachers=[{"program": "AI", "course_code": "AI331"}])
+    assert (refused.status_code, refused.json()["code"]) == (400, "PAGE_TOO_OLD")
+    assert refused.json()["error"].endswith("Reload it.")
     refused = _ask(head, teachers=[edited_list("AI", "AI331", ids(999_999))])
     assert (refused.status_code, refused.json()["code"]) == (400, "UNKNOWN_TEACHER")
 
@@ -336,21 +384,18 @@ def test_other_teachers_are_counted_only_for_who_may_save_them(roles, staff, nam
         assert (other.status_code, other.json()["code"]) == (403, "ROLE_REQUIRED")
 
 
-def test_who_may_name_them_for_one_of_the_programmes_only_is_told_no(roles) -> None:
-    """A name is saved for each programme on its own, and the page saves for all of them."""
-    both = person(
-        "both",
-        role("timetable_committee", programme("AI", "M")),
-        role("general_advisor", programme("AI2", "M")),
-    )
-    assert _ask(both).json()["may"]["teachers"] is False
-    assert _ask(both, program="AI").json()["may"]["teachers"] is True
-    each = person(
-        "each",
-        role("timetable_committee", programme("AI", "M")),
-        role("head", programme("AI2", "M")),
-    )
-    assert _ask(each).json()["may"]["teachers"] is True
+def test_who_has_a_part_of_the_department_reads_the_lists_and_changes_none(roles, staff) -> None:
+    """A list is for the students of all its programmes, also of those that are not set up."""
+    name_teachers("AI", "AI331", "M", [staff["A"]])
+    part = person("part", role("head", programme("AI", "M"), programme("AI2", "M")))
+    found = _ask(part).json()
+    assert found["may"]["teachers"] is False
+    assert _course(found["teachers"], "AI331")["given"] == {str(staff["A"]): 2}
+    refused = _ask(part, teachers=[edited_list("AI", "AI331", [])])
+    assert (refused.status_code, refused.json()["code"]) == (403, "ROLE_REQUIRED")
+    all_of_it = [programme(code, "M") for code in ("AI", "AI2", "DS", "DS2")]
+    whole = person("whole", role("timetable_committee", *all_of_it))
+    assert _ask(whole, program="AI").json()["may"]["teachers"] is True
 
 
 @pytest.mark.parametrize(("name", "sets"), [("head", True), ("timetable_committee", False)])
@@ -367,11 +412,19 @@ def test_the_page_says_what_the_numbers_go_by(roles, name, sets) -> None:
     assert ("Set limits" in page) is sets
 
 
-@pytest.mark.parametrize(("programmes", "theirs"), [(["AI", "AI2"], True), (["AI"], False)])
-def test_with_the_roles_switched_off_a_head_has_the_teachers_of_their_own_programmes(
-    settings, staff, programmes, theirs
+@pytest.mark.parametrize(
+    ("programmes", "sees", "names"),
+    [
+        (["AI", "AI2", "DS", "DS2"], True, True),
+        (["AI"], True, False),
+        (["IS"], False, False),
+    ],
+    ids=["all of it", "a part", "another department"],
+)
+def test_with_the_roles_switched_off_a_head_has_the_teachers_of_their_own_department(
+    settings, staff, programmes, sees, names
 ) -> None:
-    """As on the page "Instructors": of other programmes not even the names."""
+    """As on the page "Instructors": of other departments not even the names."""
     settings.ACCESS_ROLES_ENABLED = False
     ensure_role_groups()
     name_teachers("AI2", "MATH205", "M", [staff["A"]])
@@ -381,8 +434,8 @@ def test_with_the_roles_switched_off_a_head_has_the_teachers_of_their_own_progra
     answer = _ask(head)
     assert answer.status_code == 200, answer.content
     found = answer.json()
-    assert found["may"]["teachers"] is theirs
-    assert (found["teachers"] is not None) is theirs
-    assert ("Dr A" in answer.content.decode()) is theirs
+    assert found["may"]["teachers"] is names
+    assert (found["teachers"] is not None) is sees
+    assert ("Dr A" in answer.content.decode()) is sees
     other = _ask(head, teachers=[edited_list("AI", "AI331", ids(staff["B"]))])
-    assert other.status_code == (200 if theirs else 403)
+    assert other.status_code == (200 if names else 403)

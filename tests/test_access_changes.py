@@ -27,7 +27,7 @@ from core.models import (
     AdvisorEscalation,
     AdvisorMessage,
     Course,
-    CourseInstructor,
+    CourseTeacher,
     DeliveryBoard,
     Department,
     ElectiveCourse,
@@ -325,7 +325,7 @@ CHANGES: dict[str, tuple[Callable[[Client], Any], Callable[[], bool]]] = {
     ),
     "a course's teacher": (
         _give_a_course_its_teacher,
-        lambda: _exists(CourseInstructor.objects.all()),
+        lambda: _exists(CourseTeacher.objects.all()),
     ),
     "change a teacher": (
         _change_a_teacher,
@@ -654,22 +654,19 @@ def test_on_a_side_where_they_plan_nobody_the_refusal_is_about_their_own_program
     assert "IS and IS2 (women)" in answer.json()["error"]
 
 
-def test_the_instructors_page_knows_the_sides_of_each_programme():
+def test_the_instructors_page_knows_the_sides_of_each_department():
     """It begins with a side that the person sees, and offers no other."""
     two = person("two", role("head", department("IS", "M"), department("CS", "F")))
     for user, sides in (
-        (two, {"CS": ["F"], "CS2": ["F"], "IS": ["M"], "IS2": ["M"]}),
-        (
-            person("head.is", role("head", department("IS"))),
-            dict.fromkeys(("IS", "IS2"), ["M", "F"]),
-        ),
+        (two, {"CS": ["F"], "IS": ["M"]}),
+        (person("head.is", role("head", department("IS"))), {"IS": ["M", "F"]}),
     ):
         page = client_of(user).get(reverse("instructor_management_page"))
-        assert page.context["teacher_access"]["sides"] == sides
-        for program, side in ((one, side) for one in sides for side in "MF"):
-            asked = {"program": program, "section": side}
+        assert {one["code"]: one["sides"] for one in page.context["departments"]} == sides
+        for its, side in ((one, side) for one in sides for side in "MF"):
+            asked = {"department": its, "section": side}
             answer = client_of(user).get(reverse("course_assignments"), asked)
-            assert answer.status_code == (200 if side in sides[program] else 403), (program, side)
+            assert answer.status_code == (200 if side in sides[its] else 403), (its, side)
 
 
 def _old_general_advisor():
