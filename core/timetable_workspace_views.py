@@ -107,6 +107,7 @@ from core.services.access.targets import (
     scenario_places,
 )
 from core.services.access.targets import timetable as timetable_area
+from core.services.access.teachers import names_teachers
 from core.services.audit import log_audit_event
 from core.services.board_ownership import external_shared_section_ids
 from core.services.job_runtime import (
@@ -4790,9 +4791,11 @@ def tw_section_capacity_view(request: HttpRequest) -> JsonResponse:
 @require_GET
 @_one_teacher_request
 def tw_section_teachers_view(request: HttpRequest, placement_id: int) -> JsonResponse:
-    """Who may teach the section of this class: ``{term_section_id, teacher_id,
-    teachers: [{id, name, name_ar, named, busy, away}]}``, those named for its course
-    first. Only in a timetable that keeps its teachers (``timetable_teacher_change``).
+    """Who may teach the section of this class: ``{term_section_id, teacher_id, name,
+    chosen_by, teachers: [{id, name, name_ar, named, busy, away}]}``, those named for its
+    course first. ``chosen_by`` is the department (``{name, name_ar}``) whose choice it is
+    when the person can only choose among those it has named, else null. Only in a
+    timetable that keeps its teachers (``timetable_teacher_change``).
     """
     deny = _require_general_advisor(request)
     if deny:
@@ -4805,7 +4808,11 @@ def tw_section_teachers_view(request: HttpRequest, placement_id: int) -> JsonRes
     if placed is None:
         return _err("Placement not found", code="NOT_FOUND", status=404)
     try:
-        return _ok(teacher_choices(placed.term_section))
+        return _ok(
+            teacher_choices(
+                placed.term_section, may_name=functools.partial(names_teachers, request)
+            )
+        )
     except TeacherChangeRefused as refused:
         return _err(str(refused), code=refused.code, status=refused.status)
 
@@ -4853,7 +4860,12 @@ def tw_section_teacher_view(request: HttpRequest) -> JsonResponse:
         if back:
             change = take_back(section, back, seen=people["seen"])
         else:
-            change = change_teacher(section, people["teacher_id"], seen=people["seen"])
+            change = change_teacher(
+                section,
+                people["teacher_id"],
+                seen=people["seen"],
+                may_name=functools.partial(names_teachers, request),
+            )
     except TeacherChangeRefused as refused:
         return _err(str(refused), code=refused.code, status=refused.status)
     if change.changed:
