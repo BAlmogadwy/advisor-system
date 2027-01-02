@@ -17,6 +17,8 @@ PAGE_TESTS = ROOT / "tests" / "frontend"
 NODES_OWN = re.compile(
     r"""(?:require\s*\(|\bfrom|\bimport)\s*\(?\s*['"`](?:node:)?assert(?:/strict)?['"`]"""
     r"""|\{[^{}]*\bassert\b[^{}]*\}\s*(?:=\s*require\s*\(|from)\s*['"`]node:test['"`]"""
+    r"""|\bassert\b[^;\n]*=\s*require\s*\(\s*['"`]node:test['"`]"""
+    r"""|['"`]node:test['"`]\s*\)\s*\.\s*assert\b"""
     r"|\bt\.assert\b|isDeepStrictEqual|partialDeepStrictEqual"
 )
 
@@ -60,6 +62,8 @@ def test_every_page_test_takes_its_assert_from_there() -> None:
         "const assert = await import('node:assert/strict');",
         "const { test, assert } = require('node:test');",
         "const {\n  test,\n  assert,\n} = require('node:test');",
+        "const { test, mock: { fn }, assert } = require('node:test');",
+        "const same = require('node:test').assert;",
         "import { assert, test } from 'node:test';",
         "test('a card', t => t.assert.deepStrictEqual([one], [two]));",
         "assert.ok(util.isDeepStrictEqual(one, two));",
