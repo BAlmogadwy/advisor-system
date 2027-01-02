@@ -37,7 +37,6 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from core.models import (
-    CourseInstructor,
     DeliveryBoard,
     Instructor,
     ProgrammeRequirement,
@@ -51,6 +50,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.course_identity import planner_course_key
+from tests.teachers_support import may_teach
 
 GOLDEN = Path(__file__).parent / "fixtures" / "one_teacher_flag_off_golden.json"
 
@@ -107,10 +107,9 @@ def build_corpus(seed: int = 11) -> TimetableScenario:
         name: Instructor.objects.create(full_name=name, normalised_name=name.casefold())
         for name in sorted(set(LINKS.values()))
     }
-    for (program, code), name in LINKS.items():
-        CourseInstructor.objects.create(
-            program=program, course_code=code, section="M", instructor=people[name]
-        )
+    # The first who is named is a course's main teacher: once it was its first programme's.
+    for (program, code), name in sorted(LINKS.items(), key=lambda one: PROGRAMS.index(one[0][0])):
+        may_teach(program, code, people[name])
     scenario = TimetableScenario.objects.create(
         academic_year="1448", term="2", name=f"parity corpus {seed}", gender="M", programs=PROGRAMS
     )

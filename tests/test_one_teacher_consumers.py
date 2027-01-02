@@ -53,7 +53,7 @@ def _algorithms_board():
     sc, board = scenario()
     a, b, reg = instructor("Dr A"), instructor("Dr B"), instructor("Dr Reg")
     link("AI", "CS114", a)
-    link("AI", "CS114", b, role="co")
+    link("AI", "CS114", b)
     budget(sc, alg, 5)
     budget(sc, math, 1)
     for n, start in ((1, "08:00"), (2, "09:30"), (3, "11:00")):
@@ -150,7 +150,7 @@ def _union_would_clash_board():
     sc.save()
     a, b = instructor("Dr A"), instructor("Dr B")
     link("AI", "AI301", a)
-    link("AI", "AI301", b, role="co")
+    link("AI", "AI301", b)
     link("AI", "AI302", a)
     budget(sc, x, 1)
     budget(sc, y, 1)
@@ -432,7 +432,7 @@ def _retry_board():
     sc, board = _sunday_tuesday_scenario()
     a, b = instructor("Dr A"), instructor("Dr B")
     link("AI", "CS114", a)
-    link("AI", "CS114", b, role="co")
+    link("AI", "CS114", b)
     budget(sc, alg, 5)
     for n, (start, end) in enumerate(SLOTS[:3], start=1):
         place(board, section(sc, alg, f"S{n}"), [("SUN", start, end), ("TUE", start, end)])
@@ -486,7 +486,7 @@ def _only_teacher_board():
     shared = requirement("AI", "AI602", "EITHER")
     link("AI", "AI601", a)
     link("AI", "AI602", a)
-    link("AI", "AI602", b, role="co")
+    link("AI", "AI602", b)
     budget(sc, only, 1)
     budget(sc, shared, 3)
     for n, (start, end) in enumerate(SLOTS[:3], start=1):
@@ -549,7 +549,7 @@ def _siblings_pinned(first: str, second: str):
     sc, board = scenario()
     people = {"A": instructor("Dr A"), "B": instructor("Dr B")}
     link("AI", "AI301", people["A"])
-    link("AI", "AI301", people["B"], role="co")
+    link("AI", "AI301", people["B"])
     budget(sc, key, 2)
     for label, teacher, start in (("S1", first, "08:00"), ("S2", second, "08:30")):
         place(board, section(sc, key, label), [("SUN", start, _two_hours(start))])

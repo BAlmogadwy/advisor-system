@@ -1,9 +1,8 @@
 """One teacher per section: who is charged for each section's meetings.
 
-A ``CourseInstructor`` link says who MAY teach a course (owner ruling
-2026-10-19: any section of it, for the programmes whose own plan names that
-course identity — ``section_instructor_resolver``). Without this module the
-engine charged EVERY linked teacher with EVERY section of the course at once.
+The list of a course says who MAY teach it (``course_teachers``; owner ruling
+2026-10-19: any section of it — ``section_instructor_resolver``). Without this
+module the engine charged EVERY teacher named there with EVERY section at once.
 That invented clashes, over-cap days, working days and idle for people who
 teach none of it: in lab scenario 667 53-61% of the reported instructor idle
 belonged to nobody, and one lecturer was charged 15 sessions a week, which no
@@ -21,9 +20,9 @@ overlap of distinct physical meetings, sibling sections included) and the daily
 cap, each only while the board enforces it; at most ``weekly_ceiling()``
 sessions a week, and no more credit hours than the teacher's own weekly limit
 (``Instructor.max_weekly_hours``; blank: none), every section counted; and D10 — a course running more than 3 sections gives one
-teacher at most 2 of them, fewer for a meeting-policy course; a teacher whose
-course link carries a number (``CourseInstructor.max_sections``) holds at most
-that many instead, at any section count (the policy cap still applies). A section not
+teacher at most 2 of them, fewer for a meeting-policy course; a teacher with a
+number in the list of the course holds at most that many instead, at any section
+count (the policy cap still applies). A section not
 placed yet is charged only to a teacher who keeps one of its placer options
 free of clash and of the daily cap, so the required-section retry can still
 place it: on lab scenario 667 the days-first optimum otherwise gave instructor
@@ -281,8 +280,8 @@ class Slot:
     hold a co/lab row on this section removed. ``course_sections`` is the D10
     count N_c and ``course_cap`` the resulting per-teacher limit (None: none).
     ``teacher_caps`` are the explicit limits ``(teacher, most sections)`` of
-    the teachers whose course link carries a number
-    (``CourseInstructor.max_sections``), already held to the meeting-policy cap:
+    the teachers who have a number in the list of the course
+    (``course_teachers``), already held to the meeting-policy cap:
     such a teacher's limit REPLACES the D10 one, at any section count (empty:
     no teacher of this course has a number, the common case). Every reader asks
     :meth:`cap_for`, never ``course_cap`` alone.

@@ -1,6 +1,10 @@
 /* Instructors (core/templates/core/instructor_management.html). Three lists: who teaches the courses
-   of one program to its men or to its women; the people who teach; and what each of them has been
+   of a department, to the men or to the women; the people who teach; and what each of them has been
    given. One of these people can stand open beside any of the lists (#imSide).
+
+   A course has its instructors once, for the students of every department, and the department that
+   teaches it chooses them (ADR-042). So the other departments see their names here, and nothing to
+   press. Of a course of another college each department has a list for its own students.
 
    Who teaches a course is saved the moment it is chosen, one save after another (ca.enqueue): each
    list of instructors is built from what the server held after the save before it. The times a
@@ -27,14 +31,18 @@ const T = {
   limitOf: say('Max sections', 'حد الشعب'),
   addOne: say('Add an instructor', 'إضافة مدرس'),
   remove: say('Remove', 'إزالة'),
+  comma: say(', ', '، '),
 };
 const DASH = '—';
 
-/* What the person's roles allow here; the server checks every save again. Somebody of another
-   department is shown, and changed only there. */
-const IM_ACCESS = JSON.parse($('imAccess')?.textContent || '{}');
-const IM_MAY_ASSIGN = IM_ACCESS.can_assign !== false;
-const imMayChange = person => IM_ACCESS.can_edit !== false && person.can_manage !== false;
+/* The departments whose instructors the person's roles show, each with its programs and the sides
+   they see. Whether they choose them comes with each list; the server checks every save again. */
+const IM_DEPARTMENTS = JSON.parse($('imDepartments').textContent);
+const IM_MAY_EDIT = $('imWork').dataset.mayEdit === '1';
+/* Somebody of another department is shown, and changed only there. */
+const imMayChange = person => IM_MAY_EDIT && person.can_manage !== false;
+/* The name of a department, which has one in each language. */
+const imTitle = department => (IS_AR && department.name_ar) || department.name;
 
 /* A value as people read it: imports have stored the words "None" and "null" where there was none. */
 function imField(value) {
@@ -110,6 +118,7 @@ function imNameCell(id, person) {
 
 /* Several departments are stored as one word, AI,DS,CS. */
 const imDept = person => imField(person.department).split(/\s*,\s*/).join(', ');
+const imNamesOf = people => safeHtml`${people.map((one, i) => safeHtml`${i ? T.comma : ''}<bdi>${one.full_name}</bdi>`)}`;
 const imDeptCell = person => safeHtml`<td role="cell" class="im-c-dept" data-none="${String(!imDept(person))}">${imDept(person) ? safeHtml`<bdi>${imDept(person)}</bdi>` : DASH}</td>`;
 
 /* A limit as a bar: how much of it is taken. */
@@ -199,7 +208,6 @@ function imLoadRow(row) {
   return safeHtml`<tr role="row" data-im-person="${row.instructor_id}" class="${row.instructor_id === imSide.id ? 'selected' : ''}">
     ${imNameCell(row.instructor_id, row)}
     ${imDeptCell(row)}
-    <td role="cell" class="im-c-programs" data-label="${say('Programs', 'البرامج')}">${row.programs?.length ? row.programs.map((code, i) => safeHtml`${i ? say(', ', '، ') : ''}<bdi>${code}</bdi>`) : DASH}</td>
     <td role="cell" class="num im-c-courses" data-label="${say('Courses', 'المقررات')}">${row.course_count}${different && safeHtml` <small>· ${different}</small>`}</td>
     <td role="cell" class="num im-c-hours" data-label="${say('Hours', 'الساعات')}">${hours}</td>
     <td role="cell" class="im-c-of" data-label="${T.limit}">${limit
@@ -233,13 +241,13 @@ function imChanged() {
 }
 
 // ── One of them, beside the list ──────────────────────────────
-/* `back`: the control that gets the keyboard back; `code`: the course it was opened from; `week`: the
+/* `back`: the control that gets the keyboard back; `course`: the one it was opened from; `week`: the
    periods that the person's rules leave, once the server has said them. */
-const imSide = { id: 0, back: null, code: '', week: null };
+const imSide = { id: 0, back: null, course: '', week: null };
 
-function imOpenSide(id, { back, code = '', keyboard = false }) {
+function imOpenSide(id, { back, course = '', keyboard = false }) {
   if (!imPersonOf(id)) return;
-  Object.assign(imSide, { id, back, code, week: null });
+  Object.assign(imSide, { id, back, course, week: null });
   imDrawSide();
   imMarkOpen();
   $('imSide').scrollTop = 0;
@@ -254,7 +262,7 @@ function imOpenSide(id, { back, code = '', keyboard = false }) {
 function imCloseSide({ focus = true } = {}) {
   if (!imSide.id) return;
   const { back } = imSide;
-  Object.assign(imSide, { id: 0, back: null, code: '', week: null });
+  Object.assign(imSide, { id: 0, back: null, course: '', week: null });
   imDrawSide();
   imMarkOpen();
   if (focus) back?.()?.focus();
@@ -268,7 +276,7 @@ function imShowList() {
 
 function imMarkOpen() {
   for (const row of document.querySelectorAll('.im-work tbody tr')) {
-    row.classList.toggle('selected', Boolean(imSide.id) && (row.dataset.imPerson === String(imSide.id) || (Boolean(imSide.code) && row.dataset.course === imSide.code)));
+    row.classList.toggle('selected', Boolean(imSide.id) && (row.dataset.imPerson === String(imSide.id) || (Boolean(imSide.course) && row.dataset.course === imSide.course)));
   }
   for (const name of document.querySelectorAll('.im-work [data-im-open]')) name.setAttribute('aria-expanded', String(name.dataset.imOpen === String(imSide.id)));
 }
@@ -316,7 +324,7 @@ function imDrawSideLoad(person) {
   $('imSideSum').textContent = limit ? say(`${hours} of ${limit}`, `${hours} من ${limit}`) : hours;
   const courses = row?.courses || [];
   place.innerHTML = safeHtml`${limit > 0 && imBar(hours, limit)}${courses.length
-    ? safeHtml`<ul class="im-side-courses">${courses.map(one => safeHtml`<li><bdi class="cr-id" dir="ltr">${one.course_code}</bdi><span><bdi>${one.program}</bdi>${say(', ', '، ')}${T.sides[one.section] || one.section}</span><span class="num">${one.credit_hours ?? DASH}</span></li>`)}</ul>`
+    ? safeHtml`<ul class="im-side-courses">${courses.map(one => safeHtml`<li><bdi class="cr-id" dir="ltr">${one.course_code}</bdi><span>${one.students_of && safeHtml`<bdi>${imTitle(one.students_of)}</bdi>${T.comma}`}${T.sides[one.section] || one.section}</span><span class="num">${one.credit_hours ?? DASH}</span></li>`)}</ul>`
     : safeHtml`<p class="quiet">${say('No courses', 'لا مقررات')}</p>`}`;
 }
 
@@ -474,9 +482,15 @@ async function imSaveForm() {
 }
 
 // ── Who teaches the courses ───────────────────────────────────
+/* The box that ticks every course shown. Its column is there where something can be changed. */
+const CA_ALL = $('caSelectAll'), CA_PICK = CA_ALL.closest('th'), CA_HEADS = CA_PICK.parentElement;
+
+/* A course is known by its `key` here (CS111 is the code of two). */
 const ca = {
-  program: $('caProgram').value, side: '',
+  department: '', side: '',
+  program: '',                       // the one whose courses alone are shown; '' for all
   courses: [], state: 'reading',     // then 'ready' or 'failed'
+  mayChange: false,                  // whether the person chooses who teaches the courses of this list
   ticked: new Set(),
   kept: new Set(),                   // given an instructor while only the courses without one are shown
   picker: null, people: [], marked: -1, asked: 0,
@@ -484,7 +498,7 @@ const ca = {
   reads: 0,
   queue: Promise.resolve(),
   stale: false,                      // the refresh after a save failed: reload before the next save
-  pendingFocus: null,                // {code, selector, from}: what gets the keyboard after a save
+  pendingFocus: null,                // {key, selector, from}: what gets the keyboard after a save
 
   /* Runs `task` after every one before it; one that fails never stops the next. */
   enqueue(task) {
@@ -493,39 +507,49 @@ const ca = {
     return run;
   },
 
-  rows: () => [...$('caTable').tBodies[0].rows],
-  courseOf(code) { return this.courses.find(course => course.course_code === code); },
+  rows: () => [...$('caTable').tBodies[0].querySelectorAll('tr[data-course]')],
+  courseOf(key) { return this.courses.find(course => course.key === key); },
   /* The instructors of a course; the first one is its primary. */
-  teachersOf: course => [course?.instructor, ...(course?.co_instructors || [])].filter(Boolean),
-  /* An elective slot without a course, or a code that no timetable has any more: nobody is given to
-     it, and who was can be removed. */
-  closed: course => Boolean(course.is_placeholder || course.is_orphan),
-  wantsOne(course) { return !this.closed(course) && !this.teachersOf(course).length; },
+  teachersOf: course => course?.instructors || [],
+  /* Another department's course. Or an elective slot without a course, or a code that no timetable
+     has any more: nobody is given to these, and who was can be removed. */
+  closed: course => Boolean(course.chosen_by || course.is_placeholder || course.is_orphan),
+  /* For other colleges' courses nobody here may be known. */
+  wantsOne(course) { return !this.closed(course) && !course.students_of && !this.teachersOf(course).length; },
 
   // ── read and drawn ──
-  showList(program, side) {
-    if (program === this.program && side === this.side) return;
-    Object.assign(this, { program, side });
-    // Ticks belong to the list they were set in.
+  showList(department, side) {
+    if (department === this.department && side === this.side) return;
+    Object.assign(this, { department, side, program: $('caProgram').value });
+    this.leave();
+    this.loadCourses();
+  },
+  showProgram(program) {
+    this.program = program;
+    this.leave();
+    this.renderTable();
+  },
+  /* Ticks, the search and the person beside the list belong to what was shown. */
+  leave() {
     this.ticked.clear();
     this.kept.clear();
     this.closePicker();
     imCloseSide({ focus: false });
-    this.loadCourses();
   },
 
   /* `quiet`: after a save, the list stays as it is until the new one is there. */
   async loadCourses({ quiet = false } = {}) {
-    const read = ++this.reads, { program, side } = this;
+    const read = ++this.reads, { department, side } = this;
     if (!quiet) {
-      Object.assign(this, { courses: [], state: program ? 'reading' : 'ready', stale: false });
+      Object.assign(this, { courses: [], state: department ? 'reading' : 'ready', stale: false });
       this.renderTable();
-      if (!program) return;   // no program is in this person's hands
+      if (!department) return;   // none is in this person's hands
     }
     try {
-      const data = await imApi(`/ops/instructors/course-assignments/?${new URLSearchParams({ program, section: side })}`);
+      const data = await imApi(`/ops/instructors/course-assignments/?${new URLSearchParams({ department, section: side })}`);
       if (read !== this.reads) return;   // another list was asked for since
-      Object.assign(this, { courses: data.courses || [], state: 'ready', stale: false });
+      const courses = (data.courses || []).map(one => ({ ...one, key: `${one.course}|${one.students_of || ''}` }));
+      Object.assign(this, { courses, mayChange: data.may_change === true, state: 'ready', stale: false });
       this.renderTable();
       imDrawSide();
     } catch (error) {
@@ -541,38 +565,82 @@ const ca = {
     }
   },
 
-  /* `discardTyped` {code, selector}: that field shows what is stored, not what was typed in it. */
+  /* The terms of a course in the plans of the department, or in the one that is shown. */
+  termsOf(course) {
+    const terms = this.program ? course.terms[this.program] : Object.values(course.terms).flat();
+    return [...new Set(terms)].sort((a, b) => a - b);
+  },
+
+  /* What is shown, in its parts: the courses the department teaches, those of other colleges, and
+     those of each other department. */
+  parts() {
+    const shown = this.courses.filter(course => !this.program || course.terms[this.program]);
+    if (this.program) {
+      // In the order of that plan: they came in the order of all plans.
+      const place = course => [this.termsOf(course)[0] ?? 99, course.is_elective ? 1 : 0, course.course_code];
+      shown.sort((a, b) => {
+        const one = place(a), other = place(b), at = one.findIndex((part, i) => part !== other[i]);
+        return at < 0 ? 0 : one[at] < other[at] ? -1 : 1;
+      });
+    }
+    const by = new Map();
+    for (const course of shown.filter(one => one.chosen_by)) {
+      const name = imTitle(course.chosen_by);
+      by.set(name, [...(by.get(name) || []), course]);
+    }
+    return [
+      { title: say('Taught by this department', 'يدرّسها هذا القسم'), courses: shown.filter(one => !one.chosen_by && !one.students_of),
+        about: say('These instructors teach the students of every department. A timetable shares the sections of a course out among them.',
+          'يدرّس هؤلاء طلاب الأقسام كلها، ويوزّع الجدول شعب المقرر عليهم.') },
+      { title: say('Taught by other colleges', 'تدرّسها كليات أخرى'), courses: shown.filter(one => one.students_of),
+        about: say('Each department chooses the instructors of its own students.', 'يختار كل قسم مدرسي طلابه.') },
+      ...[...by].sort(([a], [b]) => a.localeCompare(b)).map(([name, courses]) => ({ title: say(`Taught by ${name}`, `يدرّسها قسم ${name}`), courses,
+        whose: say('Chosen by that department', 'يختارهم ذلك القسم') })),
+    ].filter(part => part.courses.length);
+  },
+
+  /* `discardTyped` {key, selector}: that field shows what is stored, not what was typed in it. */
   renderTable({ discardTyped = null } = {}) {
-    const body = $('caTable').tBodies[0], held = this.captureFocus(body, discardTyped);
-    body.innerHTML = safeHtml`${this.courses.map(course => this.rowHtml(course))}`;
-    $('caCount').textContent = this.state === 'ready' ? this.courses.length : '';
-    $('caNobodyCount').textContent = this.state === 'ready' ? this.courses.filter(course => this.wantsOne(course)).length : '';
+    const body = $('caTable').tBodies[0], held = this.captureFocus(body, discardTyped), ready = this.state === 'ready';
+    const parts = this.parts(), shown = parts.flatMap(part => part.courses);
+    if (CA_PICK.isConnected !== this.mayChange) {
+      if (this.mayChange) CA_HEADS.prepend(CA_PICK); else CA_PICK.remove();
+    }
+    CA_HEADS.querySelector('.ca-head-limit').hidden = !this.mayChange;
+    body.innerHTML = safeHtml`${parts.map((part, i) => safeHtml`${parts.length > 1 && this.headHtml(part, i)}${part.courses.map(course => this.rowHtml(course))}`)}`;
+    $('caCount').textContent = ready ? shown.length : '';
+    $('caNobodyCount').textContent = ready ? shown.filter(course => this.wantsOne(course)).length : '';
     this.filterCourses();
     const want = this.pendingFocus;
     this.pendingFocus = null;
     // The keyboard goes on to what was just chosen, unless the reader has taken it elsewhere.
-    const goesOn = held ? held.selector !== want?.selector && held.selector === want?.from && held.code === want?.code : this.keyboardFree();
-    if (want && goesOn) (this.controlOf(want.code, want.selector) || document.querySelector('#imTabs .active')).focus();
+    const goesOn = held ? held.selector !== want?.selector && held.selector === want?.from && held.key === want?.key : this.keyboardFree();
+    if (want && goesOn) (this.controlOf(want.key, want.selector) || document.querySelector('#imTabs .active')).focus();
     else if (held) this.restoreFocus(held);
   },
   /* The line of the ticked courses is gone with the last tick, and what had the keyboard in it. */
   keyboardFree() {
-    return imKeyboardFree() || (!this.ticked.size && Boolean($('caPicked')?.contains(document.activeElement)));
+    return imKeyboardFree() || (!this.ticked.size && $('caPicked').contains(document.activeElement));
+  },
+
+  headHtml({ title, about, whose }, i) {
+    return safeHtml`<tr role="row" class="table-group-row"><th role="rowheader" scope="rowgroup" colspan="${this.mayChange ? 3 : 2}">${title}${about && safeHtml`<button type="button" class="ux-info" aria-label="${say('Explanation', 'توضيح')}" aria-describedby="caPart${i}">${uiIcon('info', 16)}</button><span id="caPart${i}" hidden>${about}</span>`}</th><td role="cell" class="ca-c-term"></td><td role="cell" class="ca-c-hours"></td><td role="cell" class="ca-c-who">${whose}</td></tr>`;
   },
 
   rowHtml(course) {
-    const code = course.course_code;
+    const code = course.course_code, terms = this.termsOf(course).join(T.comma);
     const kind = course.is_orphan ? say('No longer scheduled', 'لم يعد يُجدول')
       : course.is_placeholder ? say('Elective slot', 'خانة اختيارية')
         : course.is_elective ? (course.offered_this_term ? say('Elective', 'اختياري') : say('Elective, not this term', 'اختياري، غير مطروح هذا الفصل')) : '';
     const names = { term: say('Plan term', 'فصل الخطة'), hours: say('Hours', 'الساعات') };
     // Under the name where the list has no room for their columns.
-    const facts = [[names.term, course.programme_term], [names.hours, course.credit_hours]].filter(([, value]) => value != null);
-    return safeHtml`<tr role="row" data-course="${code}" class="${imSide.code === code ? 'selected' : ''}">
-      ${IM_MAY_ASSIGN && this.tickHtml(course)}
+    const facts = [[names.term, terms || null], [names.hours, course.credit_hours]].filter(([, value]) => value != null);
+    const plain = !this.mayChange || course.chosen_by ? 'ca-plain' : '', open = imSide.course === course.key ? 'selected' : '';
+    return safeHtml`<tr role="row" data-course="${course.key}" class="${plain} ${open}">
+      ${this.mayChange && this.tickHtml(course)}
       <td role="cell" class="ca-c-code"><bdi class="cr-id" dir="ltr">${code}</bdi></td>
       <td role="cell" class="ca-c-name"><bdi>${courseDisplayName(course.course_name)}</bdi>${kind && safeHtml` <span class="ca-kind">${kind}</span>`}${facts.length > 0 && safeHtml`<small class="ca-facts">${facts.map(([name, value]) => safeHtml`<span>${name}: ${value}</span>`)}</small>`}</td>
-      <td role="cell" class="num ca-c-term">${course.programme_term ?? DASH}</td>
+      <td role="cell" class="num ca-c-term">${terms || DASH}</td>
       <td role="cell" class="num ca-c-hours">${course.credit_hours ?? DASH}</td>
       <td role="cell" class="ca-c-who">${this.teachersHtml(course)}</td>
     </tr>`;
@@ -580,65 +648,70 @@ const ca = {
 
   tickHtml(course) {
     const code = course.course_code, off = this.closed(course);
-    return safeHtml`<td role="cell" class="pick"><label class="tick"><input type="checkbox" name="pick" data-ca-course="${code}" autocomplete="off"><span>${off ? say(`${code}, cannot be assigned`, `${code}، لا يمكن تكليف مدرس به`) : code}</span></label></td>`;
+    if (course.chosen_by) return safeHtml`<td role="cell" class="pick"></td>`;
+    return safeHtml`<td role="cell" class="pick"><label class="tick"><input type="checkbox" name="pick" data-ca-tick autocomplete="off"><span>${off ? say(`${code}, cannot be assigned`, `${code}، لا يمكن تكليف مدرس به`) : code}</span></label></td>`;
   },
 
   teachersHtml(course) {
     const code = course.course_code, teachers = this.teachersOf(course);
-    if (!IM_MAY_ASSIGN) {
+    if (course.chosen_by) return teachers.length ? imNamesOf(teachers) : safeHtml`<span class="quiet">${say('Nobody yet', 'لا أحد بعد')}</span>`;
+    if (!this.mayChange) {
       return teachers.length ? safeHtml`<div class="ca-teachers">${teachers.map(one => safeHtml`<div class="ca-teacher"><button type="button" class="im-name" data-im-open="${one.id}" aria-controls="imSide" aria-expanded="false"><bdi>${one.full_name}</bdi></button></div>`)}</div>` : DASH;
     }
     if (this.closed(course)) {
       if (!teachers.length) return safeHtml`<span class="quiet">${say('Map a course to this slot first', 'اربط مقررًا بهذه الخانة أولًا')}</span>`;
-      return safeHtml`<div class="ca-teachers"><div class="ca-gone"><span>${teachers.map((one, i) => safeHtml`${i ? say(', ', '، ') : ''}<bdi>${one.full_name}</bdi>`)}</span><button type="button" class="btn btn-sm btn-ghost" data-ca-clear="${code}">${T.remove}<span class="visually-hidden"> — ${code}</span></button></div></div>`;
+      return safeHtml`<div class="ca-teachers"><div class="ca-gone"><span>${imNamesOf(teachers)}</span><button type="button" class="btn btn-sm btn-ghost" data-ca-clear>${T.remove}<span class="visually-hidden"> — ${code}</span></button></div></div>`;
     }
     if (!teachers.length) {
-      return safeHtml`<div class="ca-teacher"><button type="button" class="ca-teacher-name ca-nobody" data-ca-assign="${code}" aria-haspopup="dialog"><span>${say('Nobody yet', 'لا أحد بعد')}</span><span class="visually-hidden"> — ${code}. ${T.addOne}</span>${uiIcon('chevron-down', 14)}</button></div>`;
+      return safeHtml`<div class="ca-teacher"><button type="button" class="ca-teacher-name ca-nobody${this.wantsOne(course) ? ' ca-wanted' : ''}" data-ca-assign aria-haspopup="dialog"><span>${say('Nobody yet', 'لا أحد بعد')}</span><span class="visually-hidden"> — ${code}. ${T.addOne}</span>${uiIcon('chevron-down', 14)}</button></div>`;
     }
     return safeHtml`<div class="ca-teachers">${teachers.map((one, i) => safeHtml`<div class="ca-teacher">
-        <button type="button" class="ca-teacher-name" data-ca-who="${one.id}" data-ca-code="${code}" aria-haspopup="dialog"><bdi>${one.full_name}</bdi>${uiIcon('chevron-down', 14)}</button>
+        <button type="button" class="ca-teacher-name" data-ca-who="${one.id}" aria-haspopup="dialog"><bdi>${one.full_name}</bdi>${uiIcon('chevron-down', 14)}</button>
         <label class="ca-limit"><span>${T.limitOf}</span><input type="number" class="form-control form-control-sm ca-limit-input" min="1" max="99" step="1" inputmode="numeric" autocomplete="off" placeholder="${say('Default', 'افتراضي')}"
-          value="${Number.isInteger(one.max_sections) ? one.max_sections : ''}" data-ca-limit="${one.id}" data-ca-code="${code}" aria-describedby="caLimitsHelp" aria-label="${T.limitOf} — ${one.full_name} — ${code}"></label>
-        ${i === 0 && safeHtml`<button type="button" class="btn-circle" data-ca-assign="${code}" aria-haspopup="dialog" title="${T.addOne}">${uiIcon('plus', 16)}<span class="visually-hidden">${T.addOne} — ${code}</span></button>`}
+          value="${Number.isInteger(one.max_sections) ? one.max_sections : ''}" data-ca-limit="${one.id}" aria-describedby="caLimitsHelp" aria-label="${T.limitOf} — ${one.full_name} — ${code}"></label>
+        ${i === 0 && safeHtml`<button type="button" class="btn-circle" data-ca-assign aria-haspopup="dialog" title="${T.addOne}">${uiIcon('plus', 16)}<span class="visually-hidden">${T.addOne} — ${code}</span></button>`}
       </div>`)}</div>`;
   },
 
   /* Which rows are shown: of the words typed, and of the courses that still want somebody. */
   filterCourses() {
     const words = foldSearch($('caSearch').value), onlyNobody = $('caOnlyNobody').checked;
-    let shown = 0;
-    for (const row of this.rows()) {
+    let shown = 0, head = null;
+    for (const row of $('caTable').tBodies[0].rows) {
       const course = this.courseOf(row.dataset.course);
+      if (!course) { head = row; row.hidden = true; continue; }
       const named = [course.course_code, course.course_name, ...this.teachersOf(course).flatMap(one => [one.full_name, one.full_name_ar])];
-      const here = (!onlyNobody || this.wantsOne(course) || this.kept.has(course.course_code)) && (!words || named.some(text => foldSearch(text).includes(words)));
+      const here = (!onlyNobody || this.wantsOne(course) || this.kept.has(course.key)) && (!words || named.some(text => foldSearch(text).includes(words)));
       row.hidden = !here;
+      // A head stands over its courses, and over nothing it does not stand.
+      if (here && head) head.hidden = false;
       shown += here;
     }
     if (this.state === 'reading') imInPlace('imTabAssignments', T.loading, 'reading');
     else if (this.state === 'failed') imInPlace('imTabAssignments', T.coursesFailed, 'failed');
     else if (shown) imInPlace('imTabAssignments', '');
-    else if (!this.courses.length) imInPlace('imTabAssignments', this.program ? say('This program has no courses', 'لا مقررات لهذا البرنامج') : say('No program is open to you', 'لا يوجد برنامج متاح لك'));
+    else if (!this.department) imInPlace('imTabAssignments', say('No department is open to you', 'لا يوجد قسم متاح لك'));
+    else if (!this.rows().length) imInPlace('imTabAssignments', say('No courses', 'لا مقررات'));
     else imInPlace('imTabAssignments', words ? say('No course matches', 'لا مقرر مطابق') : say('Every course has an instructor', 'لكل مقرر مدرس'));
     this.drawTicks();
   },
 
   // ── the ticks ──
   drawTicks() {
-    if (!IM_MAY_ASSIGN) return;
-    const boxes = this.rows().map(row => [row, row.querySelector('input[name="pick"]')]);
+    const boxes = this.rows().map(row => [row, row.querySelector('input[name="pick"]')]).filter(([, box]) => box);
     for (const [row, box] of boxes) {
       box.disabled = this.closed(this.courseOf(row.dataset.course));
       box.checked = this.ticked.has(row.dataset.course);
     }
     const shown = boxes.filter(([row, box]) => !row.hidden && !box.disabled).map(([, box]) => box);
-    const all = $('caSelectAll'), ticked = shown.filter(box => box.checked).length;
-    all.checked = ticked > 0 && ticked === shown.length;
-    all.indeterminate = ticked > 0 && ticked < shown.length;
-    all.disabled = !shown.length;
+    const ticked = shown.filter(box => box.checked).length;
+    CA_ALL.checked = ticked > 0 && ticked === shown.length;
+    CA_ALL.indeterminate = ticked > 0 && ticked < shown.length;
+    CA_ALL.disabled = !shown.length;
     $('caPickedCount').textContent = this.ticked.size;
   },
-  tick(code, on) {
-    if (on) this.ticked.add(code); else this.ticked.delete(code);
+  tick(key, on) {
+    if (on) this.ticked.add(key); else this.ticked.delete(key);
     this.drawTicks();
   },
   /* Of the rows that are shown. */
@@ -651,8 +724,8 @@ const ca = {
   },
 
   // ── the keyboard, when the rows are drawn again ──
-  controlOf(code, selector) {
-    return this.rows().find(row => row.dataset.course === code)?.querySelector(selector) || null;
+  controlOf(key, selector) {
+    return this.rows().find(row => row.dataset.course === key)?.querySelector(selector) || null;
   },
 
   /* What has the keyboard, and what is typed in it and not saved yet. */
@@ -660,16 +733,16 @@ const ca = {
     const at = document.activeElement, row = body.contains(at) && at.closest('tr[data-course]');
     if (!row) return null;
     const of = ['data-ca-limit', 'data-ca-who'].find(name => at.hasAttribute(name));
-    const plain = ['data-ca-assign', 'data-ca-clear', 'data-ca-course', 'data-im-open'].find(name => at.hasAttribute(name));
+    const plain = ['data-ca-assign', 'data-ca-clear', 'data-ca-tick', 'data-im-open'].find(name => at.hasAttribute(name));
     if (!of && !plain) return null;
-    const selector = of ? `[${of}="${Number(at.getAttribute(of))}"]` : `[${plain}]`, code = row.dataset.course;
+    const selector = of ? `[${of}="${Number(at.getAttribute(of))}"]` : `[${plain}]`, key = row.dataset.course;
     // A field that nobody typed in takes the new value.
-    const typed = of === 'data-ca-limit' && at.value !== at.defaultValue && !(discardTyped?.code === code && discardTyped.selector === selector);
-    return { code, selector, text: typed ? at.value : null };
+    const typed = of === 'data-ca-limit' && at.value !== at.defaultValue && !(discardTyped?.key === key && discardTyped.selector === selector);
+    return { key, selector, text: typed ? at.value : null };
   },
 
-  restoreFocus({ code, selector, text }) {
-    const control = this.controlOf(code, selector);
+  restoreFocus({ key, selector, text }) {
+    const control = this.controlOf(key, selector);
     if (!control) return;
     if (text !== null) control.value = text;
     control.focus();
@@ -682,13 +755,13 @@ const ca = {
   },
 
   /* `how`: 'add' one more, 'replace' the one called `old`, or 'bulk', for all that are ticked. */
-  openPicker(how, { code = '', old = 0 } = {}) {
+  openPicker(how, { key = '', old = 0 } = {}) {
     this.closePicker({ focus: false });
-    this.picker = { how, code, old, selector: old ? `[data-ca-who="${old}"]` : '[data-ca-assign]' };
-    const pop = $('caPop'), course = this.courseOf(code);
+    this.picker = { how, key, old, selector: old ? `[data-ca-who="${old}"]` : '[data-ca-assign]' };
+    const pop = $('caPop'), course = this.courseOf(key);
     // Over the page, not inside a list that scrolls in its own box.
     if (pop.parentElement !== document.body) document.body.append(pop);
-    const isle = safeHtml`<bdi dir="ltr">${code}</bdi>`;
+    const isle = safeHtml`<bdi dir="ltr">${course?.course_code}</bdi>`;
     const now = this.teachersOf(course).find(one => one.id === old);
     $('caPopTitle').innerHTML = how === 'bulk'
       ? safeHtml`${say(this.ticked.size === 1 ? 'Add an instructor to 1 course' : `Add an instructor to ${this.ticked.size} courses`, `إضافة مدرس إلى المقررات المحددة: ${this.ticked.size}`)}`
@@ -704,7 +777,7 @@ const ca = {
     $('caPopSearch').focus({ preventScroll: true });
   },
   trigger() {
-    return this.picker.how === 'bulk' ? $('caBulkAssign') : this.controlOf(this.picker.code, this.picker.selector);
+    return this.picker.how === 'bulk' ? $('caBulkAssign') : this.controlOf(this.picker.key, this.picker.selector);
   },
 
   /* Under what opened it, or over it where that has more room: never on top of it, so its list is
@@ -761,9 +834,9 @@ const ca = {
   },
 
   showPeople(people, none) {
-    const codes = this.picker.how === 'bulk' ? [...this.ticked] : [this.picker.code];
-    const has = codes.length > 1 ? say('Has these courses', 'لديه هذه المقررات') : say('Has this course', 'لديه هذا المقرر');
-    const lists = codes.map(code => this.teachersOf(this.courseOf(code)).map(one => one.id));
+    const keys = this.picker.how === 'bulk' ? [...this.ticked] : [this.picker.key];
+    const has = keys.length > 1 ? say('Has these courses', 'لديه هذه المقررات') : say('Has this course', 'لديه هذا المقرر');
+    const lists = keys.map(key => this.teachersOf(this.courseOf(key)).map(one => one.id));
     $('caPopSaid').textContent = people.length ? '' : none;
     $('caPopResults').innerHTML = safeHtml`${people.map((person, i) => {
       const here = lists.every(ids => ids.includes(person.id));
@@ -796,10 +869,10 @@ const ca = {
   },
 
   choose(id) {
-    const { how, code, old, selector } = this.picker;
+    const { how, key, old, selector } = this.picker;
     if (how === 'bulk') return this.assignTicked(id);
     this.closePicker();
-    return this.saveTeachers(code, list => {
+    return this.saveTeachers(key, list => {
       if (list.some(one => one.id === id)) return null;   // chosen already: nothing to add
       if (how === 'add') return [...list, { id, max_sections: null }];
       // The line keeps its limit, as it stands on the screen.
@@ -817,24 +890,24 @@ const ca = {
   postLists(lists) {
     return imApi('/ops/instructors/course-assignments/set/', {
       section: this.side,
-      lists: lists.map(([course, instructors]) => ({ program: this.program, course_code: course.course_code, seen: course.version, instructors })),
+      lists: lists.map(([course, instructors]) => ({ course: course.course, students_of: course.students_of, seen: course.version, instructors })),
     });
   },
 
   /* Changes the whole list of a course's instructors (its order stays: the first is the primary).
      `build` gets the list as it stands WHEN THIS RUNS, after every earlier save and its refresh, and
      returns the one to save, or null for no change. An empty one is the course without anybody. */
-  saveTeachers(code, build, { selector, from = selector }) {
-    const { program, side } = this, stored = { discardTyped: { code, selector } };
+  saveTeachers(key, build, { selector, from = selector }) {
+    const { department, side } = this, stored = { discardTyped: { key, selector } };
     return this.enqueue(async () => {
-      if (program !== this.program || side !== this.side) return;
+      if (department !== this.department || side !== this.side) return;
       // Never from a list that failed to refresh: it may lack an earlier save, and saving it would
       // undo that save.
       if (this.stale) {
         await this.loadCourses({ quiet: true });   // says itself that it failed
         if (this.stale) { this.renderTable(stored); return; }
       }
-      const course = this.courseOf(code);
+      const course = this.courseOf(key);
       const list = course && build(this.listOf(course));
       if (!list) return;
       try {
@@ -846,47 +919,47 @@ const ca = {
         return;
       }
       notify.success(T.saved);
-      this.kept.add(code);
-      this.pendingFocus = { code, selector, from };
+      this.kept.add(key);
+      this.pendingFocus = { key, selector, from };
       imChanged();
       await this.loadCourses({ quiet: true });   // before the next save
     });
   },
 
   saveLimit(field) {
-    const { caCode: code } = field.dataset, id = Number(field.dataset.caLimit), typed = field.value.trim();
+    const { course: key } = field.closest('tr').dataset, id = Number(field.dataset.caLimit), typed = field.value.trim();
     const selector = `[data-ca-limit="${id}"]`;
     // A number field gives '' for what it cannot read ("2e", "-"): a mistake, and never "no limit".
     const unread = Boolean(field.validity?.badInput), limit = typed ? Number(typed) : null;
     if (unread || (typed && !(/^\d+$/.test(typed) && limit >= 1 && limit <= 99))) {
       notify.error(say('Max sections: enter a whole number from 1 to 99, or leave it blank', 'حد الشعب: أدخل عددًا صحيحًا من 1 إلى 99، أو اتركه فارغًا'));
-      this.renderTable({ discardTyped: { code, selector } });
+      this.renderTable({ discardTyped: { key, selector } });
       return null;
     }
-    return this.saveTeachers(code, list => {
+    return this.saveTeachers(key, list => {
       const now = list.find(one => one.id === id);
       return !now || now.max_sections === limit ? null : list.map(one => (one.id === id ? { ...one, max_sections: limit } : one));
     }, { selector });
   },
 
-  removeTeacher(code, id) {
-    return this.saveTeachers(code, list => (list.some(one => one.id === id) ? list.filter(one => one.id !== id) : null),
+  removeTeacher(key, id) {
+    return this.saveTeachers(key, list => (list.some(one => one.id === id) ? list.filter(one => one.id !== id) : null),
       { selector: '[data-ca-who], [data-ca-assign]', from: `[data-ca-who="${id}"]` });
   },
   /* `from`: what was pressed for it in the row. */
-  removeAll(code, from) {
-    return this.saveTeachers(code, list => (list.length ? [] : null), { selector: '[data-ca-assign]', from });
+  removeAll(key, from) {
+    return this.saveTeachers(key, list => (list.length ? [] : null), { selector: '[data-ca-assign]', from });
   },
 
   /* One more instructor for all that are ticked, in one save. Who teaches them already stays. */
   assignTicked(id) {
-    const { program, side } = this, codes = [...this.ticked];
+    const { department, side } = this, keys = [...this.ticked];
     this.closePicker();
     return this.enqueue(async () => {
       // From the lists as they are by now, as any other save.
       if (this.stale) await this.loadCourses({ quiet: true });
-      if (this.stale || program !== this.program || side !== this.side) return;
-      const lists = this.courses.filter(course => codes.includes(course.course_code)).map(course => [course, this.listOf(course)])
+      if (this.stale || department !== this.department || side !== this.side) return;
+      const lists = this.courses.filter(course => keys.includes(course.key)).map(course => [course, this.listOf(course)])
         .filter(([, list]) => !list.some(one => one.id === id)).map(([course, list]) => [course, [...list, { id, max_sections: null }]]);
       try {
         if (lists.length) await this.postLists(lists);
@@ -898,8 +971,8 @@ const ca = {
       if (lists.length) notify.success(say(`Added to ${lists.length} course${lists.length === 1 ? '' : 's'}`, `أُضيف إلى المقررات: ${lists.length}`));
       else notify.warning(say('Has these courses already', 'لديه هذه المقررات من قبل'));
       // What was done is seen in their rows; they are not ticked any more.
-      for (const code of codes) { this.ticked.delete(code); this.kept.add(code); }
-      this.pendingFocus = { code: codes[0], selector: `[data-ca-who="${id}"]`, from: '' };
+      for (const key of keys) { this.ticked.delete(key); this.kept.add(key); }
+      this.pendingFocus = { key: keys[0], selector: `[data-ca-who="${id}"]`, from: '' };
       if (lists.length) imChanged();
       await this.loadCourses({ quiet: true });
     });
@@ -916,18 +989,28 @@ for (const button of document.querySelectorAll('[data-im-again]')) {
   });
 }
 
-/* The side that is chosen. One whose instructors the roles do not show in this program cannot be:
+/* The department that is chosen; with one there is nothing to choose. */
+const caDepartment = () => IM_DEPARTMENTS.find(one => one.code === $('caDepartment')?.value) || IM_DEPARTMENTS[0];
+/* Its programs: with one of them chosen its courses alone are shown. */
+function caDrawPrograms() {
+  const { programmes = [] } = caDepartment() || {};
+  $('caProgram').innerHTML = safeHtml`<option value="">${say('All programs', 'كل البرامج')}</option>${programmes.map(code => safeHtml`<option value="${code}">${code}</option>`)}`;
+  $('caProgram').hidden = programmes.length < 2;
+}
+/* The side that is chosen. One whose instructors the roles do not show in this department cannot be:
    the other one is then. */
 function caSideChosen() {
-  const seen = IM_ACCESS.sides?.[$('caProgram').value] || ['M', 'F'];
+  const seen = caDepartment()?.sides || ['M', 'F'];
   const sides = [...document.querySelectorAll('input[name="caSection"]')];
   for (const one of sides) one.disabled = !seen.includes(one.value);
   const open = sides.filter(one => !one.disabled);
   if (open.length && !open.some(one => one.checked)) open[0].checked = true;
   return sides.find(one => one.checked).value;
 }
-$('caProgram').addEventListener('change', () => ca.showList($('caProgram').value, caSideChosen()));
-$('caSection').addEventListener('change', () => ca.showList($('caProgram').value, caSideChosen()));
+const caShowChosen = () => ca.showList(caDepartment()?.code || '', caSideChosen());
+$('caDepartment')?.addEventListener('change', () => { caDrawPrograms(); caShowChosen(); });
+$('caSection').addEventListener('change', caShowChosen);
+$('caProgram').addEventListener('change', () => ca.showProgram($('caProgram').value));
 $('caSearch').addEventListener('input', () => { imShowList(); ca.kept.clear(); ca.filterCourses(); });
 $('caOnlyNobody').addEventListener('change', () => { ca.kept.clear(); ca.filterCourses(); });
 
@@ -952,7 +1035,7 @@ for (const table of [$('imInstructorTable'), $('imLoadTable'), $('caTable')]) {
     const { course } = row.dataset;
     const back = () => [...document.querySelectorAll(`#${table.id} [data-im-open="${id}"]`)].find(one => !course || one.closest('tr').dataset.course === course);
     // A press that no pointer made: the name was opened from the keyboard.
-    imOpenSide(id, { back, code: course, keyboard: Boolean(name) && event.detail === 0 });
+    imOpenSide(id, { back, course, keyboard: Boolean(name) && event.detail === 0 });
   });
 }
 
@@ -969,75 +1052,72 @@ $('imInstructorForm').addEventListener('submit', event => {
   imSaveForm();
 });
 
-if (IM_MAY_ASSIGN) {
-  const body = $('caTable').tBodies[0];
-  body.addEventListener('click', event => {
-    const control = event.target.closest('[data-ca-who], [data-ca-assign], [data-ca-clear]');
-    if (!control) return;
-    const { caWho, caAssign, caClear, caCode } = control.dataset;
-    if (caClear) ca.removeAll(caClear, '[data-ca-clear]');
-    else if (caWho) ca.pressed(control, 'replace', { code: caCode, old: Number(caWho) });
-    else ca.pressed(control, 'add', { code: caAssign });
-  });
-  body.addEventListener('change', event => {
-    if (event.target.matches('[data-ca-limit]')) ca.saveLimit(event.target);
-    else if (event.target.matches('[data-ca-course]')) ca.tick(event.target.dataset.caCourse, event.target.checked);
-  });
-  $('caSelectAll').addEventListener('change', event => ca.tickAll(event.target.checked));
-  $('caBulkAssign').addEventListener('click', event => ca.pressed(event.currentTarget, 'bulk'));
+$('caTable').tBodies[0].addEventListener('click', event => {
+  const control = event.target.closest('[data-ca-who], [data-ca-assign], [data-ca-clear]');
+  if (!control) return;
+  const { course: key } = control.closest('tr').dataset, old = Number(control.dataset.caWho);
+  if (control.matches('[data-ca-clear]')) ca.removeAll(key, '[data-ca-clear]');
+  else if (old) ca.pressed(control, 'replace', { key, old });
+  else ca.pressed(control, 'add', { key });
+});
+$('caTable').tBodies[0].addEventListener('change', event => {
+  if (event.target.matches('[data-ca-limit]')) ca.saveLimit(event.target);
+  else if (event.target.matches('[data-ca-tick]')) ca.tick(event.target.closest('tr').dataset.course, event.target.checked);
+});
+CA_ALL.addEventListener('change', event => ca.tickAll(event.target.checked));
+$('caBulkAssign').addEventListener('click', event => ca.pressed(event.currentTarget, 'bulk'));
 
-  const pop = $('caPop'), search = $('caPopSearch');
-  search.addEventListener('input', () => {
-    clearTimeout(ca.typing);
-    ca.typing = setTimeout(() => ca.search(search.value), search.value.trim() ? 300 : 0);
-  });
-  search.addEventListener('keydown', event => ca.keyInPicker(event));
-  // A press on the list leaves the keyboard in the field.
-  $('caPopResults').addEventListener('mousedown', event => event.preventDefault());
-  $('caPopResults').addEventListener('click', event => {
-    const option = event.target.closest('.ca-pop-opt[aria-disabled="false"]');
-    if (option) ca.choose(Number(option.dataset.id));
-  });
-  $('caPopClose').addEventListener('click', () => ca.closePicker());
-  $('caPopRemove').addEventListener('click', () => {
-    const { code, old } = ca.picker;
-    ca.closePicker();
-    ca.removeTeacher(code, old);
-  });
-  $('caPopRemoveAll').addEventListener('click', () => {
-    const { code, selector } = ca.picker;
-    ca.closePicker();
-    ca.removeAll(code, selector);
-  });
-  $('caPopDetails').addEventListener('click', () => {
-    const { code, old, selector } = ca.picker;
-    ca.closePicker({ focus: false });
-    imOpenSide(old, { back: () => ca.controlOf(code, selector), code, keyboard: true });
-  });
-  pop.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    ca.closePicker();
-  });
-  // It goes with the keyboard, a press elsewhere, and the row it stands beside.
-  const elsewhere = to => ca.picker && to && !pop.contains(to) && !ca.trigger()?.contains(to);
-  pop.addEventListener('focusout', event => { if (elsewhere(event.relatedTarget)) ca.closePicker({ focus: false }); });
-  document.addEventListener('pointerdown', event => { if (elsewhere(event.target)) ca.closePicker({ focus: false }); });
-  // Where a finger types, it stands beside no row, and the keyboard that opens for it can move the page.
-  const atTheTop = () => Boolean(window.matchMedia?.('(max-width: 768px), (pointer: coarse)').matches);
-  window.addEventListener('scroll', () => { if (ca.picker && !atTheTop() && ca.hasMoved()) ca.closePicker(); }, true);
-  let width = window.innerWidth;
-  window.addEventListener('resize', () => {
-    // The keyboard of a phone changes the height alone.
-    if (ca.picker && window.innerWidth !== width) ca.closePicker();
-    width = window.innerWidth;
-  });
-  /* How much of the screen that keyboard leaves. Two fingers that enlarge the page leave as much as before. */
-  window.visualViewport?.addEventListener('resize', () => {
-    const { height, scale } = window.visualViewport;
-    pop.style.setProperty('--seen', `${Math.round(height * scale)}px`);
-  });
-}
+const pop = $('caPop'), search = $('caPopSearch');
+search.addEventListener('input', () => {
+  clearTimeout(ca.typing);
+  ca.typing = setTimeout(() => ca.search(search.value), search.value.trim() ? 300 : 0);
+});
+search.addEventListener('keydown', event => ca.keyInPicker(event));
+// A press on the list leaves the keyboard in the field.
+$('caPopResults').addEventListener('mousedown', event => event.preventDefault());
+$('caPopResults').addEventListener('click', event => {
+  const option = event.target.closest('.ca-pop-opt[aria-disabled="false"]');
+  if (option) ca.choose(Number(option.dataset.id));
+});
+$('caPopClose').addEventListener('click', () => ca.closePicker());
+$('caPopRemove').addEventListener('click', () => {
+  const { key, old } = ca.picker;
+  ca.closePicker();
+  ca.removeTeacher(key, old);
+});
+$('caPopRemoveAll').addEventListener('click', () => {
+  const { key, selector } = ca.picker;
+  ca.closePicker();
+  ca.removeAll(key, selector);
+});
+$('caPopDetails').addEventListener('click', () => {
+  const { key, old, selector } = ca.picker;
+  ca.closePicker({ focus: false });
+  imOpenSide(old, { back: () => ca.controlOf(key, selector), course: key, keyboard: true });
+});
+pop.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  ca.closePicker();
+});
+// It goes with the keyboard, a press elsewhere, and the row it stands beside.
+const elsewhere = to => ca.picker && to && !pop.contains(to) && !ca.trigger()?.contains(to);
+pop.addEventListener('focusout', event => { if (elsewhere(event.relatedTarget)) ca.closePicker({ focus: false }); });
+document.addEventListener('pointerdown', event => { if (elsewhere(event.target)) ca.closePicker({ focus: false }); });
+// Where a finger types, it stands beside no row, and the keyboard that opens for it can move the page.
+const atTheTop = () => Boolean(window.matchMedia?.('(max-width: 768px), (pointer: coarse)').matches);
+window.addEventListener('scroll', () => { if (ca.picker && !atTheTop() && ca.hasMoved()) ca.closePicker(); }, true);
+let width = window.innerWidth;
+window.addEventListener('resize', () => {
+  // The keyboard of a phone changes the height alone.
+  if (ca.picker && window.innerWidth !== width) ca.closePicker();
+  width = window.innerWidth;
+});
+/* How much of the screen that keyboard leaves. Two fingers that enlarge the page leave as much as before. */
+window.visualViewport?.addEventListener('resize', () => {
+  const { height, scale } = window.visualViewport;
+  pop.style.setProperty('--seen', `${Math.round(height * scale)}px`);
+});
 
 /* "/" goes to the search of the list that is shown. */
 document.addEventListener('keydown', event => {
@@ -1049,6 +1129,7 @@ document.addEventListener('keydown', event => {
   field.select();
 });
 
-ca.side = caSideChosen();
+caDrawPrograms();
+Object.assign(ca, { department: caDepartment()?.code || '', side: caSideChosen() });
 ca.loadCourses();
 imReadRoster();

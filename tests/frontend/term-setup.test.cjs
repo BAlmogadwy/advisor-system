@@ -851,9 +851,10 @@ test('the teachers: who may teach each course, what each would get, and which se
   assert.deepEqual([number.title, plain(number.lastElementChild.textContent)], Array(2).fill(say('2 sections', 'شعبتان')), 'said in words too');
   assert.deepEqual(h.facts('tsGivenFacts'), { [say('Courses', 'المقررات')]: '3', [say('Sections', 'الشعب')]: '7', [say('Hours to teach', 'ساعات التدريس المطلوبة')]: '25', [say('Teachers’ hours', 'ساعات المدرسين')]: '8' });
   assert.deepEqual(h.weeks(), [[DR.amal, OF(8, 8), '--w: 100']]);
-  // Those of other departments are put aside, and nobody is missed there.
-  assert.equal(h.text('tsElsewhereName'), say('Taught by other departments: 2', 'تدرّسها أقسام أخرى: 2'));
-  assert.deepEqual([h.$('tsElsewhere').open, h.given('tsGivenOthers')], [false, [['MATH205', '1', [], ''], ['MATH205', '2', [DR.zaki], '']]]);
+  // Those of other colleges are put aside, and nobody is missed there.
+  assert.equal(h.text('tsOutsideName'), say('Taught by other colleges: 2', 'تدرّسها كليات أخرى: 2'));
+  assert.deepEqual([h.$('tsOutside').open, h.given('tsOutside')], [false, [['MATH205', '1', [], ''], ['MATH205', '2', [DR.zaki], '']]]);
+  assert.equal(inSight(h.$('tsTheirs')), false, 'no other department teaches them anything');
 
   // What no timetable gives a time to stands in the steps that list courses.
   const off = () => inSight(h.$('tsOff'));
@@ -865,15 +866,33 @@ test('the teachers: who may teach each course, what each would get, and which se
   assert.deepEqual([h.panel(), off()], [3, true]);
 
   // Who may name teachers and choose no electives is not sent there.
-  const part = await men(t, 4, 'the men with teachers', { edit: answer => {
-    answer.may.electives = { AI: ['F'], AI2: [] };
-    answer.teachers.courses.find(one => one.course_code === 'AI472').lists = [];
-  } });
+  const part = await men(t, 4, 'the men with teachers', { edit: answer => { answer.may.electives = { AI: ['F'], AI2: [] }; } });
   assert.deepEqual([part.given()[0], part.course('AI3').querySelector('button')], [['AI3', '1', NONE, ''], null]);
-  assert.deepEqual([part.opener('AI472'), Boolean(part.opener('AI474'))], [null, true], 'a course in no plan has no list to name them in');
 });
 
-test('a teacher is added to a course for all programmes, and taken off all of them', async t => {
+test('a course has one list for the students of every department, and another department names its own', async t => {
+  const h = await people(t, 'the men beside other departments');
+  const name = code => plain(h.course(code).children[1].textContent);
+  assert.deepEqual(h.given().map(([code, sections]) => [code, sections]), [['AI331', '5']]);
+  assert.equal(name('AI331'), `AI331 Name${say('AI/AI2 4, IS 1', 'AI/AI2 4، IS 1')}`);
+  assert.deepEqual(h.facts('tsGivenFacts')[say('Sections', 'الشعب')], '5', 'theirs wants a teacher of ours too');
+
+  // Whom another department has chosen is read here, and changed there.
+  const box = h.$('tsTheirs'), cells = code => [...h.course(code).children].map(cell => plain(cell.textContent));
+  assert.deepEqual([h.text('tsTheirsName'), box.open], [say('Taught by other departments: 2', 'تدرّسها أقسام أخرى: 2'), false]);
+  const by = say('Information Systems', 'نظم المعلومات');
+  assert.deepEqual(['IS201', 'IS202'].map(cells), [
+    ['IS201', 'IS201 Name', '1', `${DR.carim}${say(', ', '، ')}${DR.zaki}`, by], ['IS202', 'IS202 Name', '1', say('Nobody yet', 'لا أحد بعد'), by],
+  ]);
+  assert.equal(box.querySelector('button'), null);
+  assert.deepEqual(h.weeks().map(([who]) => who), [DR.badr, DR.carim], 'the hours of our own courses');
+
+  // What is added goes to the one list there is.
+  await h.name('AI331', 'amal');
+  assert.deepEqual([h.says(), h.given('tsTheirs').length], [NAMES('AI331'), 2]);
+});
+
+test('a teacher is added to a course, and taken off it', async t => {
   const h = await people(t);
   const button = h.opener('AI331');
   assert.deepEqual([plain(button.textContent), button.getAttribute('aria-label'), button.getAttribute('aria-expanded')], [say('Teacher', 'مدرس'), say('Add a teacher to AI331', 'إضافة مدرس إلى AI331'), 'false']);
@@ -1002,11 +1021,8 @@ test('the names are saved for this side only, and nothing is lost without a word
 
   // More than four courses are not all named.
   const many = await people(t, 'the men with teachers', answer => {
-    const more = ['AI401', 'AI402', 'AI403', 'AI404'];
-    for (const list of [answer.sections, answer.teachers.courses]) {
-      const one = list.find(each => each.course_code === 'AI472');
-      more.forEach(code => list.push({ ...copy(one), course_code: code, course_key: code, ...(one.lists && { lists: one.lists.map(each => ({ ...each, course_code: code })) }) }));
-    }
+    const { courses } = answer.teachers, one = courses.find(each => each.course_code === 'AI472');
+    for (const code of ['AI401', 'AI402', 'AI403', 'AI404']) courses.push({ ...copy(one), course_code: code, course: `${code}::MORE` });
   });
   for (const code of ['AI401', 'AI402', 'AI403', 'AI404']) await many.name(code, 'badr');
   assert.deepEqual(many.says(), NAMES(say('AI401, AI402, AI403, AI404', 'AI401، AI402، AI403، AI404')));
@@ -1158,7 +1174,7 @@ test('new numbers come in while somebody is being looked for: the list stays as 
   // Other courses, other rows: a list under a row that is gone closes.
   await h.press(h.opener('AI331'));
   h.w.dispatchEvent(Object.assign(new h.w.Event('pageshow'), { persisted: true }));
-  await h.told('the men with teachers', answer => { answer.sections = answer.sections.filter(one => one.course_code !== 'AI331'); });
+  await h.told('the men with teachers', answer => { answer.teachers.courses = answer.teachers.courses.filter(one => one.course_code !== 'AI331'); });
   assert.deepEqual([h.given().map(([code]) => code), h.find()], [['AI3', 'AI472', 'AI474'], null]);
 });
 
@@ -1273,7 +1289,7 @@ test('the end is the window that generates the timetable, filled in', async t =>
   assert.equal(plain(box().querySelector('.dlg-title').textContent), say('Generate the timetable', 'توليد الجدول'));
   assert.deepEqual(sum(), {
     [say('Term', 'الفصل الدراسي')]: say('1448 Term 1', '1448 الفصل 1'), [say('Section', 'الشطر')]: say('Male (M)', 'طلاب (M)'), [say('Programmes', 'البرامج')]: 'AI, AI2',
-    [say('Sections', 'الشعب')]: '8', [say('Students without an elective course', 'طلاب بلا مقرر اختياري')]: '40', [say('Sections without a teacher', 'شعب بلا مدرس')]: '4',
+    [say('Sections', 'الشعب')]: '8', [say('Students without an elective course', 'طلاب بلا مقرر اختياري')]: '40', [say('Sections of your courses without a teacher', 'شعب مقرراتكم بلا مدرس')]: '4',
   });
   await h.press(box().querySelector('.btn-cancel'));
   await h.pass(500);
@@ -1326,7 +1342,7 @@ test('the browser\'s Back and Forward go through the steps and the sides', async
 test('where nobody needs a course, or a plan has no electives, the page says so', async t => {
   const h = await open(t, '?year=1448&term=1&section=F&department=AIDS&programs=AI2&step=2');
   await h.told('the women of AI2');
-  assert.deepEqual(h.steps().slice(1), [['now', say('None needed', 'غير مطلوبة'), 'ok'], ['done', say('0 sections', '0 شعبة'), 'ok'], ['done', say('None needed', 'لا حاجة إلى مدرسين'), 'ok']]);
+  assert.deepEqual(h.steps().slice(1), [['now', say('None needed', 'غير مطلوبة'), 'ok'], ['done', say('0 sections', '0 شعبة'), 'ok'], ['', NAMELESS(3), 'warning']]);
   // It is said where the electives are put aside, which can still be read.
   const aside = [...h.d.querySelectorAll('#tsPlans details')];
   assert.deepEqual(aside.map(one => plain(one.querySelector('summary').textContent)), [say('No student needs an elective in this term.', 'لا يحتاج أي طالب إلى مقرر اختياري في هذا الفصل.')]);
@@ -1334,8 +1350,14 @@ test('where nobody needs a course, or a plan has no electives, the page says so'
   assert.ok(h.d.querySelector('.ts-plan-head > h3').classList.contains('visually-hidden'), 'one programme needs no heading');
   await h.press('tsNext');
   assert.deepEqual([inSight(h.$('tsLimits')), inSight(h.$('tsNobody')), inSight(h.$('tsOff'))], [false, true, false]);
+  // The other programmes of the department go by the same lists of teachers.
   await h.press('tsNext');
-  assert.deepEqual([h.panel(), ...['tsGiven', 'tsNoneOurs', 'tsElsewhere', 'tsHours', 'tsOff'].map(id => inSight(h.$(id)))], [4, false, true, false, false, false]);
+  const parts = of => ['tsGiven', 'tsNoneOurs', 'tsOutside', 'tsTheirs', 'tsHours', 'tsOff'].filter(id => inSight(of.$(id)));
+  assert.deepEqual([h.panel(), parts(h), h.given()], [4, ['tsGiven', 'tsOutside', 'tsHours'], [['AI331', '2', [], '2'], ['AI471', '1', [], '1']]]);
+  assert.match(plain(h.course('AI331').children[1].textContent), /AI\/DS\/DS2 2$/);
+  const idle = await open(t, '?year=1448&term=1&section=F&department=AIDS&programs=AI2&step=4');
+  await idle.told('the women of AI2', answer => { answer.teachers = { courses: [], people: [] }; });
+  assert.deepEqual([idle.steps()[3], parts(idle)], [['now', say('None needed', 'لا حاجة إلى مدرسين'), 'ok'], ['tsNoneOurs']]);
 
   // A programme that needs something stands before one that needs nothing.
   const one = await open(t, `${MEN}&step=2`);

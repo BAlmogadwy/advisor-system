@@ -1,6 +1,6 @@
 """Per-section instructor assignment — parser, model constraints, and importer.
 
-``CourseInstructor`` records who *may* teach a course; it cannot say which of
+``CourseTeacher`` records who *may* teach a course; it cannot say which of
 CS113's thirty-one sections a person holds.  ``SectionInstructor`` records the
 registrar's actual per-section decision, parsed from
 ``facultySectionsAvilableSeats.do``.
@@ -20,7 +20,6 @@ from django.core.management import call_command
 from django.db import IntegrityError, transaction
 
 from core.models import (
-    CourseInstructor,
     Instructor,
     SectionInstructor,
     TermSection,
@@ -31,6 +30,7 @@ from core.services.faculty_sections_import import (
     parse_faculty_sections,
     summarise,
 )
+from tests.teachers_support import may_teach
 
 # --------------------------------------------------------------------------
 # Fixtures — a minimal stand-in for the registrar's report.
@@ -326,14 +326,14 @@ def test_import_keeps_an_assignment_whose_section_we_do_not_have(report):
 
 #: Every table the importer could plausibly reach.  Whole rows, not chosen
 #: columns: an earlier version of this test snapshotted four of the nine meeting
-#: fields and compared ``CourseInstructor`` counts that were both zero, so it
+#: fields and compared counts of who may teach that were both zero, so it
 #: would have passed while the import rewrote start_time, room or the section
 #: itself.
 _MUST_NOT_CHANGE = (
     "TermSection",
     "TermSectionMeeting",
     "TermSectionProgram",
-    "CourseInstructor",
+    "CourseTeacher",
     "StudentTermSection",
 )
 
@@ -367,11 +367,8 @@ def test_import_touches_nothing_else(report):
     TermSectionMeeting.objects.create(
         term_section=ts, day="SUN", start_time="10:30", end_time="11:45", room="A1"
     )
-    CourseInstructor.objects.create(
-        program="CS",
-        course_code="CS111",
-        section="M",
-        instructor=Instructor.objects.create(full_name="Dr Course", normalised_name="dr course"),
+    may_teach(
+        "CS", "CS111", Instructor.objects.create(full_name="Dr Course", normalised_name="dr course")
     )
     before = _snapshot_everything()
 

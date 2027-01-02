@@ -21,8 +21,8 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from core.models import CourseInstructor, InstructorTimeRule, ProgrammeRequirement, Room, Student
 from core.models import Instructor as InstructorRow
+from core.models import InstructorTimeRule, ProgrammeRequirement, Room, Student
 from core.services.instructor_availability import (
     TimeRule,
     compile_rules,
@@ -57,6 +57,7 @@ from scheduler.time_rules import (
     time_rule_cost,
 )
 from scheduler.validate import Certification, validate
+from tests.teachers_support import may_teach
 
 RULE_ID = "H_INSTRUCTOR_TIME"
 
@@ -180,9 +181,7 @@ def _intake_world(*, rules):
         room_code="M-1", capacity=40, room_type="lecture", department="AI", section="M"
     )
     teacher = InstructorRow.objects.create(full_name="Dr Ruled", normalised_name="dr ruled")
-    CourseInstructor.objects.create(
-        program="AI", course_code="AI101", section="M", instructor=teacher
-    )
+    may_teach("AI", "AI101", teacher)
     for row in rules:
         InstructorTimeRule.objects.create(instructor=teacher, **row)
     return teacher

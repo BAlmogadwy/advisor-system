@@ -32,7 +32,7 @@ from core.models import (
     TermSectionMeeting,
     UserScope,
 )
-from core.services import people_names, real_sections
+from core.services import course_teachers, people_names, real_sections
 from core.services.access import people, writer
 from core.services.access.resolver import today
 from core.services.access.writer import Actor, Role, RoleChangeRefused, RoleSpec
@@ -60,9 +60,11 @@ NUMBERS = (
     ("whatsapp_gateway.WhatsAppOtpChallenge", "resolved_advisor_id"),
 )
 _CASES = ("core.AdvisorEscalation.", "core.TimetableFeedback.", "core.TimetableRequest.")
-#: What a teacher has, and what makes two of those rows the same.
+#: What a teacher has, and what makes two of those rows the same. Who may teach a course has a
+#: module of its own (``course_teachers``), which hands it over itself.
 TAUGHT: tuple[tuple[Any, tuple[str, ...]], ...] = (
     (SectionInstructor, ("scenario_id", "academic_year", "term", "course_key", "section")),
+    # Nothing reads it any more. But a teacher who stands in it could not be deleted.
     (CourseInstructor, ("program", "course_code", "section")),
     (InstructorTimeRule, ("kind", "day_mask", "start_minute", "end_minute")),
 )
@@ -347,8 +349,9 @@ def _one_teacher(goes: Instructor, stays: Instructor, told: Outcome) -> dict[str
         )
     real = real_sections.teachers_of_any_term().filter(instructor=goes).count()
     planned = goes.section_links.filter(scenario__isnull=False).count()
-    courses, times = goes.course_links.count(), goes.time_rules.count()
+    courses, times = goes.named_for.count(), goes.time_rules.count()
     taught = {model.__name__: _moved(model, same_by, goes, stays) for model, same_by in TAUGHT}
+    taught["CourseTeacher"] = course_teachers.hand_over(goes, stays)
     texts = _timetables_show(goes, stays)
     table, column = PLANS
     plans = apps.get_model(table).objects.filter(**{column: goes.pk})

@@ -7,6 +7,27 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+### The department that teaches a course names its teachers
+
+- **The teachers of a course are named once, for the students of every department** (#528). Until now each
+  programme had a list of its own, and the department of the programme filled it in. Now Computer Science
+  names who teaches CS111, and each timetable shares its sections out among them, by their times, their
+  weekly hours and what fits. Men and women keep separate lists (ADR-042).
+- **The other departments see the names** (#528), on the Instructors page and in "Term setup", with the
+  department that chose them. A timetable of Information Systems now has the teachers that Computer
+  Science named, where it had none.
+- **A course of another college keeps a list for each department** (#528), which looks for the teachers of
+  its own students.
+- **The Instructors page goes by department** (#528): first the courses it teaches, then those of other
+  colleges, then those of the other departments. One programme can be shown alone.
+- **"Change teacher" in a finished timetable offers a course's own teachers** (#528). Whoever names them
+  may still take anybody.
+- **Nobody is lost in the change** (#528). Where two programmes had different teachers for a course, all of
+  them are on its list now. So a department may find people there whom another one had named, and can
+  take them off.
+- **Nothing lies over the buttons at the foot of "Term setup" any more** (#528): the heads of its tables
+  passed over them, and on a phone with Safari the words that say what is not saved yet.
+
 ### Exam timetable
 
 - **An Arabic name keeps the dots under its last letter** (#527). The name of an opened timetable lost

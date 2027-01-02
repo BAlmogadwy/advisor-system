@@ -51,7 +51,7 @@ ALLOWED_MODELS = (
     "auth.user",
     "core.academicadvisor",
     "core.course",
-    "core.courseinstructor",
+    "core.courseteacher",
     "core.electivecourse",
     "core.termelective",
     "core.instructor",

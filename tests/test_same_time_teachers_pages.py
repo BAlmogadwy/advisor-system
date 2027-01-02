@@ -488,7 +488,7 @@ def test_a_class_added_by_hand_is_judged_with_the_teacher_it_gets(http) -> None:
     answer with the check made before the save."""
     sc, board, _other = _course({"S1": WEEK})
     ots.link("AI", "CS163", ots.instructor("Dr Amal"))
-    ots.link("AI", "CS163", ots.instructor("Dr Badr"), role="co")
+    ots.link("AI", "CS163", ots.instructor("Dr Badr"))
     new = ots.section(sc, KEY, "S2")
     before = validate_placement(board.id, "SUN", "09:00", "10:15", "R5", new.id)
     assert [row["same_time"] for row in before["overlaps"]] == ["no_teacher"]

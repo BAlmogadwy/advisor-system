@@ -1,10 +1,12 @@
 /* The fourth step of "Term setup": who may teach each course (core/services/term_setup.py).
 
    The names are the ones of the page "Instructors" and are saved at its address: a list for each
-   programme and side, for every term. The students of some programmes sit in a course together,
-   so here it is one course: a teacher is added to the lists of all of them, and taken off all.
-   What is added and taken off stands on the lists as they are on file, also when somebody else
-   has saved one meanwhile.
+   course and side, for every term. The department that teaches a course names them, for the students
+   of every department (ADR-042). So this step has three groups of courses: those of the department
+   that is set up, those of other colleges, where it names them for its own students, and those of
+   the other departments, where it sees whom they have chosen.
+   What is added and taken off stands on the list as it is on file, also when somebody else has
+   saved it meanwhile.
 
      step(page)   the step, in its panel of core/templates/core/term_setup.html
 
@@ -17,27 +19,27 @@
   'use strict';
   const AR = document.documentElement.lang === 'ar';
   const WORDS = AR ? {
-    of: (n, all) => `${n} من ${all}`, sections: 'الشعب', without: 'بلا مدرس', covered: 'لكل شعبة مدرس',
+    join: '، ', of: (n, all) => `${n} من ${all}`, sections: 'الشعب', without: 'بلا مدرس', covered: 'لكل شعبة مدرس',
     given: n => pluralAr(n, { zero: 'بلا شعب', one: 'شعبة واحدة', two: 'شعبتان', few: '{n} شعب', many: '{n} شعبة', other: '{n} شعبة' }),
     facts: { courses: 'المقررات', sections: 'الشعب', need: 'ساعات التدريس المطلوبة', have: 'ساعات المدرسين' },
     teacher: 'مدرس', add: code => `إضافة مدرس إلى ${code}`, close: 'إغلاق القائمة', drop: (name, code) => `إزالة ${name} من ${code}`, inactive: 'غير نشط',
-    first: 'اختر مقررها أولاً', others: n => `تدرّسها أقسام أخرى: ${n}`,
+    first: 'اختر مقررها أولاً', outside: n => `تدرّسها كليات أخرى: ${n}`, theirs: n => `تدرّسها أقسام أخرى: ${n}`, nobody: 'لا أحد بعد', by: 'يختارهم',
     find: 'الاسم أو القسم', noMatch: 'لا يوجد مدرس مطابق.', nobodyElse: 'كل المدرسين مضافون من قبل.', reading: 'جارٍ قراءة المدرسين…', retry: 'أعد المحاولة',
     hours: n => pluralAr(n, { zero: 'بلا ساعات', one: 'ساعة واحدة', two: 'ساعتان', few: '{n} ساعات', many: '{n} ساعة', other: '{n} ساعة' }),
     free: n => pluralAr(n, { zero: 'لا ساعات متاحة', one: 'ساعة واحدة متاحة', two: 'ساعتان متاحتان', few: '{n} ساعات متاحة', many: '{n} ساعة متاحة', other: '{n} ساعة متاحة' }),
     added: (name, code) => `أُضيف إلى ${code}: ${name}`, removed: (name, code) => `أُزيل من ${code}: ${name}`,
   } : {
-    of: (n, all) => `${n} of ${all}`, sections: 'Sections', without: 'Without a teacher', covered: 'Every section has a teacher',
+    join: ', ', of: (n, all) => `${n} of ${all}`, sections: 'Sections', without: 'Without a teacher', covered: 'Every section has a teacher',
     given: n => `${n} section${n === 1 ? '' : 's'}`,
     facts: { courses: 'Courses', sections: 'Sections', need: 'Hours to teach', have: 'Teachers’ hours' },
     teacher: 'Teacher', add: code => `Add a teacher to ${code}`, close: 'Close the list', drop: (name, code) => `Take ${name} off ${code}`, inactive: 'Inactive',
-    first: 'Choose its course first', others: n => `Taught by other departments: ${n}`,
+    first: 'Choose its course first', outside: n => `Taught by other colleges: ${n}`, theirs: n => `Taught by other departments: ${n}`, nobody: 'Nobody yet', by: 'Chosen by',
     find: 'Name or department', noMatch: 'No teacher matches.', nobodyElse: 'Every teacher is on it already.', reading: 'Reading the teachers…', retry: 'Try again',
     hours: n => `${n} h`, free: n => (n ? `${n} h free` : 'No hours free'),
     added: (name, code) => `Added to ${code}: ${name}`, removed: (name, code) => `Taken off ${code}: ${name}`,
   };
   const SAVE = '/ops/instructors/course-assignments/set/', EVERYBODY = '/ops/instructors/list/?picker=1';
-  const BY_NAME = new Intl.Collator('ar');
+  const BY_NAME = new Intl.Collator('ar'), BY_CODE = new Intl.Collator('en');
   const isolate = text => `\u2066${text}\u2069`;
   const nameOf = one => (AR && one.full_name_ar) || one.full_name;
   const total = (rows, number) => rows.reduce((sum, row) => sum + number(row), 0);
@@ -46,9 +48,9 @@
   /* ── The lists on file, and what is being changed in them ────── */
 
   function lists() {
-    const onFile = new Map();    // by programme and course, as the server answered last
+    const onFile = new Map();    // by course and whose students, as the server answered last
     const changes = new Map();   // by the same, for a teacher whether they are added or taken off
-    const keyOf = one => `${one.program} ${one.course_code}`;
+    const keyOf = one => `${one.course} ${one.students_of}`;
     const there = key => onFile.get(key).instructors.map(one => one.id);
 
     /* From now on a list names a teacher, or does not. What is on file already is no change. */
@@ -78,11 +80,13 @@
       changing: key => changes.has(key),
       clear() { onFile.clear(); changes.clear(); },
       undo() { changes.clear(); },
+      /* The codes of their courses. */
+      changed: () => [...changes.keys()].sort().map(key => onFile.get(key).course_code),
       /* The lists that are being changed, as the save takes them. */
       unsaved: () => [...changes.keys()].sort().map(key => {
-        const { program, course_code: code, version, instructors } = onFile.get(key);
+        const { course, students_of, version, instructors } = onFile.get(key);
         const most = new Map(instructors.map(one => [one.id, one.max_sections]));
-        return { program, course_code: code, instructors: named(key).map(id => ({ id, max_sections: most.get(id) ?? null })), seen: version };
+        return { course, students_of, instructors: named(key).map(id => ({ id, max_sections: most.get(id) ?? null })), seen: version };
       }),
     };
   }
@@ -103,9 +107,9 @@
 
     const rowOf = element => rows.find(row => row.name === element.closest('[data-row]')?.dataset.row);
     const trOf = row => [...panel.querySelectorAll('[data-row]')].find(tr => tr.dataset.row === row.name);
-    const named = row => [...new Set(row.keys.flatMap(names.named))];
+    const named = row => names.named(row.key);
     // An elective without a course has nobody to be named for it.
-    const ours = () => rows.filter(row => row.ours && row.keys);
+    const ours = () => rows.filter(row => row.ours && row.key);
     function takeLists(some) {
       some.forEach(list => list.instructors.forEach(one => known.set(one.id, one)));
       return names.take(some);
@@ -117,29 +121,36 @@
         ${number !== undefined && safeHtml` <small class="ts-each" title="${WORDS.given(number)}"><span aria-hidden="true">${number}</span><span class="visually-hidden">${WORDS.given(number)}</span></small>`}
         ${may && safeHtml`<button type="button" data-drop="${id}" aria-label="${WORDS.drop(name, row.course_code)}">${CROSS}</button>`}</li>`;
     }
+    /* The course itself, and where its sections are for more than these students, how many of them
+       each department has. */
+    const courseHtml = row => safeHtml`<th scope="row" role="rowheader"><bdi class="el-code">${row.course_code}</bdi></th>
+        <td role="cell" class="ts-c-name"><bdi>${courseDisplayName(row.title)}</bdi>${row.for?.length > 0 && safeHtml`<small class="ts-for">${row.for.map((one, index) => safeHtml`${index > 0 && WORDS.join}<bdi>${one.name} ${one.sections}</bdi>`)}</small>`}</td>
+        <td role="cell" class="num" data-label="${WORDS.sections}">${row.sections}</td>`;
+    /* Another department's course: whom it has chosen, and its name. */
+    const theirsHtml = row => safeHtml`${courseHtml(row)}
+        <td role="cell" class="ts-c-who">${row.instructors.length ? row.instructors.map((one, index) => safeHtml`${index > 0 && WORDS.join}<bdi>${nameOf(one)}</bdi>`) : safeHtml`<span class="quiet">${WORDS.nobody}</span>`}</td>
+        <td role="cell" class="ts-c-by" data-label="${WORDS.by}"><bdi>${(AR && row.chosen_by.name_ar) || row.chosen_by.name}</bdi></td>`;
     function cellsHtml(row) {
       const isOpen = open === row.name;
-      return safeHtml`<th scope="row" role="rowheader"><bdi class="el-code">${row.course_code}</bdi></th>
-        <td role="cell" class="ts-c-name"><bdi>${courseDisplayName(row.title)}</bdi></td>
-        <td role="cell" class="num" data-label="${WORDS.sections}">${row.num_sections}</td>
-        ${!row.keys ? safeHtml`<td role="cell" class="ts-c-who" colspan="${row.ours ? 2 : 1}">${row.choose ? safeHtml`<button type="button" class="btn btn-sm btn-link ts-link" data-choose>${WORDS.first}</button>` : safeHtml`<span class="ts-pill">${page.noCourse(row)}</span>`}</td>`
+      return safeHtml`${courseHtml(row)}
+        ${!row.key ? safeHtml`<td role="cell" class="ts-c-who" colspan="${row.ours ? 2 : 1}">${row.choose ? safeHtml`<button type="button" class="btn btn-sm btn-link ts-link" data-choose>${WORDS.first}</button>` : safeHtml`<span class="ts-pill">${page.noCourse(row)}</span>`}</td>`
           : safeHtml`<td role="cell" class="ts-c-who"><ul class="ts-names">${named(row).map(id => chipHtml(row, id))}
-            ${may && row.keys.length > 0 && safeHtml`<li><button type="button" class="btn btn-sm btn-ghost ts-add" data-open aria-expanded="${isOpen ? 'true' : 'false'}" aria-label="${isOpen ? WORDS.close : WORDS.add(row.course_code)}">${!isOpen && PLUS}<span>${isOpen ? WORDS.close : WORDS.teacher}</span></button></li>`}</ul></td>
+            ${may && safeHtml`<li><button type="button" class="btn btn-sm btn-ghost ts-add" data-open aria-expanded="${isOpen ? 'true' : 'false'}" aria-label="${isOpen ? WORDS.close : WORDS.add(row.course_code)}">${!isOpen && PLUS}<span>${isOpen ? WORDS.close : WORDS.teacher}</span></button></li>`}</ul></td>
           ${row.ours && safeHtml`<td role="cell" class="num ts-c-left" data-label="${row.without ? WORDS.without : WORDS.covered}">${row.without ? safeHtml`<span class="ts-pill">${row.without}</span>`
             : safeHtml`<span class="ts-ok"><span class="visually-hidden">${WORDS.covered}</span>${CHECK}</span>`}</td>`}`}`;
     }
 
     const written = new WeakMap();   // by row, its cells as they stand
     /* A row that is as it was is not touched, and neither is the list that is open under it. */
-    function put(body, some) {
+    function put(body, some, html) {
       const there = () => [...body.querySelectorAll('[data-row]')];
       if (there().map(tr => tr.dataset.row).join('|') !== some.map(row => row.name).join('|')) {
         if (body.querySelector('.ts-pick')) close();
         body.innerHTML = String(safeHtml`${some.map(row => safeHtml`<tr role="row" data-row="${row.name}" data-code="${row.course_code}"></tr>`)}`);
       }
       there().forEach((tr, index) => {
-        const cells = cellsHtml(some[index]), at = document.activeElement;
-        tr.toggleAttribute('data-changed', Boolean(some[index].keys?.some(names.changing)));
+        const cells = html(some[index]), at = document.activeElement;
+        tr.toggleAttribute('data-changed', names.changing(some[index].key));
         if (written.get(tr) === String(cells)) return;
         const held = tr.contains(at) && (at.dataset.drop ? `[data-drop="${at.dataset.drop}"]` : 'button:not([data-drop])');
         tr.innerHTML = String(cells);
@@ -148,22 +159,26 @@
       });
     }
     function draw() {
-      const own = rows.filter(row => row.ours), others = rows.filter(row => !row.ours);
+      const own = rows.filter(row => row.ours);
       q('tsGiving').hidden = !seen;
       q('tsNotSeen').hidden = seen;
-      put(q('tsGivenOurs'), own);
-      put(q('tsGivenOthers'), others);
+      put(q('tsGivenOurs'), own, cellsHtml);
       q('tsGiven').hidden = !own.length;
       q('tsNoneOurs').hidden = own.length > 0;
-      q('tsElsewhere').hidden = !others.length;
-      q('tsElsewhere').querySelector('summary > span').textContent = WORDS.others(others.length);
+      const fold = (box, some, title, html) => {
+        put(q(box).querySelector('tbody'), some, html);
+        q(box).hidden = !some.length;
+        q(box).querySelector('summary > span').textContent = title(some.length);
+      };
+      fold('tsOutside', rows.filter(row => !row.ours && !row.chosen_by), WORDS.outside, cellsHtml);
+      fold('tsTheirs', rows.filter(row => row.chosen_by), WORDS.theirs, theirsHtml);
       q('tsNamesOnly').hidden = may;
 
       const weeks = [...new Set(ours().flatMap(named))].map(id => known.get(id)).filter(one => one.is_active)
         .map(one => ({ ...weekOf(one), name: nameOf(one), counted: hours.has(one.id) })).sort((one, two) => BY_NAME.compare(one.name, two.name));
       // What they can teach is known when each of them has a limit.
       const have = weeks.length > 0 && weeks.every(one => one.most) && total(weeks, one => one.most);
-      const facts = [['courses', ours().length], ['sections', total(ours(), row => row.num_sections)], ['need', total(ours(), row => row.num_sections * row.hours)], have && ['have', have]].filter(Boolean);
+      const facts = [['courses', ours().length], ['sections', total(ours(), row => row.sections)], ['need', total(ours(), row => row.sections * row.hours)], have && ['have', have]].filter(Boolean);
       q('tsGivenFacts').innerHTML = String(safeHtml`${facts.map(([name, value]) => safeHtml`<div><dt>${WORDS.facts[name]}</dt><dd>${value}</dd></div>`)}`);
       // It keeps its place from the beginning, so that the first name moves nothing.
       q('tsHours').hidden = !ours().length;
@@ -232,7 +247,7 @@
       (again ? trOf(row).querySelector('[data-open]') : offer.field()).focus();
     }
     function change(row, id, wanted) {
-      row.keys.forEach(key => names.set(key, id, wanted));
+      names.set(row.key, id, wanted);
       draw();
       const words = wanted ? WORDS.added : WORDS.removed;
       page.changed(words(isolate(nameOf(known.get(id))), isolate(row.course_code)));
@@ -267,24 +282,27 @@
         rows = [];
         hours = new Map();
       },
-      /* The numbers of the server's answer: its courses, who teaches them (null when this person
-         may not see it), and what they may change. Answers the lists that are being changed here
-         and that somebody else has saved meanwhile. */
+      /* The numbers of the server's answer: who teaches the courses (null when this person may not
+         see it), and what they may change. Of its `sections` the electives that have no course yet
+         are shown too. Answers the lists that are being changed here and that somebody else has
+         saved meanwhile. */
       take(sections, found, { teachers, electives }) {
         seen = Boolean(found);
         may = teachers;
-        const taught = new Map((found?.courses || []).map(one => [`${one.course_key} ${one.course_code}`, one]));
-        const moved = takeLists([...taught.values()].flatMap(one => one.lists));
-        rows = found ? sections.filter(row => !row.off_timetable).map(row => {
-          const name = `${row.course_key} ${row.course_code}`, its = taught.get(name);
-          const choose = row.limit_programmes.some(code => electives[code]?.includes(setup.side));
-          return { ...row, ...its, name, choose, keys: its && its.lists.map(names.keyOf) };
-        }) : [];
+        const its = found?.courses || [], moved = takeLists(its.filter(one => !one.chosen_by));
+        const slots = found ? sections.filter(row => row.no_course && !row.off_timetable) : [];
+        rows = [
+          ...its.map(one => ({ ...one, name: `${one.course} ${one.students_of ?? '?'}`, key: one.chosen_by ? '' : names.keyOf(one) })),
+          ...slots.map(row => ({
+            ...row, name: `${row.course_key} ${row.course_code}`, key: '', sections: row.num_sections,
+            choose: row.limit_programmes.some(code => electives[code]?.includes(setup.side)),
+          })),
+        ].sort((one, two) => BY_CODE.compare(one.course_code, two.course_code));
         hours = new Map((found?.people || []).map(one => [one.id, { has: one.hours, most: one.max_weekly_hours }]));
         return moved;
       },
       /* The courses whose teachers are being changed, and the lists as they would be saved. */
-      changed: () => [...new Set(names.unsaved().map(one => one.course_code))],
+      changed: names.changed,
       unsaved: names.unsaved,
       undo() { names.undo(); draw(); },
       async save() {

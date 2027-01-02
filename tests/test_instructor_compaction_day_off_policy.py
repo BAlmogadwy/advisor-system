@@ -22,6 +22,7 @@ from core.services.timetable_optimisation_policy import (
     day_off_scope,
     instructor_schedule_metrics,
 )
+from tests.teachers_support import may_teach
 
 SLOTS = [
     {"start": "09:00", "end": "10:15"},
@@ -52,7 +53,6 @@ def _scenario(sessions, teachers, *, slots=SLOTS, locked=()):
     the names that teach it (all of them are charged); ``locked`` codes keep
     their time. Returns the scenario and ``{name: instructor id (str)}``."""
     from core.models import (
-        CourseInstructor,
         DeliveryBoard,
         Instructor,
         Room,
@@ -86,14 +86,8 @@ def _scenario(sessions, teachers, *, slots=SLOTS, locked=()):
             full_name=name, normalised_name=normalise_instructor(name)
         )
     for code, names in teachers.items():
-        for k, name in enumerate(names):
-            CourseInstructor.objects.create(
-                program="AI",
-                course_code=code,
-                section="M",
-                instructor=people[name],
-                role="primary" if k == 0 else "co",
-            )
+        for name in names:
+            may_teach("AI", code, people[name])
     for k, (code, day, start, end) in enumerate(sessions):
         ts = TermSection.objects.create(
             scenario=scenario,

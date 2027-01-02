@@ -18,6 +18,7 @@ from core.services.timetable_assignment_models import (
     StudentAssignmentState,
     StudentProfile,
 )
+from tests.teachers_support import may_teach
 
 _SLOTS = [
     {"start": "09:00", "end": "10:15"},
@@ -30,7 +31,6 @@ _SLOTS = [
 def _gappy_board(*, lab=False):
     """One instructor teaching two MON courses with a large midday hole."""
     from core.models import (
-        CourseInstructor,
         DeliveryBoard,
         Instructor,
         Room,
@@ -76,9 +76,7 @@ def _gappy_board(*, lab=False):
     if lab:
         placements = [("C1", "09:00", "10:40"), ("C2", "13:00", "14:40")]
     for code, start, end in placements:
-        CourseInstructor.objects.create(
-            program="AI", course_code=code, section="M", instructor=instr, role="primary"
-        )
+        may_teach("AI", code, instr)
         ts = TermSection.objects.create(
             scenario=scenario,
             course_key=code,
@@ -287,7 +285,7 @@ def test_relocation_preserves_exact_contact_minutes(monkeypatch, settings, prior
 @pytest.mark.django_db
 @pytest.mark.usefixtures("_compaction_enabled")
 def test_online_sections_are_never_offered_for_relocation(monkeypatch):
-    from core.models import CourseInstructor, SectionPlacement, TermSection
+    from core.models import CourseTeacher, SectionPlacement, TermSection
     from core.services import timetable_candidate_eval, timetable_optimizer_v2
     from core.services.timetable_instructor_compaction import compact_instructor_schedules
 
@@ -305,13 +303,7 @@ def test_online_sections_are_never_offered_for_relocation(monkeypatch):
     SectionPlacement.objects.create(
         board=anchor.board, term_section=extra, day="MON", start_time="10:30", end_time="11:45"
     )
-    CourseInstructor.objects.create(
-        program="AI",
-        course_code="C3",
-        section="M",
-        instructor=CourseInstructor.objects.get(course_code="C1").instructor,
-        role="primary",
-    )
+    may_teach("AI", "C3", CourseTeacher.objects.get(course_key="C1").instructor)
     build = timetable_optimizer_v2.build_section_states_for_scenario
 
     def online_states(sid):
@@ -340,7 +332,7 @@ def test_online_sections_are_never_offered_for_relocation(monkeypatch):
 @pytest.mark.usefixtures("_compaction_enabled")
 @pytest.mark.parametrize("locked_busy", [True, False], ids=["locked-busy", "stalled-busy"])
 def test_unmovable_priority_teachers_do_not_starve_next_instructor(locked_busy):
-    from core.models import CourseInstructor, Instructor, SectionPlacement, TermSection
+    from core.models import Instructor, SectionPlacement, TermSection
     from core.services.timetable_instructor_compaction import compact_instructor_schedules
 
     scenario = _gappy_board()
@@ -362,9 +354,7 @@ def test_unmovable_priority_teachers_do_not_starve_next_instructor(locked_busy):
                 section="S1",
                 available_capacity=30,
             )
-            CourseInstructor.objects.create(
-                program="AI", course_code=code, section="M", instructor=instructor, role="primary"
-            )
+            may_teach("AI", code, instructor)
             SectionPlacement.objects.create(
                 board=anchor.board,
                 term_section=section,
@@ -537,7 +527,7 @@ def test_compaction_replay_with_student_demand_preserves_assignments(
     """Real demand adapters, assignment evaluator, relocation and persistence."""
     from core.models import (
         Course,
-        CourseInstructor,
+        CourseTeacher,
         ScenarioStudentCourseRequest,
         Student,
         StudentCourse,
@@ -570,7 +560,8 @@ def test_compaction_replay_with_student_demand_preserves_assignments(
     profiles = build_student_profiles_for_scenario(scenario.id)
     assert {p.risk_tier for p in profiles.values()} == {RiskTier.A, RiskTier.B, RiskTier.C}
     instructor_ids = build_section_instructor_map_for_scenario(scenario.id)
-    assignments_before = list(CourseInstructor.objects.order_by("pk").values())
+    lists_before = list(CourseTeacher.objects.order_by("pk").values())
+    assert lists_before
     meeting_instructors_before = [(r[0], r[4]) for r in _placement_snapshot(scenario)[1]]
     course_tiers = build_course_tier_map_for_scenario(scenario.id) if score_length == 9 else None
 
@@ -611,13 +602,13 @@ def test_compaction_replay_with_student_demand_preserves_assignments(
     assert report["student_impact"]["students_worsened"] == 0
     assert report["student_impact"]["students_improved"] == 3
     assert build_section_instructor_map_for_scenario(scenario.id) == instructor_ids
-    assert list(CourseInstructor.objects.order_by("pk").values()) == assignments_before
+    assert list(CourseTeacher.objects.order_by("pk").values()) == lists_before
     assert [(r[0], r[4]) for r in _placement_snapshot(scenario)[1]] == meeting_instructors_before
 
 
 def _full_pass_snapshot(scenario):
     """Include audit metadata so rollback must preserve more than class times."""
-    from core.models import CourseInstructor, SectionPlacement, TermSectionMeeting
+    from core.models import CourseTeacher, SectionPlacement, TermSectionMeeting
 
     return (
         list(SectionPlacement.objects.filter(board__scenario=scenario).order_by("pk").values()),
@@ -626,7 +617,7 @@ def _full_pass_snapshot(scenario):
             .order_by("pk")
             .values()
         ),
-        list(CourseInstructor.objects.order_by("pk").values()),
+        list(CourseTeacher.objects.order_by("pk").values()),
     )
 
 
@@ -637,7 +628,6 @@ def test_room_regression_rolls_back_only_optional_compaction_with_honest_report(
     settings, generated_online
 ):
     from core.models import (
-        CourseInstructor,
         DeliveryBoard,
         Instructor,
         ProgrammeRequirement,
@@ -658,9 +648,7 @@ def test_room_regression_rolls_back_only_optional_compaction_with_honest_report(
     TermSectionMeeting.objects.filter(term_section=anchor.term_section).update(room="R1")
     other_board = DeliveryBoard.objects.create(scenario=scenario, label="T3", program="AI")
     other_teacher = Instructor.objects.create(full_name="Dr Other", normalised_name="dr other")
-    CourseInstructor.objects.create(
-        program="AI", course_code="BUSY", section="M", instructor=other_teacher, role="primary"
-    )
+    may_teach("AI", "BUSY", other_teacher)
     busy_section = TermSection.objects.create(
         scenario=scenario,
         course_key="BUSY",

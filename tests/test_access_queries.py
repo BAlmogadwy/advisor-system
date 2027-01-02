@@ -38,7 +38,7 @@ PAGES = [
     ("term_setup_page", None, {}),
     ("section_plan_page", None, {}),
     ("instructors_list", None, {}),
-    ("course_assignments", None, {"program": "IS", "section": "M"}),
+    ("course_assignments", None, {"department": "IS", "section": "M"}),
     ("advisor_portfolio_page", None, {}),
     ("report_summary", None, {"year": 1448, "semester": 1, "program": "IS"}),
     ("recommend", "student", {"year": 1448, "semester": 1}),

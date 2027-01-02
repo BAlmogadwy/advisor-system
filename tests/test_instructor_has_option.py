@@ -203,8 +203,8 @@ def test_the_slots_are_those_the_complete_lists_give(av_on) -> None:
     for code, credit in (("CS101", 3), ("CS104", 4), ("ENG101", 0)):
         key = ots.requirement("AI", code, f"COURSE {code}", credit=credit)
         ots.budget(sc, key, 2, credit=credit)
-        for index, person in enumerate(people):
-            ots.link("AI", code, person, role="co" if index else "primary")
+        for person in people:
+            ots.link("AI", code, person)
         ts = ots.section(sc, key, "S1")
         if code == "ENG101":
             ots.place(board, ts, [(d, "09:00", "12:00") for d in ("SUN", "MON", "WED", "THU")])

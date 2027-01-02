@@ -3,9 +3,10 @@
    term that runs or is over. The timetable workspace loads it with its dialog
    (core/partials/timetable_teacher_change.html).
 
-   Everybody is on the list, this course's own teachers first. Somebody who has
-   another class at that time, or does not teach then, is pointed out and can still be
-   chosen: a person decides.
+   Everybody is on the list, this course's own teachers first; but of a course that
+   another department teaches, only those it has named. Somebody who has another class at
+   that time, or does not teach then, is pointed out and can still be chosen: a person
+   decides.
 
    The page starts it once and keeps the answer (null without the dialog):
      const TEACHER = window.TimetableTeacherChange?.start(page);
@@ -23,28 +24,30 @@
   const WORDS = AR ? {
     title: 'تغيير المدرس', choose: 'اختيار مدرس', now: 'المدرس الآن:', nobody: 'بلا مدرس الآن',
     own: n => `مدرسو هذا المقرر (${n})`, others: n => `مدرسون آخرون (${n})`, all: n => `المدرسون (${n})`,
+    theirs: (department, some) => `يختار قسم ${department} مدرسي هذا المقرر${some ? '' : '، ولم يختر أحداً بعد'}.`,
     busy: 'محاضرة أخرى في هذا الوقت:', away: 'هذا الوقت خارج أوقات التدريس المتاحة.', join: '، ',
     loading: 'جارٍ قراءة المدرسين…', failed: 'تعذّرت قراءة المدرسين.', retry: 'أعد المحاولة', noMatch: 'لا يوجد مدرس يطابق التصفية.',
     saving: 'جارٍ الحفظ…',
     saved: name => `المدرس الآن: ${name}.`, savedNone: 'بلا مدرس الآن: يُحدَّد لاحقاً.',
     changed: 'غيّر شخص آخر مدرس هذه الشعبة. هذا مدرسها الآن.', gone: 'لم يعد هذا المدرس في القائمة.',
-    hasRole: 'لهذا المدرس دور آخر في هذه الشعبة.', fromList: 'يأخذ هذا الجدول مدرسيه من صفحة هيئة التدريس.',
+    hasRole: 'لهذا المدرس دور آخر في هذه الشعبة.', notNamed: 'لم يعد هذا المدرس من مدرسي هذا المقرر.', fromList: 'يأخذ هذا الجدول مدرسيه من صفحة هيئة التدريس.',
     missing: 'لم تعد هذه الشعبة في الجدول.', notSaved: 'لم يتغيّر المدرس.',
   } : {
     title: 'Change teacher', choose: 'Choose a teacher', now: 'Teacher now:', nobody: 'No teacher now',
     own: n => `Teachers of this course (${n})`, others: n => `Other teachers (${n})`, all: n => `Teachers (${n})`,
+    theirs: (department, some) => `${department} chooses the teachers of this course${some ? '' : ', and has chosen nobody yet'}.`,
     busy: 'Another class at this time:', away: 'This time is outside their teaching times.', join: ', ',
     loading: 'Reading the teachers…', failed: 'The teachers could not be read.', retry: 'Try again', noMatch: 'No teacher matches the filter.',
     saving: 'Saving…',
     saved: name => `Teacher now: ${name}.`, savedNone: 'No teacher now: to be decided.',
     changed: 'Somebody else has changed this section’s teacher. This is who it is now.', gone: 'This teacher is not on the list any more.',
-    hasRole: 'This teacher has the section already, in another role.', fromList: 'This timetable’s teachers come from the Instructors page.',
+    hasRole: 'This teacher has the section already, in another role.', notNamed: 'This teacher is not one of this course’s teachers any more.', fromList: 'This timetable’s teachers come from the Instructors page.',
     missing: 'This section is no longer in the timetable.', notSaved: 'The teacher was not changed.',
   };
   const REFUSED = { TEACHER_CHANGED: WORDS.changed, TEACHER_NOT_FOUND: WORDS.gone, TEACHER_HAS_ROLE: WORDS.hasRole,
-    TEACHERS_FROM_LIST: WORDS.fromList, NOT_FOUND: WORDS.missing };
+    TEACHER_NOT_NAMED: WORDS.notNamed, TEACHERS_FROM_LIST: WORDS.fromList, NOT_FOUND: WORDS.missing };
   // Refused because the list is out of date: it is read again.
-  const OUTDATED = new Set(['TEACHER_CHANGED', 'TEACHER_NOT_FOUND']);
+  const OUTDATED = new Set(['TEACHER_CHANGED', 'TEACHER_NOT_FOUND', 'TEACHER_NOT_NAMED']);
   const BY_NAME = new Intl.Collator('ar');
   const isolate = text => `\u2066${text}\u2069`;
   const toBeDecided = () => window.TimetableSectionTeacher.words.tbd;
@@ -91,8 +94,10 @@
       if (failed) return safeHtml`<p class="ux-choice-status" role="status">${failed} <button type="button" class="btn btn-sm btn-neutral" data-teacher-change-retry>${WORDS.retry}</button></p>`;
       if (!answer) return safeHtml`<p class="ux-choice-status" role="status">${WORDS.loading}</p>`;
       const [own, others] = [true, false].map(named => answer.teachers.filter(one => one.named === named).map(teacherHtml));
-      return safeHtml`${was !== '' && groupHtml(null, [rowHtml('', toBeDecided(), toBeDecided())])}${groupHtml(WORDS.own, own)}${groupHtml(own.length ? WORDS.others : WORDS.all, others)}
-        <p class="ux-choice-status" id="teacherChangeNoMatch" role="status" hidden>${WORDS.noMatch}</p>`;
+      const by = answer.chosen_by;
+      return safeHtml`${was !== '' && groupHtml(null, [rowHtml('', toBeDecided(), toBeDecided())])}${groupHtml(WORDS.own, own)}${groupHtml(own.length || by ? WORDS.others : WORDS.all, others)}
+        <p class="ux-choice-status" id="teacherChangeNoMatch" role="status" hidden>${WORDS.noMatch}</p>
+        ${by && safeHtml`<p class="ux-choice-status" id="teacherChangeTheirs">${WORDS.theirs((AR && by.name_ar) || by.name, own.length > 0)}</p>`}`;
     }
     function draw() {
       $('List').innerHTML = String(listHtml());
@@ -108,7 +113,7 @@
       const rows = [...dialog.querySelectorAll('[data-filter]')];
       rows.forEach(row => { row.hidden = !typed.every(word => row.dataset.filter.includes(word)); });
       dialog.querySelectorAll('.tw-room-group').forEach(group => { group.hidden = !group.querySelector('.ux-choice:not([hidden])'); });
-      if ($('NoMatch')) $('NoMatch').hidden = rows.some(row => !row.hidden);
+      if ($('NoMatch')) $('NoMatch').hidden = !rows.length || rows.some(row => !row.hidden);
       const chosen = dialog.querySelector('input[name="teacherChoice"]:checked');
       if (chosen?.closest('[hidden]')) {
         chosen.checked = false;

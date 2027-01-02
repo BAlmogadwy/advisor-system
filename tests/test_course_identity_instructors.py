@@ -1,14 +1,13 @@
-"""Instructor links follow the course IDENTITY, not the display code.
+"""Who teaches a section follows the course IDENTITY, not the display code.
 
 CS112 is PROGRAMMING I in the second-cohort plans (AI2/DS2, term 2) and
 PROGRAMMING II in the first-cohort plans (AI/DS, term 4) — two different
-courses (owner-confirmed 2026-10-19). ``CourseInstructor`` is keyed by
-``(programme, course_code)``, so pooling every scenario programme's CS112 row
-billed PROGRAMMING II to PROGRAMMING I's lecturers. In lab scenario 667 that
-made PROGRAMMING II unplaceable (every option clashed with those lecturers'
-full days), wrote their name onto its meetings, and invented daily overloads
-that rolled back the optimiser. A link may only reach a section whose course
-its own programme teaches.
+courses (owner-confirmed 2026-10-19), each with teachers of its own. While the
+teachers were kept by ``(programme, course_code)``, pooling every scenario
+programme's CS112 billed PROGRAMMING II to PROGRAMMING I's lecturers. In lab
+scenario 667 that made PROGRAMMING II unplaceable (every option clashed with
+those lecturers' full days), wrote their name onto its meetings, and invented
+daily overloads that rolled back the optimiser.
 """
 
 from __future__ import annotations
@@ -17,7 +16,6 @@ import pytest
 from django.test import override_settings
 
 from core.models import (
-    CourseInstructor,
     DeliveryBoard,
     Instructor,
     ProgrammeRequirement,
@@ -37,6 +35,7 @@ from core.services.timetable_pr4_instructor import (
     build_section_instructor_ids,
     normalise_instructor,
 )
+from tests.teachers_support import may_teach
 
 PROGRAMS = ["DS", "AI", "AI2", "DS2"]  # the lab scenario's (and the board's) order
 PI, PII = "CS112::PROGRAMMING_I", "CS112::PROGRAMMING_II"
@@ -44,12 +43,6 @@ PI, PII = "CS112::PROGRAMMING_I", "CS112::PROGRAMMING_II"
 
 def _instructor(name: str) -> Instructor:
     return Instructor.objects.create(full_name=name, normalised_name=normalise_instructor(name))
-
-
-def _link(program: str, code: str, instructor: Instructor, role: str = "primary") -> None:
-    CourseInstructor.objects.create(
-        program=program, course_code=code, section="M", instructor=instructor, role=role
-    )
 
 
 def _section(scenario, course_key: str, label: str = "S1") -> TermSection:
@@ -90,8 +83,8 @@ def _mixed_cohorts() -> tuple[TimetableScenario, DeliveryBoard, dict[str, Instru
         scenario=scenario, label="Term 4", nominal_term=4, program=",".join(PROGRAMS)
     )
     people = {"AI2": _instructor("Dr AI2 Programming I"), "DS2": _instructor("Dr DS2 Prog I")}
-    _link("AI2", "CS112", people["AI2"])
-    _link("DS2", "CS112", people["DS2"])
+    may_teach("AI2", "CS112", people["AI2"])
+    may_teach("DS2", "CS112", people["DS2"])
     return scenario, board, people
 
 
@@ -139,11 +132,9 @@ def test_v2_instructor_map_does_not_bill_programming_ii_to_programming_i_lecture
 
 
 @pytest.mark.django_db
-def test_placeholder_and_catalogue_elective_staffing_is_kept() -> None:
-    """Not a regression for electives: a placeholder both cohorts name alike keeps
-    both cohorts' lecturers, a resolved catalogue elective (in no plan) keeps its
-    links, and a placeholder the cohorts name differently is staffed per cohort —
-    the scheduler intake's (programme, slot) rule."""
+def test_an_elective_slot_and_a_course_of_the_catalogue_have_their_teachers() -> None:
+    """A slot that the two plans write differently is one all the same, and a course that
+    fills one is in no plan."""
     scenario, _board, _people = _mixed_cohorts()
     for program, code, name in (
         ("AI", "AI2", "PROGRAM ELECTIVE COURSE II"),
@@ -153,11 +144,11 @@ def test_placeholder_and_catalogue_elective_staffing_is_kept() -> None:
     ):
         ProgrammeRequirement.objects.create(program=program, course_code=code, course_name=name)
     first, second, catalogue = _instructor("Dr A"), _instructor("Dr B"), _instructor("Dr C")
-    _link("AI", "AI2", first)
-    _link("AI2", "AI2", second)
-    _link("AI", "AI1", first)
-    _link("AI2", "AI1", second)
-    _link("AI", "AI463", catalogue)
+    may_teach("AI", "AI2", first)
+    may_teach("AI2", "AI2", second)
+    may_teach("AI", "AI1", first)
+    may_teach("AI2", "AI1", second)
+    may_teach("AI", "AI463", catalogue)
     _section(scenario, "AI2::PROGRAM_ELECTIVE_COURSE_II")
     _section(scenario, "AI1::PROGRAM_ELECTIVE_I")
     _section(scenario, "AI1::PROGRAM_ELECTIVE_COURSE_I")
@@ -166,8 +157,8 @@ def test_placeholder_and_catalogue_elective_staffing_is_kept() -> None:
     ids = build_section_instructor_ids(scenario)
 
     assert ids["AI2::PROGRAM_ELECTIVE_COURSE_II|S1"] == {first.id, second.id}
-    assert ids["AI1::PROGRAM_ELECTIVE_I|S1"] == {first.id}
-    assert ids["AI1::PROGRAM_ELECTIVE_COURSE_I|S1"] == {second.id}
+    assert ids["AI1::PROGRAM_ELECTIVE_I|S1"] == {first.id, second.id}
+    assert ids["AI1::PROGRAM_ELECTIVE_COURSE_I|S1"] == {first.id, second.id}
     assert ids["AI463::INFORMATION_RETRIEVAL|S1"] == {catalogue.id}
 
 
@@ -235,7 +226,7 @@ def test_write_through_never_names_the_other_cs112_courses_lecturer() -> None:
 
     # The other direction: an AI PROGRAMMING II primary, first in board order,
     # must not overwrite PROGRAMMING I's own lecturer.
-    _link("AI", "CS112", _instructor("Dr AI Programming II"))
+    may_teach("AI", "CS112", _instructor("Dr AI Programming II"))
     assert apply_primary_instructor(pi, scenario, board, "CS112") is True
     assert pi.meetings.get().instructor == people["AI2"].full_name
     assert apply_primary_instructor(pii, scenario, board, "CS112") is True
@@ -248,7 +239,7 @@ def test_reconcile_never_names_the_other_cs112_courses_lecturer() -> None:
     pi, pii = _section(scenario, PI), _section(scenario, PII)
     _meeting(pi)
     _meeting(pii)
-    _link("DS", "CS112", _instructor("Dr DS Programming II"))  # DS is first in order
+    may_teach("DS", "CS112", _instructor("Dr DS Programming II"))  # DS is first in order
 
     assert reconcile_scenario_instructors(scenario) == 2
     assert pi.meetings.get().instructor == people["AI2"].full_name
@@ -281,8 +272,8 @@ def _unplaced_programming_ii_with_busy_lecturer(
     )
     Room.objects.create(room_code="R1", capacity=60, room_type="lecture", department="AI")
     lecturer = _instructor("Dr Busy")
-    _link("AI", "CS112", lecturer)
-    _link("AI", "AI113", lecturer)
+    may_teach("AI", "CS112", lecturer)
+    may_teach("AI", "AI113", lecturer)
     busy = _section(scenario, "AI113")
     for day in ("SUN", "MON", "TUE", "WED", "THU"):
         _meeting(busy, day=day, start=busy_start, end=busy_end)

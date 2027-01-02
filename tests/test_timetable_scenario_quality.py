@@ -13,7 +13,6 @@ from django.test.utils import CaptureQueriesContext
 
 from core.models import (
     Course,
-    CourseInstructor,
     DeliveryBoard,
     Instructor,
     PlannerJob,
@@ -39,6 +38,7 @@ from core.services.timetable_scenario_quality import (
     _seat_tiers,
     build_scenario_quality,
 )
+from tests.teachers_support import may_teach
 
 pytestmark = pytest.mark.django_db
 
@@ -169,12 +169,7 @@ def test_instructor_union_days_idle_excludes_online_and_nested_intervals(scenari
         ("AI105", "09:00", "10:15", "MON", True),
     ):
         place(scenario, code, start=start, end=end, day=day)
-        CourseInstructor.objects.create(
-            program="AI",
-            section="M",
-            course_code=code,
-            instructor=teacher,
-        )
+        may_teach("AI", code, teacher)
         if online:
             ProgrammeRequirement.objects.create(
                 program="AI",

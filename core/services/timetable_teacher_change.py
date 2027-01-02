@@ -8,6 +8,10 @@ The choice is a pin of the timetable's own (``SectionInstructor``), and the sect
 carry the name, as the rest of the system reads it. A teacher who is busy at that time, or
 whose hours do not allow it, is pointed out and never refused: a person decides.
 
+The department that teaches a course names its teachers, also in the timetable of another
+department (ADR-042). So whoever does not name them for that department chooses among those
+who are named. A course of another college has no such department here: anybody may be chosen.
+
 A timetable that follows the Instructors screen is refused here. There the engine picks, and
 who may teach the course is said on that screen.
 """
@@ -15,7 +19,7 @@ who may teach the course is said on that screen.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -28,7 +32,9 @@ from core.models import (
     TermSectionMeeting,
     TimetableScenario,
 )
+from core.services import course_department
 from core.services.board_ownership import external_shared_section_ids
+from core.services.course_identity import course_display_code
 from core.services.instructor_availability import (
     EMPTY_AVAILABILITY,
     load_instructor_availability,
@@ -51,6 +57,10 @@ from core.services.timetable_pr4_instructor import section_instructor_resolver
 
 #: Day (0 is Sunday), start and end in minutes.
 Meeting = tuple[int, int, int]
+
+#: ``(all programmes of a department, side)``: whether the person who asks names the teachers
+#: of its courses (``access.teachers.names_teachers``).
+MayName = Callable[[Collection[str], str], bool]
 
 
 class TeacherChangeRefused(ValueError):
@@ -147,15 +157,32 @@ def _held(section: TermSection) -> Held:
     return now if now.names else Held()
 
 
-def teacher_choices(section: TermSection) -> dict[str, Any]:
+def _named(section: TermSection, scenario: TimetableScenario) -> set[int]:
+    """Who is named for the course of ``section``, as the engine reads it."""
+    programmes, _source = assignment_programmes(scenario)
+    code = course_display_code(section.course_key, section.course_code, section.course_number)
+    return section_instructor_resolver(programmes, scenario.gender or "")(section.course_key, code)
+
+
+def _who_else_names(section: TermSection, scenario: TimetableScenario, may_name: MayName) -> str:
+    """The department that teaches the course of ``section``, when the person does not name its
+    teachers: only those it has named may be chosen then. "" where anybody may be."""
+    homes = course_department.homes()
+    department = course_department.taught_by(_row_key(section)[0], homes)
+    its = course_department.programmes_of(department, homes) if department else []
+    return "" if not its or may_name(its, scenario.gender or "") else department
+
+
+def teacher_choices(section: TermSection, *, may_name: MayName) -> dict[str, Any]:
     """Everyone who may be chosen for ``section``, and who teaches it now.
 
     Each teacher with what a person wants to know before choosing: whether they are named
     for the course on the Instructors screen, the sections of this timetable they have at
     that time (``busy``), and whether their hours forbid it (``away``; an online section is
-    bound by nobody's). Those named for the course come first. Somebody who has the section
-    already in another role is left out. ``name``: who teaches it by its classes, when that
-    is nobody of the list.
+    bound by nobody's). Those named for the course come first, and they are the only ones
+    where another department names them: ``chosen_by`` says which, else it is None. Somebody
+    who has the section already in another role is left out. ``name``: who teaches it by its
+    classes, when that is nobody of the list.
     """
     scenario = _timetable_of(section)
     assignment = load_assignment(scenario.pk, incomplete="collect")
@@ -173,9 +200,8 @@ def teacher_choices(section: TermSection) -> dict[str, Any]:
         ):
             busy[teacher].append(_name(slot))
 
-    programmes, _source = assignment_programmes(scenario)
-    resolve = section_instructor_resolver(programmes, scenario.gender or "")
-    named = resolve(own.course_key, own.display_code) if own is not None else set()
+    named = _named(section, scenario)
+    chosen_by = _who_else_names(section, scenario, may_name)
 
     held = _held(section)
     now = held.teacher
@@ -183,7 +209,8 @@ def teacher_choices(section: TermSection) -> dict[str, Any]:
     people = [
         one
         for one in Instructor.objects.order_by("full_name", "pk")
-        if one.pk == now or (one.is_active and one.pk not in roles)
+        if one.pk == now
+        or (one.is_active and one.pk not in roles and (not chosen_by or one.pk in named))
     ]
     bound = rules_enabled() and (
         (section.course_key or section.course_code, section.section)
@@ -206,6 +233,7 @@ def teacher_choices(section: TermSection) -> dict[str, Any]:
         "term_section_id": section.pk,
         "teacher_id": now,
         "name": held.name,
+        "chosen_by": course_department.titles()[chosen_by] if chosen_by else None,
         "teachers": sorted(teachers, key=lambda one: not one["named"]),
     }
 
@@ -223,24 +251,25 @@ def _at_one_time(one: Iterable[Meeting], other: Iterable[Meeting]) -> bool:
 
 
 def change_teacher(
-    section: TermSection, teacher_id: int | None, *, seen: int | None
+    section: TermSection, teacher_id: int | None, *, seen: int | None, may_name: MayName
 ) -> TeacherChange:
     """``teacher_id`` teaches ``section`` from now on; None: still to be decided.
 
     ``seen`` is the teacher the person saw when they chose; another one by now refuses it,
-    so nobody overwrites what they have not read.
+    so nobody overwrites what they have not read. Whom they may choose is in
+    :func:`teacher_choices`.
 
     The caller holds the timetable's row locked, inside a transaction.
     """
     source = "" if teacher_id is None else SOURCE_DEPARTMENT
-    return _put(section, Held(teacher_id, source), seen=seen)
+    return _put(section, Held(teacher_id, source), seen=seen, may_name=may_name)
 
 
 def take_back(section: TermSection, back: str, *, seen: int | None) -> TeacherChange:
     """``section`` has again exactly what it had before a change (``TeacherChange.back``): the
-    teacher with the source of that choice, also one who is not active any more, or the names of
-    its classes that are nobody's on the list. ``seen`` and the lock as for
-    :func:`change_teacher`."""
+    teacher with the source of that choice, also one who is not active any more or whom nobody
+    has named, or the names of its classes that are nobody's on the list. ``seen`` and the lock
+    as for :func:`change_teacher`."""
     try:
         was = signing.loads(back, salt=_BACK)
     except signing.BadSignature:
@@ -251,13 +280,14 @@ def take_back(section: TermSection, back: str, *, seen: int | None) -> TeacherCh
         )
     classes = tuple((day, start, name) for day, start, name in was["classes"])
     then = Held(was["teacher"], was["source"], classes)
-    return _put(section, then, seen=seen, left=True)
+    return _put(section, then, seen=seen)
 
 
 def _put(
-    section: TermSection, then: Held, *, seen: int | None, left: bool = False
+    section: TermSection, then: Held, *, seen: int | None, may_name: MayName | None = None
 ) -> TeacherChange:
-    """``left``: also a teacher who is not active any more."""
+    """``may_name``: of whoever chooses this teacher now. Without it the section gets back what
+    it had, whoever that was."""
     scenario = _timetable_of(section)
     rows = _rows(section)
     now = _held(section)
@@ -273,9 +303,18 @@ def _put(
     name = next(iter(then.names), "")
     if then.teacher is not None:
         person = Instructor.objects.filter(pk=then.teacher).first()
-        if person is None or not (person.is_active or left):
+        if person is None or not (person.is_active or may_name is None):
             raise TeacherChangeRefused(
                 "This teacher is not on the list any more.", code="TEACHER_NOT_FOUND", status=404
+            )
+        if (
+            may_name is not None
+            and person.pk not in _named(section, scenario)
+            and _who_else_names(section, scenario, may_name)
+        ):
+            raise TeacherChangeRefused(
+                "The department that teaches this course has not chosen this teacher for it.",
+                code="TEACHER_NOT_NAMED",
             )
         if rows.exclude(role=ROLE_PRIMARY).filter(instructor=person).exists():
             raise TeacherChangeRefused(

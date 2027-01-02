@@ -36,7 +36,14 @@ from tests.access_kit import college, person, programme, role
 from tests.one_teacher_support import instructor
 from tests.section_limits_support import limits_on_file, save_limit
 from tests.teachers_support import SET_URL, name_teachers, teachers_now
-from tests.term_setup_support import TERM, YEAR, build, with_plans
+from tests.term_setup_support import (
+    MEN,
+    TERM,
+    YEAR,
+    beside_other_departments,
+    build,
+    with_plans,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITE = "tests/frontend/term-setup.test.cjs"
@@ -195,22 +202,23 @@ def _changed(
     """The lists of some courses in the form in which the page saves them: somebody is added to
     each, or taken off those that name them. ``found`` has them as they are on file."""
     lists = []
-    for one in (one for course in found["teachers"]["courses"] for one in course["lists"]):
+    for one in found["teachers"]["courses"]:
+        if one["course_code"] not in codes:
+            continue
         before = {each["id"]: each["max_sections"] for each in one["instructors"]}
         its = {pk: most for pk, most in before.items() if pk not in drop}
         its |= {pk: None for pk in add if pk not in its}
-        if one["course_code"] in codes and its != before:
+        if its != before:
             named = [{"id": pk, "max_sections": most} for pk, most in its.items()]
-            key = {"program": one["program"], "course_code": one["course_code"]}
+            key = {"course": one["course"], "students_of": one["students_of"]}
             lists.append({**key, "instructors": named, "seen": one["version"]})
-    return sorted(lists, key=lambda one: f"{one['program']} {one['course_code']}")
+    return sorted(lists, key=lambda one: one["course"])
 
 
 def _the_teachers(boss: _Told, other: _Told, staff: tuple[int, ...]) -> None:
     """Then the teachers of these men are named, and ``other`` names somebody meanwhile."""
     amal, badr, carim, dalal, zaki = staff
     name_teachers("AI", "AI331", "M", [amal, dalal], {amal: 3})
-    name_teachers("AI2", "AI331", "M", [amal])
     name_teachers("AI", "MATH205", "M", [zaki])
     found = boss.numbers("the men with teachers")
     boss.ask("everybody", EVERYBODY)
@@ -232,7 +240,17 @@ def _the_teachers(boss: _Told, other: _Told, staff: tuple[int, ...]) -> None:
     boss.save_names("both names are saved", both)
     boss.numbers("the men after both names")
     assert teachers_now("AI", "AI331") == ((dalal, None), (badr, None), (carim, None))
-    assert teachers_now("AI2", "AI331") == ((badr, None), (carim, None))
+
+
+def _other_departments(
+    boss: _Told, monkeypatch: pytest.MonkeyPatch, staff: tuple[int, ...]
+) -> None:
+    """At last men of IS need AI331 too, and those of AI need two courses that IS teaches."""
+    _amal, _badr, carim, _dalal, zaki = staff
+    beside_other_departments(monkeypatch, dict.fromkeys(MEN, ["AI331", "MATH205"]))
+    clear_aggregate_cache()
+    name_teachers("IS", "IS201", "M", [carim, zaki])
+    boss.numbers("the men beside other departments")
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
@@ -272,6 +290,7 @@ def test_the_page_as_it_is_used(
     assert limits_on_file()[("AI", "AI331", "M")] == 12
     of_men = TermElective.objects.filter(side="M")
     assert {row.elective.course_code for row in of_men} == {"AI474", "AI472"}
+    _other_departments(boss, monkeypatch, staff)
 
     answers = boss.answers | dean.answers | head.answers
     told = {"language": language, "pages": pages, "answers": answers}

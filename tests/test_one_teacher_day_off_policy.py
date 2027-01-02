@@ -129,7 +129,7 @@ def _handover(*, total_falls: bool):
     sc, board = scenario()
     a, b = instructor("Dr A"), instructor("Dr B")
     link("AI", "AI301", a)
-    link("AI", "AI301", b, role="co")
+    link("AI", "AI301", b)
     for key in keys:
         budget(sc, key, 1)
     _pin(sc, board, p, a, "SUN", *(("10:00", "11:15") if total_falls else ("08:00", "09:15")))
@@ -195,7 +195,7 @@ def _five_day_week():
     y, xx = instructor("Dr Y"), instructor("Dr X")
     z = requirement("AI", "AI301", "Z COURSE")
     link("AI", "AI301", y)
-    link("AI", "AI301", xx, role="co")
+    link("AI", "AI301", xx)
     budget(sc, z, 1)
     for n, day in enumerate(("MON", "TUE", "WED", "THU")):
         key = requirement("AI", f"AI40{n}", f"PIN Y {day}")
@@ -287,7 +287,7 @@ def _justified_fourth_day():
     u = requirement("AI", "AI302", "U COURSE")
     link("AI", "AI301", xx)
     link("AI", "AI302", m)
-    link("AI", "AI302", n, role="co")
+    link("AI", "AI302", n)
     for key in (x4, u):
         budget(sc, key, 1)
     for k, day in enumerate(("MON", "TUE", "WED")):
@@ -382,7 +382,7 @@ def _idle_swap_board():
     m, n = instructor("Dr M"), instructor("Dr N")
     u = requirement("AI", "AI302", "U COURSE")
     link("AI", "AI302", m)
-    link("AI", "AI302", n, role="co")
+    link("AI", "AI302", n)
     budget(sc, u, 1)
     for key, person, start, end in (("AI501", m, "08:00", "09:15"), ("AI502", n, "14:15", "15:30")):
         planner = requirement("AI", key, f"PIN {person.full_name}")

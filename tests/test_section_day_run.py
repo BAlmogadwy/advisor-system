@@ -35,6 +35,7 @@ from core.services.timetable_assignment_models import (
     TimetableMove,
 )
 from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
+from tests.teachers_support import may_teach
 from tests.test_one_teacher_flag_parity import build_corpus
 from tests.test_section_day_spread import (
     PRODUCTION_FLAGS,
@@ -748,7 +749,6 @@ def _instructor_board(name: str, sessions, *, blocked=(), slots=None, instructor
     (created in the order given, so an earlier course has the lower placement id) and
     the primary instructor is fanned onto it."""
     from core.models import (
-        CourseInstructor,
         Instructor,
         Room,
         TermSection,
@@ -778,9 +778,7 @@ def _instructor_board(name: str, sessions, *, blocked=(), slots=None, instructor
         full_name=instructor, normalised_name=normalise_instructor(instructor)
     )
     for code, section, meetings, *rest in sessions:
-        CourseInstructor.objects.create(
-            program="AI", course_code=code, section="M", instructor=instr, role="primary"
-        )
+        may_teach("AI", code, instr)
         ts = TermSection.objects.create(
             scenario=scenario,
             course_key=code,
