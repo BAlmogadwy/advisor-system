@@ -618,7 +618,7 @@ test('the sections, with the limit that somebody types, before it is saved', asy
   // What a row says besides its numbers.
   const row = code => h.$('tsLimits').querySelector(`tr[data-code="${code}"]`);
   assert.match(plain(row('AI3').children[1].textContent), new RegExp(NONE));
-  assert.match(plain(row('AI471').children[1].textContent), new RegExp(`${say('←', '→')} AI1$`));
+  assert.equal(plain(row('AI471').children[1].textContent), `AI471 Name ${say('←', '→')} AI1`, 'called as in the list it was chosen from');
   assert.equal(plain(row('MATH205').querySelector('.ts-apart').textContent), say('AI 45, AI2 35', 'AI 45، AI2 35'));
   assert.equal(row('AI331').querySelector('.ts-apart'), null);
   assert.equal(h.fields('AI331')[0].getAttribute('aria-label'), say('Max per section of AI331 AI331 Name', 'الحد الأقصى لشعبة AI331 AI331 Name'));
@@ -839,6 +839,7 @@ test('the teachers: who may teach each course, what each would get, and which se
   assert.deepEqual(h.given(), [
     ['AI3', '1', say('Choose its course first', 'اختر مقررها أولاً'), ''], ['AI331', '4', [`${DR.amal} 2`, `${DR.dalal} ${INACTIVE}`], '2'], ['AI472', '1', [], '1'], ['AI474', '2', [], '2'],
   ]);
+  assert.equal(plain(h.course('AI472').children[1].textContent), 'AI472 Name');
   const number = h.course('AI331').querySelector('.ts-each');
   assert.deepEqual([number.title, plain(number.lastElementChild.textContent)], Array(2).fill(say('2 sections', 'شعبتان')), 'said in words too');
   assert.deepEqual(h.facts('tsGivenFacts'), { [say('Courses', 'المقررات')]: '3', [say('Sections', 'الشعب')]: '7', [say('Hours to teach', 'ساعات التدريس المطلوبة')]: '25', [say('Teachers’ hours', 'ساعات المدرسين')]: '8' });

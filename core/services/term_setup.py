@@ -147,7 +147,9 @@ def numbers(setup: Setup, chosen: Mapping[str, Any]) -> dict[str, Any]:
         )
         for code in setup.programmes
     }
-    sized = size_demand(demands.values(), capacity_programs=setup.programmes, rules=Sizes())
+    sized = size_demand(
+        demands.values(), capacity_programs=setup.programmes, rules=Sizes(), with_programs=True
+    )
     return {
         "programmes": [
             _programme(code, setup, plans[code], demands[code]) for code in setup.programmes
@@ -158,7 +160,7 @@ def numbers(setup: Setup, chosen: Mapping[str, Any]) -> dict[str, Any]:
         "without_elective": sum(
             bool(slots) for demand in demands.values() for slots in demand.dropped_of.values()
         ),
-        "sections": _sections(sized["plan"], setup, demands.values()),
+        "sections": _sections(sized["plan"], setup, plans, demands.values()),
         "summary": sized["summary"],
     }
 
@@ -208,9 +210,15 @@ def _programme(
 
 
 def _sections(
-    rows: list[dict[str, Any]], setup: Setup, demands: Iterable[PlanningDemand]
+    rows: list[dict[str, Any]],
+    setup: Setup,
+    plans: Mapping[str, ElectiveSelection],
+    demands: Iterable[PlanningDemand],
 ) -> list[dict[str, Any]]:
     """The rows of the plan, each with what the programmes say of it themselves.
+
+    ``title`` is the name to show: a course that fills an elective has the one it was chosen by.
+    Its ``course_name`` is the catalogue's, which may be in Arabic only.
 
     ``limit_programmes`` are the programmes a limit of that course is saved for,
     ``programme_limits`` has the limit of each that has one, and ``default_max`` is the one that
@@ -223,9 +231,16 @@ def _sections(
     teaching = teaches(codes)
     picks = [pick for demand in demands for pick in demand.elective_picks]
     of_slots = slot_declared_limits(picks, {}, sides=sides, own_limits=False)
+    titles = {
+        (program, code): option["course_name"]
+        for program, _slot, code, _students in picks
+        if (option := plans[program].catalogue_option(code)[0])
+    }
     home = course_department.homes()
     for row in rows:
         code = row["course_code"]
+        chosen = (titles.get((program, code)) for program in row["programs"])
+        row["title"] = next(filter(None, chosen), row["course_name"])
         row["ours"] = course_department.taught_by(code, home) == setup.department
         row["limit_programmes"] = [
             program for program in setup.programmes if program in teaching.get(code, {})

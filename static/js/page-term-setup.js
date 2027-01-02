@@ -304,7 +304,7 @@
   const turned = (before, now) => (before === now ? now : `${before} ${WORDS.arrow} ${now}`);
 
   function rowHtml(row) {
-    const name = courseDisplayName(row.course_name), slots = row.slots.join(WORDS.join);
+    const name = courseDisplayName(row.title), slots = row.slots.join(WORDS.join);
     const limits = Object.entries(row.programme_limits);
     const alike = !limits.length || (limits.length === row.limit_programmes.length && new Set(limits.map(([, limit]) => limit)).size === 1);
     const field = answer.may.limits && row.limit_programmes.length > 0;
@@ -336,7 +336,7 @@
     q('tsLimitsOnly').hidden = answer.may.limits;
     q('tsMaxMeans').textContent = WORDS.maxMeans(choice.side);
     q('tsOff').querySelector('summary').textContent = WORDS.off(off.length);
-    q('tsOff').querySelector('ul').innerHTML = String(safeHtml`${off.map(row => safeHtml`<li><bdi class="el-code">${row.course_code}</bdi> <bdi>${courseDisplayName(row.course_name)}</bdi> <small>${WORDS.students(row.total_students)}</small></li>`)}`);
+    q('tsOff').querySelector('ul').innerHTML = String(safeHtml`${off.map(row => safeHtml`<li><bdi class="el-code">${row.course_code}</bdi> <bdi>${courseDisplayName(row.title)}</bdi> <small>${WORDS.students(row.total_students)}</small></li>`)}`);
     typed.forEach((text, code) => fieldsOf(code).forEach(field => { field.value = text; }));
     drawSizes();
     if (!caret) return;

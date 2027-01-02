@@ -22,7 +22,14 @@ from django.test import Client
 from django.urls import reverse
 
 from core.authz import _rate_buckets
-from core.models import ElectiveCourse, Instructor, ProgrammeRequirement, Student, TermElective
+from core.models import (
+    Course,
+    ElectiveCourse,
+    Instructor,
+    ProgrammeRequirement,
+    Student,
+    TermElective,
+)
 from core.services.academic_settings import save_defaults
 from core.services.reporting import clear_aggregate_cache
 from tests.access_kit import college, person, programme, role
@@ -242,6 +249,9 @@ def test_the_page_as_it_is_used(
     # Two courses of one code, with other limits in each programme, and somebody with no side.
     later = ProgrammeRequirement.objects.filter(program="AI2", course_code="MATH205")
     later.update(course_name="MATH205 FOR LATER")
+    # The catalogue has the electives under a name of its own.
+    for code in ("AI471", "AI472"):
+        Course.objects.create(course_code=code, description="IN THE CATALOGUE")
     save_limit("AI", "MATH205", 45)
     save_limit("AI2", "MATH205", 35, sides="M")
     Student.objects.create(student_id=541000099, program="AI", section="")

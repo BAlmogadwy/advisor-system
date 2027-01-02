@@ -121,7 +121,7 @@
     function cellsHtml(row) {
       const isOpen = open === row.name;
       return safeHtml`<th scope="row" role="rowheader"><bdi class="el-code">${row.course_code}</bdi></th>
-        <td role="cell"><bdi>${courseDisplayName(row.course_name)}</bdi></td>
+        <td role="cell"><bdi>${courseDisplayName(row.title)}</bdi></td>
         <td role="cell" class="n" data-label="${WORDS.sections}">${row.num_sections}</td>
         ${!row.keys ? safeHtml`<td role="cell" colspan="${row.ours ? 2 : 1}">${row.choose ? safeHtml`<button type="button" class="ts-link" data-choose>${WORDS.first}</button>` : safeHtml`<span class="ts-pill">${page.noCourse(row)}</span>`}</td>`
           : safeHtml`<td role="cell"><ul class="ts-names">${named(row).map(id => chipHtml(row, id))}

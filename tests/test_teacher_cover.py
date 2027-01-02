@@ -5,11 +5,9 @@ from __future__ import annotations
 
 import itertools
 import random
-from datetime import timedelta
-from types import SimpleNamespace
 
 import pytest
-from ortools.math_opt.python import mathopt
+from ortools.sat.python import cp_model
 
 from core.services import section_teacher_assignment as sta
 from core.services import teacher_cover
@@ -20,9 +18,18 @@ from core.services.timetable_meeting_shape import SHAPES
 A, B, C = 1, 2, 3
 
 
-@pytest.fixture(autouse=True)
-def _however_busy_the_machine_is(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(teacher_cover, "_LONGEST", timedelta(minutes=2))
+@pytest.fixture
+def ended(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """How the search for each goal ends."""
+    solve, found = cp_model.CpSolver.solve, []
+
+    def noted(solver, model):
+        status = solve(solver, model)
+        found.append(solver.status_name(status))
+        return status
+
+    monkeypatch.setattr(cp_model.CpSolver, "solve", noted)
+    return found
 
 
 def course(sections: int, *teachers: int, most: int | None = None, **more) -> Taught:
@@ -35,8 +42,9 @@ def without(courses: list[Taught], shares: list[dict[int, int]]) -> list[int]:
     return [one.sections - sum(share.values()) for one, share in zip(courses, shares, strict=True)]
 
 
-def test_the_sections_of_a_course_are_shared_out_evenly() -> None:
+def test_the_sections_of_a_course_are_shared_out_evenly(ended) -> None:
     assert share_out([course(4, A, B)], {}) == [{A: 2, B: 2}]
+    assert ended == [], "for one course alone nothing has to be searched"
 
 
 def test_the_teacher_named_first_gets_the_odd_section() -> None:
@@ -144,66 +152,89 @@ def test_many_names_do_not_hide_how_many_sections_have_nobody() -> None:
     assert _hours(courses, shares) == [12] * 30
 
 
-@pytest.mark.parametrize(
-    ("seed", "best"),
-    [
-        (1353, (28, 25, 179)),
-        (226, (25, 25, 168)),
-        (1421, (26, 20, 138)),
-        # The search begins here with the least there is too much: one section of other departments,
-        # and sections that are not spread as well as can be.
-        (457, (20, 11, 85)),
-        (640, (21, 22, 143)),
-    ],
-)
-def test_who_has_no_teacher_is_proved_at_once(monkeypatch, seed, best) -> None:
-    """With our own courses and the others in one sum the first three lists took hundreds of
-    branches, and a search that ended after fifty was not there yet. (CP-SAT finds the same
-    numbers.)"""
-    solve, branches = mathopt.solve, []
-
-    def counted(*args, **more):
-        found = solve(*args, **more)
-        branches.append(found.solve_stats.node_count)
-        return found
-
-    monkeypatch.setattr(mathopt, "solve", counted)
-    pick = random.Random(seed)
-    courses = []
-    for _ in range(30):
-        classes, hours = pick.choice(((2, 3), (3, 4), (1, 2)))
-        most = dict.fromkeys(pick.sample(range(15), pick.randint(1, 5)), 2)
-        courses.append(Taught(pick.randint(1, 6), classes, hours, most, pick.random() < 0.7))
-    weekly = {teacher: pick.choice((9, 12, 15)) for teacher in range(15)}
-    assert _standing(courses, share_out(courses, weekly))[:3] == best
-    assert len(branches) == 5 and max(branches[:3]) < 50
-
-
-@pytest.mark.parametrize("seed", range(8))
-def test_the_hours_of_a_whole_department_are_as_even_as_can_be(monkeypatch, seed) -> None:
-    """With about 100 names the page does not wait for the proof. It hardly shows."""
-    pick = random.Random(seed)
+def test_nobody_is_missed_where_everybody_can_have_a_teacher() -> None:
+    """The solver that did this at first left one of these sections without, and called it proved."""
     courses = [
-        course(pick.randint(1, 5), *pick.sample(range(20), pick.randint(1, 4)), most=2)
-        for _ in range(40)
+        course(1, A, B),
+        course(1, B),
+        course(2, B, classes=1, hours=2, ours=False),
+        course(3, C, A, B),
+        course(2, B),
+        course(1, C),
     ]
-    shown = _standing(courses, share_out(courses, {}))
-    monkeypatch.setattr(teacher_cover, "_PROVED", 1000)
-    best = _standing(courses, share_out(courses, {}))
-    assert shown[:4] == best[:4]
-    assert best[4] <= shown[4] <= best[4] * 1.002 + 0.5
+    assert without(courses, share_out(courses, {A: 10})) == [0] * 6
 
 
-def _finds_nothing(*_args, **_more) -> SimpleNamespace:
-    return SimpleNamespace(has_primal_feasible_solution=lambda: False)
+def _short_of_staff(seed: int) -> tuple[list[Taught], dict[int, int]]:
+    """30 to 60 courses with up to 6 of the teachers each, who have not the hours for all."""
+    pick = random.Random(seed)
+    people, courses = range(pick.randint(15, 35)), []
+    for _ in range(pick.randint(30, 60)):
+        sections = pick.randint(1, 7)
+        classes, hours = pick.choice(((2, 3), (2, 3), (3, 4), (1, 2)))
+        named = pick.sample(people, pick.randint(1, 6))
+        most = dict.fromkeys(named, 2 if sections > 3 else sections)
+        courses.append(Taught(sections, classes, hours, most, pick.random() < 0.75))
+    return courses, {one: pick.choice((9, 12, 15)) for one in people}
 
 
-def test_a_search_that_is_out_of_time_still_has_an_answer(monkeypatch) -> None:
+def _everybody_for_everything(seed: int) -> tuple[list[Taught], dict[int, int]]:
+    pick = random.Random(seed)
+    people, courses = range(pick.choice((8, 14, 20))), []
+    for _ in range(pick.choice((20, 30, 45))):
+        classes, hours = pick.choice(((2, 3), (2, 3), (3, 4), (1, 2)))
+        sections = pick.randint(1, 5)
+        most = dict.fromkeys(people, 2 if sections > 3 else sections)
+        courses.append(Taught(sections, classes, hours, most, pick.random() < 0.8))
+    return courses, {one: pick.choice((9, 12, 15)) for one in people}
+
+
+@pytest.mark.parametrize(
+    ("names", "seed"),
+    [(_short_of_staff, seed) for seed in (54, 84, 315)]
+    + [(_everybody_for_everything, seed) for seed in (20, 37)],
+)
+def test_the_best_answer_is_proved_for_a_large_department(ended, names, seed) -> None:
+    """Each of these is too much for the solver with one of its settings less."""
+    share_out(*names(seed))
+    assert ended == ["OPTIMAL"] * 5
+
+
+# ── A search that does not come to its end ───────────────────────────
+
+
+def test_the_goals_have_one_amount_of_work_between_them(monkeypatch) -> None:
+    solve, had, used = cp_model.CpSolver.solve, [], []
+
+    def noted(solver, model):
+        had.append(solver.parameters.max_deterministic_time)
+        status = solve(solver, model)
+        used.append(solver.deterministic_time)
+        return status
+
+    monkeypatch.setattr(cp_model.CpSolver, "solve", noted)
+    share_out(*_short_of_staff(54))
+    assert all(used)
+    assert had == pytest.approx([teacher_cover._WORK - sum(used[:goal]) for goal in range(5)])
+
+
+def test_what_is_found_by_the_end_of_the_work_counts(monkeypatch, ended) -> None:
+    """Each goal begins with the answer there is: so much work is not enough to find one anew."""
+    courses, weekly = _short_of_staff(0)
+    best = _standing(courses, share_out(courses, weekly))
+    ended.clear()
+    monkeypatch.setattr(teacher_cover, "_WORK", 0.1)
+    found = _standing(courses, share_out(courses, weekly))
+    assert ended == ["OPTIMAL"] * 3 + ["FEASIBLE", "UNKNOWN"]
+    assert found[:3] == best[:3] and found > best
+
+
+def test_without_any_work_there_is_an_answer(monkeypatch, ended) -> None:
     """Not the best one, but nobody who could take one more section of a course is left out."""
-    monkeypatch.setattr(teacher_cover, "_LONGEST", timedelta(0))
+    monkeypatch.setattr(teacher_cover, "_WORK", 0.0)
     courses, weekly = _many_names(), dict.fromkeys(range(30), 12)
     shares = share_out(courses, weekly)
-    assert max(without(courses, shares)) > 1
+    assert ended == ["UNKNOWN"] and max(without(courses, shares)) > 1
     hours = dict.fromkeys(range(30), 0)
     for share in shares:
         for teacher, number in share.items():
@@ -215,8 +246,12 @@ def test_a_search_that_is_out_of_time_still_has_an_answer(monkeypatch) -> None:
         assert not left or all(number == 2 or hours[one] > 9 for one, number in share.items())
 
 
-def test_a_search_that_finds_nothing_has_our_own_courses_first(monkeypatch) -> None:
-    monkeypatch.setattr(mathopt, "solve", _finds_nothing)
+def _finds_nothing(_solver, _model) -> cp_model.cp_model_pb2.CpSolverStatus:
+    return cp_model.UNKNOWN
+
+
+def test_an_answer_without_a_search_has_our_own_courses_first(monkeypatch) -> None:
+    monkeypatch.setattr(cp_model.CpSolver, "solve", _finds_nothing)
     courses = [course(2, A, ours=False), course(2, A)]
     assert share_out(courses, {A: 9}) == [{A: 1}, {A: 2}]
 
@@ -224,22 +259,23 @@ def test_a_search_that_finds_nothing_has_our_own_courses_first(monkeypatch) -> N
 @pytest.mark.parametrize("last", [1, 2, 3, 4])
 def test_a_goal_that_finds_nothing_ends_the_search_with_what_there_is(monkeypatch, last) -> None:
     """What comes after it must not undo what it would have kept."""
-    solve, asked, found = mathopt.solve, [], []
+    solve, asked, found = cp_model.CpSolver.solve, [], []
 
-    def until(*args, **more):
-        asked.append(args)
+    def until(solver, model):
+        asked.append(model)
         if len(asked) > last:
-            return _finds_nothing()
-        result = solve(*args, **more)
-        found.append(result.variable_values())
-        return result
+            return _finds_nothing(solver, model)
+        status = solve(solver, model)
+        found[:] = solver.response_proto.solution
+        return status
 
-    monkeypatch.setattr(mathopt, "solve", until)
-    courses = _many_names()
-    shares = share_out(courses, dict.fromkeys(range(30), 12))
+    monkeypatch.setattr(cp_model.CpSolver, "solve", until)
+    shares = share_out(
+        [course(3, C, ours=False, most=1), *_many_names()], dict.fromkeys(range(30), 12)
+    )
+    given = [number for share in shares for number in share.values()]
     assert len(asked) == last + 1
-    given = sorted(round(value) for one, value in found[-1].items() if one.integer)
-    assert sorted(number for share in shares for number in share.values()) == given
+    assert given == found[: len(given)]
 
 
 def test_the_same_names_always_get_the_same_answer() -> None:
