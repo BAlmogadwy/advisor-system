@@ -9,24 +9,35 @@ and how each change was checked. How a change gets online is in
 
 ### The department that teaches a course names its teachers
 
-- **The teachers of a course are named once, for the students of every department** (#NEW). Until now each
+- **The teachers of a course are named once, for the students of every department** (#528). Until now each
   programme had a list of its own, and the department of the programme filled it in. Now Computer Science
   names who teaches CS111, and each timetable shares its sections out among them, by their times, their
   weekly hours and what fits. Men and women keep separate lists (ADR-042).
-- **The other departments see the names** (#NEW), on the Instructors page and in "Term setup", with the
+- **The other departments see the names** (#528), on the Instructors page and in "Term setup", with the
   department that chose them. A timetable of Information Systems now has the teachers that Computer
   Science named, where it had none.
-- **A course of another college keeps a list for each department** (#NEW), which looks for the teachers of
+- **A course of another college keeps a list for each department** (#528), which looks for the teachers of
   its own students.
-- **The Instructors page goes by department** (#NEW): first the courses it teaches, then those of other
+- **The Instructors page goes by department** (#528): first the courses it teaches, then those of other
   colleges, then those of the other departments. One programme can be shown alone.
-- **"Change teacher" in a finished timetable offers a course's own teachers** (#NEW). Whoever names them
+- **"Change teacher" in a finished timetable offers a course's own teachers** (#528). Whoever names them
   may still take anybody.
-- **Nobody is lost in the change** (#NEW). Where two programmes had different teachers for a course, all of
+- **Nobody is lost in the change** (#528). Where two programmes had different teachers for a course, all of
   them are on its list now. So a department may find people there whom another one had named, and can
   take them off.
-- **Nothing lies over the buttons at the foot of "Term setup" any more** (#NEW): the heads of its tables
+- **Nothing lies over the buttons at the foot of "Term setup" any more** (#528): the heads of its tables
   passed over them, and on a phone with Safari the words that say what is not saved yet.
+
+## 2 January 2027
+
+Two releases went online on this day:
+
+- **A0102** (commit `f443a274`, no migration): "Term setup", the page that leads through a new term's
+  timetable, with its teachers (#517, #522). Section Planning counts as Generate does (#516), and a
+  reading of the portal goes by the letter of a course, not by its old mark (#519).
+- **B0102** (commit `84777490`, migrations `0114` and `0115`): the new look of every page
+  (#520), the Instructors page on a phone (#523) and the second question to the solver (#524). Reading
+  the students on the live site (#521) went along, switched off.
 
 ### A new look for every page
 
@@ -64,32 +75,6 @@ and how each change was checked. How a change gets online is in
   it shows, the first page counts every open request, also those of another term than the planned one,
   and an advisor with two accounts is always called by the name on the older one.
 
-### What a reading of the portal stores
-
-- **A course passed at the second try is passed at once** (#519). Of a course taken again the portal
-  shows the new letter first, and beside it the old mark until the new one is posted. The site went
-  by the mark and called such a course failed: 50 courses of 47 students when the results of 1448,
-  term 1 began to arrive (seen in a practice copy; nothing online was wrong). Now a passing letter
-  is a pass, and the old mark is not shown as the new one.
-- **An incomplete course (IC) is not a failed one** (#519). Whatever its mark so far, it has no
-  result yet: it is "Studying" while it is in the student's timetable. And whoever has passed a
-  course before keeps that while they repeat it.
-- **Students with their last academic warning are read too** (#519). The list of who is read from the
-  portal left three of them out, although they study like the others.
-
-### Reading the students on the live site
-
-- **"Read from the portal" needs no scraping computer** (#521). You sign in to the portal in your own
-  Chrome. A small helper there fetches the study plan and the timetable of each student, and the page
-  stores them as every scrape does: one student, after a look at what is new, or all of them, one after
-  the other. It is switched off: nobody finds it until the server's settings name who may use it
-  (ADR-041).
-- **It stores nothing where that would do harm** (#521): not without a backup of last night, and not
-  once the results of a term are out, until the next term is the planning term.
-- **An older copy never replaces what was read later on the live site** (#521). Each student has the
-  time of the last reading. The files made from the local copy leave out whoever was read later online, and
-  a release seed is refused. Files made with the older program have to be made again.
-
 ### Setting up a term, step by step
 
 - **"Term setup", one page for what a department decides before a timetable** (#517, #522). First the
@@ -118,6 +103,17 @@ and how each change was checked. How a change gets online is in
 - **"Assign to N courses" on the Instructors page adds the teacher** (#522). It used to take everybody
   else off these courses without a word.
 
+### How many sections a course gets
+
+- **Section Planning shows the sections that Generate makes** (#516). The two counted differently: 95
+  sections for the women of IS and IS2 on the page, 76 in their timetable. Now there is one count
+  (ADR-037). Projects, training and the courses numbered 101 never stand on a timetable, so they have
+  a number of their own, "Not on the timetable", and come after the total. An elective without a
+  course stands in the plan under its own name, as in the timetable. In a new timetable an elective
+  has its own hours (until now always three), so one of four hours gets classes of 25, not 40.
+- **Both Excel files go along** (#516). The totals are those of the timetable, what is apart has a
+  table of its own, and the column "Status" says which rows that is.
+
 ### The Instructors page
 
 - **The page can be used on a phone** (#523). It showed four columns there: no teacher of a course
@@ -137,16 +133,31 @@ and how each change was checked. How a change gets online is in
 - **The courses shown are always those of the chosen programme and side** (#523). On a slow
   connection, after two quick changes, those of the first one could stand there.
 
-### How many sections a course gets
+### Reading the students on the live site
 
-- **Section Planning shows the sections that Generate makes** (#516). The two counted differently: 95
-  sections for the women of IS and IS2 on the page, 76 in their timetable. Now there is one count
-  (ADR-037). Projects, training and the courses numbered 101 never stand on a timetable, so they have
-  a number of their own, "Not on the timetable", and come after the total. An elective without a
-  course stands in the plan under its own name, as in the timetable. In a new timetable an elective
-  has its own hours (until now always three), so one of four hours gets classes of 25, not 40.
-- **Both Excel files go along** (#516). The totals are those of the timetable, what is apart has a
-  table of its own, and the column "Status" says which rows that is.
+- **"Read from the portal" needs no scraping computer** (#521). You sign in to the portal in your own
+  Chrome. A small helper there fetches the study plan and the timetable of each student, and the page
+  stores them as every scrape does: one student, after a look at what is new, or all of them, one after
+  the other. It is switched off: nobody finds it until the server's settings name who may use it
+  (ADR-041).
+- **It stores nothing where that would do harm** (#521): not without a backup of last night, and not
+  once the results of a term are out, until the next term is the planning term.
+- **An older copy never replaces what was read later on the live site** (#521). Each student has the
+  time of the last reading. The files made from the local copy leave out whoever was read later online, and
+  a release seed is refused. Files made with the older program have to be made again.
+
+### What a reading of the portal stores
+
+- **A course passed at the second try is passed at once** (#519). Of a course taken again the portal
+  shows the new letter first, and beside it the old mark until the new one is posted. The site went
+  by the mark and called such a course failed: 50 courses of 47 students when the results of 1448,
+  term 1 began to arrive (seen in a practice copy; nothing online was wrong). Now a passing letter
+  is a pass, and the old mark is not shown as the new one.
+- **An incomplete course (IC) is not a failed one** (#519). Whatever its mark so far, it has no
+  result yet: it is "Studying" while it is in the student's timetable. And whoever has passed a
+  course before keeps that while they repeat it.
+- **Students with their last academic warning are read too** (#519). The list of who is read from the
+  portal left three of them out, although they study like the others.
 
 ### The timetable workspace
 
