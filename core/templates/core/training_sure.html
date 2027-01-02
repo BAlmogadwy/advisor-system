@@ -2,7 +2,7 @@
 {% load static icons %}
 
 {% block title %}{% if rows %}{{ sure_title }}{% else %}{{ t.title }}{% endif %}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=2">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=3">{% endblock %}
 {% block page_back %}<a class="ph-back" href="{{ back }}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{{ t.back_to_list }}</span></a>{% endblock %}
 {% block page_heading %}{% if rows %}{{ sure_title }}{% else %}{{ t.title }}{% endif %}{% endblock %}
 {% block content_fill %} data-fill="viewport"{% endblock %}

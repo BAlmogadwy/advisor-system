@@ -2,7 +2,7 @@
 {% load static icons %}
 
 {% block title %}{{ t.title }}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=2">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=3">{% endblock %}
 {% block page_back %}<a class="ph-back" href="{% url 'student_requests' %}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{{ t.back_to_mine }}</span></a>{% endblock %}
 {% block page_heading %}{{ t.title }}{% endblock %}
 {% block page_chips %}{% if page.summer %}<span class="ph-chip">{{ page.summer }}</span>{% endif %}{% endblock %}

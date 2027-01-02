@@ -2,7 +2,7 @@
 {% load static icons terms %}
 
 {% block title %}{{ case.reference }}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=2">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=3">{% endblock %}
 {% block page_back %}<a class="ph-back" href="{% url 'training_letters' %}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{{ t.back_to_list }}</span></a>{% endblock %}
 {% block page_heading %}<bdi dir="ltr">{{ case.reference }}</bdi>{% endblock %}
 {% block page_chips %}{% include "core/partials/ext_state.html" with state=case.state %}{% endblock %}

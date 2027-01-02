@@ -5,6 +5,14 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
+## Waiting for the next release
+
+### Services of the departments: training letters
+
+- **The question before the switch is seen whole** (#532). On "Student services" a head with one
+  department pressed the switch, and the table cut the question off and slid the department out of
+  sight. Since the new look (#520).
+
 ## 2 January 2027
 
 Three releases went online on this day:
@@ -20,6 +28,9 @@ Three releases went online on this day:
   under an Arabic name (#527). The lists of sections from the portal (#529) went along, switched off.
   Both portal buttons, this one and the one for the students (#521), were switched on for the owner's
   account at 14:48.
+
+At 15:57 the training letters (#498) were opened to the heads of department: each of them fills in the
+settings and switches on their own department. Until then its students see nothing.
 
 ### A new look for every page
 
