@@ -2,7 +2,7 @@
  * static/js/plan-week.js: the week, its key, the words for a class time and the clashes, as every
  * page that shows a student's week draws them. Runs through tests/test_student_planner_frontend.py.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

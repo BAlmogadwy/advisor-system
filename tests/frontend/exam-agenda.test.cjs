@@ -8,7 +8,7 @@
  * English and in Arabic; the unmodified production page script runs against
  * fake HTTP answers only.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

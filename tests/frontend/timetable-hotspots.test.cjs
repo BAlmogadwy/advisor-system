@@ -2,7 +2,7 @@
  * (static/js/timetable-hotspots.js), shared by the classic workspace and
  * split view: code, name and students, most affected first, in English and
  * Arabic; an older result (keys only) by its code with no count. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

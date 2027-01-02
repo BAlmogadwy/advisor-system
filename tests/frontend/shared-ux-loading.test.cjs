@@ -6,7 +6,7 @@
  * loses it again. A page may also mark a button of its own, as the sign-in does when it sends: that
  * mark is the page's, and a change elsewhere on the page never takes it away.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

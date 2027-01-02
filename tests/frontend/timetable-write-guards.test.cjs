@@ -18,7 +18,7 @@
  * the table the server's first_free_section_labels runs against too.
  *
  * The real page scripts and templates; controlled HTTP answers; no server. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

@@ -1,7 +1,7 @@
 /* Max students for ONE section (owner 2026-12-02): Selection's row, the
  * dialog, the save, Undo and Redo, the refusals, and Arabic. The main
  * workspace with its full script and template; controlled HTTP; no server. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

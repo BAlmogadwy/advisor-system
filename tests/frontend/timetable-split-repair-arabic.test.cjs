@@ -6,7 +6,7 @@
    has it. What the panel sends and stores stays English. And a word fits the number
    before it (3 طلاب, 25 طالباً).
    tests/test_timetable_repair_arabic.py has every text the server can send. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { load, run, plan, dialog, runScreens, planScreens } = require('./repair-panel-harness.cjs');
 const { miscounted } = require('./split-page-harness.cjs');

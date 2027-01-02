@@ -1,6 +1,6 @@
 /* Actual main script, planner adapter and accessibility layer in one DOM.
  * Requests are scripted; this suite never connects to a server or database. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

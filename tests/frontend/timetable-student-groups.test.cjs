@@ -4,7 +4,7 @@
  * beside its courses (docs/STUDENT-GROUPS.md). The workspace with its full
  * script and template, and the pure module; controlled HTTP; no server.
  * tests/test_timetable_group_week.py runs the module against the Excel. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const { read, settle, wait, plain, W, LECTURES, LABS, scenario, BOARDS, at, PLACEMENTS, course, level, GROUPS, LANES } = require('./student-groups-harness.cjs');

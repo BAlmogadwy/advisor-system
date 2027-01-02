@@ -236,6 +236,9 @@ The tiered objective is **on by default**. The legacy path stays reachable with
 `TIMETABLE_TIERED_OBJECTIVE_ENABLED=false`, and the suite still asserts flag-off
 **byte-parity** — that path must be identical to pre-feature.
 
+A page test in `tests/frontend/` takes its `assert` from `./page-assert.cjs`: for the `deepEqual`
+of Node two different buttons of a page are the same.
+
 GitHub runs the tests that a pull request needs, and the whole suite every night and
 before a release: "Tests on GitHub" in [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md).
 

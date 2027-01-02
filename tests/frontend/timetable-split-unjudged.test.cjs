@@ -5,7 +5,7 @@
    server's answer says something to a planner; never the answer itself. One that the analysis
    has judged, now or before, has no such note.
    On the whole page, against the pretend server (split-page-server.cjs). */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { ACTIONS, answerTo, NO_ANSWER, placed } = require('./split-page-server.cjs');
 const { ANALYSE, ANALYSED, analysis, box, BUILDING, fix, giveAll, helping, moves, NO_ROOM, NOTHING, notSolved, offer, OFFERED, only10, outcomesOf, page, ROOM_TAKEN, texts } = require('./split-offers.cjs');

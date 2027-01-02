@@ -5,7 +5,7 @@
  * manual edit in the split workspace; it is saved and the clash is reported.
  * A misfit room (type, gender, seats) is still refused. Full split script and
  * template; controlled HTTP responses; no server. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

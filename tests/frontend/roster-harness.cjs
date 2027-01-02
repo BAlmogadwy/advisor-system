@@ -8,7 +8,7 @@
  * failures, held replies) with the documented shapes. Unexpected requests and
  * JavaScript errors fail the test that caused them.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');

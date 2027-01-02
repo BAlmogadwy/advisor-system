@@ -8,7 +8,7 @@
  *   failure in the panes, with "Try again".
  *
  * The real page scripts, templates and toasts; controlled HTTP answers. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

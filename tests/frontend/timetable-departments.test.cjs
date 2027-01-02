@@ -5,7 +5,7 @@
    added; the Departments window (static/js/timetable-departments.js); and what the result
    of a full rebuild says of a week planned group by group. Any other timetable shows
    nothing of it. The server's side: tests/test_department_sections.py. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const classic = require('./timetable-classic-harness.cjs');

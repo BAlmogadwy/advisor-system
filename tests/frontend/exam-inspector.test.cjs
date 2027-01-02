@@ -7,7 +7,7 @@
  * unmodified page scripts run against fake HTTP answers only. Focus is kept as
  * a browser keeps it: a hidden, inert or disabled element cannot take it.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

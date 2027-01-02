@@ -5,7 +5,7 @@
    it from "Term setup". The Arabic of every screen: timetable-classic-arabic; how it is
    drawn: tests/test_timetable_generate_times_browser.py; the server's side:
    tests/test_timetable_saved_times.py. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { open } = require('./timetable-classic-harness.cjs');
 const split = require('./split-page-harness.cjs');

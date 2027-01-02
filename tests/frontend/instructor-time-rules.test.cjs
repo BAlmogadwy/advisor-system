@@ -9,7 +9,7 @@
  * pages (ITR_PAGES, a folder: en.html and ar.html, and both again as
  * en-waiting.html and ar-waiting.html, where the builder does not apply the
  * rules yet) and the server's default period grid (ITR_GRID_FILE). */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

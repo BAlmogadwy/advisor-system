@@ -4,7 +4,7 @@
  * not, `false` and 0 still show, search knows both names of a node, and the
  * tree begins with what stands right under the timetable.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');

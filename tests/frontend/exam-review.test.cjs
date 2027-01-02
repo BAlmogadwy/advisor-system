@@ -1,5 +1,5 @@
 /* Real Django EN/AR template and complete production scripts, with explicit HTTP fixtures. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');

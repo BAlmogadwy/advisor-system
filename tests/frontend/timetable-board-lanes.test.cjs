@@ -4,7 +4,7 @@
  * reshuffled while the user edits; Group by Section number brings the old
  * groups back. The main workspace and the split page, each with its full
  * script and template; controlled HTTP; no server. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

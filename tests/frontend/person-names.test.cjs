@@ -4,7 +4,7 @@
  * English and Arabic. The page scripts run unmodified; only the answers of the server are
  * written here, and a request the test does not expect fails it.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

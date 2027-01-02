@@ -5,7 +5,7 @@
  * The student keeps SP201, SP202 and SP203, whose Thursday class is online; SP211 is added. A
  * section that is kept has the title the university gives it, which is Arabic.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

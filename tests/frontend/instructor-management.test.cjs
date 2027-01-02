@@ -4,7 +4,7 @@
  *
  * Who teaches a course is saved as it is chosen, one save after another: each list of
  * instructors is built from what the server held after the save before it. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

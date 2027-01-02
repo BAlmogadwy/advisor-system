@@ -4,7 +4,7 @@
    out of reach with the new engine, and that engine's refusal. The main page's window:
    timetable-generate-times. How many are left after a run: timetable-outcomes. The sign itself:
    ux-info. The server's side: tests/test_timetable_late_classes.py. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const classic = require('./timetable-classic-harness.cjs');
 const split = require('./split-page-harness.cjs');

@@ -6,7 +6,7 @@
  * unmodified. Run through tests/test_exam_rosters_frontend.py in English and
  * in Arabic (forced).
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const H = require('./roster-harness.cjs');
 

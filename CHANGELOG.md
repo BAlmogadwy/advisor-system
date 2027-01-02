@@ -135,6 +135,13 @@ and how each change was checked. How a change gets online is in
   of real timetables with seats taken away. No wrong number on a page is known. But before the best
   number goes up by one, the question is now asked again without the shortcut.
 
+### For whoever works on the code
+
+- **A page test can tell two buttons apart** (#525). For the comparison of Node, every button of a
+  test page was equal to every other, so a test of which one has the keyboard passed with any of
+  them. Now an element equals only itself, in all files of `tests/frontend`. All comparisons that
+  there were hold.
+
 ## 1 January 2027
 
 Four releases went online on this day:

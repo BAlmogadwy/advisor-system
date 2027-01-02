@@ -3,7 +3,7 @@
  * that never had data; the run outcome and the quality panel say how many
  * sections have a teacher, in English and Arabic. Without the rule (no
  * `teacher` key, no coverage) every surface renders as before. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
