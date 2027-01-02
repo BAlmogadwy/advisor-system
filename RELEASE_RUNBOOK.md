@@ -583,7 +583,10 @@ PORTAL_HELPER_USERS=<user name>
   leads to Advisor Admin.
 - **Taking the line out** switches it off again. What was read stays.
 - **A rollback to a release before migration 0114** leaves the new tables and the new column where they
-  are. The older program does not know who was read later on the live site, so make no file with it.
+  are. The older program does not know who was read later on the live site, so make no file with it. If
+  the page was used before, empty `portal_readings` and `portal_results` first: the older program cannot
+  delete a student who stands there. They hold how far the last reading came and who has shown a result
+  already, and the next reading fills them again.
 - **`import_release_seed` refuses** when a student was read on the live site later than in the seed.
 
 ### Disk and pruning
