@@ -147,9 +147,10 @@ that is online (`new_says.txt`). A change of the database also needs `old_writes
 release that is online writes on the changed database. The tool decides whether a change is small; small shortens only
 the rehearsal. The tool refuses other packages and another `Dockerfile.production`; new settings in
 the env files are not its work either. For those, make the scripts by hand from `masters/`.
-**A trial copies only the settings it knows by name.** Whoever switches on a new one online adds its name
-to the lists in `rehearse.sh`, `early_ask.sh`, `copy_plan.sh` and `on_a_copy.sh`; otherwise the next
-version is tried without it. Real students stand on such a copy, so it has a closed network and a
+**A trial copies only some settings**: those that begin with `TIMETABLE_`, `PLANNER_` or `STUDENT_OTP_`,
+and the others that its lists name. Whoever switches on a new one of another name online adds it to the
+lists in `rehearse.sh`, `early_ask.sh`, `copy_plan.sh` and `on_a_copy.sh`; otherwise the next version is
+tried without it. Real students stand on such a copy, so it has a closed network and a
 made-up mail key.
 
 Several finished pull requests can go out with **one** full test: join them into one commit, test that

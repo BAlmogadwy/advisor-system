@@ -11,7 +11,8 @@ timetable is generated, optimised or repaired. What changed lately in the whole 
   for each department of ours. `core/services/course_teachers.py` is the only module that touches the
   table, and a list is saved only over the version its author has seen (ADR-039).
 - **A finished timetable keeps its teachers** (ADR-034): a published one, and one whose term is running or
-  over while a later one is planned. All others work their teachers out of the lists at every reading, so
+  over while a later one is planned. It holds with one teacher per section
+  (`TIMETABLE_ONE_TEACHER_PER_SECTION`, on in production). All others work their teachers out of the lists at every reading, so
   a change on the Instructors page shows in every such draft at once. "Change teacher" is for one section.
 - **A teacher's weekly limit** counts the credit hours of every section and is a hard rule of both
   planners (ADR-031).
@@ -25,9 +26,11 @@ timetable is generated, optimised or repaired. What changed lately in the whole 
 - **The solver's "none" is asked again** without its shortcut before a proven best goes up by one (#524).
 - **Known limit:** two timetables of one term do not see each other. A teacher can stand in both at one
   time, and hours and "most sections" count in each alone. In one timetable of several departments all of
-  it holds.
-- **The old places stay for one release** and nobody reads them: the table `course_instructors`, the old
-  elective mappings and the column `programme_requirements.max_capacity`. A program older than the
+  it holds, but for five courses that the plans spell in two ways: there "most sections" counts for each
+  spelling (ADR-042).
+- **The old places stay for one release** and nothing goes by them: the table `course_instructors` (only
+  joining two teachers still moves its rows), the old elective mappings and the column
+  `programme_requirements.max_capacity`. A program older than the
   database saves into them, so keep the local copy of the program as new as its database.
 
 ## Added in December 2026
