@@ -40,6 +40,7 @@ from core.services import people_names
 from core.services.timetable_pr4_instructor import normalise_instructor
 from tests.info_sign_support import ask_the_sign
 from tests.live_server_idle import live_server_paused
+from tests.teachers_support import may_teach
 from tests.test_student_planner_browser import SETTLED, WIDE_FONTS
 from tests.test_timetable_request_browser import LAYOUT, SMALL_TARGETS, STILL, UNREADABLE
 from tests.test_timetable_workspace_frame_browser import CONTRAST
@@ -139,21 +140,14 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
         self.sami = _person("Dr Sami Noor", "د. سامي نور", department="DS")
         self.nada = _person("Dr Nada Saleh", department="AI", max_weekly_hours=12)
         self.gone = _person("Dr Yasir Qasim", department="AI", is_active=False)
-        for code, who, role, limit in (
-            ("AI221", self.hala, "primary", 2),
-            ("AI221", self.long, "co", None),
-            ("STAT103", self.hala, "primary", None),
-            ("AI463", self.sami, "primary", None),
-            ("AI499", self.gone, "primary", None),
+        for code, who, limit in (
+            ("AI221", self.hala, 2),
+            ("AI221", self.long, None),
+            ("STAT103", self.hala, None),
+            ("AI463", self.sami, None),
+            ("AI499", self.gone, None),
         ):
-            CourseInstructor.objects.create(
-                program="AI",
-                section="M",
-                course_code=code,
-                instructor=who,
-                role=role,
-                max_sections=limit,
-            )
+            may_teach("AI", code, who, most=limit)
         InstructorTimeRule.objects.create(
             instructor=self.hala, kind="unavailable", day_mask=31, start_minute=0, end_minute=780
         )

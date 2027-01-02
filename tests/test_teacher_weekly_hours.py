@@ -105,7 +105,7 @@ def test_the_hours_are_added_over_courses(flags) -> None:
 def test_another_teacher_takes_what_is_over_the_limit(flags) -> None:
     sc, _board, _key, person = world(3)
     second = instructor("Dr Second")
-    link("AI", "CS112", second, role="co")
+    link("AI", "CS112", second)
 
     got = sta.propose_layout_assignment(sc.id)
 
@@ -290,8 +290,8 @@ def test_the_scheduler_reads_the_limit() -> None:
         _student(sid, "AI", "M")
     _room("M-1", "M")
     people = {n: limited(f"Dr {n}", n) for n in (12, 0, None)}
-    for n, person in people.items():
-        link("AI", "AI1", person, role="primary" if n == 12 else "co")
+    for person in people.values():
+        link("AI", "AI1", person)
 
     snap = build_snapshot(
         academic_year="1448", term=1, gender="M", programs=["AI"], default_capacity=25

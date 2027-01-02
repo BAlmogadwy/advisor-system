@@ -32,6 +32,7 @@ from core.services.timetable_workspace import (
     preview_placement_room_candidates,
     preview_placement_slot_candidates,
 )
+from tests.teachers_support import may_teach
 
 pytestmark = pytest.mark.django_db
 AM = "ENG_INTENSIVE_V1_AM"
@@ -382,7 +383,7 @@ def test_preapproved_partial_candidate_apply_is_rejected_before_any_write(contex
 def test_room_metadata_does_not_reserve_room_or_hide_real_instructor_clashes(
     context, same_board, settings
 ):
-    from core.models import CourseInstructor, Instructor, Room
+    from core.models import CourseTeacher, Instructor, Room
     from core.services.timetable_instructor_backstop import verify_persisted_scenario
     from core.services.timetable_repair import hard_feasibility_rejections
     from core.services.timetable_scenario_quality import build_scenario_quality
@@ -428,9 +429,7 @@ def test_room_metadata_does_not_reserve_room_or_hide_real_instructor_clashes(
     settings.TIMETABLE_INSTRUCTOR_LINKS_ENABLED = True
     teacher = Instructor.objects.create(full_name="Lecturer", normalised_name="lecturer")
     for code in ("ENG101", "AI221"):
-        CourseInstructor.objects.create(
-            program="AI", section="M", course_code=code, instructor=teacher
-        )
+        may_teach("AI", code, teacher)
     validation = validate_placement(
         board.id, "SUN", "09:00", "10:15", "R1", section.id, exclude_placement_id=ordinary.id
     )
@@ -447,7 +446,7 @@ def test_room_metadata_does_not_reserve_room_or_hide_real_instructor_clashes(
     if same_board:
         assert not check_publish_readiness(context[0].id)["ready"]
     TermSectionMeeting.objects.filter(term_section=section).update(instructor="Other lecturer")
-    CourseInstructor.objects.filter(course_code="AI221").delete()
+    CourseTeacher.objects.filter(course_key__startswith="AI221").delete()
     settings.TIMETABLE_ENFORCE_LOCKS = True
     assert not hard_feasibility_rejections(
         ordinary,

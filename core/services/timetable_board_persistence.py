@@ -372,7 +372,7 @@ def sync_meetings_from_placements(scenario_id: int) -> MeetingSyncResult:
     after an optimise run the meeting rows are stale (wrong day/time/room, and
     the Instructors export / conflict masks read TSM). This rewrites each
     scenario-owned section's meetings to the distinct ``(day, start, end, room)``
-    tuples of its placements, then re-fans the primary ``CourseInstructor`` name.
+    tuples of its placements, then writes the name of its teacher again.
 
     - **Dedup** collapses a cross-board shared session (one section placed on
       several boards at the same slot) into the single row the TSM unique

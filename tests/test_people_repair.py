@@ -26,6 +26,7 @@ from core.models import (
     AdvisorMessage,
     AuditLog,
     CourseInstructor,
+    CourseTeacher,
     Instructor,
     InstructorTimeRule,
     Person,
@@ -48,6 +49,7 @@ from core.services.people_repair import BOTH, GOES, STAYS
 from scheduler.models import SchedulerPlacement, SchedulerPlan
 from tests.access_kit import ACTOR, department, keep_superuser, person, role, timetable
 from tests.section_terms import term_of
+from tests.teachers_support import may_teach
 from whatsapp_gateway.models import WhatsAppOtpChallenge, WhatsAppUserLink
 
 pytestmark = pytest.mark.django_db
@@ -201,6 +203,7 @@ def test_no_table_with_an_advisors_or_a_teachers_number_is_forgotten():
         ("Instructor", model._meta.label, "instructor_id") for model, _ in people_repair.TAUGHT
     }
     assert links == taught | {
+        ("Instructor", "core.CourseTeacher", "instructor_id"),  # `course_teachers.hand_over`
         ("Person", "core.PersonName", "person_id"),
         ("Person", "core.AcademicAdvisor", "person_id"),
         ("Person", "core.Instructor", "person_id"),
@@ -364,9 +367,7 @@ def test_all_that_the_removed_teacher_had_is_the_others():
     SectionInstructor.objects.create(
         scenario=board, course_key="CS111", section="S1", instructor=leaves, source="engine"
     )
-    CourseInstructor.objects.create(
-        program="CS", course_code="CS111", section="M", instructor=leaves
-    )
+    may_teach("CS", "CS111", leaves)
     InstructorTimeRule.objects.create(
         instructor=leaves, kind="unavailable", day_mask=1, start_minute=0, end_minute=600
     )
@@ -392,7 +393,7 @@ def test_all_that_the_removed_teacher_had_is_the_others():
     held = SectionInstructor.objects.filter(instructor=keeps)
     assert sorted(held.values_list("section", flat=True)) == ["M1", "M2", "S1"]
     assert list(held.filter(updated_at=old).values_list("section", flat=True)) == ["M1"]
-    assert CourseInstructor.objects.get().instructor_id == keeps.pk
+    assert CourseTeacher.objects.get().instructor_id == keeps.pk
     assert InstructorTimeRule.objects.get().instructor_id == keeps.pk
     assert TermSectionMeeting.objects.get().instructor == SAMI
     assert SchedulerPlacement.objects.get().instructor_id == keeps.pk
@@ -416,20 +417,25 @@ def test_a_section_that_both_teach_keeps_its_main_teacher(role_goes, role_stays)
             instructor=one.teacher,
             role=part,
         )
+        # As the program before ADR-042 left them. Nobody could be removed who stands there.
         CourseInstructor.objects.create(
             program="CS", course_code="CS111", section="M", instructor=one.teacher, role=part
         )
         InstructorTimeRule.objects.create(
             instructor=one.teacher, kind="unavailable", day_mask=1, start_minute=0, end_minute=600
         )
+    for one in (goes, stays) if role_goes == "primary" else (stays, goes):
+        may_teach("CS", "CS111", one.teacher)
     join(stays, goes)
     for model in (SectionInstructor, CourseInstructor):
         row = model.objects.get()
         assert (row.instructor_id, row.role) == (stays.teacher.pk, "primary")
+    named = CourseTeacher.objects.get()
+    assert (named.instructor_id, named.place) == (stays.teacher.pk, 0)
     assert InstructorTimeRule.objects.get().instructor_id == stays.teacher.pk
     # What was removed is written down.
     taught = last_audit("people.same")["teacher"]["taught"]
-    assert [len(taught[one]["removed"]) for one in sorted(taught)] == [1, 1, 1]
+    assert [len(taught[one]["removed"]) for one in sorted(taught)] == [1, 1, 1, 1]
 
 
 def test_one_class_that_named_both_teachers_names_one():

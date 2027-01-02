@@ -1040,8 +1040,8 @@ def _ruled_board(
     key = planner_course_key("CS101", "INTRO")
     ots.budget(sc, key, planned)
     people = [ots.instructor(name) for name in eligible]
-    for index, person in enumerate(people):  # one primary link per programme
-        ots.link("AI", "CS101", person, role="co" if index else "primary")
+    for person in people:
+        ots.link("AI", "CS101", person)
     ts = None
     if placed:
         ts = ots.section(sc, key, "S1")
@@ -1121,8 +1121,8 @@ def _two_boards(name: str, *, ds_online: bool, budgeted: bool = True):
         ots.budget(sc, key, 1, code="GS101")
     people = [_person("Dr A"), _person("Dr B")]
     for program in ("AI", "DS"):
-        for index, person in enumerate(people):
-            ots.link(program, "GS101", person, role="co" if index else "primary")
+        for person in people:
+            ots.link(program, "GS101", person)
     return sc, ai_board, ds_board, key, people
 
 
@@ -1625,8 +1625,8 @@ def _greedy_scenario(
     key = planner_course_key(code, "INTRO")
     ots.budget(sc, key, 1, code=code, credit=credit)
     people = [_person(full_name) for full_name in teachers]
-    for index, person in enumerate(people):
-        ots.link(programs[0], code, person, role="co" if index else "primary")
+    for person in people:
+        ots.link(programs[0], code, person)
     if pin:
         _pin(sc, key, "S1", people[0])
     return sc, board, key, people
@@ -3215,6 +3215,7 @@ def test_a_guarded_optimiser_run_reads_the_rules_once(av_on, monkeypatch, mode) 
 # above) and the control hands it an empty one.
 
 from core.models import SectionPlacement  # noqa: E402
+from tests.teachers_support import may_teach  # noqa: E402
 from tests.test_section_day_run import (  # noqa: E402
     _clash_scenario,
     _compaction_scenario,
@@ -4156,13 +4157,11 @@ def _uncharged_rule(scenario) -> None:
     """D-I (construction:CON-6, improvement:F3, identity:F7): Dr Nour may teach
     DS210 and has rules, but every DS210 section is pinned to Dr Hani,
     so with the flag OFF he is provably never charged (the test asserts it)."""
-    from core.models import CourseInstructor, SectionInstructor
+    from core.models import SectionInstructor
     from core.services.course_identity import planner_course_key
 
     nour = ots.instructor(UNCHARGED)
-    CourseInstructor.objects.create(
-        program="DS", course_code="DS210", section="M", instructor=nour, role="co"
-    )
+    may_teach("DS", "DS210", nour)
     hani = Instructor.objects.get(full_name="Dr Hani")
     key = planner_course_key("DS210", "DATA VISUALISATION")
     for label in ("S1", "S2"):

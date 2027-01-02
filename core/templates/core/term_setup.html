@@ -91,7 +91,7 @@
 
 <section data-panel="4" id="tsPeople" aria-labelledby="tsPeopleTitle" hidden>
   <h2 class="visually-hidden" id="tsPeopleTitle" tabindex="-1">{% if LANGUAGE_CODE == 'ar' %}المدرسون{% else %}Teachers{% endif %}</h2>
-  <p class="ts-none" id="tsNotSeen" hidden>{% if LANGUAGE_CODE == 'ar' %}لا تشمل أدوارك عرض مدرسي كل هذه البرامج.{% else %}Your roles do not include viewing the teachers of all these programmes.{% endif %}</p>
+  <p class="ts-none" id="tsNotSeen" hidden>{% if LANGUAGE_CODE == 'ar' %}لا تشمل أدوارك عرض مدرسي هذا القسم.{% else %}Your roles do not include viewing this department’s teachers.{% endif %}</p>
   <div class="work ts-two" id="tsGiving">
     <div class="ts-list">
       <dl class="fig-line" id="tsGivenFacts"></dl>
@@ -103,16 +103,16 @@
               <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
               <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}الاسم{% else %}Name{% endif %}</th>
               <th scope="col" role="columnheader" class="num">{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</th>
-              <th scope="col" role="columnheader" class="ts-c-who"><span class="ts-together">{% if LANGUAGE_CODE == 'ar' %}المدرسون{% else %}Teachers{% endif %}{% info "tsTeachersMean" %}{% if LANGUAGE_CODE == 'ar' %}من يمكنه تدريس المقرر، في كل الفصول. الرقم بجانب الاسم هو عدد الشعب التي سيأخذها المدرس عند توزيعها بالتساوي. لا يتجاوز أي مدرس ساعاته الأسبوعية، ولا تزيد محاضراته في الأسبوع على {{ rules.classes }}، ولا يأخذ أكثر من {{ rules.most }} من شعب مقرر تزيد شعبه على {{ rules.above }}، ما لم يُحدَّد له عدد آخر في صفحة هيئة التدريس. والجدول هو ما يختار المدرس لكل شعبة في النهاية.{% else %}Who may teach the course, in every term. The number beside a name is how many sections that teacher would get, shared out evenly. No teacher goes over their weekly hours or {{ rules.classes }} classes a week, or gets more than {{ rules.most }} sections of a course that has more than {{ rules.above }}, unless the Instructors page gives them another number. The timetable makes the final choice.{% endif %}{% endinfo %}</span></th>
+              <th scope="col" role="columnheader" class="ts-c-who"><span class="ts-together">{% if LANGUAGE_CODE == 'ar' %}المدرسون{% else %}Teachers{% endif %}{% info "tsTeachersMean" %}{% if LANGUAGE_CODE == 'ar' %}من يمكنه تدريس المقرر، في كل الفصول ولطلاب كل الأقسام. الرقم بجانب الاسم هو عدد الشعب التي سيأخذها المدرس عند توزيعها بالتساوي. لا يتجاوز أي مدرس ساعاته الأسبوعية، ولا تزيد محاضراته في الأسبوع على {{ rules.classes }}، ولا يأخذ أكثر من {{ rules.most }} من شعب مقرر تزيد شعبه على {{ rules.above }}، ما لم يُحدَّد له عدد آخر في صفحة هيئة التدريس. والجدول هو ما يختار المدرس لكل شعبة في النهاية.{% else %}Who may teach the course, in every term and for the students of every department. The number beside a name is how many sections that teacher would get, shared out evenly. No teacher goes over their weekly hours or {{ rules.classes }} classes a week, or gets more than {{ rules.most }} sections of a course that has more than {{ rules.above }}, unless the Instructors page gives them another number. The timetable makes the final choice.{% endif %}{% endinfo %}</span></th>
               <th scope="col" role="columnheader" class="num">{% if LANGUAGE_CODE == 'ar' %}بلا مدرس{% else %}Without<span class="visually-hidden"> a teacher</span>{% endif %}</th>
             </tr>
           </thead>
           <tbody role="rowgroup" id="tsGivenOurs"></tbody>
         </table>
         <p class="ts-none" id="tsNoneOurs" hidden>{% if LANGUAGE_CODE == 'ar' %}لا يحتاج أي مقرر من مقررات هذا القسم إلى مدرس.{% else %}No course of this department needs a teacher.{% endif %}</p>
-        <details class="fold ts-off" id="tsElsewhere" hidden><summary id="tsElsewhereName"><span></span>{% icon "chevron-down" 16 "fold-turn" %}</summary>
-          <p>{% if LANGUAGE_CODE == 'ar' %}أضف المدرس بعد أن يخبرك به القسم الآخر. لا تُحسب هذه المقررات ضمن ما ينقصه مدرس.{% else %}Name the teacher once the other department has told you. These courses are not counted as missing one.{% endif %}</p>
-          <table class="table mobile-cards ts-t ts-give" role="table" aria-labelledby="tsElsewhereName">
+        <details class="fold ts-off" id="tsOutside" hidden><summary id="tsOutsideName"><span></span>{% icon "chevron-down" 16 "fold-turn" %}</summary>
+          <p>{% if LANGUAGE_CODE == 'ar' %}أضف المدرس بعد أن تخبرك به الكلية الأخرى. لا تُحسب هذه المقررات ضمن ما ينقصه مدرس.{% else %}Name the teacher once the other college has told you. These courses are not counted as missing one.{% endif %}</p>
+          <table class="table mobile-cards ts-t ts-give" role="table" aria-labelledby="tsOutsideName">
             <thead role="rowgroup">
               <tr role="row">
                 <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
@@ -121,13 +121,27 @@
                 <th scope="col" role="columnheader" class="ts-c-who">{% if LANGUAGE_CODE == 'ar' %}المدرسون{% else %}Teachers{% endif %}</th>
               </tr>
             </thead>
-            <tbody role="rowgroup" id="tsGivenOthers"></tbody>
+            <tbody role="rowgroup"></tbody>
+          </table>
+        </details>
+        <details class="fold ts-off" id="tsTheirs" hidden><summary id="tsTheirsName"><span></span>{% icon "chevron-down" 16 "fold-turn" %}</summary>
+          <table class="table mobile-cards ts-t ts-give ts-theirs" role="table" aria-labelledby="tsTheirsName">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
+                <th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}الاسم{% else %}Name{% endif %}</th>
+                <th scope="col" role="columnheader" class="num">{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</th>
+                <th scope="col" role="columnheader" class="ts-c-who">{% if LANGUAGE_CODE == 'ar' %}المدرسون{% else %}Teachers{% endif %}</th>
+                <th scope="col" role="columnheader" class="ts-c-by">{% if LANGUAGE_CODE == 'ar' %}يختارهم{% else %}Chosen by{% endif %}</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup"></tbody>
           </table>
         </details>
       </div>
     </div>
     <aside class="work-side side-sec ts-hours" id="tsHours" aria-labelledby="tsHoursTitle" hidden>
-      <h3 class="side-h"><span id="tsHoursTitle">{% if LANGUAGE_CODE == 'ar' %}الساعات الأسبوعية{% else %}Weekly hours{% endif %}</span>{% info "tsHoursMean" %}{% if LANGUAGE_CODE == 'ar' %}الساعات التي سيأخذها كل مدرس في هذه البرامج، من حدّه الأسبوعي إن كان له حد في صفحة هيئة التدريس. لا تُحسب ساعاته في جداول أخرى.{% else %}The hours that each teacher would get in these programmes, out of their weekly limit if the Instructors page has one. Hours in other timetables are not counted.{% endif %}{% endinfo %}{% if sets_hours %}<a href="{% url 'instructor_management_page' %}">{% if LANGUAGE_CODE == 'ar' %}تحديد الحدود{% else %}Set limits{% endif %}</a>{% endif %}</h3>
+      <h3 class="side-h"><span id="tsHoursTitle">{% if LANGUAGE_CODE == 'ar' %}الساعات الأسبوعية{% else %}Weekly hours{% endif %}</span>{% info "tsHoursMean" %}{% if LANGUAGE_CODE == 'ar' %}الساعات التي سيأخذها كل مدرس في هذه المقررات، من حدّه الأسبوعي إن كان له حد في صفحة هيئة التدريس. ولا يُحسب ما يدرّسه لقسم آخر.{% else %}The hours that each teacher would get in these courses, out of their weekly limit if the Instructors page has one. What they teach for another department is not counted.{% endif %}{% endinfo %}{% if sets_hours %}<a href="{% url 'instructor_management_page' %}">{% if LANGUAGE_CODE == 'ar' %}تحديد الحدود{% else %}Set limits{% endif %}</a>{% endif %}</h3>
       <p class="quiet" id="tsNobodyNamed">{% if LANGUAGE_CODE == 'ar' %}لم يُسمَّ أي مدرس بعد.{% else %}No teacher is named yet.{% endif %}</p>
       <ul class="rows"></ul>
     </aside>

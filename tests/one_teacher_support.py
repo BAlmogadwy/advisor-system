@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from core.models import (
-    CourseInstructor,
     DeliveryBoard,
     Instructor,
     ProgrammeRequirement,
@@ -20,6 +19,7 @@ from core.services.course_identity import planner_course_key
 from core.services.section_teacher_assignment import D10_APPLIES_ABOVE, D10_MAX_SECTIONS, Slot
 from core.services.timetable_pr4_instructor import normalise_instructor
 from tests.section_terms import term_of
+from tests.teachers_support import may_teach
 
 DAYS = ("SUN", "MON", "TUE", "WED", "THU")
 FLAG_ON = {
@@ -117,10 +117,9 @@ def instructor(name: str, *, active: bool = True) -> Instructor:
     )
 
 
-def link(program: str, code: str, person: Instructor, role: str = "primary") -> None:
-    CourseInstructor.objects.create(
-        program=program, course_code=code, section="M", instructor=person, role=role
-    )
+def link(program: str, code: str, person: Instructor) -> None:
+    """Name a teacher for a course: the first is its main one."""
+    may_teach(program, code, person)
 
 
 def scenario(

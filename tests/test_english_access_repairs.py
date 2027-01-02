@@ -33,7 +33,6 @@ import pytest
 from django.test import override_settings
 
 from core.models import (
-    CourseInstructor,
     DeliveryBoard,
     Instructor,
     ScenarioSectionBudget,
@@ -50,6 +49,7 @@ from core.services import timetable_optimizer_v2 as v2
 from core.services.course_instructor_assignment import apply_primary_instructor
 from core.services.timetable_assignment_models import RiskTier, StudentProfile
 from core.services.timetable_pr4_instructor import normalise_instructor
+from tests.teachers_support import may_teach
 
 pytestmark = pytest.mark.django_db
 
@@ -149,13 +149,7 @@ def _board(name: str, plan, *, slots: list[dict], seats: dict[str, int], blocked
                 )
             if course not in linked:
                 linked.add(course)
-                CourseInstructor.objects.create(
-                    program="AI",
-                    course_code=course,
-                    section="M",
-                    instructor=teachers[teacher],
-                    role="primary",
-                )
+                may_teach("AI", course, teachers[teacher])
             apply_primary_instructor(ts, scenario, board, course)
     return scenario, teachers
 

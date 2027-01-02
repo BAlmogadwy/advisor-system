@@ -30,13 +30,13 @@ from datetime import UTC, datetime
 from typing import Any, Unpack
 
 from core.models import (
-    CourseInstructor,
     ElectiveCourse,
     ProgrammeRequirement,
     Student,
 )
 from core.models import Instructor as InstructorRow
 from core.models import Room as RoomRow
+from core.services.course_teachers import TeacherLists
 from core.services.elective_resolver import elective_courses_by_placeholder
 from core.services.student_helpers import normalize_code
 from core.services.timetable_course_policy import get_course_meeting_policy
@@ -964,68 +964,49 @@ def build_snapshot(
         )
 
     # ── instructor ELIGIBILITY (not assignment — they are different things) ──
-    # Filtered to this snapshot's gender like everything else (D1). CourseInstructor
-    # carries the gender in ``section``; ignoring it would let a male-cohort
-    # eligibility row appear as staffing for the female cohort.
+    # The lists of who may teach a course, for this snapshot's gender like everything
+    # else (D1): the men's list is no staffing for the women's sections.
     #
-    # A staffing row and the timetable can name the elective differently: the row
-    # may say AI463 ("Information Retrieval") while the plan says AI1 ("PROGRAM
-    # ELECTIVE I"), or the other way round. Matching on the code alone throws one
-    # of them away in silence, so an approval reaches BOTH the placeholder and
-    # every catalogue course that fills it — a union, never a replacement.
+    # A list and the timetable can name an elective differently: the list may be of
+    # AI463 ("Information Retrieval") while the plan says AI1 ("PROGRAM ELECTIVE I"),
+    # or the other way round. Going by the course alone throws one of them away in
+    # silence, so who is named for the slot may teach whatever fills it, and who is
+    # named for a course that fills it may teach the slot — a union, never a
+    # replacement. Which of the two does the work depends on the data: a resolved
+    # elective has an offering of its own, and where nothing is mapped (FE1, FE2,
+    # GSE1) the placeholder is still the only offering there is.
     #
-    # Both directions are needed, and which one does the work depends on the
-    # data. Now that a resolved elective gets an offering of its own, AI463 is
-    # where the sections are and AI1 usually has none; an approval to teach "the
-    # AI1 slot" is an approval to teach whatever fills it, so it must reach
-    # AI463. Where no mapping exists (FE1, FE2, GSE1) the placeholder is still
-    # the only offering there is, and an approval naming a catalogue course must
-    # fold back onto it.
-    #
-    # Both maps are keyed on **(programme, target)**, never on the target alone.
-    # An approval is granted for one programme's elective slot, and both the
-    # mapping and the staffing row carry a programme; dropping either would let
-    # an approval to teach CS403 for CS count as staffing for an AI slot that
-    # happens to draw on the same catalogue course. Widening who may teach what
-    # is not a rounding error, so the two programmes must agree, and the offering
-    # reached must actually serve that programme.
+    # Both maps are keyed on **(programme, target)**, never on the target alone, and
+    # only the programmes the offering serves are asked. Who may teach what CS students
+    # take for their slot is no staffing for an AI slot that happens to draw on the
+    # same catalogue course: widening who may teach what is not a rounding error.
     targets_of_placeholder: dict[tuple[str, str], set[str]] = defaultdict(set)
     for (programme, target), placeholders in placeholder_of.items():
         for placeholder in placeholders:
             targets_of_placeholder[(programme, placeholder)].add(target)
 
+    lists = TeacherLists(gender)
     eligible: dict[int, set[str]] = defaultdict(set)
-    # instructor -> offering -> the SMALLEST explicit limit among the rows that
-    # reach it (a blank row beside a numbered one is ignored).
+    # instructor -> offering -> the SMALLEST explicit limit among the lists that
+    # reach it (a blank one beside a numbered one is ignored).
     max_by_offering: dict[int, dict[str, int]] = defaultdict(dict)
-    for link in CourseInstructor.objects.filter(
-        program__in=program_set, section__iexact=gender
-    ).select_related("instructor"):
-        code = str(link.course_code).strip().upper()
-        if not link.instructor_id:
-            continue
-        programme = str(link.program).strip().upper()
-        reached = {code} if code in offerings_by_code else set()
-        reached |= placeholder_of.get((programme, code), set())  # target -> its slot
-        reached |= targets_of_placeholder.get((programme, code), set())  # slot -> its courses
-        for resolved in sorted(reached):
-            # Every course that prints this code, not one of them: the
-            # programme check below is what decides which they may teach, and it
-            # is exact. Picking a single candidate first would silently drop the
-            # staffing row whenever the wrong one was picked.
-            for offering in offerings_by_code.get(resolved, ()):
-                if programme not in offering.programs:
-                    # The offering does not belong to the programme that
-                    # approved them. Checked on EVERY match, not only on folded
-                    # ones: a direct code match used to skip this, so an
-                    # approval to teach AI463 for CS counted as staffing for an
-                    # AI-only AI463 — the very widening the fold below was
-                    # written to prevent, walking in through the front door.
-                    continue
-                eligible[int(link.instructor_id)].add(offering.id)
-                if link.max_sections is not None:
-                    held = max_by_offering[int(link.instructor_id)]
-                    held[offering.id] = min(link.max_sections, held.get(offering.id, 10**6))
+    for offering in offerings:
+        code = offering.course_code
+        reached = {
+            lists.key_of(course, lists.homes.get(programme, ""))
+            for programme in offering.programs
+            for course in (
+                planner_course_key(code, offering.course_name),
+                *placeholder_of.get((programme, code), ()),  # target -> its slot
+                *targets_of_placeholder.get((programme, code), ()),  # slot -> its courses
+            )
+        }
+        for key in sorted(reached):
+            for teacher, most in lists.teachers(key):
+                eligible[teacher].add(offering.id)
+                if most is not None:
+                    held = max_by_offering[teacher]
+                    held[offering.id] = min(most, held.get(offering.id, most))
     instructor_names: dict[int, str] = {}
     weekly_hours: dict[int, int] = {}
     for teacher in InstructorRow.objects.filter(id__in=list(eligible) or [0]):

@@ -18,12 +18,12 @@ from django.db import connection, connections
 
 from core.models import Instructor
 from core.services import audit
-from core.services.course_instructor_assignment import (
+from core.services.course_teachers import (
+    ListKey,
     TeacherList,
     TeacherListsChanged,
     list_version,
     save_teacher_lists,
-    teachers_in,
 )
 from tests.teachers_support import name_teachers, teachers_now
 
@@ -70,7 +70,7 @@ def test_the_second_save_waits_for_the_first_and_is_refused(monkeypatch, before)
 
     def second() -> None:
         try:
-            wanted = TeacherList("AI", "AI301", ((c, None),), seen)
+            wanted = TeacherList(ListKey("AI301"), ((c, None),), seen)
             save_teacher_lists("M", [wanted], record=lambda *_: None)
         finally:
             connections.close_all()
@@ -85,9 +85,11 @@ def test_the_second_save_waits_for_the_first_and_is_refused(monkeypatch, before)
         pytest.fail("the second save did not wait for the first")
 
     with ThreadPoolExecutor(max_workers=1) as pool:
-        save_teacher_lists("M", [TeacherList("AI", "AI301", ((b, None),), seen)], record=meanwhile)
+        wanted = TeacherList(ListKey("AI301"), ((b, None),), seen)
+        save_teacher_lists("M", [wanted], record=meanwhile)
         with pytest.raises(TeacherListsChanged) as refused:
             later[0].result(timeout=10)
 
     assert teachers_now("AI", "AI301") == ((b, None),)
-    assert [teachers_in(links) for links in refused.value.lists.values()] == [((b, None),)]
+    (theirs,) = refused.value.lists
+    assert [one["id"] for one in theirs["instructors"]] == [b]

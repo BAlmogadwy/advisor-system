@@ -3,7 +3,6 @@ from __future__ import annotations
 import pytest
 
 from core.models import (
-    CourseInstructor,
     DeliveryBoard,
     Instructor,
     SectionPlacement,
@@ -16,6 +15,7 @@ from core.services import timetable_optimizer_v2 as optimiser
 from core.services import timetable_v2_runner as guarded_runner
 from core.services.timetable_board_persistence import reset_scenario, snapshot_scenario
 from core.services.timetable_v2_runner import run_v2_optimisation_guarded
+from tests.teachers_support import may_teach
 
 
 def _persisted_board(name: str):
@@ -232,9 +232,7 @@ def test_rollback_counts_remaining_overloads_on_a_scenario_with_instructor_links
     scenario.programs = ["AI"]
     scenario.save(update_fields=["gender", "programs"])
     teacher = Instructor.objects.create(full_name="Dr Linked", normalised_name="dr linked")
-    CourseInstructor.objects.create(
-        program="AI", course_code="AI101", section="M", instructor=teacher, role="primary"
-    )
+    may_teach("AI", "AI101", teacher)
     assert optimiser.build_section_instructor_map_for_scenario(scenario.id)
     original = snapshot_scenario(scenario.id)
 

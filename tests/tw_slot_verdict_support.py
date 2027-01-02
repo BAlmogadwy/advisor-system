@@ -128,7 +128,7 @@ def build_rich_fixture() -> Rich:
     dr_a, dr_b = instructor("Dr A"), instructor("Dr B")
     dr_c, dr_d = instructor("Dr C"), instructor("Dr D")
     link("AI", "AI111", dr_a)
-    link("AI", "AI111", dr_b, role="co")
+    link("AI", "AI111", dr_b)
     link("AI", "AI444", dr_a)
     link("AI", "AI666", dr_a)
     link("AI", "AI222", dr_c)

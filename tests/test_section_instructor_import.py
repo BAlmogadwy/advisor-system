@@ -20,7 +20,6 @@ from django.core.management import call_command
 from django.db import IntegrityError, transaction
 
 from core.models import (
-    CourseInstructor,
     Instructor,
     SectionInstructor,
     TermSection,
@@ -31,6 +30,7 @@ from core.services.faculty_sections_import import (
     parse_faculty_sections,
     summarise,
 )
+from tests.teachers_support import may_teach
 
 # --------------------------------------------------------------------------
 # Fixtures — a minimal stand-in for the registrar's report.
@@ -367,11 +367,8 @@ def test_import_touches_nothing_else(report):
     TermSectionMeeting.objects.create(
         term_section=ts, day="SUN", start_time="10:30", end_time="11:45", room="A1"
     )
-    CourseInstructor.objects.create(
-        program="CS",
-        course_code="CS111",
-        section="M",
-        instructor=Instructor.objects.create(full_name="Dr Course", normalised_name="dr course"),
+    may_teach(
+        "CS", "CS111", Instructor.objects.create(full_name="Dr Course", normalised_name="dr course")
     )
     before = _snapshot_everything()
 

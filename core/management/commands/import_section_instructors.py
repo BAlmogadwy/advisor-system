@@ -11,7 +11,7 @@ registrar's own key: the term the page is of, the course and the section.
 
 This command is **additive and inert**: it creates people (``core.services.people_names``),
 their ``Instructor`` rows and ``SectionInstructor`` rows only.  It never touches ``TermSectionMeeting.instructor``
-and never touches ``CourseInstructor``, so no planner, clash, cap, compaction or
+and never touches who may teach a course, so no planner, clash, cap, compaction or
 export behaviour changes as a result of running it.
 
 The pages of one run are all of one term, the running one or the next.

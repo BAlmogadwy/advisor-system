@@ -32,13 +32,14 @@ scoped to extend it, not inline parsing changes.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from typing import NamedTuple
 
 from django.conf import settings
 
 from core.services import timetable_constraints as _constraints
-from core.services.course_identity import course_display_code, programmes_serving_course
+from core.services.course_identity import course_display_code
+from core.services.course_teachers import TeacherLists
 
 INSTRUCTOR_CLASH_FLAG_SETTING = "TIMETABLE_PR4_INSTRUCTOR_CLASH_ENABLED"
 
@@ -73,8 +74,8 @@ INSTRUCTOR_LINKS_FLAG_SETTING = "TIMETABLE_INSTRUCTOR_LINKS_ENABLED"
 def is_instructor_links_enabled() -> bool:
     """Reads ``TIMETABLE_INSTRUCTOR_LINKS_ENABLED``. Default ``False``.
 
-    Gates whether the planner clash sources instructor identity from structured
-    ``CourseInstructor`` assignments (per-person, multi-instructor) instead of the
+    Gates whether the planner clash sources instructor identity from the lists of
+    who may teach a course (``course_teachers``, per person) instead of the
     legacy single opaque free-text string. Independent of the PR4 clash flag:
     PR4 gates *whether the filter runs*; this gates *where ids come from*.
     """
@@ -241,115 +242,59 @@ def count_instructor_clashes(sections_by_id, section_instructor_ids) -> int:
 def section_instructor_resolver(programs, gender: str) -> Callable[[object, object], set[int]]:
     """Return ``resolve(course_key, display_code) -> {instructor_id, ...}``.
 
-    The one place a section's instructors are read from the scenario-independent
-    ``CourseInstructor`` assignments: active instructors only (a deactivated
-    person drops out of the clash, matching the pickers), for ``gender``, and
-    only from the programmes that teach ``course_key`` itself — a link is keyed
-    by ``(programme, code)`` and a display code is not a course identity (see
-    ``programmes_serving_course``). Empty when ``gender`` is empty: the
-    assignment model is gender-scoped.
+    The one place a section's instructors are read from the lists of who may teach a
+    course (``course_teachers``): active instructors only (a deactivated person drops
+    out of the clash, matching the pickers), for ``gender``. The department that
+    teaches the course has named them for the students of every programme;
+    ``programs`` count for the courses of another college, where each department has
+    a list of its own. Empty when ``gender`` is empty: a list is of one side.
     """
-    return _course_instructor_links(programs, gender)[0]
+    return _may_teach(programs, gender)[0]
 
 
 def section_resolvers(
     programs, gender: str
 ) -> tuple[Callable[[object, object], set[int]], Callable[[object, object], dict[int, int]]]:
-    """``(resolve, limit)`` from ONE read of the links: :func:`section_instructor_resolver`
+    """``(resolve, limit)`` from ONE read of the lists: :func:`section_instructor_resolver`
     and ``limit(course_key, display_code) -> {instructor_id: most sections}``.
 
-    The limit is the explicit per-teacher number of a course
-    (``CourseInstructor.max_sections``), read with the same programme-serving and
-    active-teacher filter as the instructor resolver. Only teachers who have a
-    number are in the answer. A teacher with several link rows for the course
-    (one per programme) gets the SMALLEST number among them; a blank row beside a
-    numbered one is ignored.
+    The limit is the number beside a teacher in the list of a course. Only teachers
+    who have one are in the answer. Where several lists name a teacher, as two
+    departments do for a course of another college, the SMALLEST number holds; a
+    blank one beside it is ignored.
     """
-    resolve, _names, limit = _read_course_links(programs, gender)
+    resolve, limit, _names = _may_teach(programs, gender)
     return resolve, limit
 
 
-def _course_instructor_links(
-    programs, gender: str
-) -> tuple[Callable[[object, object], set[int]], dict[int, str]]:
-    """:func:`section_instructor_resolver` and the linked instructors' names, by
-    id, read in the same query (the active-instructor filter joins them
-    already). Two queries with a gender, none without."""
-    resolve, names, _limit = _read_course_links(programs, gender)
-    return resolve, names
-
-
-def _read_course_links(
+def _may_teach(
     programs, gender: str
 ) -> tuple[
     Callable[[object, object], set[int]],
-    dict[int, str],
     Callable[[object, object], dict[int, int]],
+    dict[int, str],
 ]:
-    """The one read of the course links: who may teach (resolver), their names,
-    and each teacher's explicit section limit (resolver). The limit rides on the
-    same query as one more column."""
-    from core.models import CourseInstructor
-
+    """The one read of the lists: who may teach a section, each teacher's own number of
+    sections, and the names of everybody in a list."""
     if not gender:
-        return (lambda _course_key, _display_code: set()), {}, (lambda _k, _d: {})
-    programs = [p for p in programs if p]
-    links = list(
-        CourseInstructor.objects.filter(
-            program__in=programs, section=gender, instructor__is_active=True
-        ).values_list(
-            "program", "course_code", "instructor_id", "max_sections", "instructor__full_name"
-        )
-    )
-    resolve, limit = resolvers_of((link[:4] for link in links), programmes_serving_course(programs))
-    return resolve, {link[2]: link[4] for link in links}, limit
-
-
-def resolvers_of(
-    links: Iterable[tuple[str, str, int, int | None]], serving: Callable[[object], list[str]]
-) -> tuple[Callable[[object, object], set[int]], Callable[[object, object], dict[int, int]]]:
-    """:func:`section_resolvers` of these links, ``(programme, code, instructor id, most
-    sections)``: also of some that nobody has saved yet. ``serving`` says whose links a course
-    has (``programmes_serving_course``)."""
-    # (program, normalised course_code) -> {instructor_id}
-    by_course: dict[tuple[str, str], set[int]] = {}
-    # The same key -> {instructor_id: its rows' smallest explicit limit}; only
-    # numbered rows. Empty when no row carries a number.
-    limits_by_course: dict[tuple[str, str], dict[int, int]] = {}
-    for prog, code, instructor_id, max_sections in links:
-        key = (prog, (code or "").strip().upper())
-        by_course.setdefault(key, set()).add(instructor_id)
-        if max_sections is not None:
-            # Codes are compared normalised, so two rows of one teacher that
-            # differ only in case reach the same key: the smallest number wins.
-            row_limits = limits_by_course.setdefault(key, {})
-            row_limits[instructor_id] = min(
-                max_sections, row_limits.get(instructor_id, max_sections)
-            )
+        return (lambda _course_key, _display_code: set()), (lambda _k, _d: {}), {}
+    lists = TeacherLists(gender)
+    names = {pk: one.full_name for pk, one in lists.people.items() if one.is_active}
+    teachers = lists.in_timetable(programs)
 
     def resolve(course_key: object, display_code: object) -> set[int]:
-        norm = str(display_code or "").strip().upper()
-        ids: set[int] = set()
-        for prog in serving(course_key):
-            ids |= by_course.get((prog, norm), set())
-        return ids
+        return {pk for pk, _most in teachers(course_key, display_code) if pk in names}
 
     def limit(course_key: object, display_code: object) -> dict[int, int]:
-        if not limits_by_course:
-            return {}
-        norm = str(display_code or "").strip().upper()
-        out: dict[int, int] = {}
-        for prog in serving(course_key):
-            for instructor_id, number in limits_by_course.get((prog, norm), {}).items():
-                out[instructor_id] = min(number, out.get(instructor_id, number))
-        return out
+        named = teachers(course_key, display_code)
+        return {pk: most for pk, most in named if pk in names and most is not None}
 
-    return resolve, limit
+    return resolve, limit, names
 
 
 def build_section_instructor_ids(scenario, *, incomplete: str = "raise") -> dict[str, set[int]]:
     """``{"course_key|section" -> {instructor_id, ...}}`` resolved from the
-    scenario-independent ``CourseInstructor`` assignments.
+    lists of who may teach a course.
 
     Each of the scenario's ``TermSection``s is matched to its course's
     instructors for the scenario's gender, through
@@ -401,14 +346,12 @@ def linked_section_instructor_ids(scenario) -> LinkedSectionInstructors:
     ``resolve(course_key, display_code)`` is who a section of a course not
     created yet will be charged with once it is (the map has only the
     scenario's ``TermSection`` rows): the slot verdict's planned section.
-    Three queries with a gender (programme requirements, course links with
-    their instructors' names, sections), none without.
     """
     from core.models import TermSection
 
     out: dict[str, set[int]] = {}
     gender = getattr(scenario, "gender", "")
-    resolve, names = _course_instructor_links(list(getattr(scenario, "programs", []) or []), gender)
+    resolve, _limit, names = _may_teach(getattr(scenario, "programs", []) or [], gender)
     if not gender:
         return LinkedSectionInstructors(out, resolve, names)
 

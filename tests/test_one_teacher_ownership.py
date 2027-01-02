@@ -76,7 +76,7 @@ def test_i4_pins_of_every_kind_are_fixed_load_and_never_written(flags) -> None:
     sc, _board = scenario()
     a, b, c = instructor("Dr A"), instructor("Dr B"), instructor("Dr C")
     for person in (a, b, c):
-        link("AI", "CS114", person, role="primary" if person is a else "co")
+        link("AI", "CS114", person)
     link("AI", "AI401", b)
     budget(sc, alg, 5)  # D10: two each
     budget(sc, lab, 4, credit=4)
@@ -121,7 +121,7 @@ def test_i6_a_time_locked_sections_teacher_can_change(flags) -> None:
     sc, board = scenario()
     a, b = instructor("Dr A"), instructor("Dr B")
     link("AI", "AI301", a)
-    link("AI", "AI301", b, role="co")
+    link("AI", "AI301", b)
     link("AI", "AI302", a)
     link("AI", "AI303", b)
     for key in (x, y, z):
@@ -159,7 +159,7 @@ def _shared_out_board():
     a, b = instructor("Dr A"), instructor("Dr B")
     for code in ("AI301", "AI302"):
         link("AI", code, a)
-        link("AI", code, b, role="co")
+        link("AI", code, b)
     budget(sc, x, 1)
     budget(sc, y, 2)
     xs = section(sc, x, "S1")
@@ -249,7 +249,7 @@ def test_i11_a_copy_pins_the_frozen_teachers_and_keeps_the_same_map(flags) -> No
     owner, _owner_board = scenario(name="owner")
     owner_rowed, named = instructor("Dr Owner"), instructor("Dr Named")
     link("AI", "AI301", owner_rowed)
-    link("AI", "AI301", named, role="co")
+    link("AI", "AI301", named)
     budget(sc, x, 1)
     foreign = section(owner, x, "S7")
     place(board, foreign, [("SUN", "08:00", "09:15")])
@@ -287,7 +287,7 @@ def _persisted_pair():
     sc, board = scenario()
     a, b = instructor("Dr A"), instructor("Dr B")
     link("AI", "AI301", a)
-    link("AI", "AI301", b, role="co")
+    link("AI", "AI301", b)
     budget(sc, x, 2)
     place(board, section(sc, x, "S1"), [("SUN", "08:00", "09:15")])
     place(board, section(sc, x, "S2"), [("SUN", "08:00", "09:15")])  # siblings at one time

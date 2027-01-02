@@ -2,8 +2,8 @@
 
 A General Advisor is the head of the programmes on their account. On the
 instructor screen they may see in full, and change, only the instructors whose
-department names one of those programmes, and only their own programmes'
-course assignments. The teacher picker still finds everyone, by name only.
+department names one of those programmes, and name the teachers of only their own
+department's courses. The teacher picker still finds everyone, by name only.
 Super Admin is not limited.
 """
 
@@ -15,14 +15,14 @@ import pytest
 from django.contrib.auth.models import Group, User
 from django.test import Client
 
-from core.models import CourseInstructor, Instructor, InstructorTimeRule
+from core.models import CourseTeacher, Instructor, InstructorTimeRule
 from core.services.rbac import (
     ROLE_GENERAL_ADVISOR,
     ROLE_SUPER_ADMIN,
     ensure_role_groups,
     set_user_scope,
 )
-from tests.teachers_support import SET_URL, edited_list
+from tests.teachers_support import SET_URL, edited_list, may_teach
 
 pytestmark = pytest.mark.django_db
 
@@ -240,31 +240,36 @@ def _save(http: Client, *lists: dict):
     return _post(http, SET_URL, {"section": "M", "lists": list(lists)})
 
 
-def test_head_cannot_touch_another_programmes_assignments(people) -> None:
+def test_head_cannot_touch_another_departments_teachers(people) -> None:
     head, mine = _head(), people["cs"]
-    CourseInstructor.objects.create(
-        program="IS", course_code="IS101", section="M", instructor=people["is"]
-    )
+    may_teach("IS", "IS101", people["is"])
     responses = [
-        head.get("/ops/instructors/course-assignments/?program=IS&section=M"),
+        head.get("/ops/instructors/course-assignments/?department=IS&section=M"),
         _save(head, edited_list("IS", "IS101", [{"id": mine.pk}])),
         _save(head, edited_list("IS", "IS101", [])),
-        head.get("/ops/instructors/load-report/?program=IS"),
     ]
-    assert [r.status_code for r in responses] == [403] * 4
-    assert list(CourseInstructor.objects.values_list("instructor_id", flat=True)) == [
-        people["is"].pk
-    ]
+    assert [r.status_code for r in responses] == [403] * 3
+    assert {r.json()["error"]["code"] for r in responses} == {"OUTSIDE_DEPARTMENT"}
+    assert list(CourseTeacher.objects.values_list("instructor_id", flat=True)) == [people["is"].pk]
 
 
-def test_head_works_on_their_own_programmes_assignments(people) -> None:
+def test_head_names_the_teachers_of_their_own_department(people) -> None:
     head = _head()
-    CourseInstructor.objects.create(
-        program="CS", course_code="MATH101", section="M", instructor=people["blank"]
-    )
-    assert head.get("/ops/instructors/course-assignments/?program=CS&section=M").status_code == 200
+    may_teach("CS", "MATH101", people["blank"])
+    seen = head.get("/ops/instructors/course-assignments/?department=CS&section=M")
+    assert (seen.status_code, seen.json()["may_change"]) == (200, True)
     assert _save(head, edited_list("CS", "MATH101", [])).status_code == 200
-    assert not CourseInstructor.objects.exists()
+    assert not CourseTeacher.objects.exists()
+
+
+def test_head_of_one_plan_only_reads_what_the_whole_department_has(people) -> None:
+    """CS and CS2 have one list for each course."""
+    head = _head("CS")
+    may_teach("CS", "MATH101", people["blank"])
+    seen = head.get("/ops/instructors/course-assignments/?department=CS&section=M")
+    assert (seen.status_code, seen.json()["may_change"]) == (200, False)
+    assert _save(head, edited_list("CS", "MATH101", [])).status_code == 403
+    assert CourseTeacher.objects.exists()
 
 
 def test_scenario_wide_name_refresh_is_super_admin_only() -> None:
@@ -278,9 +283,7 @@ def test_load_report_shows_the_heads_teachers_with_their_whole_load(people) -> N
         ("IS", "IS101", "blank"),  # ... and for IS
         ("IS", "IS102", "is"),  # an IS teacher only
     ):
-        CourseInstructor.objects.create(
-            program=program, course_code=code, section="M", instructor=people[who]
-        )
+        may_teach(program, code, people[who])
     rows = _head().get("/ops/instructors/load-report/").json()["rows"]
     assert [(r["full_name"], r["course_count"]) for r in rows] == [("Dr Blank", 2)]
 

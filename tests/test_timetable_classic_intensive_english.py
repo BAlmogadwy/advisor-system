@@ -7,7 +7,6 @@ import pytest
 from django.test import override_settings
 
 from core.models import (
-    CourseInstructor,
     DeliveryBoard,
     Instructor,
     ScenarioSectionBudget,
@@ -31,6 +30,7 @@ from core.services.timetable_solver import (
     solve_board,
     solve_board_with_hints,
 )
+from tests.teachers_support import may_teach
 
 pytestmark = pytest.mark.django_db
 
@@ -61,9 +61,7 @@ def board_fixture(*, count=1, blocked=None, teacher=False):
     )
     if teacher:
         person = Instructor.objects.create(full_name="Dr English", normalised_name="dr english")
-        CourseInstructor.objects.create(
-            program="AI", course_code="ENG101", section="M", instructor=person
-        )
+        may_teach("AI", "ENG101", person)
     return scenario, board
 
 
@@ -219,9 +217,7 @@ def test_intentionally_unplaced_english_section_does_not_block_other_course_opti
 def test_optional_classic_pass_can_improve_teacher_gap_by_switching_whole_bundle(optimise):
     scenario, board = board_fixture(teacher=True)
     person = Instructor.objects.get()
-    CourseInstructor.objects.create(
-        program="AI", course_code="AI123", section="M", instructor=person
-    )
+    may_teach("AI", "AI123", person)
     section = TermSection.objects.create(
         scenario=scenario,
         course_key="ENG101::ENGLISH",
@@ -304,9 +300,7 @@ def test_optional_writer_rolls_back_entire_pass_when_new_bundle_double_books_tea
 
     scenario, board = board_fixture(teacher=True)
     person = Instructor.objects.get()
-    CourseInstructor.objects.create(
-        program="AI", course_code="AI123", section="M", instructor=person
-    )
+    may_teach("AI", "AI123", person)
     section = TermSection.objects.create(
         scenario=scenario,
         course_key="ENG101::ENGLISH",

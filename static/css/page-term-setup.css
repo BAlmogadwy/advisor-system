@@ -151,14 +151,20 @@ html[lang="ar"] .ts-plan { --state: 10rem; }
 .ts-off .row-code { min-inline-size: 5rem; }
 
 /* ── 4 who teaches each course ──
-   Its list, and beside it the hours of those who are named. Its two tables have the same columns. */
+   Its lists, and beside them the hours of those who are named. Its tables have the same columns,
+   and the one of the other departments' courses says at the end who chose the names. */
 .ts-two { --side-w: 288px; margin-inline: 0; }
 .ts-give { --code: 5.5rem; table-layout: fixed; }
 .ts-give thead th:nth-child(1) { inline-size: calc(var(--code) + var(--page-pad)); }
 .ts-give thead th:nth-child(2) { inline-size: 27%; }
 .ts-give thead th:nth-child(3) { inline-size: 76px; }
 .ts-give thead th:nth-child(5) { inline-size: calc(72px + var(--page-pad)); }
+.ts-give.ts-theirs thead th:nth-child(5) { inline-size: 24%; }
 .ts-give .ts-c-who { padding-inline-start: 20px; }
+.ts-theirs tbody :is(.ts-c-who, .ts-c-by) { color: var(--t1); overflow-wrap: break-word; }
+/* How many of its sections each department has. */
+.ts-for { display: block; color: var(--t3); font-size: var(--text-xs); line-height: 1.4; }
+.ts-for > bdi { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ts-give tbody tr[data-changed] > * { background: var(--sel); }
 .ts-names { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; padding: 0; list-style: none; }
 .ts-names > li { min-inline-size: 0; max-inline-size: 100%; }
@@ -242,7 +248,7 @@ html[lang="ar"] .ts-plan { --state: 10rem; }
   .ts-give { --code: 4.25rem; }
   .ts-give thead th:nth-child(2) { inline-size: 24%; }
   .ts-give thead th:nth-child(3) { inline-size: 68px; }
-  .ts-give thead th:nth-child(5) { inline-size: calc(56px + var(--page-pad)); }
+  .ts-give:not(.ts-theirs) thead th:nth-child(5) { inline-size: calc(56px + var(--page-pad)); }
   .ts-give .ts-c-who { padding-inline-start: 14px; }
   .ts-max { flex-direction: column-reverse; align-items: flex-end; gap: 0; }
 }
@@ -302,7 +308,7 @@ html[lang="ar"] .ts-plan { --state: 10rem; }
   .ts-t.ts-give tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ts-t.ts-give tbody tr > :is(th, .ts-c-name, .ts-c-who) { grid-column: 1 / -1; }
   .ts-t.ts-give tbody tr > .ts-c-who { order: 1; margin-block-start: 8px; }
-  .ts-t.ts-give tbody tr > .num { order: 2; margin-block-start: 4px; white-space: normal; }
+  .ts-t.ts-give tbody tr > :is(.num, .ts-c-by) { order: 2; margin-block-start: 4px; white-space: normal; }
   /* Its label says it there. */
   .ts-ok > .visually-hidden { display: none; }
   .ts-chip > button { inline-size: 44px; margin-inline-start: -8px; }

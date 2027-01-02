@@ -5,7 +5,6 @@ from types import SimpleNamespace
 import pytest
 
 from core.models import (
-    CourseInstructor,
     DeliveryBoard,
     Instructor,
     SectionPlacement,
@@ -20,6 +19,7 @@ from core.services.timetable_optimizer_v2 import (
     build_section_instructor_map_for_scenario,
     build_section_states_for_scenario,
 )
+from tests.teachers_support import may_teach
 
 pytestmark = pytest.mark.django_db
 
@@ -60,13 +60,7 @@ def make_board(settings, monkeypatch):
         rows = []
         for i, (start, end) in enumerate(times):
             code = f"AI10{i}"
-            CourseInstructor.objects.create(
-                program="AI",
-                course_code=code,
-                section="M",
-                instructor=teacher,
-                role="primary",
-            )
+            may_teach("AI", code, teacher)
             section = TermSection.objects.create(
                 scenario=scenario,
                 course_code=code,

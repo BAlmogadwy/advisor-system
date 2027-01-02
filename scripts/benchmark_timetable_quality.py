@@ -48,7 +48,8 @@ def _instructor_metrics(sections, teachers):
 
 
 def _classic_metrics(scenario_id):
-    from core.models import CourseInstructor, SectionPlacement, TimetableScenario
+    from core.models import SectionPlacement, TimetableScenario
+    from core.services.course_teachers import TeacherLists
     from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
     from core.services.timetable_exact_rooming import _load_room_inventory, build_meeting_demands
     from core.services.timetable_optimizer_v2 import (
@@ -65,18 +66,14 @@ def _classic_metrics(scenario_id):
     # match only TermSection.course_code, which may hold just the letter prefix
     # on a freshly generated section and incorrectly report zero instructors.
     scenario = TimetableScenario.objects.get(pk=scenario_id)
-    eligible = {}
-    for code, instructor in CourseInstructor.objects.filter(
-        program__in=scenario.programs,
-        section=scenario.gender,
-        instructor__is_active=True,
-    ).values_list("course_code", "instructor_id"):
-        eligible.setdefault(code.strip().upper(), set()).add(instructor)
-    teachers = {
-        section.section_id: frozenset(eligible[section.course_code.split("::", 1)[0].upper()])
-        for section in sections
-        if section.course_code.split("::", 1)[0].upper() in eligible
-    }
+    lists = TeacherLists(scenario.gender)
+    may_teach = lists.in_timetable(scenario.programs)
+    teachers = {}
+    for section in sections:
+        code = section.course_code.split("::", 1)[0].upper()
+        named = may_teach(section.course_code, code)
+        if active := frozenset(pk for pk, _most in named if lists.people[pk].is_active):
+            teachers[section.section_id] = active
     profiles = build_student_profiles_for_scenario(scenario_id)
     evaluation = evaluate_generated_timetable_candidate(
         "independent_benchmark",

@@ -92,7 +92,7 @@ def _timetable(placed=(), *, off=(), planned, locked=(), other_term=()):
     for code in ("R1", "R2", "R3"):
         Room.objects.create(room_code=code, capacity=60, room_type="lecture", department="AI")
     for name in ("Dr A", "Dr B"):
-        link("AI", "AI201", instructor(name), role="primary" if name == "Dr A" else "co")
+        link("AI", "AI201", instructor(name))
     budget(sc, key, planned)
     weeks = _weeks()
     for name in placed:

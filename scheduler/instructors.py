@@ -1,14 +1,14 @@
 """Assigning instructors to sections — the decision that must exist before any
 instructor-quality objective means anything.
 
-`course_instructors` records **eligibility** (who *may* teach a course), not
+The list of a course records **eligibility** (who *may* teach it), not
 assignment (who *does* teach a section). You cannot minimise someone's gap
 without knowing which sections are theirs, so this turns the former into the
 latter under the owner's load rules:
 
 * **D10** — at most **2 sections of one course** per instructor once that course
   runs more than 3 sections; the remainder are left unassigned. An instructor
-  whose staffing row carries a number (`CourseInstructor.max_sections`, carried
+  with a number in that list (`core.services.course_teachers`, carried
   as `Instructor.max_sections_by_offering`) holds at most that many instead, at any
   section count and possibly above 2; the meeting-policy cap still applies;
 * **derived weekly cap** — H8 already limits an instructor to 3 sessions/day, and

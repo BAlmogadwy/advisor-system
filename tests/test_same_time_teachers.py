@@ -183,8 +183,8 @@ def test_everybody_busy_with_a_shared_section_counts(rule_on, told_by) -> None:
     key = ots.requirement("AI", "CS163", "DISCRETE")
     ots.budget(sc, key, 2)
     dana, eman, fadi = (ots.instructor(name) for name in ("Dana", "Eman", "Fadi"))
-    for person, role in ((dana, "primary"), (eman, "co"), (fadi, "co")):
-        ots.link("AI", "CS163", person, role=role)
+    for person in (dana, eman, fadi):
+        ots.link("AI", "CS163", person)
     owner = ots.scenario("theirs")[0] if told_by == "its own timetable" else None
     shared = ots.section(owner, key, "M1")
     by_name = told_by == "its classes"
@@ -223,7 +223,7 @@ def test_two_sections_with_one_name_meet_nobody(rule_on, ours_stands) -> None:
     ots.budget(sc, key, 3)
     dana, eman = ots.instructor("Dana"), ots.instructor("Eman")
     ots.link("AI", "CS163", dana)
-    ots.link("AI", "CS163", eman, role="co")
+    ots.link("AI", "CS163", eman)
     ours, theirs = ots.section(sc, key, "M1"), ots.section(None, key, "M1")
     _typed(sc, ours, dana)
     if ours_stands:

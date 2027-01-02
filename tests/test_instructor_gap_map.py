@@ -8,7 +8,6 @@ from __future__ import annotations
 import pytest
 
 from core.models import (
-    CourseInstructor,
     DeliveryBoard,
     Instructor,
     ScenarioSectionBudget,
@@ -22,6 +21,7 @@ from core.services.timetable_optimizer_v2 import (
 )
 from core.services.timetable_pr4_instructor import normalise_instructor
 from core.services.timetable_student_assignment import build_sections_by_id
+from tests.teachers_support import may_teach
 
 
 def _term_section(scenario, code: str) -> TermSection:
@@ -68,9 +68,7 @@ def test_map_keys_match_assigned_section_ids_only() -> None:
     instr = Instructor.objects.create(
         full_name="Dr A", normalised_name=normalise_instructor("Dr A")
     )
-    CourseInstructor.objects.create(
-        program="AI", course_code="AI101", section="M", instructor=instr, role="primary"
-    )
+    may_teach("AI", "AI101", instr)
 
     section_map = build_section_instructor_map_for_scenario(scenario.id)
     sections = build_section_states_for_scenario(scenario.id)
@@ -97,8 +95,6 @@ def test_map_empty_without_scenario_gender() -> None:
     instr = Instructor.objects.create(
         full_name="Dr B", normalised_name=normalise_instructor("Dr B")
     )
-    CourseInstructor.objects.create(
-        program="AI", course_code="AI101", section="M", instructor=instr, role="primary"
-    )
+    may_teach("AI", "AI101", instr)
     # Gender-scoped assignment model → no gender means no resolvable instructors.
     assert build_section_instructor_map_for_scenario(scenario.id) == {}
