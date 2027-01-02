@@ -2,7 +2,7 @@
    ratchet (tests/frontend/template-scan.cjs over static/js/*.js, against
    tests/fixtures/html_sink_allowlist.json). Stage 3, A1. */
 'use strict';
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

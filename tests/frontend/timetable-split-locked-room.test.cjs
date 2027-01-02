@@ -1,6 +1,6 @@
 /* Split workspace: a locked section keeps its time but its room can change
  * from the selection panel without an override; the server's refusal is shown. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

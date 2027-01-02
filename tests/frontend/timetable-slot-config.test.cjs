@@ -1,7 +1,7 @@
 /* The shared slot-column module (static/js/timetable-slot-config.js) and the
  * split view's use of it: the editor text, what a manual move may offer, the
  * error and hidden-meetings wording, and the split editor's guarded save. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

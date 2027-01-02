@@ -3,7 +3,7 @@
  * imported is shown as text, never read as markup. Run through
  * tests/test_db_admin_frontend.py on the page its real view renders.
  */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

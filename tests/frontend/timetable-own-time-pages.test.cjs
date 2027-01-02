@@ -8,7 +8,7 @@
  * (student-groups-harness.cjs), over one server stub: it changes times as
  * core/services/timetable_own_times.py does. The drawn pages:
  * tests/test_timetable_own_time_browser.py. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const { read, settle, plain, inLanguage, LECTURES, LABS, scenario, BOARDS, PLACEMENTS, GROUPS, LANES } = require('./student-groups-harness.cjs');

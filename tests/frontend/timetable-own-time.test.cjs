@@ -7,7 +7,7 @@
  * with the shared controls. The page, the server and the clock are the test's:
  * an answer comes when the test gives it, a pause ends when the test says so.
  * The pages: timetable-own-time-pages.test.cjs. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const { read, settle, plain, inLanguage } = require('./student-groups-harness.cjs');

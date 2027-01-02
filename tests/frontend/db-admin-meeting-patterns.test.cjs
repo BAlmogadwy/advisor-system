@@ -10,7 +10,7 @@
  * The server sends the count of rows holding a vote only when there are any,
  * so a programme without votes confirms exactly as before.
  */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

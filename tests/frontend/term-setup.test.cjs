@@ -5,7 +5,7 @@
  * The page's questions must be ones that the real server was asked, and get its real answers
  * (`told`), which a test may change a little. The scripts are the ones that the page names, as
  * they are. Time is played here, and so is leaving for another page. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

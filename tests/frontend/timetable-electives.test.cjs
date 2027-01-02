@@ -6,7 +6,7 @@
  * the page and the server are the test's, and an answer comes when the test gives it. Then
  * the two pages whole (timetable-classic-harness.cjs, split-page-harness.cjs): where the
  * window starts from, what the page sends and says. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const { read, settle, plain, inLanguage } = require('./student-groups-harness.cjs');
@@ -79,7 +79,7 @@ const side = h => h.d.querySelector('input[name="electivesSide"]:checked')?.valu
 const save = async h => { el(h, 'Save').focus(); el(h, 'Save').click(); await settle(); };
 const alert = h => (el(h, 'Alert').hidden ? '' : text(h, 'Alert'));
 const asks = h => !el(h, 'Ask').hidden;
-/* Whether an element has the keyboard. Inside deepEqual two buttons are the same. */
+/* Whether an element has the keyboard. */
 const on = (h, node) => h.d.activeElement === node;
 const outOfReach = h => [...h.d.querySelectorAll('[data-electives-work]')].map(one => one.inert);
 const sent = h => h.writes.map(({ body }) => [body.programme, body.section, body.seen, ...body.mappings.map(one => `${one.placeholder_code} ${one.course_code}`).sort()]);

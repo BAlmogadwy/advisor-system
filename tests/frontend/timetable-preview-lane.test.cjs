@@ -3,7 +3,7 @@
  * state meanwhile, superseded requests are aborted, and a drag that ends at
  * once sends no outcome preview. Full split script and template; controlled
  * HTTP responses; no server. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

@@ -5,7 +5,7 @@
  * failure says so — and the trigger is busy (aria-busy, aria-disabled, the busy
  * words) until it ends; a second activation meanwhile does nothing. The real
  * file runs in jsdom; only fetch, the toast and the browser's save are stubbed. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

@@ -8,7 +8,7 @@
  * as text only, its codes, times and cost isolated. Full split script and
  * template; controlled HTTP responses; no server. Run by
  * tests/test_english_access_workspace.py. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

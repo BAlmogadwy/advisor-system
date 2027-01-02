@@ -8,7 +8,7 @@
  * Run by tests/test_instructor_time_rules_frontend.py, which hands over the
  * server's default period grid (ITR_GRID_FILE); run alone, the copy below
  * stands in for it. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

@@ -10,7 +10,7 @@
  * The real page, its template, the shared controls and the timetable of the
  * student groups' suites (student-groups-harness.cjs), with more classes at its
  * times; controlled HTTP. The drawn page: tests/test_timetable_split_cells_browser.py. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const { read, settle, plain, LECTURES, LABS, scenario, BOARDS, at, PLACEMENTS, GROUPS, LANES } = require('./student-groups-harness.cjs');

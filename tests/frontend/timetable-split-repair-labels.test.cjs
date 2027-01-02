@@ -8,7 +8,7 @@
    lectures, and the panel says that the lab stays; a time on the board holds the
    best of its options, and applying it there names every class that moves
    (2026-12-27). */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

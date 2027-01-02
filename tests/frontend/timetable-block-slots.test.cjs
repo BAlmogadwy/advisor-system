@@ -3,7 +3,7 @@
  * jsdom; the blocked-slots answers block as the server does
  * (tw_blocked_slots_view), and nothing reaches an application database. */
 'use strict';
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

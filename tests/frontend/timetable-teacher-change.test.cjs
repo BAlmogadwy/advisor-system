@@ -6,7 +6,7 @@
  * controls; the page and the server are the test's, and an answer comes when the test
  * gives it. Then the workspace page whole (timetable-classic-harness.cjs): where its
  * button is, what it sends and what the page does after it. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const { read, settle, plain, inLanguage } = require('./student-groups-harness.cjs');

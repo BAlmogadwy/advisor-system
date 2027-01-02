@@ -7,7 +7,7 @@
  * pin (tests/test_exam_student_export_endpoint.py); the browser test
  * (tests/test_exam_student_export_browser.py) runs the real ones end to end.
  */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

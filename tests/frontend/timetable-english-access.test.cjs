@@ -2,7 +2,7 @@
 // the publish check's english_access_blocked warning in English and Arabic, and
 // the Issues row built from the quality check's english_access.pairs, beside the
 // "Can't register" rows. Run by tests/test_english_access_workspace.py.
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

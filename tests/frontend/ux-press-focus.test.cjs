@@ -3,7 +3,7 @@
  * pointer presses; Safari leaves the focus on the page. jsdom moves no focus on
  * a press either, so a dispatched mousedown + click here IS Safari's press.
  * jsdom also calls itself Apple's, as Safari does; `vendor` sets another. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

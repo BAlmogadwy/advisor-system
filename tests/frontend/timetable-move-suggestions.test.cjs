@@ -5,7 +5,7 @@
    is shown on the board instead. The production template and scripts, with
    scripted HTTP; no database or server. The scenario has two boards: Term 7
    (CS323 S1 and AI11 S1, whose time is locked) and Term 4 (MATH201 S2). */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

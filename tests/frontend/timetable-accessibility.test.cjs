@@ -3,7 +3,7 @@
  * restores focus from the keyboard; only one is open at a time; the inspector's
  * tabs rove. The page script only answers menu items; the shared script owns
  * their state. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

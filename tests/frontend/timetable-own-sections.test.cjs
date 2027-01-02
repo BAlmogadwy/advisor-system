@@ -4,7 +4,7 @@
    their own department, and nothing else; what is held back says why, in both languages.
    The server's side: tests/test_access_departments.py. A timetable that is only for
    viewing: timetable-view-only.test.cjs. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const classic = require('./timetable-classic-harness.cjs');

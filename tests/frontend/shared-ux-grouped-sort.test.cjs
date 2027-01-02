@@ -10,7 +10,7 @@
  * end up labelling rows that left its group, and no sort is a state the reader
  * cannot get back out of.
  */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

@@ -3,7 +3,7 @@
  * what the server writes is put in the page's words, what somebody typed is
  * not, `false` and 0 still show, and search knows both names of a node.
  */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');

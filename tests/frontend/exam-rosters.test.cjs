@@ -4,7 +4,7 @@
  * real page HTML and the real endpoints' recorded answers. Run through
  * tests/test_exam_rosters_frontend.py in English and in Arabic (forced).
  */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const { test } = require('node:test');
 const H = require('./roster-harness.cjs');
 

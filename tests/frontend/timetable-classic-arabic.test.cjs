@@ -3,7 +3,7 @@
    names, codes and a program error's own words. What the check asks for is said in
    timetable-split-boards-arabic; both workspace pages say the server's texts with the
    words of timetable-said.js. Of both pages, too: no number stands before what it counts. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

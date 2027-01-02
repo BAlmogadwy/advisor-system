@@ -12,7 +12,7 @@
  * name · section · old → new for confirmation and commits with the preview's
  * token.
  */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

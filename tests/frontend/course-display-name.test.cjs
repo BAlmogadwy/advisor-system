@@ -3,7 +3,7 @@
    catalogue and saved exam runs, plus a few made-up names that pin one rule
    each (marked "rule"). Run by tests/test_course_display_name_frontend.py. */
 'use strict';
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const { test } = require('node:test');
 
 const { loadSharedUtils } = require('./shared-utils-harness.cjs');

@@ -1,7 +1,7 @@
 /* The split page's Move preview: the best seating before and after the
  * previewed move (?best=1 on the student-outcome read, for that one move).
  * Full split script and template, controlled HTTP responses, no database. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

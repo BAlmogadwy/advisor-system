@@ -13,7 +13,7 @@
  * D3a owns the card's ring and the Issues row (D-7).
  *
  * The real page script and template; controlled HTTP answers; no server. */
-const assert = require('node:assert/strict');
+const assert = require('./assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
