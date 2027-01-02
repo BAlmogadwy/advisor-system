@@ -467,6 +467,14 @@ The seating is scenario-wide, so there is no budget per programme-term board.
 - **One HiGHS thread.** The stage adds no solver call site of its own. It solves
   only through `timetable_exact_moves`' existing GLOP (`threads=1`) and HiGHS
   (`int_options["threads"] = 1`) paths.
+- **A "none" of HiGHS is asked twice** (#524). Its presolve (OR-Tools 9.15) can call
+  a set of weeks infeasible that holds an answer. In `_integer_step` that would
+  raise the proven count by one, so the last search asks again with presolve off
+  before the target goes up. Measured on the local timetables with seats taken
+  away: 3 wrong in 8,272 questions with presolve, none without. Marking every
+  variable as an integer does not help. The second question is asked only after a
+  "none" of the last search and takes longer than the first. On none of 143,000
+  random boards did it come to that.
 
 ### 4.6 When the exact count is unknown, and errors
 
