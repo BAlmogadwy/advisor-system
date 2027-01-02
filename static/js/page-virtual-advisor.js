@@ -412,17 +412,20 @@
     fitQuestion();
     setBusy(true);
     const article = waiting();
-    const coming = () => asking === turn && article.classList.contains('sa-thinking-message');
+    // The search may be later than the model. What it found is shown as long as no answer has brought
+    // its own evidence, and no other question stands below it.
+    let answered = false;
+    const wanted = () => !answered && article === messagesEl.lastElementChild;
 
     post(cfg.toolPreviewUrl, { message }, turn.signal)
       .then((res) => res.json())
       .then((data) => {
-        if (!coming()) return;
-        article.querySelector('.va-bubble > span').textContent = T.thinking;
+        if (!wanted()) return;
+        if (asking === turn) article.querySelector('.va-bubble > span').textContent = T.thinking;
         if (data && data.ok && data.tool_results.length) showEvidence(data.tool_results, article);
       })
       .catch(() => {
-        if (!coming()) return;
+        if (!wanted()) return;
         q('vaEvidence').hidden = false;
         q('vaEvidenceCount').textContent = '';
         resultsEl.replaceChildren(sentence(T.previewFailed));
@@ -435,6 +438,7 @@
         failed(article, data.error_display || data.error || T.noAnswer, data.error_display ? data.error_detail : '');
         return;
       }
+      answered = true;
       answer(article, words.renderBody(data.answer, language));
       history.push({ role: 'assistant', content: data.answer });
       const planned = payload.academic_year && payload.term

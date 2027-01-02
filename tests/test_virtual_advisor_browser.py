@@ -30,6 +30,8 @@ from tests.test_timetable_request_browser import (
 VIEWS = "core.virtual_advisor_views."
 PAGE = "/virtual-advisor/"
 CHAT = "/ops/virtual-advisor/chat/"
+#: The search that is read while the model writes.
+READ = "/ops/virtual-advisor/tools/preview/"
 WIDTHS = (1440, 1100, 820, 390, 360, 320)
 PHONES = (390, 360, 320)
 MODELS = ("sample-model-35b-instruct-2026", "sample-model-9b")
@@ -122,11 +124,12 @@ class TheStaffsAssistantTests(_Browsers):
         general = {"ok": True, "context_summary": {"mode": "general"}, "tool_results": []}
         return {**general, **self.reply}
 
-    def _hold(self, page) -> list:
-        """The questions the model is still writing about. They wait in the browser: the tests'
-        server lets in one request at a time (tests/live_server_idle.py)."""
+    def _hold(self, page, address: str = CHAT) -> list:
+        """The questions the model is still writing about, or the searches still running. They wait
+        in the browser: the tests' server lets in one request at a time
+        (tests/live_server_idle.py)."""
         held: list = []
-        page.route(f"**{CHAT}", lambda route: held.append(route))
+        page.route(f"**{address}", lambda route: held.append(route))
         return held
 
     def _about_a_student(self, language: str = "en") -> dict:
@@ -290,17 +293,49 @@ class TheStaffsAssistantTests(_Browsers):
         self._go(page, PAGE)
         expect(page.locator("#vaNoModel")).to_contain_text(away)
         expect(page.locator("#vaStatus")).to_have_text("Not reachable")
-        self._ask(page, SEARCH)
-        expect(page.locator(".va-message-assistant .sa-error")).to_have_text(away)
-        expect(page.locator(".va-found")).to_contain_text(
-            "No verified student matches this search."
-        )
-        expect(page.locator("#vaDownload")).to_be_hidden()
-        self.assertEqual(self.trouble, [f"503: {CHAT}"])
+        # Whether the search or the model is the first to come back.
+        for answers, late in enumerate((CHAT, READ), 1):
+            held = self._hold(page, late)
+            page.locator("#vaQuestion").fill(SEARCH)
+            page.locator("#vaQuestion").press("Enter")
+            last = page.locator(".va-message").last
+            said, students = last.locator(".sa-error"), last.locator(".va-found")
+            expect(students if late == CHAT else said).to_be_visible()
+            held.pop().continue_()
+            expect(said).to_have_text(away)
+            expect(students).to_contain_text("No verified student matches this search.")
+            expect(page.locator(".va-message-assistant")).to_have_count(answers)
+            expect(page.locator("#vaDownload")).to_be_hidden()
+            page.unroute(f"**{late}")
+        self.assertEqual(self.trouble, [f"503: {CHAT}"] * 2)
         self.health = {"ok": True, "models": [{"id": MODELS[0]}]}
         page.locator("#vaTryModel").click()
         expect(page.locator("#vaNoModel")).to_be_hidden()
         expect(page.locator("#vaStatus")).to_have_text("1 model")
+
+    def test_a_late_search_takes_the_place_of_no_answer(self) -> None:
+        """Neither of the answer to its own question, nor of what was asked after it."""
+        self.read_first = [found(42, 3)]
+        self.reply = {"answer": "3 students match.", "tool_results": [found(3, 3)]}
+        page = self._open()
+        held = self._hold(page, READ)
+        self._ask(page, SEARCH)
+        matched = page.locator(".va-found dl > div:first-child")
+        expect(matched).to_have_text(["Matched3"])
+        self.reply = LocalLLMError("local is not reachable (ConnectionRefusedError).")
+        self._ask(page, SEARCH, answers=2)
+        self.reply = {"answer": "No tool was needed."}
+        self._ask(page, "And now?", answers=3)
+        no_tool = "The last answer needed no data tool."
+        expect(page.locator("#vaToolResults")).to_have_text(no_tool)
+        self.assertEqual(len(held), 3)
+        for search in held:
+            with page.expect_response(f"**{READ}"):
+                search.continue_()
+        page.evaluate("() => new Promise(done => setTimeout(done, 100))")
+        expect(matched).to_have_text(["Matched3"])
+        expect(page.locator("#vaToolResults")).to_have_text(no_tool)
+        self.assertEqual(self.trouble, [f"503: {CHAT}"])
 
     def test_a_new_session_ends_the_question_that_is_running(self) -> None:
         self.reply = self._about_a_student()

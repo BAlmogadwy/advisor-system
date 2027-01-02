@@ -269,6 +269,10 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             note("step 4, refused", *STEPS, "#tsSays")
             page.locator("#tsUndo").click()
             page.wait_for_function(COUNTED)
+            # It was left at the end of its lists.
+            page.locator("#tsBack").click()
+            page.locator("#tsNext").click()
+            note("step 4 again", begins=True)
             page.locator("#tsNext").click()
             page.wait_for_selector(".dlg-backdrop.is-open, .dlg-backdrop .ts-sum")
             note("the summary", ".ts-sum dt", ".ts-sum dd", within=".dlg-backdrop")
