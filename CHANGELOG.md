@@ -5,6 +5,13 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
+## Waiting for the next release
+
+### Exam timetable
+
+- **An Arabic name keeps the dots under its last letter** (#527). The name of an opened timetable lost
+  them in the bar of the page, on a phone and, where the page is in English, on a computer too.
+
 ## 2 January 2027
 
 Two releases went online on this day:
