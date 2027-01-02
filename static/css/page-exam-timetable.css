@@ -46,9 +46,10 @@ html[data-theme="dark"] #matrixPanel {
 
 /* ── 2. The bar ────────────────────────────────────────────────────────── */
 /* A name too long for the bar is cut at its end, also a Latin one in Arabic: its box runs as it does.
-   Its end only: what hangs under the line in Arabic, such as the dots of a last yeh, has room in the box. */
+   Its end only: what hangs under the line of a typed name, such as the dots of a last yeh, has room in the box. */
 .exam-builder-page .page-header-module { display: flex; align-items: baseline; gap: .28em; min-width: 0; white-space: nowrap; }
-#examRunTitle { min-inline-size: 0; overflow: hidden; padding-block: .2em; text-overflow: ellipsis; }
+#examRunTitle { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.exam-builder-page[data-run="open"] #examRunTitle { padding-block: .2em; }
 .et-parent { color: var(--t3); font-weight: 500; text-decoration: none; }
 .et-parent:hover { color: var(--t0); text-decoration: underline; text-underline-offset: 3px; }
 .et-parent-slash { margin-inline: 2px; color: var(--t3); font-weight: 400; }

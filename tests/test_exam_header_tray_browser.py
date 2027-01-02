@@ -336,6 +336,19 @@ class ExamHeaderTrayBrowserTests(ExamPageBrowserCase):
                         self.assertLessEqual(facts[side], 0.3, f"{where}: {facts}")
                 page.context.close()
 
+    def test_with_nothing_open_the_name_is_as_high_as_the_link_before_it(self) -> None:
+        # Two fixed words. Room for what may hang under a typed name would make the bar of a phone higher.
+        self.run_id = None
+        for language, width in (("en", 1440), ("en", 390), ("ar", 390)):
+            page = self.open_page(language, width)
+            expect(page.locator("main")).to_have_attribute("data-run", "none")
+            name, link = (
+                page.locator(one).evaluate("node => node.getBoundingClientRect().height")
+                for one in ("#examRunTitle", ".et-parent")
+            )
+            self.assertLessEqual(name, link + 0.5, f"{language} {width}px")
+            page.context.close()
+
     def test_a_row_of_the_saved_timetables_keeps_its_date_and_term_inside_on_a_phone(self) -> None:
         for language in ("en", "ar"):
             for width in (390, 320):
