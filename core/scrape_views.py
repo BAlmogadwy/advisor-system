@@ -13,7 +13,10 @@ from core.services import real_sections
 from core.services.audit import log_audit_event
 from core.services.rbac import ROLE_SUPER_ADMIN
 from core.services.scrape_ops import get_scrape_status, start_batch_scrape, stop_batch_scrape
-from core.services.scrape_student_source import inspect_database_student_source
+from core.services.scrape_student_source import (
+    PORTAL_STUDENT_ID_PATTERN,
+    inspect_database_student_source,
+)
 
 # Allowed directory for CSV uploads (data/ under project root)
 _ALLOWED_CSV_DIR = Path(settings.BASE_DIR) / "data"
@@ -292,7 +295,7 @@ def oracle_students_csv_view(request: HttpRequest) -> JsonResponse:
             skipped += 1
             continue
         sid = fields[1].strip()
-        if sid.isdigit() and len(sid) >= 5:
+        if PORTAL_STUDENT_ID_PATTERN.fullmatch(sid):
             student_ids.append(sid)
         else:
             skipped += 1

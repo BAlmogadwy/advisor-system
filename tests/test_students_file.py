@@ -66,8 +66,8 @@ def test_the_files_that_people_have_are_read(raw: bytes) -> None:
         ("4990101,,M", "the program is missing.", "البرنامج غير مذكور."),
         (
             "4990101,LAW,M",
-            "LAW is not one of the programs that are read from the portal.",
-            "البرنامج LAW ليس من البرامج التي تُقرأ من البوابة.",
+            "the program is not one of those that are read from the portal.",
+            "البرنامج ليس من البرامج التي تُقرأ من البوابة.",
         ),
         ("4990101,CS2,", "the section has to be M or F.", "يجب أن يكون الشطر M أو F."),
         ("4990101,CS2,F1", "the section has to be M or F.", "يجب أن يكون الشطر M أو F."),
@@ -110,9 +110,8 @@ def test_of_many_wrong_lines_three_are_named_and_the_others_counted() -> None:
         ("student_id,program,section,program\n", "The first line names a column twice: program."),
         (HEAD, "There is no student in the file."),
         (HEAD + ",,\n,,\n", "There is no student in the file."),
-        (HEAD + '4990101,"' + "x" * 200_000, "This is not a CSV file."),
     ],
-    ids=["empty", "no-names", "a-column-less", "a-column-twice", "nobody", "blank", "broken"],
+    ids=["empty", "no-names", "a-column-less", "a-column-twice", "nobody", "blank"],
 )
 def test_what_is_no_file_of_students_says_what_it_needs(text: str, said: str) -> None:
     assert said in _why(text)
@@ -125,11 +124,40 @@ def test_a_workbook_of_excel_says_how_it_becomes_one(begins: bytes) -> None:
         read_students_file(begins + bytes(range(256)))
 
 
-@pytest.mark.parametrize("encoding", ["utf-8", "utf-16", "cp1256"])
-def test_an_arabic_word_of_the_file_is_named_as_it_stands_there(encoding: str) -> None:
-    raw = f"{HEAD}4990101,علوم الحاسب,M\n".encode(encoding)
-    with pytest.raises(NotAStudentsFile, match="^Line 2: علوم الحاسب is not one of the programs"):
-        read_students_file(raw)
+@pytest.mark.parametrize("cell", ["AHMAD", "4990177", "علوم الحاسب"])
+def test_nothing_of_the_file_is_repeated_in_what_is_said(cell: str) -> None:
+    """It may be the name or the number of a student, in a column where nobody expects it."""
+    for line in (
+        f"4990101,{cell},M",
+        f"{cell}0,CS2,M",
+        f"4990101,CS2,{cell}",
+        f"{cell},{cell},M,1",
+    ):
+        for arabic in (False, True):
+            assert cell not in _why(f"{HEAD}{line}\n", arabic=arabic)
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [
+        # To the end of the file, as far as the next mark, and a cell larger than there can be.
+        '"x\n4990102,AI,F,y\n4990103,CS2,M,z\n',
+        '"x\n4990102,AI,F,y\n4990103,CS2,M,"z\n',
+        '"x"y"\n4990102,AI,F,y\n',
+        '"' + "x" * 200_000,
+    ],
+    ids=["never-closed", "closed-later", "one-too-many", "without-end"],
+)
+def test_no_line_is_lost_behind_a_quotation_mark(rest: str) -> None:
+    text = f"student_id,program,section,n\n4990104,CS2,M,\n4990101,CS2,M,{rest}"
+    assert _why(text) == "Line 3: a quotation mark is missing, or there is one too many."
+    assert _why(text, arabic=True) == "السطر 3: فيه علامة اقتباس ناقصة أو زائدة."
+
+
+def test_a_cell_may_have_two_lines_and_the_numbers_stay_those_of_the_file() -> None:
+    text = 'n,student_id,program,section\n"one\r\ntwo",4990101,CS2,M\n\n"a ""b""",4990102,AI,F\n'
+    assert read_students_file(text.encode()) == [ONE, TWO]
+    assert _why(text + "x,4990103,AI,\n") == "Line 6: the section has to be M or F."
 
 
 def test_a_file_that_is_too_large_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:

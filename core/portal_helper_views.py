@@ -199,6 +199,7 @@ def portal_helper_file_view(request: HttpRequest) -> JsonResponse:
             return JsonResponse({"ok": False, "error": error}, status=400)
         except ValueError as exc:
             return JsonResponse({"ok": False, "error": str(exc)}, status=400)
-        details = {"students": len(students), "file": name}
+        # Without the file's name: a file may be called after a student.
+        details = {"students": len(students)}
         log_audit_event(request, action="portal_helper_file", status="success", details=details)
     return JsonResponse({"ok": True, **portal_list.standing(of_file=True)})

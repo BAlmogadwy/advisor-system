@@ -101,7 +101,7 @@ with the program and the section that the file says. Whoever is on the site gets
 as well. This list stands beside the one of all students: each stops and goes on by itself. The next
 file takes the place of the last one.
 
-`scrape_students --csv` takes the same files and refuses the same lines.
+`scrape_students --csv` takes the same files, and refuses a file for the same lines before it signs in.
 
 #### Which copy is the later one
 

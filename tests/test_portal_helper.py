@@ -980,8 +980,9 @@ def test_its_list_stands_beside_the_list_of_all(owner: Client) -> None:
     assert (begun["file"], begun["left"]) == ("x" * 100, ["4990102"])
     assert _standing(owner)["left"] == both
     notes = AuditLog.objects.filter(action="portal_helper_file").order_by("pk")
-    said = [json.loads(one.details_json) for one in notes]
-    assert [(one["file"], one["students"]) for one in said] == [("students.csv", 2), ("x" * 120, 1)]
+    assert [json.loads(one.details_json)["students"] for one in notes] == [2, 1]
+    # A file may be called after a student.
+    assert not any(name in one.details_json for one in notes for name in ("students.csv", "xxx"))
 
 
 def test_who_is_not_on_the_site_yet_is_added(owner: Client) -> None:

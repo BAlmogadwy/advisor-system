@@ -84,13 +84,13 @@ WRONG = {
     "en": (
         "Line 3: the section has to be M or F.",
         "Line 7: a student number has 7 digits.",
-        "Line 12: DSAI is not one of the programs that are read from the portal.",
+        "Line 12: the program is not one of those that are read from the portal.",
         "4 more lines are wrong too.",
     ),
     "ar": (
         "السطر 3: يجب أن يكون الشطر M أو F.",
         "السطر 7: رقم الطالب من 7 أرقام.",
-        "السطر 12: البرنامج DSAI ليس من البرامج التي تُقرأ من البوابة.",
+        "السطر 12: البرنامج ليس من البرامج التي تُقرأ من البوابة.",
         "أسطر أخرى فيها أخطاء: 4.",
     ),
 }

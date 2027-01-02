@@ -195,8 +195,10 @@
   /* The portal has signed the person out in the middle of this one, or its tab is gone: it goes on by
      itself as soon as they are signed in there. */
   let waits;
-  /* The file whose students the button would read: the site has looked at it. */
+  /* The file whose students the button would read: the site has looked at it. Until it has, the
+     button does nothing: it would still be the one of the file before. */
   let chosen;
+  let checking = false;
 
   /* Green is one button at a time, the next to press: and never one that is switched off, which in
      the dark theme would look like one that works. */
@@ -213,7 +215,8 @@
     green(q('phOpen'), !ready && !toSave);
     const next = chosen || begun(FILE) ? FILE : ALL;
     for (const one of [ALL, FILE]) {
-      one.go.disabled = one === going ? stopping : !ready || reading || !one.far;
+      const not = !ready || reading || !one.far || (one === FILE && checking);
+      one.go.disabled = one === going ? stopping : not;
       green(one.go, one === next && !going && !toSave);
     }
   };
@@ -636,6 +639,7 @@
     choices += 1;
     const mine = choices;
     chosen = null;
+    checking = Boolean(file);
     q('phFileHolds').hidden = true;
     if (going === FILE) return;
     if (waits === FILE) waitNoMore();
@@ -651,14 +655,16 @@
     const copy = inside && new File([inside], file.name);
     const found = copy ? await site(FILE.address, asForm(copy, false)) : { error: 'file' };
     if (mine !== choices) return;
+    checking = false;
     FILE.said.textContent = found.ok ? '' : inWords(found.error);
-    if (!found.ok) return;
-    chosen = copy;
-    const holds = [found.students, found.new, found.moved];
-    for (const [at, place] of q('phFileHolds').querySelectorAll('dd').entries()) {
-      place.textContent = some(holds[at]);
+    if (found.ok) {
+      chosen = copy;
+      const holds = [found.students, found.new, found.moved];
+      for (const [at, place] of q('phFileHolds').querySelectorAll('dd').entries()) {
+        place.textContent = some(holds[at]);
+      }
+      q('phFileHolds').hidden = false;
     }
-    q('phFileHolds').hidden = false;
     offer();
     allow();
   });

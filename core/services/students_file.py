@@ -27,7 +27,8 @@ _WORKBOOKS = (b"PK\x03\x04", b"\xd0\xcf\x11\xe0")
 
 
 class NotAStudentsFile(ValueError):
-    """The file cannot be used. It says why, in both languages, each thing on a line of its own."""
+    """The file cannot be used. It says why, in both languages, each thing on a line of its own. What
+    stands in the file is never repeated: it may be the name or the number of a student."""
 
     def __init__(self, english: str, arabic: str) -> None:
         super().__init__(english)
@@ -106,24 +107,30 @@ def beside_the_site(students: list[ScrapeStudentRow]) -> dict[str, int]:
 
 def _text(raw: bytes) -> str:
     """Excel and PowerShell write UTF-8 only when they are asked to. Otherwise it is UTF-16, which
-    says so, or the letters that an Arabic Windows has."""
-    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        return raw.decode("utf-16", errors="replace")
-    try:
-        return raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return raw.decode("cp1256")
+    says so, or has the letters of an Arabic Windows. Those may be lost here: none of the three
+    columns has any."""
+    wide = raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+    return raw.decode("utf-16" if wide else "utf-8-sig", errors="replace")
 
 
 def _lines(text: str) -> list[tuple[int, list[str]]]:
     """The lines that have something in them, each with its number in the file. Where Windows is set
     to Arabic, Excel puts a semicolon between two columns."""
     first = next((line for line in text.splitlines() if line.strip()), "")
-    reader = csv.reader(io.StringIO(text, newline=""), delimiter=max(",;\t", key=first.count))
+    separator = max(",;\t", key=first.count)
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=separator, strict=True)
+    lines: list[tuple[int, list[str]]] = []
+    begins = 1
     try:
-        lines = [(reader.line_num, [cell.strip() for cell in cells]) for cells in reader]
+        for cells in reader:
+            lines.append((begins, [cell.strip() for cell in cells]))
+            begins = reader.line_num + 1
     except csv.Error as exc:
-        raise NotAStudentsFile("This is not a CSV file.", "هذا ليس ملف CSV.") from exc
+        # Without the closing mark all lines up to the next one would be lost in a single cell.
+        raise NotAStudentsFile(
+            f"Line {begins}: a quotation mark is missing, or there is one too many.",
+            f"السطر {begins}: فيه علامة اقتباس ناقصة أو زائدة.",
+        ) from exc
     return [(line, cells) for line, cells in lines if any(cells)]
 
 
@@ -150,13 +157,12 @@ def _trouble(one: ScrapeStudentRow) -> tuple[str, str] | None:
     """What is wrong with this line by itself. The list of all students goes by the same rules."""
     if not PORTAL_STUDENT_ID_PATTERN.fullmatch(one["student_id"]):
         return "a student number has 7 digits.", "رقم الطالب من 7 أرقام."
-    program = one["program"][:20]
-    if not program:
+    if not one["program"]:
         return "the program is missing.", "البرنامج غير مذكور."
-    if program not in PORTAL_PROGRAMS:
+    if one["program"] not in PORTAL_PROGRAMS:
         return (
-            f"{program} is not one of the programs that are read from the portal.",
-            f"البرنامج {program} ليس من البرامج التي تُقرأ من البوابة.",
+            "the program is not one of those that are read from the portal.",
+            "البرنامج ليس من البرامج التي تُقرأ من البوابة.",
         )
     if one["section"] not in {"M", "F"}:
         return "the section has to be M or F.", "يجب أن يكون الشطر M أو F."

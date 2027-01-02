@@ -49,6 +49,26 @@ class PortalFileBrowserTests(PortalHelperBrowser):
         figures = [str(students), str(new), str(moved)]
         expect(page.locator("#phFileHolds dd")).to_have_text(figures)
 
+    def _hold_the_first_look(self, page: Any) -> list[Any]:
+        """The site has not said yet what the next file holds. What it is asked later it answers."""
+        held: list[Any] = []
+
+        def hold(route: Any) -> None:
+            if route.request.method == "POST" and not held:
+                held.append(route)
+            else:
+                route.continue_()
+
+        page.route("**/ops/portal-helper/file/", hold)
+        return held
+
+    def _hand_over(self, page: Any, *numbers: int) -> None:
+        """The file is chosen, and nobody has looked at it yet."""
+        self._write(*numbers)
+        with page.expect_request("**/ops/portal-helper/file/"):
+            page.locator("#phFile").set_input_files(self.file)
+        self._ends(page, "Checking the file…")
+
     def _all_end(self, page: Any, words: str) -> None:
         expect(page.locator("#phListSaid")).to_have_text(words, timeout=40_000)
 
@@ -171,25 +191,44 @@ class PortalFileBrowserTests(PortalHelperBrowser):
     def test_a_late_answer_about_an_earlier_file_changes_nothing(self) -> None:
         page = self._open()
         self._sign_in(page)
-        held: list[Any] = []
-
-        def hold_the_first(route: Any) -> None:
-            if route.request.method == "POST" and not held:
-                held.append(route)
-            else:
-                route.continue_()
-
-        page.route("**/ops/portal-helper/file/", hold_the_first)
-        self._write(*OTHERS)
-        with page.expect_request("**/ops/portal-helper/file/"):
-            page.locator("#phFile").set_input_files(self.file)
-        self._ends(page, "Checking the file…")
+        held = self._hold_the_first_look(page)
+        self._hand_over(page, *OTHERS)
         self._choose(page, NEW, new=1)
         with page.expect_response("**/ops/portal-helper/file/"):
             held[0].continue_()
         self._press(page, THESE)
         self._ends(page, "Finished.")
         self.assertEqual(self.portal.plans_of, [NEW])
+
+    def test_while_a_file_is_looked_at_the_one_before_cannot_go_on(self) -> None:
+        """Its button would read students of whom the box says nothing, and lose the new file."""
+        page = self._open()
+        self._sign_in(page)
+        self._choose(page, *OTHERS, new=0)
+        with self._in_the_middle_of(OTHERS[1]):
+            self._press(page, THESE)
+            self._count(page, "1 of 3")
+            self._press(page, "Stop")
+        self._ends(page, "Stopped.")
+        button = page.locator("#phFileRead")
+        expect(button).to_have_text("Go on")
+        held = self._hold_the_first_look(page)
+        self._hand_over(page, NEW)
+        expect(button).to_be_disabled()
+        self.assertEqual(self._green(page), [])
+        held[0].continue_()
+        self._holds(page, 1, 1)
+        expect(button).to_have_text(THESE)
+        expect(button).to_be_enabled()
+        # After one that cannot be used the file before goes on.
+        self.file.write_text("nothing", encoding="utf-8")
+        page.locator("#phFile").set_input_files(self.file)
+        expect(page.locator("#phFileSaid")).to_contain_text("The first line has to name")
+        expect(button).to_have_text("Go on")
+        button.click()
+        self._ends(page, "Finished.")
+        self._count(page, "3 of 3", read=3, fresh=3, refused=0, failed=0)
+        self.assertEqual(self.portal.plans_of, [*OTHERS])
 
     def test_a_file_is_dropped_on_the_box_and_lost_nowhere_else(self) -> None:
         page = self._open()
