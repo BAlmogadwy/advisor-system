@@ -123,6 +123,7 @@ async function page(t, { arabic = false, answer = () => undefined, saved = {} } 
     }
     return { ok: !body.httpError, status: body.httpError || 200, json: async () => body };
   };
+  w.eval(read('static/js/shared-ux.js'));
   w.eval(read('static/js/instructor-time-rules.js'));
   w.eval(read('static/js/name-question.js'));
   w.eval(read('static/js/page-instructor-management.js'));

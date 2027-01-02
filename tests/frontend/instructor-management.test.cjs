@@ -24,13 +24,18 @@ const COURSES = [
 ];
 const SET_URL = '/ops/instructors/course-assignments/set/';
 
-async function page(t, { arabic = false, answer = () => undefined } = {}) {
-  const html = template.replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
-  const dom = new JSDOM(`<!doctype html><html lang="${arabic ? 'ar' : 'en'}" dir="${arabic ? 'rtl' : 'ltr'}"><body><main>${html}</main></body></html>`,
+async function page(t, { arabic = false, access = {}, answer = () => undefined, visual } = {}) {
+  const html = template.replace(/<script[\s\S]*?<\/script>/g, '')
+    .replace(/{% if LANGUAGE_CODE == 'ar' %}([\s\S]*?){% else %}([\s\S]*?){% endif %}/g, arabic ? '$1' : '$2')
+    .replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
+  const may = `<script type="application/json" id="imAccess">${JSON.stringify(access)}</script>`;
+  const dom = new JSDOM(`<!doctype html><html lang="${arabic ? 'ar' : 'en'}" dir="${arabic ? 'rtl' : 'ltr'}"><body><main>${html}</main>${may}</body></html>`,
     { runScripts: 'outside-only', url: 'http://localhost/instructor-management/' });
   t.after(() => dom.window.close());
   const w = dom.window, d = w.document, posts = [], gets = [], notices = [], confirms = [];
+  w.visualViewport = visual;
   w.eval(read('static/js/shared-utils.js'));
+  w.eval(read('static/js/shared-ux.js'));
   w.eval(read('static/js/ux-controls.js'));
   w.djCsrfToken = 'x';
   w.notify = Object.fromEntries(['success', 'error', 'warning', 'info'].map(type => [type, text => notices.push({ type, text })]));
@@ -213,6 +218,108 @@ test('the load report: a summary, the highest load first, and no badge where no 
   const light = [...h.d.querySelectorAll('.im-report-table tbody tr')].find(r => r.textContent.includes('Light'));
   assert.equal(light.querySelector('.pill-status'), null);
   assert.equal(light.cells[6].textContent.trim(), 'No weekly limit');
+});
+
+// On a phone the heads of the columns are gone: each cell of a card says itself what it is.
+const said = table => [...table.tBodies[0].rows[0].cells].map(td => (td.classList.contains('mc-hide') ? '-' : td.dataset.label || ''));
+
+test('a row is a card on a phone: its facts carry the words of their column, what speaks for itself does not', async t => {
+  const rows = [{ full_name: 'Light', programs: ['AI', 'CS'], course_count: 1, distinct_courses: 1, total_credit_hours: 3, load_status: 'na' }];
+  const answer = url => (url.startsWith('/ops/instructors/load-report/') ? { ok: true, rows, totals: null } : undefined);
+  const h = await page(t, { answer });
+  h.$('caProgram').value = 'CS';
+  h.$('caProgram').dispatchEvent(new h.w.Event('change'));
+  h.$('imTabBtnRoster').click();
+  h.$('imTabBtnReport').click();
+  await settle();
+  assert.deepEqual(said(h.$('caTable')), ['', '-', '', '', 'Term', 'Credit hours', '']);
+  assert.deepEqual(said(h.$('imInstructorTable')), ['', 'Department', 'Email', 'Employee no', 'Weekly limit', 'Teaching times', 'Status', '']);
+  assert.deepEqual(said(h.$('imReportTable')), ['', 'Department', 'Programmes', 'Courses', 'Distinct', 'Credit Hours', 'Load Status']);
+  assert.equal(h.$('caSelectAll').closest('label').hidden, false);
+  assert.equal(h.$('caSelectAll').labels[0].textContent, 'Select every course shown');
+});
+
+test('who may only look has no box for all the courses, and reads whose names stand on a card', async t => {
+  const h = await page(t, { access: { can_assign: false } });
+  h.$('caProgram').value = 'CS';
+  h.$('caProgram').dispatchEvent(new h.w.Event('change'));
+  await settle();
+  assert.equal(h.$('caSelectAll').closest('label').hidden, true);
+  assert.equal(said(h.$('caTable'))[6], 'Instructor');
+  assert.equal(h.d.querySelector('#caTable tbody input[type="checkbox"]').disabled, true);
+});
+
+test('the page begins with the side of the roles, and has the sides of the programme that is chosen', async t => {
+  const sides = { CS: ['F'], CS2: ['F'] };
+  const h = await page(t, { access: { sides } });
+  const shown = () => [...h.d.querySelectorAll('#caSection [data-sec]')].map(btn => [btn.getAttribute('aria-checked'), btn.disabled, btn.tabIndex].join());
+  const choose = async program => { h.$('caProgram').value = program; h.$('caProgram').dispatchEvent(new h.w.Event('change')); await settle(); };
+  const women = ['false,true,-1', 'true,false,0'];
+  const asked = () => h.gets.filter(url => url.includes('course-assignments')).map(url => url.split('?')[1]);
+  assert.deepEqual(shown(), women);
+  await choose('CS');
+  assert.deepEqual([shown(), asked()], [women, ['program=CS&section=F']]);
+  h.$('caSection').dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+  await settle();
+  assert.deepEqual([shown(), asked().length], [women, 1], 'there is no other side to go to');
+
+  // The women of one programme and the men of another: each time the side there is.
+  const both = await page(t, { access: { sides: { CS: ['F'], CS2: ['M'] } } });
+  assert.deepEqual([...both.d.querySelectorAll('#caSection [data-sec]:disabled')], [], 'none is chosen yet');
+  for (const [program, side] of [['CS', 'F'], ['CS2', 'M'], ['CS', 'F']]) {
+    both.$('caProgram').value = program;
+    both.$('caProgram').dispatchEvent(new both.w.Event('change'));
+    await settle();
+    assert.ok(both.gets.at(-1).endsWith(`program=${program}&section=${side}`), both.gets.at(-1));
+    assert.equal(both.d.querySelector('#caSection [aria-checked="true"]').dataset.sec, side);
+    assert.equal(both.d.querySelector('#caSection :disabled').dataset.sec, side === 'F' ? 'M' : 'F');
+  }
+  // With none chosen any more nothing of the last one is left: not its side, nor what was ticked in it.
+  const bar = () => !both.$('caBulkbar').classList.contains('d-none');
+  both.d.querySelector('#caTable tbody input[type="checkbox"]').click();
+  assert.ok(bar());
+  const reads = both.gets.length;
+  both.$('caProgram').value = '';
+  both.$('caProgram').dispatchEvent(new both.w.Event('change'));
+  await settle();
+  assert.deepEqual([bar(), both.gets.length, both.$('caTable').tBodies[0].rows.length], [false, reads, 1]);
+  for (const side of ['M', 'F', 'M']) {
+    both.d.querySelector(`#caSection [data-sec="${side}"]`).click();
+    assert.equal(both.d.querySelector('#caSection [aria-checked="true"]').dataset.sec, side);
+  }
+});
+
+test('the table is of the programme and the side that are chosen now, in whatever order the answers come', async t => {
+  const waiting = [];
+  const h = await page(t, { answer: url => (url.startsWith('/ops/instructors/course-assignments/?')
+    ? new Promise(resolve => waiting.push({ asked: url.split('?')[1], resolve })) : undefined) });
+  const choose = program => { h.$('caProgram').value = program; h.$('caProgram').dispatchEvent(new h.w.Event('change')); };
+  const press = side => h.d.querySelector(`#caSection [data-sec="${side}"]`).click();
+  const come = async (...order) => {
+    for (const at of order) { waiting[at].resolve({ ok: true, courses: [{ ...COURSES[0], course_code: waiting[at].asked }] }); await settle(); }
+  };
+  const shown = () => [...h.d.querySelectorAll('#caTable tbody tr')].filter(row => row.cells.length > 1).map(row => row.cells[2].textContent.trim());
+  press('F');
+  assert.deepEqual([h.d.querySelector('#caSection [aria-checked="true"]').dataset.sec, waiting.length], ['F', 0], 'before there is a programme');
+  choose('CS');
+  press('M');
+  await come(1, 0);
+  assert.deepEqual(shown(), ['program=CS&section=M']);
+  choose('CS2');
+  choose('CS');
+  await come(3, 2);
+  assert.deepEqual(shown(), ['program=CS&section=M']);
+  // Nor does one that fails, and nobody is told of it.
+  press('F');
+  press('M');
+  await come(5);
+  waiting[4].resolve({ ok: false, httpError: 500, error: { message: 'Boom' } });
+  await settle();
+  assert.deepEqual([shown(), h.notices], [['program=CS&section=M'], []]);
+  press('F');
+  choose('');
+  await come(6);
+  assert.deepEqual(shown(), [], 'no programme is chosen any more');
 });
 
 test('a name with quotes stays text: nothing it holds becomes an attribute', async t => {
@@ -721,6 +828,28 @@ test('a failed save reports the error and the box shows what is stored', async t
   assert.deepEqual(teachersIn(setPosts(h).at(-1)), [{ id: 1, max_sections: 3 }, { id: 2, max_sections: null }]);
 });
 
+test('the courses of a programme that is no longer chosen do not come back when a save fails then', async t => {
+  const server = liveServer();
+  const h = await livePage(t, server);
+  const gate = deferred();
+  server.gates.push(gate.promise);
+  server.fail = true;
+  change(h, limitBox(h, 2), '4');
+  await settle();
+  h.$('caProgram').value = '';
+  h.$('caProgram').dispatchEvent(new h.w.Event('change'));
+  const rows = () => [...h.$('caTable').tBodies[0].rows].map(row => row.textContent);
+  const none = rows();
+  assert.equal(none.length, 1);
+  gate.release();
+  await settle();
+  assert.equal(h.notices.at(-1).text, 'Boom');
+  assert.deepEqual(rows(), none);
+  h.$('caSearch').value = 'nobody';
+  h.$('caSearch').dispatchEvent(new h.w.Event('input'));
+  assert.deepEqual(rows(), none, 'there is nothing to search in');
+});
+
 test('a list somebody else has changed is not saved over: the table shows theirs, and the next change works', async t => {
   const server = liveServer();
   const h = await livePage(t, server);
@@ -837,4 +966,72 @@ test('a queued add is dropped when the programme is switched, and its picker clo
   await settle();
   assert.equal(setPosts(h).length, 1, 'the add meant for the first list is not posted to the other one');
   assert.equal(h.$('caPop').style.display, 'none');
+});
+
+// ── The window to choose a teacher in ──
+
+const isOpen = h => h.$('caPop').style.display !== 'none' && h.$('caPop').getAttribute('aria-hidden') === 'false';
+const scrolled = (h, what) => what.dispatchEvent(new h.w.Event('scroll'));
+
+test('the window names the course it is for, each time it opens', async t => {
+  const h = await livePage(t, liveServer());
+  const ar = await page(t, { arabic: true });
+  ar.$('caProgram').value = 'CS';
+  ar.$('caProgram').dispatchEvent(new ar.w.Event('change'));
+  await settle();
+  const named = one => one.$(one.$('caPop').getAttribute('aria-labelledby')).textContent;
+  h.d.querySelector('#caTable [data-ca-assign]').click();
+  assert.equal(named(h), 'Assign an instructor to CS112');
+  ar.d.querySelectorAll('#caTable [data-ca-assign]')[0].click();
+  assert.equal(named(ar), 'إسناد مدرس إلى \u2066CS101\u2069');
+  ar.d.querySelectorAll('#caTable [data-ca-assign]')[1].click();
+  assert.equal(named(ar), 'إسناد مدرس إلى \u2066X\'1\u2069', 'and not the one before');
+});
+
+test('its list is scrolled without closing it; the page that is scrolled under it closes it, but not on a phone', async t => {
+  const h = await livePage(t, liveServer());
+  const add = h.d.querySelector('#caTable [data-ca-assign]');
+  add.click();
+  scrolled(h, h.$('caPopResults'));
+  assert.ok(isOpen(h), 'the list in it was scrolled');
+  scrolled(h, h.d.querySelector('.table-wrap'));
+  assert.ok(!isOpen(h), 'its row has moved away');
+  h.w.matchMedia = query => ({ matches: query === '(max-width: 768px)' });
+  add.click();
+  scrolled(h, h.d.querySelector('main'));
+  assert.ok(isOpen(h), 'on a phone it stands beside no row');
+});
+
+test('the window knows how much of the screen the keyboard leaves', async t => {
+  const visual = Object.assign(new EventTarget(), { height: 800, scale: 1 });
+  const h = await page(t, { visual });
+  const seen = () => h.$('caPop').style.getPropertyValue('--seen');
+  assert.equal(seen(), '', 'all of it, until something changes');
+  for (const [height, scale] of [[420, 1], [210, 2]]) {
+    Object.assign(visual, { height, scale });
+    visual.dispatchEvent(new Event('resize'));
+    assert.equal(seen(), '420px', `enlarged ${scale} times`);
+  }
+});
+
+test('the window is held by the edge beside its button: under it, or over it where there is more room', async t => {
+  const h = await livePage(t, liveServer());
+  const add = h.d.querySelector('#caTable [data-ca-assign]');
+  Object.defineProperty(h.$('caPop'), 'offsetWidth', { value: 280 });
+  Object.assign(h.w, { innerWidth: 1000, innerHeight: 800 });
+  const at = (top, left = 600) => {
+    add.getBoundingClientRect = () => ({ top, bottom: top + 30, left, right: left + 70 });
+    add.click();
+    const { left: x, top: y, bottom, maxHeight } = h.$('caPop').style;
+    return [x, y, bottom, maxHeight];
+  };
+  assert.deepEqual(at(100), ['600px', '136px', 'auto', '656px']);
+  assert.deepEqual(at(506), ['600px', '542px', 'auto', '250px'], 'the whole list still fits below');
+  assert.deepEqual(at(507), ['600px', 'auto', '299px', '493px'], 'a pixel less: over it');
+  assert.deepEqual(at(700, 900), ['712px', 'auto', '106px', '686px'], 'not beyond the side of the screen');
+  h.w.innerHeight = 300;
+  assert.deepEqual(at(40), ['600px', '76px', 'auto', '216px'], 'a low window: where there is more room');
+  h.d.documentElement.dir = 'rtl';
+  assert.deepEqual(at(40), ['390px', '76px', 'auto', '216px'], 'from the right edge in Arabic');
+  assert.equal(at(40, 100)[0], '8px');
 });
