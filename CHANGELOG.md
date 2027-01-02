@@ -22,7 +22,7 @@ and how each change was checked. How a change gets online is in
 
 ### Setting up a term, step by step
 
-- **"Term setup", one page for what a department decides before a timetable** (#517, #519). First the
+- **"Term setup", one page for what a department decides before a timetable** (#517, #522). First the
   term, the side and the programmes. Then the courses of the electives, the sections with the most
   students in each, and who teaches them. At the end the Generate window opens, filled in. The page
   keeps nothing of its own: it shows and saves the same values as Section Planning, the timetable
@@ -32,7 +32,7 @@ and how each change was checked. How a change gets online is in
   workspace has the same lists.
 - **A limit shows what it does while it is typed** (#517): "3 → 4" sections. Nothing is saved until the
   button is pressed. If somebody else has changed the same number meanwhile, the page says so first.
-- **The step of the teachers says how many sections still have nobody** (#519). Beside each teacher of a
+- **The step of the teachers says how many sections still have nobody** (#522). Beside each teacher of a
   course stands how many of its sections they would get, and next to the courses the weekly hours of
   everybody named. The numbers follow each change before it is saved. They go by the limits that
   Generate goes by. Courses that other departments teach stand apart and do not count as missing a
@@ -42,10 +42,10 @@ and how each change was checked. How a change gets online is in
 
 ### Who may teach a course
 
-- **Two people who change the teachers of one course no longer overwrite each other** (#519). The
+- **Two people who change the teachers of one course no longer overwrite each other** (#522). The
   second one is told, and nothing of theirs is saved over the other's list. On the Instructors page
   they see the new list; in "Term setup" their own changes stand on it, ready to save (ADR-039).
-- **"Assign to N courses" on the Instructors page adds the teacher** (#519). It used to take everybody
+- **"Assign to N courses" on the Instructors page adds the teacher** (#522). It used to take everybody
   else off these courses without a word.
 
 ### How many sections a course gets
