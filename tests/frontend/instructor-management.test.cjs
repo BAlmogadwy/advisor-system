@@ -274,6 +274,19 @@ test('the page begins with the side of the roles, and has the sides of the progr
     assert.equal(both.d.querySelector('#caSection [aria-checked="true"]').dataset.sec, side);
     assert.equal(both.d.querySelector('#caSection :disabled').dataset.sec, side === 'F' ? 'M' : 'F');
   }
+  // With none chosen any more nothing of the last one is left: not its side, nor what was ticked in it.
+  const bar = () => !both.$('caBulkbar').classList.contains('d-none');
+  both.d.querySelector('#caTable tbody input[type="checkbox"]').click();
+  assert.ok(bar());
+  const reads = both.gets.length;
+  both.$('caProgram').value = '';
+  both.$('caProgram').dispatchEvent(new both.w.Event('change'));
+  await settle();
+  assert.deepEqual([bar(), both.gets.length, both.$('caTable').tBodies[0].rows.length], [false, reads, 1]);
+  for (const side of ['M', 'F', 'M']) {
+    both.d.querySelector(`#caSection [data-sec="${side}"]`).click();
+    assert.equal(both.d.querySelector('#caSection [aria-checked="true"]').dataset.sec, side);
+  }
 });
 
 test('the table is of the programme and the side that are chosen now, in whatever order the answers come', async t => {

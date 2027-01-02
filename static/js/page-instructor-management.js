@@ -784,21 +784,20 @@ const ca = {
     this.markSection(program);
     const section = this.currentSection;
 
-    if (!program) {
-      this.renderEmptyTable();
-      return;
-    }
-
     if (program !== this.currentProgram) {
       // Ticked courses belong to the programme they were ticked in.
       this.selectedCourses.clear();
       this.updateBulkBar();
     }
     this.currentProgram = program;
+    if (!program) {
+      this.renderEmptyTable();
+      return;
+    }
     const tbody = $('caTable').querySelector('tbody');
     if (!quiet) tbody.innerHTML = '<tr><td colspan="7" class="empty-note">' + T.loading + '</td></tr>';
     // The user moved to another programme or section while this was loading.
-    const moved = () => program !== $('caProgram').value.trim() || section !== this.currentSection;
+    const moved = () => program !== this.currentProgram || section !== this.currentSection;
 
     try {
       const params = new URLSearchParams({ program, section });
