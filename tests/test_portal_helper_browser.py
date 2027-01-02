@@ -30,6 +30,7 @@ from tests.portal_helper_support import (
     changed,
     expect,
 )
+from tests.test_college_page import section
 
 #: A sign-in page that does not come is given up sooner.
 SOON = ("SIGN_IN_WITHIN = 12000", "SIGN_IN_WITHIN = 900")
@@ -656,3 +657,15 @@ class OnTheLiveSiteTests(PortalHelperBrowser):
         other = page.context.new_page()
         other.goto(f"{LIVE_SITE}/login/")
         self.assertEqual(other.evaluate(ASKS), "no answer")
+
+    def test_the_lists_of_sections_come_there_too(self) -> None:
+        self.portal.lists = {"1448/2 M": [section("M1")], "1448/2 F": [section("F1")]}
+        page = self._open(path="/ops/sections-import/")
+        tab = self._portal_tab(page, "Fetch both lists")
+        tab.locator("#signIn").click()
+        tab.locator("#yes").click()
+        expect(page.locator("#tbody")).to_contain_text("M1", timeout=20_000)
+        expect(page.locator("#insertBtn")).to_be_enabled()
+        page.locator("#siLists").get_by_role("button", name="Women").click()
+        expect(page.locator("#tbody")).to_contain_text("F1", timeout=20_000)
+        self.assertEqual(self.trouble, [])

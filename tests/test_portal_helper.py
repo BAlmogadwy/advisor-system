@@ -50,6 +50,7 @@ PAGE = "/ops/portal-helper/"
 READ = "/ops/portal-helper/read/"
 LIST = "/ops/portal-helper/list/"
 DOWNLOAD = "/ops/portal-helper/download/"
+SECTIONS = "/ops/sections-import/"
 #: What a person opens, and what the page's script asks.
 OPENED, ASKED = (PAGE, DOWNLOAD), (READ, LIST)
 STUDENT = 4990101
@@ -218,15 +219,39 @@ def test_the_helper_comes_as_a_zip_that_chrome_can_load_from(owner: Client) -> N
     assert {"manifest.json", *named} == set(got)
 
 
-def test_the_helper_answers_this_page_and_no_other() -> None:
+def test_the_helper_answers_two_pages_and_no_other() -> None:
     """Its two locks name the same addresses: where its script runs, and whom it answers."""
     portal, site = _manifest()["content_scripts"]
     assert portal["matches"] == ["https://eas.taibahu.edu.sa/TaibahReg/*"]
     homes = ("https://smartacademicadviser.online", "http://helper.localhost:8036")
-    assert site["matches"] == [f"{one}{PAGE}*" for one in homes]
+    assert site["matches"] == [f"{one}{page}*" for one in homes for page in (PAGE, SECTIONS)]
     behind = (HELPER / "background.js").read_text(encoding="utf-8")
     assert f"const SITES = new Set(['{homes[0]}', '{homes[1]}']);" in behind
-    assert f"const SITE_PAGE = '{PAGE}';" in behind
+    assert f"const SITE_PAGES = ['{PAGE}', '{SECTIONS}'];" in behind
+
+
+def test_chrome_takes_no_longer_description() -> None:
+    assert len(_manifest()["description"]) <= 132
+
+
+@pytest.mark.parametrize("roles", [True, False], ids=["roles on", "roles off"])
+def test_the_lists_of_sections_are_fetched_by_the_same_people(
+    owner: Client, settings: Any, roles: bool
+) -> None:
+    """Sections are imported by every superuser, and fetched only by those named."""
+    settings.ACCESS_ROLES_ENABLED = roles
+    there = owner.get(SECTIONS).content.decode()
+    needs = f'data-version="{_manifest()["version"]}" data-terms="1448/2 1448/1"'
+    for part in ('id="siPortal"', needs, 'id="siNext"', "js/sections-from-portal.js"):
+        assert part in there, part
+    other = Client()
+    other.force_login(User.objects.create_superuser("other", password="not-used-here"))
+    page = other.get(SECTIONS)
+    assert page.status_code == 200
+    there = page.content.decode()
+    assert 'id="parseBtn"' in there
+    for part in ("siPortal", "siNext", "portal-helper", "sections-from-portal.js"):
+        assert part not in there, part
 
 
 @pytest.mark.parametrize(

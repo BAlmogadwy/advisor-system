@@ -10,6 +10,12 @@
   .work.si-work:has(> .si-form) { grid-template-columns: 300px minmax(0, 1fr); }
   .si-form { border-inline-end: 1px solid var(--line); }
 }
+/* The college's two lists from the portal: the button that fetches them, what it says, and the two. */
+.si-portal > :is(p:not(:empty), a, .ux-seg) { margin-block-start: 10px; }
+.si-portal > .ux-seg { max-inline-size: 320px; }
+.si-portal > .ux-seg > * { flex: 1; }
+/* While sections are written, the file stays the one that it is. */
+.si-form[inert] > * { opacity: .6; }
 .si-file {
   position: relative; display: flex; align-items: center; gap: 10px;
   box-sizing: border-box; min-block-size: 52px; padding-block: 8px; padding-inline: 12px 8px;
@@ -82,6 +88,13 @@ html[dir="rtl"] .si-rows thead .si-times { inline-size: 208px; }
     html .si-rows.si-rows thead .si-times { inline-size: 138px; }
     html[dir="rtl"] .si-rows.si-rows thead .si-times { inline-size: 158px; }
     .si-time { white-space: normal; }
+  }
+  /* And every column gives some room to the teacher, whose name would break inside a word. */
+  @container list-pane (max-width: 560px) {
+    html .si-rows.si-rows thead .si-times { inline-size: 120px; }
+    html[dir="rtl"] .si-rows.si-rows thead .si-times { inline-size: 128px; }
+    .si-rows thead .si-course { inline-size: 20%; }
+    .si-rows thead .si-section { inline-size: 66px; }
   }
 }
 

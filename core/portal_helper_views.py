@@ -2,6 +2,9 @@
 
 Only for the accounts named in ``PORTAL_HELPER_USERS``, and only while they are superusers. For
 everybody else, and while the setting is empty, the page and its addresses are not found.
+
+The same helper brings the college's lists of sections to Sections Import
+(``sections_import_views``), for the same accounts.
 """
 
 from __future__ import annotations
@@ -52,7 +55,8 @@ def _only_for_those_named(
     return wrapped
 
 
-def _version() -> str:
+def helper_version() -> str:
+    """The version that the pages of this site need."""
     manifest = json.loads((HELPER / "manifest.json").read_text(encoding="utf-8"))
     return str(manifest["version"])
 
@@ -65,7 +69,7 @@ def portal_helper_view(request: HttpRequest) -> HttpResponse:
     running, following = real_sections.open_terms()
     context = {
         **get_sidebar_context(request),
-        "version": _version(),
+        "version": helper_version(),
         "running": running,
         "following": following,
         "next_term_is_planned": portal_helper.next_term_is_planned(),

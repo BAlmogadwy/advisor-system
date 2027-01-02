@@ -591,6 +591,9 @@ PORTAL_HELPER_USERS=<user name>
 ```
 
 - **Only for superusers**, with commas between the names. On another account the line does nothing.
+- **The same line puts *Fetch both lists* on Sections Import** (`/ops/sections-import/`). It brings the
+  college's lists of sections, for men and for women, in the place of two saved pages. Nothing else is
+  different there: the preview, the question before storing, and the backup of last night that it needs.
 - **The page says what is missing**: the helper in this Chrome and how to add it, the sign-in at the
   portal, and the next term where it is not the planning term yet.
 - **Before all students are read**, the planning term has to be the next one if results of the running

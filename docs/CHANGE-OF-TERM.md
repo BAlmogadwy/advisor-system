@@ -48,14 +48,21 @@ Classes of 1448/2 start after the break. **Confirm the day with the owner**: it 
 Do each of these online **and** in the local database, in the same order. The local one is where the
 students' pages are read, and it can only register a student in a section it knows.
 
-1. **The sections.** Save the college's two pages of 1448/2 from the portal (شعب المقررات لكلية), one for
-   men and one for women. Leave the **department empty** there, then the page holds the whole college.
-   In Chrome, save it as "Webpage, HTML Only". Upload each on **Sections Import**
-   (`/ops/sections-import/`), read the preview, store it. The page says its own term, so nothing has to
-   be chosen here. Use the same two files in both places. They may be uploaded again whenever the portal
-   has more sections or teachers: what is there is renewed, and a section that is not on the page stays.
-   The free seats that students read come from these pages too, and count for seven days after the
-   upload: while students register, upload both pages online again every few days.
+1. **The sections.** The college's two lists of 1448/2 come from the portal, one for men and one for
+   women, and go in on **Sections Import** (`/ops/sections-import/`): read the preview of each, then store
+   it. A list says its own term, so nothing has to be chosen here. There are two ways to bring them:
+   - **Fetch both lists**, where the Chrome helper is switched on for your account
+     ([how](../RELEASE_RUNBOOK.md#reading-the-students-on-the-live-site)). You sign in to the portal, and the
+     page shows one list after the other. It takes those of the next term as soon as the portal has them.
+     On your own computer, open the local site at `http://helper.localhost:8036` for it: the helper
+     answers no other address there.
+   - **Two saved pages** (شعب المقررات لكلية). Leave the **department empty** there, then the page holds the
+     whole college. In Chrome, save it as "Webpage, HTML Only", and upload it. The same two files serve
+     both places.
+
+   The lists may be stored again whenever the portal has more sections or teachers: what is there is
+   renewed, and a section that is not on the list stays. The free seats that students read come from the
+   lists too, and count for seven days: while students register, store both online again every few days.
 2. **Look at the counts** on DB Admin → System Defaults, under "What is on file for each term": the
    sections of 1448/2, and how many have a time. The row of 1448/1 must not have moved.
 3. **The electives**, for men and for women (ADR-035). Online, on **Term setup** (`/ops/term-setup/`),

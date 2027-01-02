@@ -173,7 +173,7 @@ class PortalHelperBrowser(StaticLiveServerTestCase):
         """Where the site is on this computer."""
         return self.server_thread.port
 
-    def _open(self, helper: Path | None = HELPER, language: str = "en") -> Any:
+    def _open(self, helper: Path | None = HELPER, language: str = "en", path: str = PAGE) -> Any:
         """A browser of its own with the helper in it, and the site's page in the first tab."""
         site = urlsplit(self.site)
         names = ", ".join(
@@ -205,12 +205,14 @@ class PortalHelperBrowser(StaticLiveServerTestCase):
         )
         page = context.pages[0]
         page.on("pageerror", lambda error: self.trouble.append(str(error)))
-        page.on(
-            "request",
-            lambda r: r.method == "POST" and self.sent.append(json.loads(r.post_data or "{}")),
-        )
-        page.goto(f"{self.site}{PAGE}")
+        page.on("request", self._note)
+        page.goto(f"{self.site}{path}")
         return page
+
+    def _note(self, request: Any) -> None:
+        """Of a file that is handed in nothing is noted."""
+        if request.method == "POST" and "json" in request.headers.get("content-type", ""):
+            self.sent.append(json.loads(request.post_data))
 
     def _portal_tab(self, page: Any, button: str = "Open the portal") -> Any:
         """The tab that the button opens."""
@@ -223,6 +225,8 @@ class PortalHelperBrowser(StaticLiveServerTestCase):
         tab.locator("#signIn").click()
         tab.locator("#yes").click()
         expect(page.locator("#phPortal")).to_contain_text("You are signed in there.")
+        # And back to the page, as a person would: behind another tab each press takes a second or two.
+        page.bring_to_front()
         return tab
 
     def _green(self, page: Any) -> list[str]:

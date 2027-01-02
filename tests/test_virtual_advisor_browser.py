@@ -344,7 +344,9 @@ class TheStaffsAssistantTests(_Browsers):
         held = self._hold(page)
         self._for(page)
         page.locator("#vaQuestion").fill(ASKED["en"])
-        page.locator("#vaQuestion").press("Enter")
+        # Its search is over then, and only the answer is still being written.
+        with page.expect_request_finished(lambda request: READ in request.url):
+            page.locator("#vaQuestion").press("Enter")
         expect(page.locator(".sa-thinking-message")).to_have_count(1)
         page.locator("#vaClear").click()
         expect(page.locator("#vaSend")).to_be_enabled()

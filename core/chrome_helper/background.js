@@ -1,15 +1,15 @@
-/* The part of the helper that stands between the site's page and the portal's tab.
+/* The part of the helper that stands between the site's pages and the portal's tab.
 
-   The site's page can ask four things: open the portal, say how it stands there, read one page of
-   one student, and bring this helper up to date. It names no address: what is opened and read is
-   written here and in portal.js. The person signs in to the portal themselves; nothing here types,
-   reads or keeps a password or a cookie. One cookie is taken away, in `state`: the one of a session
-   that is stuck on the portal's error page. */
+   A page of the site can ask five things: open the portal, say how it stands there, read one page of
+   one student, read the college's list of sections, and bring this helper up to date. It names no
+   address: what is opened and read is written here and in portal.js. The person signs in to the
+   portal themselves; nothing here types, reads or keeps a password or a cookie. One cookie is taken
+   away, in `state`: the one of a session that is stuck on the portal's error page. */
 'use strict';
 
 /* The site, and a copy of it on one's own computer. manifest.json names the same two. */
 const SITES = new Set(['https://smartacademicadviser.online', 'http://helper.localhost:8036']);
-const SITE_PAGE = '/ops/portal-helper/';
+const SITE_PAGES = ['/ops/portal-helper/', '/ops/sections-import/'];
 const PORTAL = 'https://eas.taibahu.edu.sa/TaibahReg/';
 const SIGN_IN = `${PORTAL}staffLogin.do?ex=preLogin`;
 const KINDS = new Set(['plan', 'timetable']);
@@ -60,9 +60,10 @@ const keep = tab => chrome.tabs.update(tab.id, { autoDiscardable: false }).catch
 /* The tab, and what its page says: "ready", "signed_out", "slow", "portal_error" or "other". The
    answer can take a while, and the person may have gone on in the tab meanwhile. So the tab is
    looked up again after it. */
-async function portalNow() {
+async function portalNow(asked) {
+  const kind = asked === 'sections' ? asked : 'plan';
   const before = await portalTab();
-  const said = before && (await ask(before, { ask: 'state' }));
+  const said = before && (await ask(before, { ask: 'state', kind }));
   return { tab: before && (await portalTab()), said };
 }
 
@@ -73,7 +74,7 @@ async function portalNow() {
 const neverCame = tab =>
   tab.pendingUrl === SIGN_IN || (tab.status === 'complete' && tab.url === SIGN_IN);
 
-async function open() {
+async function open({ kind }) {
   await chrome.storage.session.set({ sessions: 0, left: '', since: Date.now() });
   const opened = await portalTab();
   if (!opened) {
@@ -84,7 +85,7 @@ async function open() {
   /* To the front at once: the answer of its page can take a while. */
   await chrome.tabs.update(opened.id, { active: true });
   await chrome.windows.update(opened.windowId, { focused: true });
-  const { tab, said } = await portalNow();
+  const { tab, said } = await portalNow(kind);
   if (!tab) return { ok: true };
   /* To the sign-in page, unless it is there, or the person is just leaving the page. */
   const signsIn = tab.url === SIGN_IN && said?.here === 'signed_out';
@@ -93,9 +94,10 @@ async function open() {
   return { ok: true };
 }
 
-/* "closed", "elsewhere" (loading, or signing in), or what the page in the tab says. */
-async function state(message, sitesTab) {
-  const { tab, said } = await portalNow();
+/* "closed", "elsewhere" (loading, or signing in), or what the page in the tab says. "ready" is said
+   of the form of this kind: the page that asks has to get that one. */
+async function state({ kind }, sitesTab) {
+  const { tab, said } = await portalNow(kind);
   if (!tab) return { ok: true, state: 'closed' };
   await Promise.all([tab, sitesTab].map(keep));
   const { sessions = 0, left, since } = await chrome.storage.session.get(['sessions', 'left', 'since']);
@@ -182,7 +184,17 @@ async function read({ kind, student }) {
   }
 }
 
-/* ── what the site's page may ask ── */
+/* ── reading the college's list of sections ── */
+
+async function sections({ year, term, side }) {
+  const one = /^1[45][0-9]{2}$/.test(year) && /^[123]$/.test(term) && /^[MF]$/.test(side);
+  if (!one) return { ok: false, why: 'helper' };
+  const tab = await portalTab();
+  const got = tab && (await ask(tab, { ask: 'sections', year, term, side }));
+  return got || { ok: false, why: 'closed' };
+}
+
+/* ── what the site's pages may ask ── */
 
 /* Chrome loads the helper again from its folder, where a newer version lies. */
 async function renew() {
@@ -190,12 +202,12 @@ async function renew() {
   return { ok: true };
 }
 
-const DOES = { open, state, read, renew };
+const DOES = { open, state, read, sections, renew };
 
 function fromTheSite({ frameId, url }) {
   if (frameId !== 0 || !url) return false;
   const { origin, pathname } = new URL(url);
-  return SITES.has(origin) && pathname.startsWith(SITE_PAGE);
+  return SITES.has(origin) && SITE_PAGES.some(page => pathname.startsWith(page));
 }
 
 chrome.runtime.onMessage.addListener((message, sender, answer) => {
