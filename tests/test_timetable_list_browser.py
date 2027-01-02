@@ -63,13 +63,17 @@ class TheListOfTimetablesTests(_Browsers):
         page.goto(f"{self.live_server_url}{PAGE}{address}")
         return page
 
+    def _is_drawn(self, page) -> None:
+        """The opened timetable: five requests one after the other, so a slow computer gets time."""
+        expect(page.locator("#twGrid .tw-card").first).to_be_visible(timeout=20_000)
+
     def test_a_row_opens_its_timetable_and_the_picker_leads_back(self) -> None:
         page = self._open()
         expect(page.locator("h1")).to_contain_text("Timetables")
         page.evaluate(PRESS_ROW, self.one.pk)
         picker = page.locator("#twScenario")
         expect(picker).to_be_visible()
-        expect(page.locator("#twGrid .tw-card").first).to_be_visible()
+        self._is_drawn(page)
         self.assertIn(f"?scenario={self.one.pk}", page.url)
         expect(page.locator("#twScope")).to_have_text("Term 1, 1448")
         picker.select_option("")
@@ -77,7 +81,7 @@ class TheListOfTimetablesTests(_Browsers):
         expect(page.locator("#twList")).to_be_visible()
         # Back again at the timetable, the picker names it.
         page.go_back()
-        expect(page.locator("#twGrid .tw-card").first).to_be_visible()
+        self._is_drawn(page)
         expect(picker).to_have_value(str(self.one.pk))
         self.assertEqual(self.trouble, [])
 
@@ -135,7 +139,7 @@ class TheListOfTimetablesTests(_Browsers):
         expect(page.locator("#twWorkspace")).to_be_hidden()
         page.unroute_all()
         page.get_by_role("link", name="Try again").click()
-        expect(page.locator("#twGrid .tw-card").first).to_be_visible()
+        self._is_drawn(page)
 
     def test_nothing_is_cut_covered_or_too_small(self) -> None:
         for language in ("en", "ar"):

@@ -49,6 +49,11 @@ and how each change was checked. How a change gets online is in
   `1445` and several years are read alike, and anything else is refused with a clear message, as the
   pages do at the field.
 
+### Exam timetable
+
+- **An Arabic name keeps the dots under its last letter** (#527). The name of an opened timetable lost
+  them in the bar of the page, on a phone and, where the page is in English, on a computer too.
+
 ## 2 January 2027
 
 Two releases went online on this day:
