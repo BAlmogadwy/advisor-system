@@ -34,6 +34,7 @@ from core.models import (
 from core.portal_helper_views import HELPER
 from core.services import portal_helper, section_snapshot_guard
 from core.services.academic_settings import save_defaults
+from core.services.access.resolver import is_named_superuser
 from core.services.rbac import ROLE_GENERAL_ADVISOR
 from core.services.section_snapshot_guard import section_snapshot_operation_guard
 from tests.access_kit import department, person, role
@@ -152,6 +153,18 @@ def test_who_has_much_to_do_here_and_is_no_superuser_does_not(settings: Any, rol
     assert [client.get(one).status_code for one in OPENED] == [403, 403]
     assert [_asks(client, one) for one in ASKED] == [403, 403]
     assert not PortalReading.objects.exists()
+
+
+@pytest.mark.parametrize("roles", [True, False], ids=["roles on", "roles off"])
+def test_a_name_in_a_setting_is_not_enough(settings: Any, roles: bool) -> None:
+    settings.ACCESS_ROLES_ENABLED = roles
+    user = User.objects.create_superuser("owner", password="not-used-here")
+    assert is_named_superuser(user, {"owner"})
+    assert not is_named_superuser(user, {"other"})
+    for lost in ("is_superuser", "is_active"):
+        User.objects.filter(pk=user.pk).update(is_superuser=True, is_active=True)
+        User.objects.filter(pk=user.pk).update(**{lost: False})
+        assert not is_named_superuser(User.objects.get(pk=user.pk), {"owner"}), lost
 
 
 def test_it_is_off_unless_the_setting_names_somebody(owner: Client, settings: Any) -> None:
@@ -513,6 +526,15 @@ def test_once_results_are_out_nothing_is_saved_until_the_next_term_is_planned(
     course = StudentCourse.objects.get(student_id=STUDENT, course__course_code="VX101")
     assert (course.status, course.grade) == ("passed", "A")
     assert StudentTermSection.objects.filter(student_id=STUDENT).exists()
+
+
+def test_so_does_a_result_of_a_student_who_was_never_read_in_this_term(owner: Client) -> None:
+    """Of them only the pages themselves say what they take."""
+    save_defaults(1448, 1, 1448, 1)
+    pages = _with_result("A", "95")
+    assert _send(owner, student=str(STUDENT), pages=pages)[1]["waits"] is True
+    assert _send(owner, student=str(STUDENT), pages=pages, save=True)[0] == 400
+    assert not StudentCourse.objects.filter(student_id=STUDENT).exists()
 
 
 @pytest.mark.parametrize("empty", [False, True], ids=["in the week", "the week is gone"])
