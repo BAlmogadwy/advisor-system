@@ -223,7 +223,7 @@ def test_what_is_found_by_the_end_of_the_work_counts(monkeypatch, ended) -> None
     courses, weekly = _short_of_staff(0)
     best = _standing(courses, share_out(courses, weekly))
     ended.clear()
-    monkeypatch.setattr(teacher_cover, "_WORK", 0.1)
+    monkeypatch.setattr(teacher_cover, "_WORK", 0.12)
     found = _standing(courses, share_out(courses, weekly))
     assert ended == ["OPTIMAL"] * 3 + ["FEASIBLE", "UNKNOWN"]
     assert found[:3] == best[:3] and found > best
@@ -256,26 +256,53 @@ def test_an_answer_without_a_search_has_our_own_courses_first(monkeypatch) -> No
     assert share_out(courses, {A: 9}) == [{A: 1}, {A: 2}]
 
 
-@pytest.mark.parametrize("last", [1, 2, 3, 4])
-def test_a_goal_that_finds_nothing_ends_the_search_with_what_there_is(monkeypatch, last) -> None:
-    """What comes after it must not undo what it would have kept."""
-    solve, asked, found = cp_model.CpSolver.solve, [], []
+@pytest.mark.parametrize("seed", range(60))
+def test_the_best_answer_so_far_is_never_lost(monkeypatch, seed) -> None:
+    """The search for a goal comes to its end, or it is cut short with a poor answer or with none.
 
-    def until(solver, model):
-        asked.append(model)
-        if len(asked) > last:
-            return _finds_nothing(solver, model)
-        status = solve(solver, model)
-        found[:] = solver.response_proto.solution
-        return status
+    Each one begins with the best answer there is, be it the very first: what is the best for
+    one goal can be far worse for the next ones.
+    """
+    pick, courses = random.Random(seed), []
+    for ours in (True, False, True, False, True):
+        classes, hours = pick.choice(((2, 3), (2, 3), (3, 4), (1, 2)))
+        named = [A, *pick.sample((B, C, 4), pick.randint(0, 3))]
+        most = {teacher: pick.randint(1, 3) for teacher in named}
+        courses.append(Taught(pick.randint(1, 5), classes, hours, most, ours))
+    weekly = {teacher: pick.randint(3, 12) for teacher in (A, B, C, 4) if pick.random() < 0.7}
+    ends = [pick.choice(("best", "poor", "poor", "none")) for _goal in range(5)]
+    solve, reached, kept = cp_model.CpSolver.solve, [], []
 
-    monkeypatch.setattr(cp_model.CpSolver, "solve", until)
-    shares = share_out(
-        [course(3, C, ours=False, most=1), *_many_names()], dict.fromkeys(range(30), 12)
-    )
-    given = [number for share in shares for number in share.values()]
-    assert len(asked) == last + 1
-    assert given == found[: len(given)]
+    def standing(numbers) -> tuple[int, ...]:
+        each = iter(numbers)
+        return _standing(courses, [{t: next(each) for t in one.most} for one in courses])
+
+    def search(solver, model):
+        hint, end = model.proto.solution_hint, ends.pop(0)
+        if not reached:
+            reached.append(standing(hint.values))
+        assert standing(hint.values) == min(reached)
+        begun = model.clone()
+        for index, value in zip(hint.vars, hint.values, strict=True):
+            begun.add(begun.get_int_var_from_proto_index(index) == value)
+        assert solve(cp_model.CpSolver(), begun) == cp_model.OPTIMAL
+        if end == "none":
+            ends.clear()  # There is no goal after it.
+            return cp_model.UNKNOWN
+        if end == "poor":
+            model = model.clone()
+            model.clear_hints()
+            model.clear_objective()
+        solve(solver, model)
+        found = standing(list(solver.response_proto.solution)[: len(hint.vars)])
+        assert all(new <= old for new, old in zip(found, kept, strict=False))
+        reached.append(found)
+        kept.append(min(reached)[len(kept)])  # Of this goal, for all that come after it.
+        return cp_model.FEASIBLE
+
+    monkeypatch.setattr(cp_model.CpSolver, "solve", search)
+    shares = share_out(courses, weekly)
+    assert _standing(courses, shares) == min(reached)
 
 
 def test_the_same_names_always_get_the_same_answer() -> None:

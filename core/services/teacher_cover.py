@@ -6,7 +6,7 @@ sections of one course for a teacher, the classes of a week, and a teacher's own
 hours. What hangs on times is left out: two classes at once, the classes of one day, the hours at
 which somebody may teach. And our own courses come first here, where a timetable counts every
 section alike. So with the same names a timetable can leave more of our own sections without a
-teacher, never fewer.
+teacher, never fewer, unless there are too many names here to search them all (``_WORK``).
 """
 
 from __future__ import annotations
@@ -19,9 +19,9 @@ from typing import Any
 
 from core.services.section_teacher_assignment import weekly_ceiling
 
-#: The most work for courses that have teachers in common: what is found by then counts. The solver
-#: measures it itself and goes by no clock, so the same names always get the same answer. A
-#: department mostly needs a hundredth of it. All of it takes some seconds.
+#: The most work for courses that have teachers in common: the best that is found by then counts.
+#: The solver measures it itself and goes by no clock, so the same names always get the same
+#: answer. A department mostly needs a hundredth of it. All of it takes some seconds.
 _WORK = 2.0
 
 
@@ -47,7 +47,8 @@ def share_out(courses: Sequence[Taught], weekly_hours: Mapping[int, int]) -> lis
     As few sections as possible stay without a teacher: first of our own courses, then of the
     others, and then rather one of two courses each than two of one, as in a timetable. What that
     leaves open is for the reader: everybody named for a course gets a section of it where that
-    can be, and the hours are as even as can be. ``weekly_hours`` has the limit of each teacher
+    can be, and the hours are as even as can be. With too many names to search them all
+    (``_WORK``) it is the best that was found. ``weekly_hours`` has the limit of each teacher
     who has one.
     """
     shares: list[dict[int, int]] = [{} for _ in courses]
@@ -75,8 +76,8 @@ def _groups(courses: Sequence[Taught]) -> list[list[int]]:
 
 def _solve(courses: list[Taught], weekly_hours: Mapping[int, int]) -> list[dict[int, int]]:
     """The shares of courses that have teachers in common: a first answer, made better goal by
-    goal. Each goal keeps what the ones before it reached, and when one finds nothing, what there
-    is counts. So there is an answer whatever the names."""
+    goal. Each goal begins with the best answer so far and keeps what that one reached, and when
+    one finds nothing, that one counts. So there is an answer whatever the names."""
     shares = _in_turn(courses, weekly_hours)
     if len(courses) == 1:
         return shares
@@ -90,7 +91,7 @@ def _solve(courses: list[Taught], weekly_hours: Mapping[int, int]) -> list[dict[
     solver.parameters.linearization_level = 2
     left = _WORK
     model, given, goals = _goals(courses, weekly_hours)
-    for goal in goals:
+    for place, goal in goals:
         solver.parameters.max_deterministic_time = left
         model.clear_hints()
         for numbers, share in zip(given, shares, strict=True):
@@ -99,11 +100,13 @@ def _solve(courses: list[Taught], weekly_hours: Mapping[int, int]) -> list[dict[
         model.minimize(goal)
         if solver.solve(model) not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             break
-        shares = [
+        found = [
             {teacher: solver.value(number) for teacher, number in numbers.items()}
             for numbers in given
         ]
-        model.add(goal <= round(solver.objective_value))
+        # One that is the best for this goal can be far worse for the next ones.
+        shares = min(shares, found, key=lambda one: _reached(courses, one))
+        model.add(goal <= _reached(courses, shares)[place])
         left = max(0.0, left - solver.deterministic_time)
     return shares
 
@@ -132,9 +135,35 @@ def _in_turn(courses: list[Taught], weekly_hours: Mapping[int, int]) -> list[dic
     return shares
 
 
+def _reached(courses: list[Taught], shares: list[dict[int, int]]) -> tuple[int, ...]:
+    """What an answer comes to in each of the goals of ``_goals``."""
+    left = [
+        (course.ours, course.sections - sum(share.values()))
+        for course, share in zip(courses, shares, strict=True)
+    ]
+    hours: Counter[int] = Counter()
+    for course, share in zip(courses, shares, strict=True):
+        for teacher, number in share.items():
+            hours[teacher] += course.hours * number
+    late = (place * number for share in shares for place, number in enumerate(share.values()))
+    return (
+        sum(without for ours, without in left if ours),
+        sum(without for ours, without in left if not ours),
+        sum(without**2 for _ours, without in left),
+        sum(not number for share in shares for number in share.values()),
+        _hour(courses) * sum(one**2 for one in hours.values()) + sum(late),
+    )
+
+
+def _hour(courses: list[Taught]) -> int:
+    """What one hour weighs: more than the whole order of the names, which settles what is
+    still open."""
+    return 1 + sum(course.sections * len(course.most) for course in courses)
+
+
 def _goals(courses: list[Taught], weekly_hours: Mapping[int, int]) -> tuple[Any, list, list]:
     """The model, its numbers (by course, how many sections each teacher gets), and what is
-    brought as low as it goes, the most important first."""
+    brought as low as it goes, the most important first, each with its place in ``_reached``."""
     from ortools.sat.python import cp_model
 
     model = cp_model.CpModel()
@@ -177,8 +206,7 @@ def _goals(courses: list[Taught], weekly_hours: Mapping[int, int]) -> tuple[Any,
             max(weekly_ceiling() * course.hours // course.classes for course, _number in taught),
         )
         uneven += squared(sum(course.hours * number for course, number in taught), int(most))
-    # The order of the names settles what is still open: all of it weighs less than one of these.
     late = [place * number for numbers in given for place, number in enumerate(numbers.values())]
-    weight = 1 + sum(course.sections * len(course.most) for course in courses)
-    even = [weight * one for one in uneven] + late
-    return model, given, [sum(goal) for goal in (ours, others, spread, nothing, even) if goal]
+    even = [_hour(courses) * one for one in uneven] + late
+    goals = enumerate((ours, others, spread, nothing, even))
+    return model, given, [(place, sum(goal)) for place, goal in goals if goal]
