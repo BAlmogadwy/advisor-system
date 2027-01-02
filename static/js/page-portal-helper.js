@@ -1,16 +1,16 @@
 /* "Read students from the portal" (core/portal_helper_views.py): one student, or all, through the
    Chrome helper.
 
-   The helper (core/chrome_helper/) is asked with messages in this window; only its own script in
-   this page answers them. The pages it brings go to this site. Of one student the site says what is
-   new in them, and keeps nothing until "Save" is pressed. When all are read, each is kept at once. */
+   The helper (core/chrome_helper/) is asked through portal-helper.js. The pages it brings go to
+   this site. Of one student the site says what is new in them, and keeps nothing until "Save" is
+   pressed. When all are read, each is kept at once. */
 (() => {
   'use strict';
 
   const q = id => document.getElementById(id);
   const root = q('phRoot');
   const AR = document.documentElement.lang === 'ar';
-  const HELPER = 'student-pages-helper';
+  const { hello, ask, isOld, STATE, UNKNOWN } = window.PortalHelper;
   const LOOK_EVERY = 2000;
   /* Ten minutes to sign in. After that the portal is not asked any more until the next press. */
   const LOOKS = 300;
@@ -34,7 +34,6 @@
     comparing: 'جارٍ المقارنة ببيانات الموقع…',
     notTaken: 'لم يقبل الموقع هذه الصفحات:',
     noted: 'سُجّل ما حدث في سجل التدقيق.',
-    unknown: 'عرضت البوابة صفحة لا يعرفها المساعد.',
     siteError: status => `ردّ هذا الموقع بخطأ (${status}).`,
     seconds: n => `${n} ث`,
     found: { courses: 'مقررات الخطة الدراسية', term: 'الفصل', sections: 'الشعب' },
@@ -61,7 +60,6 @@
     comparing: 'Comparing it with the site…',
     notTaken: 'The site did not take these pages:',
     noted: 'What happened is noted in the audit log.',
-    unknown: 'The portal showed a page that the helper does not know.',
     siteError: status => `This site answered with an error (${status}).`,
     seconds: n => `${n} s`,
     found: { courses: 'Courses of the study plan', term: 'Term', sections: 'Sections' },
@@ -80,35 +78,17 @@
   };
 
   /* How it stands in the portal's tab. */
-  const PORTAL = AR ? {
-    closed: 'لم تُفتح بعد.',
-    elsewhere: 'سجّل الدخول في تبويب البوابة، وستلاحظ هذه الصفحة ذلك. إذا بقي التبويب فارغاً فأغلقه واضغط الزر مرة أخرى.',
-    signed_out: 'سجّل الدخول في تبويب البوابة، وستلاحظ هذه الصفحة ذلك.',
-    slow: 'البوابة بطيئة في الرد. ما زال الفحص جارياً…',
-    portal_error: 'تعرض البوابة صفحة الخطأ الخاصة بها. انتظر دقيقة ثم اضغط الزر مرة أخرى.',
-    other: 'لا تعرض البوابة الصفحة التي تطلب رقم الطالب. اضغط الزر مرة أخرى.',
-    ready: 'أنت مسجّل الدخول فيها.',
-  } : {
-    closed: 'Not open yet.',
-    elsewhere: 'Sign in there, in its own tab. This page notices it. If that tab stays empty, close it and press the button again.',
-    signed_out: 'Sign in there, in its own tab. This page notices it.',
-    slow: 'The portal is slow to answer. Still looking…',
-    portal_error: 'The portal shows its own error page. Wait a minute, then press the button again.',
-    other: 'The portal does not show the page that asks for a student number. Press the button again.',
-    ready: 'You are signed in there.',
+  const PORTAL = {
+    ...STATE,
+    other: AR
+      ? 'لا تعرض البوابة الصفحة التي تطلب رقم الطالب. اضغط الزر مرة أخرى.'
+      : 'The portal does not show the page that asks for a student number. Press the button again.',
   };
 
   /* Why a student was not read or not kept: the words of the helper, and of the site. */
-  const TROUBLE = AR ? {
+  const TROUBLE = { ...window.PortalHelper.TROUBLE, ...(AR ? {
     number: 'رقم الطالب من 7 أرقام.',
-    closed: 'تبويب البوابة مغلق، أو يعرض موقعاً آخر. أغلقه إن كان ما زال مفتوحاً، ثم افتح البوابة من جديد.',
-    signed_out: 'تطلب البوابة تسجيل الدخول من جديد. سجّل الدخول فيها، ثم ارجع إلى هذه الصفحة.',
     no_student: 'لا يوجد في البوابة طالب بهذا الرقم.',
-    slow: 'لم ترد البوابة في الوقت المناسب. حاول مرة أخرى بعد دقيقة.',
-    no_answer: 'ردّت البوابة بخطأ. حاول مرة أخرى بعد دقيقة.',
-    no_connection: 'تعذّر الوصول إلى البوابة. هل هذا الجهاز متصل بالإنترنت؟',
-    portal_error: 'عرضت البوابة صفحة الخطأ الخاصة بها. حاول مرة أخرى بعد دقيقة.',
-    helper_gone: 'تغيّر المساعد أو أُزيل. أعد تحميل هذه الصفحة.',
     server: 'لم يرد هذا الموقع. حاول مرة أخرى بعد دقيقة.',
     site_out: 'انتهت جلستك في هذا الموقع. أعد تحميل هذه الصفحة وسجّل الدخول.',
     busy: 'كان الموقع مشغولاً باستيراد آخر للطلاب أو الشعب. حاول مرة أخرى.',
@@ -119,14 +99,7 @@
     results_out: 'صدرت نتائج هذا الفصل، ولم يصبح الفصل القادم فصل التخطيط بعد، فلا يُحفظ شيء.',
   } : {
     number: 'A student number has 7 digits.',
-    closed: 'The portal’s tab is closed, or shows another site. Close it if it is still there, then open the portal again.',
-    signed_out: 'The portal wants you to sign in again. Sign in there, then come back to this page.',
     no_student: 'The portal has no student with this number.',
-    slow: 'The portal did not answer in time. Try again in a minute.',
-    no_answer: 'The portal answered with an error. Try again in a minute.',
-    no_connection: 'The portal could not be reached. Is this computer online?',
-    portal_error: 'The portal showed its own error page. Try again in a minute.',
-    helper_gone: 'The helper was changed or removed. Reload this page.',
     server: 'This site did not answer. Try again in a minute.',
     site_out: 'You are signed out of this site. Reload this page and sign in.',
     busy: 'The site was busy with another import of students or sections. Try again.',
@@ -135,9 +108,9 @@
     not_listed: 'This student is not on the list any more. Reload this page.',
     has_result: 'This student already has a result of this term, and the next term is not the planning term yet. So they are not saved.',
     results_out: 'The results of this term are out, and the next term is not the planning term yet. So nothing is saved.',
-  };
+  }) };
   /* A word of the helper's or of the site's, or the site's own sentence. */
-  const inWords = why => TROUBLE[why] || (/^\w*$/.test(why) ? WORDS.unknown : isolate(why));
+  const inWords = why => TROUBLE[why] || (/^\w*$/.test(why) ? UNKNOWN : isolate(why));
 
   /* Nobody after this student would be read either. The reading goes on by itself once the person
      has done what this says. */
@@ -152,16 +125,6 @@
 
   /* ── the helper ── */
 
-  const waiting = new Map();
-  let asked = 0;
-
-  const ask = (what, more) =>
-    new Promise(done => {
-      asked += 1;
-      waiting.set(asked, done);
-      window.postMessage({ to: HELPER, id: asked, ask: what, ...more }, location.origin);
-    });
-
   function mark(row, state, words) {
     row.dataset.state = state;
     row.querySelector('[role="status"]').textContent = words;
@@ -174,7 +137,7 @@
 
   function greet(version) {
     const wanted = root.dataset.version;
-    old = version.localeCompare(wanted, 'en', { numeric: true }) < 0;
+    old = isOld(version, wanted);
     mark(q('phHelper'), old ? 'act' : 'ok', old ? WORDS.older(version, wanted) : WORDS.here);
     q('phHow').hidden = true;
     q('phNewer').hidden = !old || sessionStorage.getItem(WAS_RENEWED) !== wanted;
@@ -196,14 +159,7 @@
     else mark(q('phHelper'), 'act', WORDS.cannotUpdate);
   }
 
-  window.addEventListener('message', event => {
-    if (event.source !== window || event.origin !== location.origin) return;
-    const { from, hello, id, answer } = event.data || {};
-    if (from !== HELPER) return;
-    if (hello) greet(hello);
-    waiting.get(id)?.(answer);
-    waiting.delete(id);
-  });
+  hello.then(greet);
 
   setTimeout(() => {
     if (q('phHelper').dataset.state) return;
@@ -424,7 +380,7 @@
     if (!sent.pages) {
       const { ok } = await site(root.dataset.read, sent);
       busy('');
-      said.textContent = TROUBLE[sent.why] || `${WORDS.unknown} ${ok ? WORDS.noted : ''}`;
+      said.textContent = TROUBLE[sent.why] || `${UNKNOWN} ${ok ? WORDS.noted : ''}`;
       if (Object.hasOwn(GOES_ON, sent.why)) look();
       return;
     }

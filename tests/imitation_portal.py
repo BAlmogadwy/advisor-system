@@ -10,7 +10,8 @@ has to live with (seen on 2027-01-01):
 - its pages are in UTF-8 or in windows-1256, and do not always say so in the answer's head.
 
 What the real enquiry FORM looks like is not known: nobody saved one. So it comes in two kinds here,
-one that can be sent as it is, and one that only its own script can send. Everybody is invented.
+one that can be sent as it is, and one that only its own script can send. The form of the college's
+list of sections is known (seen on 2027-01-02), and so is its answer. Everybody is invented.
 """
 
 from __future__ import annotations
@@ -42,6 +43,8 @@ HOME = f"https://{PORTAL_HOST}/TaibahReg/"
 STAFF = "INVENTED STAFF MEMBER"
 #: The enquiry pages, by what the helper calls them.
 ENQUIRIES = {"studentStudyPlanEnquiryEng.do": "plan", "studentSchedualEnquiry.do": "timetable"}
+#: The college's list of sections of one term, for men or for women.
+SECTIONS = "facultySectionsAvilableSeats.do"
 
 _FIRST_PAGE = "<title>نظام الخدمات الالكترونية</title><p>أهلاً بكم في البوابة</p>"
 _ERROR_PAGE = "<body><center>هناك خطأ فى العملية</center></body>"
@@ -66,6 +69,26 @@ _SCRIPT_FORM = """<table class="forumline" dir="ltr"><tr><td>Registration No</td
 <input type="button" name="send" value="عرض" onclick="sendIt()"></form></td></tr></table>
 <script>function sendIt() {{ var form = document.forms.ask; form.token.value = "{key}";
   form.action = "/TaibahReg/{page}?ex=ex"; form.submit(); }}</script>"""
+#: The choices of the sections' form, by their numbers. The third word of a term is its kind.
+_YEARS = {"27": "1448 هـ", "26": "1447هـ"}
+_TERMS = {"1": "الأول (فصلي)", "2": "الثــــــاني (فصلي)", "3": "الصيفي (جميع الفصول)"}
+_STUDY = {"10": "انتظام - طلاب", "20": "انتظام - طالبات"}
+_COLLEGE = {"facultyCode": "33", "branchCode": "0"}
+#: The lists of colleges and departments are empty, and have other names, until the portal's own
+#: script has filled them.
+_SECTIONS_FORM = """<form name="myform" method="post" action="{page};jsessionid={key}">
+<input type="hidden" name="ex" value="ex"><input type="hidden" name="who" value="{key}">{choices}
+<select name="faculty"><option value="">-</option></select>
+<select name="branch"><option value="">-</option></select><input type="submit" value="عرض"></form>"""
+_SECTIONS_LIST = """<table border="1"><tr><th colspan="4">كشف مقرارات كلية</th></tr>
+<tr><td colspan="3">{study}</td><th>:نوع الدراسة</th></tr>
+<tr><td colspan="3">علوم وهندسة الحاسب الآلي</td><th>:الكلية</th></tr>
+<tr><td>{term}</td><th>:الفصل الدراسي</th><td> {year}</td><th>:السنة الدراسية</th></tr></table>
+<table border="1"><tr><th dir="rtl">المسجل</th><th dir="rtl">المتاح</th><th dir="rtl">الخميس</th>
+<th dir="rtl">الاربعاء</th><th dir="rtl">الثلاثاء</th><th dir="rtl">الاثنين</th>
+<th dir="rtl">الاحد</th><th dir="rtl">استاذ المادة</th><th dir="rtl">الشعبة</th>
+<th dir="rtl">اسم المادة</th><th dir="rtl" colspan="2">رمز المادةو الرقم</th><th dir="rtl">م</th></tr>
+{rows}</table>"""
 #: Its script comes last, as on most pages: without it the page is there, and not finished.
 _SIGN_IN = """<title>تسجيل الدخول</title><p><a id="signIn" href="staffLogin.do?ex=authLogin">دخول</a></p>
 <script src="portal.js"></script>"""
@@ -88,6 +111,13 @@ class ImitationPortal:
         #: Whose study plan was shown, in this order.
         self.plans_of: list[int] = []
         self.students: dict[int, dict[str, str]] = {}
+        #: The college's lists, by term and side: ``{"1448/2 M": [a row, …]}``. Of any other it shows
+        #: its error page, as for a form that is not filled in.
+        self.lists: dict[str, list[str]] = {}
+        #: What it shows in the place of another list, ``{"1448/2 M": "1448/2 F"}``, and the page that
+        #: the form of the lists is sent to.
+        self.instead: dict[str, str] = {}
+        self.lists_from = SECTIONS
         #: So many of the next new sessions are stuck on the error page.
         self.stuck = 0
         #: The next answers to these never come: ``["GET studentSchedualEnquiry.do preEx"]``.
@@ -157,12 +187,14 @@ class ImitationPortal:
         head = {"Set-Cookie": f"JSESSIONID={key}; Path=/TaibahReg; HttpOnly; Secure"} if new else {}
         page = url.path.rsplit("/", 1)[-1].partition(";")[0]
         step = parse_qs(url.query).get("ex", [""])[0]
+        if page == SECTIONS and method == "POST":
+            step = self._list_wanted(sent, key)
         asked = f"{method} {page} {step}".strip()
         if page.endswith(".do"):  # not the styles and pictures of a page that is shown
             self.asked.append(asked)
         if self._is_lost(asked):
             return
-        if step == "ex":
+        if step not in ("", "preEx"):
             self._over.wait(self.late)
         if not page.endswith(".do"):
             self._send(request, "", head)
@@ -187,6 +219,40 @@ class ImitationPortal:
             return True
         return False
 
+    def _list_wanted(self, sent: dict[str, str], key: str) -> str:
+        """``"1448/2 M"`` for a form that is filled in, and ``"?"`` for any other."""
+        year, study = _YEARS.get(sent.get("yearCode", "")), _STUDY.get(sent.get("studyCode", ""))
+        whole = {**_COLLEGE, "ex": "ex", "who": key}
+        if not year or not study or any(sent.get(name) != value for name, value in whole.items()):
+            return "?"
+        return f"{year[:4]}/{sent.get('campusCode')} {'M' if study == _STUDY['10'] else 'F'}"
+
+    def _sections(self, step: str, key: str) -> str | None:
+        """The empty form, or the list that was asked for."""
+        if step == "preEx":
+            choices = "".join(
+                f'<select name="{name}"><option value="">-</option>'
+                + "".join(f'<option value="{code}">{said}</option>' for code, said in all_.items())
+                + "</select>"
+                for name, all_ in (
+                    ("yearCode", _YEARS),
+                    ("campusCode", _TERMS),
+                    ("studyCode", _STUDY),
+                )
+            )
+            return _SECTIONS_FORM.format(page=self.lists_from, key=key, choices=choices)
+        step = self.instead.get(step, step)
+        rows = self.lists.get(step)
+        if rows is None:
+            return None
+        term, side = step.split()
+        return _SECTIONS_LIST.format(
+            study=_STUDY["10" if side == "M" else "20"],
+            term=_TERMS[term[-1]].partition(" (")[0],
+            year=f"{term[:4]} هـ",
+            rows="".join(rows),
+        )
+
     def _page(
         self,
         request: BaseHTTPRequestHandler,
@@ -202,6 +268,10 @@ class ImitationPortal:
         if not session["signed_in"] or not from_here or (self.forgetful and step == "ex"):
             return _FIRST_PAGE
         title, body = "البوابة", "<p>أهلاً</p>"
+        if page == SECTIONS:
+            body = self._sections(step, key)
+            if body is None:
+                return _ERROR_PAGE
         kind = ENQUIRIES.get(page)
         if kind:
             title = "Student plan" if kind == "plan" else "الجدول الدراسي لطالب"
