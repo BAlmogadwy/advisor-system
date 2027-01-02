@@ -54,6 +54,8 @@ students' pages are read, and it can only register a student in a section it kno
    - **Fetch both lists**, where the Chrome helper is switched on for your account
      ([how](../RELEASE_RUNBOOK.md#reading-the-students-on-the-live-site)). You sign in to the portal, and the
      page shows one list after the other. It takes those of the next term as soon as the portal has them.
+     On your own computer, open the local site at `http://helper.localhost:8036` for it: the helper
+     answers no other address there.
    - **Two saved pages** (شعب المقررات لكلية). Leave the **department empty** there, then the page holds the
      whole college. In Chrome, save it as "Webpage, HTML Only", and upload it. The same two files serve
      both places.

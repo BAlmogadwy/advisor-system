@@ -61,6 +61,14 @@ def _needs_a_folder(test: Any) -> None:
         test.addCleanup(one.__exit__, None, None, None)
 
 
+#: A file carried over this point, and dropped there: does the page keep the browser from opening it?
+DROPS = """([x, y]) => ['dragover', 'drop'].map(kind => {
+  const one = new DragEvent(kind, { bubbles: true, cancelable: true });
+  document.elementFromPoint(x, y).dispatchEvent(one);
+  return one.defaultPrevented;
+})"""
+
+
 class SectionsFromThePortalTests(PortalHelperBrowser):
     def setUp(self) -> None:
         super().setUp()
@@ -196,6 +204,10 @@ class SectionsFromThePortalTests(PortalHelperBrowser):
         page.mouse.click(women["x"] + women["width"] / 2, women["y"] + women["height"] / 2)
         page.wait_for_timeout(500)
         self._shows(page, "^Men ", "M1", "M2")
+        # Nor does the browser open a file that is dropped there: that would leave the page.
+        place = page.locator("#siDropzone").bounding_box()
+        middle = [place["x"] + place["width"] / 2, place["y"] + place["height"] / 2]
+        self.assertEqual(page.evaluate(DROPS, middle), [True, True])
         held.pop().continue_()
         expect(page.locator("#statusNote")).to_contain_text("Done: ")
         self._side(page, "Women").click()
@@ -296,6 +308,10 @@ class SectionsFromThePortalTests(PortalHelperBrowser):
         ):
             answer = page.evaluate("(odd) => window.PortalHelper.ask('sections', odd)", odd)
             self.assertEqual(answer, {"ok": False, "why": "helper"}, odd)
+        # How it stands at the portal is asked with a form that the helper knows.
+        self.portal.asked.clear()
+        page.evaluate("window.PortalHelper.ask('state', { kind: 'constructor' })")
+        self.assertEqual(self.portal.asked, ["GET studentStudyPlanEnquiryEng.do preEx"])
 
     def test_an_answer_that_never_comes_is_asked_for_again(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -319,6 +335,41 @@ class SectionsFromThePortalTests(PortalHelperBrowser):
         tab.locator("#yes").click()
         self._shows(page, "^Men ", "M1", "M2")
         self.assertEqual(len(page.context.pages), 2)
+
+    def test_a_second_press_takes_the_place_of_one_that_still_waits(self) -> None:
+        page = self._open_it()
+        tab = self._portal_tab(page, "Fetch both lists")
+        expect(page.locator("#siPortalSaid")).to_contain_text("Sign in there")
+        self._fetch(page)
+        expect(page.locator("#siPortalSaid")).to_contain_text("Sign in there")
+        tab.locator("#signIn").click()
+        tab.locator("#yes").click()
+        self._shows(page, "^Men ", "M1", "M2")
+        # The first press would have looked again by now.
+        page.wait_for_timeout(4500)
+        self.assertEqual(self._posts(), ["1448/2 M", "1448/2 F"])
+        self.assertEqual(len(page.context.pages), 2)
+
+    def test_whoever_signs_in_very_late_is_noticed_on_coming_back(self) -> None:
+        """After ten minutes the portal is asked no more, until the person is back on the page."""
+        page = self._open_it()
+        words = (HELPER.parents[1] / "static/js/sections-from-portal.js").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(words.count("LOOKS = 300"), 1)
+        one_look = words.replace("LOOKS = 300", "LOOKS = 1")
+        page.route(
+            "**/js/sections-from-portal*",
+            lambda route: route.fulfill(body=one_look, content_type="text/javascript"),
+        )
+        page.reload()
+        tab = self._fetch_and_sign_in(page)
+        self._until(lambda: tab.url.endswith("staffWelcomePage.do"))
+        page.wait_for_timeout(4500)
+        expect(page.locator("#siPortalSaid")).to_contain_text("Sign in there")
+        self.assertEqual(self._posts(), [])
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        self._shows(page, "^Men ", "M1", "M2")
 
     def test_a_closed_tab_is_said_and_opened_again(self) -> None:
         page = self._open_it()

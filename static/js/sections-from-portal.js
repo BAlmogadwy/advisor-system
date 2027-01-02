@@ -16,7 +16,7 @@
   const TERMS = terms.split(' ');
   const SIDES = ['M', 'F'];
   const LOOK_EVERY = 2000;
-  /* Ten minutes to sign in. After that the portal is not asked any more until the next press. */
+  /* Ten minutes to sign in. After that the portal is asked only when the person comes back here. */
   const LOOKS = 300;
   const HELLO_WITHIN = 1500;
 
@@ -95,20 +95,20 @@
   /* ── the portal ── */
 
   let wake = () => {};
-  const pause = time => new Promise(done => { wake = done; setTimeout(done, time); });
-  /* Back from the portal's tab: Chrome slows the clock of a page in the background. */
+  /* Until this time is over, or the person comes back from the portal's tab: Chrome slows the clock
+     of a page in the background. Without a time it is only the second. */
+  const pause = time => new Promise(done => { wake = done; if (time) setTimeout(done, time); });
   document.addEventListener('visibilitychange', () => wake());
 
   /* Opens the portal, and waits until the person is signed in there. The page says how it stands. */
   async function signedIn(mine) {
     await ask('open', { kind: 'sections' });
-    for (let look = 0; look < LOOKS; look += 1) {
+    for (let look = 1; mine === turn; look += 1) {
       const { state, why } = await ask('state', { kind: 'sections' });
-      if (mine !== turn) return false;
+      if (mine !== turn) break;
       if (state === 'ready') return true;
       say(STANDS[state] || WHY[why] || UNKNOWN);
-      await pause(LOOK_EVERY);
-      if (mine !== turn) return false;
+      await pause(look < LOOKS && LOOK_EVERY);
     }
     return false;
   }
@@ -149,9 +149,8 @@
   async function start() {
     lists = {};
     q('siHelper').hidden = true;
-    /* What an older press brought goes, and its preview with it. */
+    /* What an older press brought goes, with its preview, and what it still waits for. */
     show('');
-    turn += 1;
     const mine = turn;
     draw(true);
     const late = new Promise(done => { setTimeout(done, HELLO_WITHIN, ''); });

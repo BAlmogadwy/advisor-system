@@ -333,7 +333,7 @@
       return { state: 'slow' };
     }
   }
-  async function state({ kind = 'plan' }) {
+  async function state({ kind }) {
     if (known?.kind !== kind || performance.now() - known.at > LOOK_AGAIN_AFTER) {
       known = { kind, at: performance.now(), answer: look(kind) };
     }

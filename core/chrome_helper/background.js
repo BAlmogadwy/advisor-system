@@ -60,7 +60,8 @@ const keep = tab => chrome.tabs.update(tab.id, { autoDiscardable: false }).catch
 /* The tab, and what its page says: "ready", "signed_out", "slow", "portal_error" or "other". The
    answer can take a while, and the person may have gone on in the tab meanwhile. So the tab is
    looked up again after it. */
-async function portalNow(kind) {
+async function portalNow(asked) {
+  const kind = asked === 'sections' ? asked : 'plan';
   const before = await portalTab();
   const said = before && (await ask(before, { ask: 'state', kind }));
   return { tab: before && (await portalTab()), said };

@@ -740,6 +740,11 @@
     const error = chosen ? validateFile(chosen) : '';
     say(error ? 'warning' : 'quiet', error);
   });
+  /* While a file is written, its place takes no other one. Nor does the browser open it instead,
+     which would leave this page. */
+  for (const kind of ['dragover', 'drop']) {
+    window.addEventListener(kind, (event) => { if (pane.inert) event.preventDefault(); });
+  }
   /* For sections-from-portal.js: a list that it fetched takes the place of a file and is previewed.
      Without one the place is empty again. */
   window.SectionsImport = {
