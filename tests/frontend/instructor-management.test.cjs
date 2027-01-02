@@ -492,17 +492,20 @@ test('a course is found by its code, its name and any of its instructors; only t
   assert.deepEqual(codes(), ['CS101']);
 });
 
-test('the answer for a program somebody has left never takes the place of the next one', async t => {
-  const slow = deferred();
+test('the answer for a list somebody has left, or its failure, never takes the place of the next one', async t => {
+  const slow = deferred(), side = value => h.press(h.d.querySelector(`#caSection input[value="${value}"]`).closest('label'));
   const h = await page(t, { answer: url => {
-    if (url.includes('program=CS&')) return slow.promise.then(() => ({ ok: true, courses: [{ course_code: 'SLOW1', course_name: 'Late' }] }));
-    return url.includes('program=IS&') ? { ok: true, courses: [{ course_code: 'IS100', course_name: 'Now' }] } : undefined;
+    if (url.endsWith('program=CS&section=M')) return slow.promise.then(() => ({ ok: true, courses: [{ course_code: 'SLOW1', course_name: 'Late' }] }));
+    if (url.endsWith('program=CS&section=F')) return slow.promise.then(() => ({ ok: false, httpError: 500, error: { message: 'Boom' } }));
+    return url.includes('program=IS&') ? { ok: true, courses: [{ course_code: `IS-${url.at(-1)}`, course_name: 'Now' }] } : undefined;
   } });
   await h.choose('CS');
+  await side('F');
   await h.choose('IS');
   slow.release();
   await settle();
-  assert.deepEqual(h.shown('caTable').map(row => row.dataset.course), ['IS100']);
+  assert.deepEqual(h.shown('caTable').map(row => row.dataset.course), ['IS-F']);
+  assert.equal(h.$('imTabAssignments').querySelector('.table-wrap').hidden, false, 'the list that is there is no failed one');
 });
 
 test('a slot without a course takes nobody; a course that no timetable has any more only loses who it has', async t => {
