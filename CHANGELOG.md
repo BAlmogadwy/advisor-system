@@ -30,7 +30,8 @@ Three releases went online on this day:
   account at 14:48.
 
 At 15:57 the training letters (#498) were opened to the heads of department: each of them fills in the
-settings and switches on their own department. Until then its students see nothing.
+settings and switches on their own department. Until then its students see nothing. Since 16:53 an e-mail
+tells a student that there is an answer (#499), at most 60 a day.
 
 ### A new look for every page
 

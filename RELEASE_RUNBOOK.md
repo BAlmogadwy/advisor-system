@@ -95,7 +95,12 @@ placeholder: fill it in before running the command.
   block of `advisor.production.yaml`. These hold secrets: never print them or
   the rendered compose config, and grep a flag by its name only. A flag change
   (on the owner's yes) is: back up the env file, append the line, then run the
-  four-file `up` below.
+  four-file `up` below. To take a flag out again, delete its own line. The kept copy
+  is right only as long as nobody has changed the file since.
+- **Switched on by hand on 2 January 2027**: the portal buttons for one account
+  (`PORTAL_HELPER_USERS`), the training letters (`EXTENSIONS_ENABLED` and `PUBLIC_SITE_URL`) and
+  their e-mails (`EXTENSIONS_EMAILS_A_DAY=60`). The roles, the timetable requests and the switches
+  of the planner for several departments are on since December. The Telegram adviser is off.
 - The app connects to the `advisor_ovh` database as `advisor_runtime`, which
   reads and writes rows but cannot create or alter tables. `advisor_owner` owns
   the database and its tables.
@@ -142,6 +147,15 @@ that is online (`new_says.txt`). A change of the database also needs `old_writes
 release that is online writes on the changed database. The tool decides whether a change is small; small shortens only
 the rehearsal. The tool refuses other packages and another `Dockerfile.production`; new settings in
 the env files are not its work either. For those, make the scripts by hand from `masters/`.
+**A trial copies only some settings**: those that begin with `TIMETABLE_`, `PLANNER_` or `STUDENT_OTP_`,
+and the others that its lists name. Whoever switches on a new one of another name online adds it to the
+lists in `rehearse.sh`, `early_ask.sh`, `copy_plan.sh` and `on_a_copy.sh`; otherwise the next version is
+tried without it. Real students stand on such a copy, so it has a closed network and a
+made-up mail key.
+
+Several finished pull requests can go out with **one** full test: join them into one commit, test that
+commit on GitHub, and merge them afterwards. The test counts when the files of `master` are then exactly
+those of the tested commit.
 
 What the tool does is described below, also for a release by hand. The tool's own scripts carry no
 tag in their names (`prod_deploy.sh`); older ones do (`prod_deploy_<tag>.sh`).
@@ -547,7 +561,8 @@ timetable update from there would bring the old name back.
 
 ### Services of the departments
 
-Training letters are the first of them (ADR-030). Two lines switch them on for the site:
+Training letters are the first of them (ADR-030). They are on since 2 January 2027, with the e-mails about
+answers. Two lines switch them on for the site:
 
 ```
 EXTENSIONS_ENABLED=true
@@ -557,16 +572,16 @@ PUBLIC_SITE_URL=https://<the public address>
 - **Both lines together.** The address is printed on every letter, with the QR of its check page.
   Without the second line it is the address at which the letter was approved.
 - **The roles have to be on.** Without them only a superuser reaches the department's side.
-- **Nothing changes for a student yet.** Every department starts switched off. Its head opens
+- **That alone changes nothing for a student.** Every department starts switched off. Its head opens
   *Student services*, fills in the settings with a signature and a stamp, and switches it on.
-- **`EXTENSIONS_EMAILS_A_DAY=60` is a third line, for later or never.** With it an e-mail tells a
+- **`EXTENSIONS_EMAILS_A_DAY=60` is a third line, and the site can do without it.** With it an e-mail tells a
   student that there is an answer, at most that many in 24 hours, and never more than 100. They
   leave by the mail service of the sign-in codes and come out of its 300 a day, so the codes have
   that much less on a day with many answers. Without the line, or with 0, nobody gets one: the
   answer stands on the student's page and on their home page. What finds no room, or is refused by
   the service, goes with the next answer, or when the department opens its list. Where the service
   gave no reply, the e-mail may have arrived and is not sent again. It needs the second line, for
-  the link.
+  the link: **without the address the site does not start**, so take this line out before that one.
 - **Taking the first line out** stops new requests in every department. Letters that are out can
   still be checked: `/check/` stays as long as there is one.
 - **A rollback to a release before migration 0106** takes the check page away, so a company that
@@ -583,8 +598,9 @@ PUBLIC_SITE_URL=https://<the public address>
 
 ### Reading the students on the live site
 
-*Read from the portal* (`/ops/portal-helper/`, ADR-041) is off: nobody finds the page or its entry in
-the menu. One line switches it on, for the accounts it names and nobody else:
+*Read from the portal* (`/ops/portal-helper/`, ADR-041) is off until the settings name an account: nobody
+finds the page or its entry in the menu. On the live site it is on for one account since 2 January 2027.
+One line switches it on, for the accounts it names and nobody else:
 
 ```
 PORTAL_HELPER_USERS=<user name>

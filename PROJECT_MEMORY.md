@@ -4,6 +4,35 @@ The rules and the history behind the timetable builder. Read it before changing 
 timetable is generated, optimised or repaired. What changed lately in the whole system is in
 [CHANGELOG.md](CHANGELOG.md), and the decisions are in [DECISIONS.md](DECISIONS.md).
 
+## Added in January 2027
+
+- **Who teaches a course** is one list for the men and one for the women, named once by the department
+  that teaches it, for the students of every department (ADR-042). A course of another college has a list
+  for each department of ours. `core/services/course_teachers.py` is the only module that touches the
+  table, and a list is saved only over the version its author has seen (ADR-039).
+- **A finished timetable keeps its teachers** (ADR-034): a published one, and one whose term is running or
+  over while a later one is planned. It holds with one teacher per section
+  (`TIMETABLE_ONE_TEACHER_PER_SECTION`, on in production). All others work their teachers out of the lists at every reading, so
+  a change on the Instructors page shows in every such draft at once. "Change teacher" is for one section.
+- **A teacher's weekly limit** counts the credit hours of every section and is a hard rule of both
+  planners (ADR-031).
+- **Men and women have elective lists and section limits of their own** (ADR-035, ADR-036). Each table has
+  one module (`term_electives.py`, `section_limits.py`), and who asks it names the side.
+- **One count of the sections** (ADR-037): Section Planning and Generate ask the same two functions.
+  Projects, training and the courses numbered 101 are never on a timetable and are added up apart.
+- **"Term setup"** leads through all of this and keeps nothing of its own (ADR-038).
+- **Late classes** are avoided only where staff tick it in the Generate window (ADR-032). Seats come first.
+- **An elective that is being taken is not recommended again** (#512), so no seat is planned for it.
+- **The solver's "none" is asked again** without its shortcut before a proven best goes up by one (#524).
+- **Known limit:** two timetables of one term do not see each other. A teacher can stand in both at one
+  time, and hours and "most sections" count in each alone. In one timetable of several departments all of
+  it holds, but for five courses that the plans spell in two ways: there "most sections" counts for each
+  spelling (ADR-042).
+- **The old places stay for one release** and nothing goes by them: the table `course_instructors` (only
+  joining two teachers still moves its rows), the old elective mappings and the column
+  `programme_requirements.max_capacity`. A program older than the
+  database saves into them, so keep the local copy of the program as new as its database.
+
 ## Added in December 2026
 
 - **Jobs.** Generate, Rebuild and Optimise run in a process of their own, on private copies of
@@ -347,6 +376,9 @@ node --check static\js\page-timetable-workspace-split.js
 ## Local Entry Points
 
 - Planner (staff, for one student): `/planner/`
+- Term setup: `/ops/term-setup/`
+- Section Planning: `/section-planning/`
+- Instructors: `/instructor-management/`
 - Move students: `/ops/section-moves/`
 - Sections Import: `/ops/sections-import/`
 - Timetable workspace: `/timetable-workspace/`
