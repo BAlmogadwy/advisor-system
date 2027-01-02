@@ -238,6 +238,31 @@ def test_the_mark_of_the_time_before_is_no_result_of_now(
         assert _facts()["registered"][0] == start["registered"][0]
 
 
+@pytest.mark.parametrize(
+    ("of", "week", "hours"), [(NEXT, ("2", 102), 15), (NOW, ("1", 101), 3)], ids=["next", "running"]
+)
+@pytest.mark.parametrize(
+    ("letter", "stored"),
+    [("C+", ("passed", "C+", None)), ("IC", ("studying", "IC", 40.0))],
+    ids=["passed", "incomplete"],
+)
+def test_the_new_letter_counts_while_the_old_mark_still_stands_beside_it(
+    start, letter, stored, of, week, hours
+) -> None:
+    StudentCourse.objects.filter(student_id=_STUDENT_ID, course__course_code="VX101").update(
+        mark=40
+    )
+    page = _result(_plan(101, 102), 101, letter, "40")
+    for _reading in ("the first", "one more"):
+        _read(page, _week(*week), of)
+
+        assert _stored() == stored
+        assert _facts()["hours"] == (0 if stored[0] == "passed" else hours)
+    # Its own mark comes later.
+    _read(_result(_plan(101, 102), 101, "C+", "78"), _week(*week), of)
+    assert (_stored(), _facts()["hours"]) == (("passed", "C+", 78.0), 0)
+
+
 @pytest.mark.parametrize(("of", "week"), [(NEXT, ("2", 102)), (NOW, ("1", 101))])
 def test_a_result_that_was_read_before_the_next_term_came_ends_its_course_too(
     start, of, week
@@ -393,6 +418,26 @@ def test_another_result_does_not_end_an_elective(electives, row, letter, mark) -
     _read(_result(electives, row, letter, mark), _week("2", 101), NEXT)
 
     assert (_studied(), _facts()["hours"]) == ({"VX101", "GS110"}, 15)
+
+
+def test_an_incomplete_elective_goes_on(electives) -> None:
+    """Incomplete stands on the plan's own row, with the mark so far. The course is not over."""
+    for _reading in ("the first", "one more"):
+        _read(_result(electives, 102, "IC", "57"), _week("2", 101), NEXT)
+
+        assert (_studied(), _facts()["hours"]) == ({"VX101", "GS110"}, 15)
+        assert _stored(102) == ("not_taken", "IC", 57.0)
+        assert _done_by_then() == ({"VX101", "VX102"}, 6)
+
+
+def test_an_elective_passed_at_last_ends_beside_the_old_mark(electives) -> None:
+    StudentCourse.objects.filter(student_id=_STUDENT_ID, course__course_code="VX102").update(
+        mark=45
+    )
+    _read(_result(electives, 102, "B", "45"), _week("2", 101), NEXT)
+
+    assert (_studied(), _stored(102)) == ({"VX101"}, ("passed", "B", None))
+    assert (_facts()["hours"], _done_by_then()) == (12, ({"VX101", "VX102"}, 6))
 
 
 def test_a_correction_of_an_old_result_does_not_end_an_elective(electives) -> None:

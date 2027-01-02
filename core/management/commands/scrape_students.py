@@ -556,8 +556,13 @@ def _process_student(
             )
 
             course_result = parse_course_result(course)
-            if not course_result["has_snapshot"] and code in existing_result_by_code:
-                previous = existing_result_by_code[code]
+            is_new = course_result["has_snapshot"]
+            previous = existing_result_by_code.get(code)
+            if previous and previous["status"] == "passed" and not course_result["outcome"]:
+                # Passed before, and now repeated ("incomplete", or withdrawn from again):
+                # without a new result nothing is taken back.
+                is_new = False
+            if previous and not is_new:
                 previous_outcome = (
                     previous["status"] if previous["status"] in {"passed", "failed"} else None
                 )
@@ -586,7 +591,7 @@ def _process_student(
                 "programme_term": course.get("programme_term"),
                 "status": status,
             }
-            if course_result["has_snapshot"]:
+            if is_new:
                 course_defaults["grade"] = course_result["grade"]
                 course_defaults["mark"] = course_result["mark"]
 
