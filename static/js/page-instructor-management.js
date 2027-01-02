@@ -916,15 +916,14 @@ for (const button of document.querySelectorAll('[data-im-again]')) {
   });
 }
 
-/* The side that is chosen for the program that is chosen. One whose instructors the roles do not show
-   cannot be: the other one is then. */
+/* The side that is chosen. One whose instructors the roles do not show in this program cannot be:
+   the other one is then. */
 function caSideChosen() {
-  const seen = IM_ACCESS.sides?.[$('caProgram').value];
+  const seen = IM_ACCESS.sides?.[$('caProgram').value] || ['M', 'F'];
   const sides = [...document.querySelectorAll('input[name="caSection"]')];
-  if (seen?.length) {
-    for (const one of sides) one.disabled = !seen.includes(one.value);
-    if (sides.find(one => one.checked).disabled) sides.find(one => !one.disabled).checked = true;
-  }
+  for (const one of sides) one.disabled = !seen.includes(one.value);
+  const open = sides.filter(one => !one.disabled);
+  if (open.length && !open.some(one => one.checked)) open[0].checked = true;
   return sides.find(one => one.checked).value;
 }
 $('caProgram').addEventListener('change', () => ca.showList($('caProgram').value, caSideChosen()));
