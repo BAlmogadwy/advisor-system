@@ -406,6 +406,7 @@ def _process_student(
 ) -> dict:
     """Parse scraped HTML of the term ``of`` and persist via Django ORM.  Pure sync."""
     from django.db import transaction
+    from django.utils import timezone
 
     from core.models import Course, Student, StudentCourse
     from core.services.advisors import stored_advisor_for_portal_name
@@ -464,6 +465,7 @@ def _process_student(
             else 0,
             "program": program,
             "section": section,
+            "portal_read_at": timezone.now(),
         }
 
         # Always the portal's current advisor (owner 2026-12-03), so a

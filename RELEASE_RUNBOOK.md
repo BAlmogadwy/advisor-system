@@ -560,6 +560,32 @@ PUBLIC_SITE_URL=https://<the public address>
 - **`import_release_seed` refuses a database that holds anything of these services**: a letter, a
   request, a signature, a paper or the settings of a department. Publish with the student delta.
 
+### Reading the students on the live site
+
+*Read from the portal* (`/ops/portal-helper/`, ADR-041) is off: nobody finds the page or its entry in
+the menu. One line switches it on, for the accounts it names and nobody else:
+
+```
+PORTAL_HELPER_USERS=<user name>
+```
+
+- **Only for superusers**, with commas between the names. On another account the line does nothing.
+- **The page says what is missing**: the helper in this Chrome and how to add it, the sign-in at the
+  portal, and the next term where it is not the planning term yet.
+- **Before all students are read**, the planning term has to be the next one if results of the running
+  term are out ([the change of term](docs/CHANGE-OF-TERM.md#before-step-1)), and there has to be a backup of
+  last night. The page stores nothing without them.
+- **While it reads, leave the site as it is**: no release, and no import of students or sections. After
+  a release in the middle it goes on with who is left.
+- **Afterwards the local copy is the older one.** Files made from it leave out who was read later on the
+  live site. Read the students there too before the local copy is worked with.
+- **New advisors** need their sign-ins as after a student delta: the page says how many there are and
+  leads to Seed Advisors.
+- **Taking the line out** switches it off again. What was read stays.
+- **A rollback to a release before migration 0114** leaves the new tables and the new column where they
+  are. The older program does not know who was read later on the live site, so make no file with it.
+- **`import_release_seed` refuses** when a student was read on the live site later than in the seed.
+
 ### Disk and pruning
 
 Each release adds an image (a build added about 3.8 GB on 2026-12-03). The
@@ -985,6 +1011,9 @@ seats, times, rooms. What it does not know stays as it is online. The programmes
 section stay too; only a section that has none of its own online takes those of the local
 copy.
 
+Students can be read on the live site itself (ADR-041). Whoever was read there later than in the
+local copy is left out, and their sections stay as they are online. The command says how many.
+
 ### Before the file
 
 **More students of the same term were read.** Send the student delta first if their records
@@ -1115,6 +1144,8 @@ wants it in the end, nothing is changed.
 - **It says that the term is neither as the baseline has it nor as the file wants it:**
   something of this same term changed online after step 1, by an import of the college's
   page, say. Begin again with step 1. Never change a number to make a file pass.
+- **It says that students were read from the portal here after the baseline was written:**
+  begin again with step 1.
 - **The connection broke in step 5:** run the exact same command again. Where the file was
   applied it says `already_applied` and writes nothing; where it was not, it applies it.
 - **It says that it could not get the locks:** somebody is importing or changing sections.
@@ -1145,7 +1176,8 @@ existing course and advisor rows are never changed. See ADR-008.
 
    It refuses when the core migrations differ, when an in-scope student names an
    advisor id that no advisor row carries, when two local advisors of students
-   share one name, or when nothing changed.
+   share one name, or when nothing changed. Whoever was read on the live site
+   later than in the local copy is left out (`students_read_later_in_production`).
 3. Review the printed counts and the SHA-256 sidecar. The artifact holds student
    records: keep it out of Git, obtain operator approval before sending it to
    production, and take a fresh production backup before applying.
@@ -1226,7 +1258,7 @@ when that student's advisor changes. The local copy is authoritative: a touched
 student's advisor becomes the local one even when the student was touched for an
 unrelated reason (a new GPA, say), so an advisor reassigned online and not locally
 is reverted. Review `students_advisor_changed` before applying. If any touched student changed in production
-after the baseline, the import refuses and writes nothing: export a new baseline
-and delta. A retry after a lost response returns `mode=already_applied` with zero
+after the baseline, or was read on the live site since, the import refuses and writes
+nothing: export a new baseline and delta. A retry after a lost response returns `mode=already_applied` with zero
 writes. Afterwards delete the staged artifact and baseline, confirm `/health/`, and
 record counts only.

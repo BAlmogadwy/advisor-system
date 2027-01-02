@@ -21,7 +21,7 @@ from core.services.access.catalogue import (
 )
 from core.services.access.display import role_list
 from core.services.access.refusals import is_arabic
-from core.services.access.resolver import access_of, enabled
+from core.services.access.resolver import access_of, enabled, is_named_superuser
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_EXAM_COMMITTEE,
@@ -116,6 +116,7 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         **({} if access is None else menu.flags(access)),
         # Only for the accounts a setting names; no query while it is empty.
         "can_open_as_student": _may_open_as_student(request),
+        "can_read_portal": is_named_superuser(request.user, settings.PORTAL_HELPER_USERS),
         "my_roles": [] if access is None else role_list(access, arabic=is_arabic(request)),
         # Who the account is of: a student signs in with a number, and is a person with a name.
         "account_name": _student_name(scope.get("student_id")) if is_student else "",

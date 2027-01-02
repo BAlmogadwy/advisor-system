@@ -7,6 +7,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from django.db import connection, transaction
@@ -35,6 +36,7 @@ from tests.test_student_timetable_ingest import _HTML as STUDENT_PAGE
 from tests.timetable_sites import (
     FIRST,
     SECOND,
+    WRITTEN_AT,
     File,
     file_for,
     for_programmes,
@@ -251,6 +253,39 @@ def test_a_change_of_the_files_own_term_in_between_is_refused(delta_world, what)
     with pytest.raises(importer.TimetableDeltaError, match=_neither(delta_world.term)):
         importer.import_timetable_delta_artifact(delta_world.file.path, apply=True)
     assert (rows_of(FIRST), rows_of(SECOND)) == before
+
+
+@pytest.mark.parametrize("who", [1001, 1002, 1003], ids=["in the file", "in the term", "neither"])
+def test_a_reading_here_after_the_baseline_is_refused(delta_world, who):
+    """It may have changed nothing, and then only its time tells that the file is the older."""
+    student(1003)
+    written = datetime.fromisoformat(WRITTEN_AT)
+    read = Student.objects.filter(student_id=who)
+    read.update(portal_read_at=written)
+    pins = delta_world.file.dry_run()
+    assert pins["operations"] == OPERATIONS, "before the baseline was written, or just then"
+
+    read.update(portal_read_at=written + timedelta(microseconds=1))
+    before = rows_of(FIRST)
+    said = r"^1 student\(s\) were read from the portal here after the baseline was written\."
+    for how in (
+        {},
+        {
+            "apply": True,
+            "expected_artifact_sha256": pins["artifact_sha256"],
+            "expected_base_state_sha256": pins["base_state_sha256"],
+            "expected_operations": pins["operations"],
+        },
+    ):
+        with pytest.raises(importer.TimetableDeltaError, match=said):
+            importer.import_timetable_delta_artifact(delta_world.file.path, **how)
+    assert rows_of(FIRST) == before
+
+
+def test_a_reading_here_after_the_file_was_applied_changes_nothing(delta_world):
+    delta_world.file.apply()
+    Student.objects.update(portal_read_at=datetime(2030, 1, 1, tzinfo=UTC))
+    assert delta_world.file.dry_run()["mode"] == "already_applied"
 
 
 def test_a_section_can_change_that_one_student_joins_and_another_leaves(tmp_path):

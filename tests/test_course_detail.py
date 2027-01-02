@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import json
 import re
+from types import SimpleNamespace
 
 import pytest
 from bs4 import BeautifulSoup
 from django.conf import settings
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import (
     Course,
@@ -27,7 +29,7 @@ from core.models import (
     StudentCourse,
     TermSection,
 )
-from core.services import student_otp
+from core.services import rate_limit, student_otp
 from core.services.course_detail import (
     KIND_COURSE,
     KIND_ELECTIVE_SLOT,
@@ -911,26 +913,26 @@ def _limiter_retry_after():
     return LIMITS[HISTORY][1]
 
 
-def test_the_page_throttle_reports_the_limiters_own_wait(client_as_student, monkeypatch):
+@pytest.fixture
+def one_instant(monkeypatch):
+    """The limiter's clock stands still. The wait it names is whole seconds counted down to the
+    window's end, so a page and the limiter asked after it can name two that differ by one (CI saw
+    597 against 596, and 600 against 599)."""
+    instant = timezone.now()
+    monkeypatch.setattr(rate_limit, "timezone", SimpleNamespace(now=lambda: instant))
+
+
+@pytest.mark.usefixtures("one_instant")
+def test_the_page_throttle_reports_the_limiters_own_wait(client_as_student):
     """Not a number this layer invented.
 
     It hard-coded `Retry-After: 60` while the `HISTORY` window is 600 seconds — so
     a student was told to come back in a minute while the limiter went on refusing
     them for ten.
     """
-    from types import SimpleNamespace
-
-    from django.utils import timezone
-
     from core.advisor_http import over_budget
-    from core.services import rate_limit
     from core.services.rate_limit import HISTORY, LIMITS
 
-    # One instant for the page and the limiter asked after it. The wait is whole
-    # seconds counted down to the window's end, so two clocks read a moment apart
-    # can straddle a second and differ by one (CI saw 597 against 596).
-    instant = timezone.now()
-    monkeypatch.setattr(rate_limit, "timezone", SimpleNamespace(now=lambda: instant))
     limit = LIMITS[HISTORY][0]
     response = None
     for _ in range(limit + 1):
@@ -947,6 +949,7 @@ def test_the_page_throttle_reports_the_limiters_own_wait(client_as_student, monk
     assert response["Retry-After"] in response.content.decode(), "the wait is not shown"
 
 
+@pytest.mark.usefixtures("one_instant")
 def test_the_planner_form_refuses_in_arabic_html_not_json(client_as_student):
     """A browser form POST. Returning the limiter's JsonResponse put a JSON
     document in the window — the same defect as the GET route, other door."""

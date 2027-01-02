@@ -3,15 +3,18 @@
 Three commands, in order:
 
 1. ``export_student_baseline`` runs where the data is published (production). It
-   reads every student and writes one SHA-256 fingerprint per student. The file
-   carries student ids and fingerprints only: no names, grades or advisors.
+   reads every student and writes one SHA-256 fingerprint per student, and when the
+   student was last read from the portal there. The file carries student ids,
+   fingerprints and those times only: no names, grades or advisors.
 2. ``export_student_delta`` runs on the scraping machine against a FROZEN copy of
    the local database. Every in-scope student whose canonical record differs from
    the baseline fingerprint (or who is absent from it) is written in full, with
-   the course rows and advisors those records name.
+   the course rows and advisors those records name. Production reads students from
+   the portal too (``/ops/portal-helper/``): one who was read later there is left out.
 3. ``import_student_delta`` (``core.services.student_delta_import``) applies it:
-   dry-run by default; every touched student must still match its baseline; the
-   apply is pinned to the artifact SHA, the base-state digest and every count.
+   dry-run by default; every touched student must still match its baseline and not
+   have been read later in production; the apply is pinned to the artifact SHA, the
+   base-state digest and every count.
 
 The canonical record is the scraper-owned part of one student: the ``students``
 row without its key, and the complete transcript (``student_courses``) keyed by
@@ -49,15 +52,16 @@ from core.services.timetable_delta import (
     TimetableDeltaError,
     canonical_json_bytes,
     migration_metadata,
+    read_at,
     snapshot_fingerprint,
     validate_frozen_snapshot,
 )
 
-BASELINE_SCHEMA_VERSION = "academic_student_baseline.v1"
-DELTA_SCHEMA_VERSION = "academic_student_delta.v2"
+BASELINE_SCHEMA_VERSION = "academic_student_baseline.v2"
+DELTA_SCHEMA_VERSION = "academic_student_delta.v3"
 RECORD_SCHEMA_VERSION = "academic_student_record.v1"
 BASE_STATE_SCHEMA_VERSION = "academic_student_base_state.v1"
-EXPORTER_VERSION = "1"
+EXPORTER_VERSION = "2"
 MAX_BASELINE_BYTES = 8 * 1024 * 1024
 MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
 UNRESOLVED_ADVISOR_PREFIX = "id:"
@@ -329,8 +333,10 @@ def iter_database_records(
 def build_database_baseline(*, exported_at_utc: str) -> dict[str, Any]:
     """Fingerprint every student of the live database (read-only)."""
 
-    fingerprints = [
-        [student_id, record_fingerprint(record)] for student_id, record in iter_database_records()
+    read = dict(Student.objects.values_list("student_id", "portal_read_at"))
+    students = [
+        [student_id, record_fingerprint(record), read_at(read[student_id])]
+        for student_id, record in iter_database_records()
     ]
     return {
         "schema_version": BASELINE_SCHEMA_VERSION,
@@ -340,8 +346,8 @@ def build_database_baseline(*, exported_at_utc: str) -> dict[str, Any]:
         "exported_at_utc": exported_at_utc,
         "database_vendor": connection.vendor,
         "migrations": database_migration_metadata(),
-        "student_count": len(fingerprints),
-        "students": fingerprints,
+        "student_count": len(students),
+        "students": students,
     }
 
 
@@ -412,12 +418,25 @@ def validate_migrations(value: object, label: str) -> dict[str, Any]:
     return migrations
 
 
+def checked_read_at(value: object, label: str) -> str:
+    """The time of a reading as ``read_at`` writes it, or "" where there was none."""
+
+    try:
+        if isinstance(value, str) and read_at(value) == value:
+            return value
+    except TimetableDeltaError:
+        pass
+    raise StudentDeltaError(f"{label} must be a time in UTC or empty.")
+
+
 @dataclass(frozen=True)
 class LoadedBaseline:
     path: Path
     sha256: str
     document: dict[str, Any]
     fingerprints: dict[int, str]
+    #: When each student was last read from the portal there, "" if never.
+    read_at: dict[int, str]
 
 
 def load_student_baseline(path: Path) -> LoadedBaseline:
@@ -451,20 +470,24 @@ def load_student_baseline(path: Path) -> LoadedBaseline:
     ):
         raise StudentDeltaError("The student baseline's provenance fields must be text.")
     validate_migrations(document["migrations"], "baseline.migrations")
-    pairs = document["students"]
-    if not isinstance(pairs, list):
+    entries = document["students"]
+    if not isinstance(entries, list):
         raise StudentDeltaError("baseline.students must be a list.")
     fingerprints: dict[int, str] = {}
+    read: dict[int, str] = {}
     previous = -1
-    for pair in pairs:
-        if not isinstance(pair, list) or len(pair) != 2:
-            raise StudentDeltaError("Each baseline entry must be [student_id, fingerprint].")
-        student_id = strict_int(pair[0], "baseline student id")
+    for entry in entries:
+        if not isinstance(entry, list) or len(entry) != 3:
+            raise StudentDeltaError(
+                "Each baseline entry must be [student_id, fingerprint, time of the reading]."
+            )
+        student_id = strict_int(entry[0], "baseline student id")
         if student_id <= previous:
             raise StudentDeltaError("Baseline students must be unique and in ascending order.")
-        if not is_sha256(pair[1]):
+        if not is_sha256(entry[1]):
             raise StudentDeltaError("Each baseline fingerprint must be a SHA-256 hex digest.")
-        fingerprints[student_id] = pair[1]
+        fingerprints[student_id] = entry[1]
+        read[student_id] = checked_read_at(entry[2], "The time of a baseline's reading")
         previous = student_id
     if strict_int(document["student_count"], "baseline.student_count") != len(fingerprints):
         raise StudentDeltaError("baseline.student_count does not match its entries.")
@@ -473,6 +496,7 @@ def load_student_baseline(path: Path) -> LoadedBaseline:
         sha256=hashlib.sha256(payload).hexdigest(),
         document=document,
         fingerprints=fingerprints,
+        read_at=read,
     )
 
 
@@ -485,6 +509,8 @@ class CapturedTarget:
     snapshot: dict[str, Any]
     migrations: dict[str, Any]
     records: dict[int, dict[str, Any]]
+    #: When each of them was last read from the portal here, "" if nobody noted it.
+    read_at: dict[int, str]
     all_student_ids: frozenset[int]
     excluded_count: int
     courses: dict[str, dict[str, Any]]
@@ -602,8 +628,9 @@ def _capture_snapshot(connection_: sqlite3.Connection) -> dict[str, Any]:
                 "actual_term": row["actual_term"],
             }
         )
-    columns = ", ".join(("student_id", *STUDENT_FIELDS, "advisor_id"))
+    columns = ", ".join(("student_id", *STUDENT_FIELDS, "advisor_id", "portal_read_at"))
     records: dict[int, dict[str, Any]] = {}
+    read: dict[int, str] = {}
     all_ids: set[int] = set()
     excluded = 0
     dangling = 0
@@ -628,6 +655,7 @@ def _capture_snapshot(connection_: sqlite3.Connection) -> dict[str, Any]:
                 f"The snapshot holds transcript statuses outside {sorted(TRANSCRIPT_STATUSES)}."
             )
         records[sid] = record
+        read[sid] = read_at(row["portal_read_at"])
         if advisor:
             programmes[advisor].add(_normalised_label(row["program"]))
             sides[advisor].add(_normalised_label(row["section"]))
@@ -639,6 +667,7 @@ def _capture_snapshot(connection_: sqlite3.Connection) -> dict[str, Any]:
     return {
         "migrations": migrations,
         "records": records,
+        "read_at": read,
         "all_student_ids": frozenset(all_ids),
         "excluded_count": excluded,
         "courses": courses,
@@ -687,7 +716,8 @@ def capture_sqlite_target(path: Path) -> CapturedTarget:
 
 
 def build_student_delta(baseline: LoadedBaseline, target: CapturedTarget) -> dict[str, Any]:
-    """Every in-scope target student that is new or differs from the baseline."""
+    """Every in-scope target student that is new or differs from the baseline, and was not read
+    from the portal later in production."""
 
     if target.migrations != baseline.document["migrations"]:
         raise StudentDeltaError(
@@ -695,7 +725,7 @@ def build_student_delta(baseline: LoadedBaseline, target: CapturedTarget) -> dic
             "databases to the same code, then export a new baseline and snapshot."
         )
     students: list[dict[str, Any]] = []
-    unchanged = 0
+    unchanged = later = 0
     for student_id in sorted(target.records):
         record = target.records[student_id]
         fingerprint = record_fingerprint(record)
@@ -703,18 +733,24 @@ def build_student_delta(baseline: LoadedBaseline, target: CapturedTarget) -> dic
         if base == fingerprint:
             unchanged += 1
             continue
+        read = target.read_at[student_id]
+        if baseline.read_at.get(student_id, "") > read:
+            later += 1
+            continue
         students.append(
             {
                 "student_id": student_id,
                 "base_fingerprint": base,
                 "target_fingerprint": fingerprint,
+                "read_at": read,
                 "record": record,
             }
         )
     if not students:
         raise StudentDeltaError(
             "Nothing to publish: every in-scope student of the snapshot already matches "
-            "the baseline."
+            "the baseline"
+            + (f", or was read from the portal later in production ({later})." if later else ".")
         )
     codes = sorted({row["course_code"] for item in students for row in item["record"]["courses"]})
     names = sorted({item["record"]["student"]["advisor"] for item in students} - {""})
@@ -742,6 +778,7 @@ def build_student_delta(baseline: LoadedBaseline, target: CapturedTarget) -> dic
             "students_new": created,
             "students_changed": len(students) - created,
             "students_unchanged": unchanged,
+            "students_read_later_in_production": later,
             "students_out_of_scope": target.excluded_count,
             "students_production_only": len(
                 set(baseline.fingerprints) - set(target.all_student_ids)

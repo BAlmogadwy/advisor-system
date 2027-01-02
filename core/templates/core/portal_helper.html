@@ -1,0 +1,93 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}قراءة الطلاب من البوابة{% else %}Read students from the portal{% endif %}{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=9">
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=5">
+<link rel="stylesheet" href="{% static 'css/page-portal-helper.css' %}?v=3">{% endblock %}
+
+{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}قراءة الطلاب من البوابة{% else %}Read students from the portal{% endif %}{% endblock %}
+
+{% block content %}
+{% comment %}
+  Students read from the portal in one's own Chrome (core/portal_helper_views.py). Everything under
+  "data-" is for the script, which talks to the Chrome helper (core/chrome_helper/) and then to this
+  site. Chrome's own buttons are named in the language of the page and in English: Chrome may be in
+  either.
+{% endcomment %}
+<div class="plb stp ttr ph" id="phRoot" data-version="{{ version }}" data-read="{% url 'portal_helper_read' %}" data-list="{% url 'portal_helper_list' %}">
+
+<section class="ttr-card" aria-labelledby="phReadyTitle">
+  <div class="ph-head"><h2 id="phReadyTitle">1. {% if LANGUAGE_CODE == 'ar' %}التجهيز{% else %}Get ready{% endif %}</h2> <button type="button" class="ux-info" aria-label="{% if LANGUAGE_CODE == 'ar' %}كيف تعمل القراءة{% else %}How the reading works{% endif %}" aria-describedby="phReadyMeans">{% include "core/partials/stp_icon.html" with name="info" %}</button><span id="phReadyMeans" hidden>{% if LANGUAGE_CODE == 'ar' %}يقرأ متصفح Chrome لديك صفحات البوابة لأنك مسجّل الدخول فيها، ثم يرسلها إلى هذا الموقع. ولا تصل كلمة مرورك إلى الموقع ولا إلى المساعد.{% else %}Your own Chrome reads the pages of the portal, because you are signed in there, and hands them to this site. Neither the site nor the helper sees your password.{% endif %}</span></div>
+  <ul class="ph-ready" role="list">
+    <li id="phHelper"><strong>{% if LANGUAGE_CODE == 'ar' %}مساعد Chrome{% else %}Chrome helper{% endif %}</strong><span role="status">{% if LANGUAGE_CODE == 'ar' %}جارٍ البحث عنه…{% else %}Looking for it…{% endif %}</span></li>
+    <li id="phPortal"><strong>{% if LANGUAGE_CODE == 'ar' %}البوابة{% else %}The portal{% endif %}</strong><span role="status">{% if LANGUAGE_CODE == 'ar' %}لم تُفتح بعد.{% else %}Not open yet.{% endif %}</span></li>
+    {% if not next_term_is_planned %}<li id="phNext" data-state="act"><strong>{% if LANGUAGE_CODE == 'ar' %}الفصل القادم{% else %}Next term{% endif %}</strong><span>{% if LANGUAGE_CODE == 'ar' %}لم يصبح <bdi>{{ following }}</bdi> فصل التخطيط بعد. وإذا صدرت نتائج <bdi>{{ running }}</bdi> فلا تُحفظ بيانات أي طالب قبل ذلك. أضف شعبه من <a href="{% url 'sections_import_page' %}">استيراد الشعب</a>، ثم غيّر فصل التخطيط في <a href="{% url 'db_admin_page' %}">إدارة قاعدة البيانات</a>، ضمن «إعدادات النظام».{% else %}{{ following }} is not the planning term yet. Once the results of {{ running }} are out, no student is saved before it is. Add its sections on <a href="{% url 'sections_import_page' %}">Sections Import</a>, then change the planning term in <a href="{% url 'db_admin_page' %}">DB Admin</a>, under “System Defaults”.{% endif %}</span></li>{% endif %}
+  </ul>
+  <div class="ph-how" id="phHow" hidden>
+    <p>{% if LANGUAGE_CODE == 'ar' %}أضف المساعد إلى Chrome مرة واحدة:{% else %}Add the helper to Chrome once:{% endif %}</p>
+    <ol>
+      <li>{% if LANGUAGE_CODE == 'ar' %}<a href="{% url 'portal_helper_download' %}">نزّل المساعد</a> وفكّ ضغطه في مجلد يبقى على هذا الجهاز.{% else %}<a href="{% url 'portal_helper_download' %}">Download the helper</a> and extract it into a folder that stays on this computer.{% endif %}</li>
+      <li>{% if LANGUAGE_CODE == 'ar' %}اكتب <code dir="ltr">chrome://extensions</code> في شريط العنوان واضغط <bdi>Enter</bdi>.{% else %}Type <code>chrome://extensions</code> in the address bar and press Enter.{% endif %}</li>
+      <li>{% if LANGUAGE_CODE == 'ar' %}شغّل <strong>وضع مطوّر البرامج</strong> (<bdi>Developer mode</bdi>) أعلى الصفحة.{% else %}Switch on <strong>Developer mode</strong>, at the top.{% endif %}</li>
+      <li>{% if LANGUAGE_CODE == 'ar' %}اضغط <strong>تحميل إضافة تم فك حزمتها</strong> (<bdi>Load unpacked</bdi>) واختر ذلك المجلد.{% else %}Press <strong>Load unpacked</strong> and choose that folder.{% endif %}</li>
+      <li>{% if LANGUAGE_CODE == 'ar' %}ارجع إلى هنا وأعد تحميل هذه الصفحة.{% else %}Come back here and reload this page.{% endif %}</li>
+    </ol>
+  </div>
+  <div class="ph-how" id="phNewer" hidden>
+    <p>{% if LANGUAGE_CODE == 'ar' %}ما زال الإصدار القديم في مجلد المساعد:{% else %}The old version is still in the helper’s folder:{% endif %}</p>
+    <ol>
+      <li>{% if LANGUAGE_CODE == 'ar' %}<a href="{% url 'portal_helper_download' %}">نزّل المساعد</a> وفكّ ضغطه في المجلد نفسه فوق الملفات القديمة.{% else %}<a href="{% url 'portal_helper_download' %}">Download the helper</a> and extract it into the same folder, over the old files.{% endif %}</li>
+      <li>{% if LANGUAGE_CODE == 'ar' %}اضغط <strong>تحديث المساعد</strong>.{% else %}Press <strong>Update the helper</strong>.{% endif %}</li>
+    </ol>
+  </div>
+  <div class="ttr-acts"><button type="button" class="btn btn-outline-secondary" id="phOpen" disabled>{% if LANGUAGE_CODE == 'ar' %}فتح البوابة{% else %}Open the portal{% endif %}</button></div>
+</section>
+
+<section class="ttr-card" aria-labelledby="phAllTitle">
+  <div class="ph-head"><h2 id="phAllTitle">2. {% if LANGUAGE_CODE == 'ar' %}قراءة جميع الطلاب{% else %}Read all students{% endif %}</h2> <button type="button" class="ux-info" aria-label="{% if LANGUAGE_CODE == 'ar' %}معنى «قراءة جميع الطلاب»{% else %}What “Read all students” does{% endif %}" aria-describedby="phAllMeans">{% include "core/partials/stp_icon.html" with name="info" %}</button><span id="phAllMeans" hidden>{% if LANGUAGE_CODE == 'ar' %}تُقرأ بيانات كل طالب في قائمة الموقع واحداً بعد الآخر، وتُحفظ فوراً. ويمكنك العمل في تبويبات أخرى أثناء ذلك، أو الإيقاف والمتابعة لاحقاً.{% else %}Reads every student on the site’s list, one after the other, and saves each at once. You can work in other tabs meanwhile, or stop and go on later.{% endif %}</span></div>
+  <progress class="ph-bar" id="phBar" aria-labelledby="phAllTitle" hidden></progress>
+  <dl class="ph-facts" id="phCount" hidden></dl>
+  <p class="ph-said" id="phAdvisors" hidden>{% if LANGUAGE_CODE == 'ar' %}مرشدون لم يُضافوا بعد:{% else %}Advisors not added yet:{% endif %} <strong></strong> · <a href="/#advisoradmin">{% if LANGUAGE_CODE == 'ar' %}بذر المرشدين{% else %}Seed Advisors{% endif %}</a></p>
+  <div class="ttr-acts"><button type="button" class="btn btn-outline-secondary" id="phAll" disabled>{% if LANGUAGE_CODE == 'ar' %}قراءة جميع الطلاب{% else %}Read all students{% endif %}</button><button type="button" class="btn btn-outline-secondary" id="phAnew" disabled hidden>{% if LANGUAGE_CODE == 'ar' %}البدء من الأول مرة أخرى{% else %}Start again from the first{% endif %}</button></div>
+  <p class="ph-said" id="phListSaid" role="status"></p>
+  <div id="phNotRead" hidden>
+    <div class="ph-head"><h3 id="phNotReadTitle">{% if LANGUAGE_CODE == 'ar' %}من لم تُقرأ بياناتهم{% else %}Who was not read{% endif %}</h3> <button type="button" class="ux-info" aria-label="{% if LANGUAGE_CODE == 'ar' %}الفرق بين «رُفض» و«تعذّر»{% else %}“Refused” and “Failed”{% endif %}" aria-describedby="phNotReadMeans">{% include "core/partials/stp_icon.html" with name="info" %}</button><span id="phNotReadMeans" hidden>{% if LANGUAGE_CODE == 'ar' %}من رُفضت بياناته لا يُسأل عنه مرة أخرى في هذه القراءة، لأن الجواب سيكون نفسه. ومن تعذّرت قراءته يُسأل عنه مرة أخرى.{% else %}Whoever was refused is not asked for again in this reading: the answer would be the same. Whoever failed is.{% endif %}</span></div>
+    <table class="stp-t" aria-labelledby="phNotReadTitle">
+      <thead><tr><th scope="col">{% if LANGUAGE_CODE == 'ar' %}الطالب{% else %}Student{% endif %}</th><th scope="col">{% if LANGUAGE_CODE == 'ar' %}السبب{% else %}Why{% endif %}</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="ttr-card" aria-labelledby="phStudentTitle">
+  <h2 id="phStudentTitle">3. {% if LANGUAGE_CODE == 'ar' %}أو قراءة طالب واحد{% else %}Or read one student{% endif %}</h2>
+  <form id="phForm" novalidate>
+    <label class="stp-lab" for="phNumber">{% if LANGUAGE_CODE == 'ar' %}رقم الطالب{% else %}Student number{% endif %}</label>
+    <input class="form-control" type="text" id="phNumber" inputmode="numeric" maxlength="7" dir="ltr" autocomplete="off" aria-describedby="phSaid">
+    <div class="ttr-acts"><button type="submit" class="btn btn-outline-secondary" id="phRead" disabled>{% if LANGUAGE_CODE == 'ar' %}قراءة من البوابة{% else %}Read from the portal{% endif %}</button></div>
+  </form>
+  <p class="ph-said" id="phSaid" role="status"></p>
+</section>
+
+<section class="ttr-card" id="phResult" aria-labelledby="phWho" hidden>
+  <h2 id="phWho" tabindex="-1"></h2>
+  <dl class="ph-facts" id="phFound"></dl>
+  <p class="ph-said" id="phNoWeek">{% if LANGUAGE_CODE == 'ar' %}لا تعرض البوابة جدولاً لهذا الطالب.{% else %}The portal shows no timetable for this student.{% endif %}</p>
+  <table class="stp-t" id="phWeek" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجدول كما تعرضه البوابة{% else %}The timetable as the portal shows it{% endif %}">
+    <thead><tr><th scope="col">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th><th scope="col">{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}</th><th scope="col">{% if LANGUAGE_CODE == 'ar' %}الأيام والأوقات والقاعة{% else %}Days, times and room{% endif %}</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <h3 id="phNewTitle">{% if LANGUAGE_CODE == 'ar' %}الجديد{% else %}What is new{% endif %}</h3>
+  <p id="phSame">{% if LANGUAGE_CODE == 'ar' %}لا شيء: بيانات الطالب ومقرراته وجدوله هي نفسها في الموقع.{% else %}Nothing: the student, the courses and the timetable are the same on the site.{% endif %}</p>
+  <table class="stp-t" id="phNew" aria-labelledby="phNewTitle">
+    <thead><tr><th scope="col">{% if LANGUAGE_CODE == 'ar' %}البيان{% else %}What{% endif %}</th><th scope="col">{% if LANGUAGE_CODE == 'ar' %}في الموقع الآن{% else %}On the site now{% endif %}</th><th scope="col">{% if LANGUAGE_CODE == 'ar' %}في البوابة{% else %}On the portal{% endif %}</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="ttr-acts" id="phKeep"><button type="button" class="btn btn-primary" id="phSave">{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button><span id="phKept" role="status"></span></div>
+</section>
+</div>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/page-portal-helper.js' %}?v=5"></script>{% endblock %}

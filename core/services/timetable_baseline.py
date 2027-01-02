@@ -38,7 +38,7 @@ from core.services.timetable_delta import (
 
 MAX_BASELINE_BYTES = 16 * 1024 * 1024
 _VERSIONS = {
-    "schema_version": "academic_timetable_baseline.v1",
+    "schema_version": "academic_timetable_baseline.v2",
     "canonicalization": CANONICALIZATION_VERSION,
     "exporter_version": EXPORTER_VERSION,
 }
@@ -74,7 +74,9 @@ def capture_current_timetable_state(term: Term) -> dict[str, Any]:
 def current_student_roster() -> dict[int, dict[str, str]]:
     return {
         row["student_id"]: roster_entry(row)
-        for row in Student.objects.values("student_id", "program", "section", "status")
+        for row in Student.objects.values(
+            "student_id", "program", "section", "status", "portal_read_at"
+        )
     }
 
 
