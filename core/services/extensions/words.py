@@ -66,6 +66,7 @@ _SAID: Mapping[str, object] = {"most_mb": MAX_BYTES // (1024 * 1024), "least_mm"
 
 _FILES: Mapping[str, Words] = {
     "FILE_NEEDED": ("Choose a file.", "يُرجى اختيار ملف."),
+    "FILE_AGAIN": ("Choose this file again.", "يُرجى اختيار هذا الملف مرة أخرى."),
     "FILE_TOO_LARGE": (
         "The file is larger than {most_mb} MB.",
         "حجم الملف أكبر من {most_mb} ميجابايت.",

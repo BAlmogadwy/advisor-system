@@ -44,8 +44,8 @@ def context(request: HttpRequest, words: Deck, **extra: Any) -> dict[str, Any]:
         **get_sidebar_context(request),
         "language": spoken,
         "t": words.strings(spoken),
-        "notice": notice(request),
         "mails": notices.on(),
+        **_notice(request),
         **extra,
     }
 
@@ -63,17 +63,28 @@ def unavailable(
     )
 
 
-def leave(request: HttpRequest, text: str) -> None:
-    """What was just done, for the next page this person opens here."""
-    messages.add_message(request, messages.SUCCESS, text, extra_tags=NOTICE_TAG)
+def leave(request: HttpRequest, text: str, *, at: str = "") -> None:
+    """What was just done, for the next page this person opens here: at its top, or above the part
+    of it that is named."""
+    messages.add_message(request, messages.SUCCESS, text, extra_tags=f"{NOTICE_TAG} {at}")
 
 
-def notice(request: HttpRequest) -> SafeString | str:
-    found: SafeString | str = ""
+def _notice(request: HttpRequest) -> dict[str, Any]:
+    found = {"notice": "", "notice_at": ""}
     for message in messages.get_messages(request):
-        if NOTICE_TAG in message.tags.split():
-            found = message.message
+        mark, _, at = (message.extra_tags or "").partition(" ")
+        if mark == NOTICE_TAG:
+            found = {"notice": message.message, "notice_at": at}
     return found
+
+
+def marked(request: HttpRequest, words: Deck, refused: Refused | None) -> dict[str, SafeString]:
+    """What is wrong with each field of a form that was refused. A browser forgets the files of a
+    form that is shown again, so it is said at each of them."""
+    spoken = language(request)
+    wrong = words.fields(refused, spoken) if refused else {}
+    again = dict.fromkeys(request.FILES, words.text("field_FILE_AGAIN", spoken))
+    return again | wrong if wrong else {}
 
 
 def version_of(request: HttpRequest) -> int:
@@ -113,14 +124,21 @@ def _day_typed(value: object) -> date | None:
 
 
 def signature_shown(
-    request: HttpRequest, where: Department, words: Deck, typed: Mapping[str, Any] | None = None
+    request: HttpRequest,
+    where: Department,
+    words: Deck,
+    typed: Mapping[str, Any] | None = None,
+    *,
+    until: str = "",
 ) -> dict[str, Any]:
-    """What ``ext_signature.html`` draws. ``typed``: the form that was refused."""
+    """What ``ext_signature.html`` draws. ``typed``: the form that was refused. ``until``: a last
+    day to start from, for somebody who did not sign here before."""
     spoken = language(request)
     found, why = signatures.state_of(where)
     mine = found is not None and found.owner_id == request.user.pk
     today = timezone.localdate().isoformat()
-    values = {"name": "", "title": "رئيس القسم", "starts_on": today, "ends_on": ""}
+    values = {"name": "", "title": "رئيس القسم", "starts_on": today}
+    values["ends_on"] = until if until > today else ""
     if found is not None and mine:
         values = {
             "name": found.name,
@@ -214,8 +232,8 @@ __all__ = [
     "department_of",
     "language",
     "leave",
+    "marked",
     "name_of",
-    "notice",
     "paper_shown",
     "public_site",
     "save_paper",

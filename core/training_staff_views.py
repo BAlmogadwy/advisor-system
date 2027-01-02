@@ -299,7 +299,7 @@ def _draw_case(
             case=shown,
             open=action,
             values=values,
-            wrong=WORDS.fields(refused, language) if refused else {},
+            wrong=pages.marked(request, WORDS, refused),
             problem=WORDS.refusal(refused, language) if refused else "",
             back_reasons=drawing.reasons("back", language, other_summer=shown["other_summer"]),
             refuse_reasons=drawing.reasons("refuse", language),

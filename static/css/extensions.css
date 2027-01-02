@@ -173,14 +173,22 @@ html body .ext-no { color: var(--sev-critical) !important; }
 }
 
 /* ── The settings, in parts that are saved one by one, beside the letter they print ── */
-.ext-set { --side-w: min(42%, 560px); }
-.ext-set .side-sec { scroll-margin-block-start: 0; }
+.ext-set { --side-w: min(42%, 560px); --lands: 60px; }
+/* Where the whole page scrolls, its bar lies over what it lands on: on a small phone in up to four
+   lines. */
+@media (max-width: 768px) { .ext-set { --lands: 112px; } }
+@media (min-width: 1025px) and (min-height: 640px) { .ext-set { --lands: 0px; } }
+.ext-set :is(.side-sec, .page-note) { scroll-margin-block-start: var(--lands); }
+/* What was saved is said above the part that comes next. */
+.ext-set .page-note { margin-inline: 0; }
+.ext-set .side-sec + .page-note { border-block-start: 1px solid var(--line); }
+@media (max-width: 768px) { .ext-set .side-sec + .page-note { border-block-start: 8px solid var(--surface); } }
 .ext-line > .ext-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; margin: 0; padding: 0; list-style: none; }
 .ext-line li > a:not(.btn) { display: inline-flex; align-items: center; gap: 6px; min-block-size: 44px; color: var(--t1); text-decoration: none; }
 .ext-line li > a:not(.btn):hover { color: var(--t0); text-decoration: underline; text-underline-offset: 4px; }
 .ext-line li > a > svg { color: var(--sev-warning); }
 .ext-line li[data-done] > a > svg { color: var(--sev-ok); }
-.ext-then { margin-inline-start: auto; }
+.ext-then { margin-inline-start: auto; padding-block: 6px; }
 .ext-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
 .ext-head > h2 { flex: 1 1 200px; }
 .ext-head > .side-h { margin: 0; }
@@ -193,6 +201,8 @@ html body .ext-no { color: var(--sev-critical) !important; }
 .ext-fields legend { float: none; inline-size: auto; margin: 0 0 6px; }
 .ext-fields .ux-field-hint { line-height: 1.5; }
 .ext-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 12px 16px; }
+/* Fields beside each other stand on one line, also where words stand under one of them. */
+.ext-pair > .ux-field { align-content: start; }
 .ext-fields .ext-short { max-inline-size: 220px; }
 .ext-saves { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: relative; }
 .ext-saves form { margin: 0; }
@@ -211,6 +221,7 @@ html body .ext-no { color: var(--sev-critical) !important; }
 .ext-people { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .ext-people > li { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 500; }
 #paper > summary small { color: var(--t3); font-size: var(--text-xs); font-weight: 400; }
+.ux-field-label small { color: var(--t3); font-size: inherit; font-weight: 400; }
 
 /* ── A student's letters: each with what can be done now, and the form of a new one ── */
 .ext-mine { display: block; }

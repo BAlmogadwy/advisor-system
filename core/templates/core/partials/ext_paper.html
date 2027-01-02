@@ -1,4 +1,5 @@
 {% load icons %}{# The paper of a department, for the settings of any extension: `paper` (extension_pages.paper_shown), `wrong`, `save_to`, `end_at`. #}
+{% include "core/partials/ext_notice.html" with here="paper" %}
 <details class="side-sec fold" id="paper"{% if paper.is_there or wrong.paper or wrong.top %} open{% endif %}>
   <summary class="side-h"><span>{{ t.paper_title }} <small>({{ t.optional }})</small></span>{% icon "chevron-down" 16 "fold-turn" %}</summary>
   <form method="post" action="{{ save_to }}" enctype="multipart/form-data" class="ext-fields" id="paperForm" novalidate>

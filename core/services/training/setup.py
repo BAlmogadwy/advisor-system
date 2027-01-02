@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
@@ -146,6 +146,17 @@ def suggested_dates(period: str, day: date | None = None) -> dict[str, date]:
         "closes_on": closes,
         "valid_until": date(year, 8, 31),
     }
+
+
+def filled_in(values: Setup) -> Setup:
+    """The same values, with the suggested dates where the department has none yet."""
+    days = suggested_dates(values.period)
+    return replace(
+        values,
+        opens_on=values.opens_on or days["opens_on"],
+        closes_on=values.closes_on or days["closes_on"],
+        valid_until=values.valid_until or days["valid_until"],
+    )
 
 
 # ── Reading ─────────────────────────────────────────────────────
@@ -378,6 +389,7 @@ __all__ = [
     "Rule",
     "Setup",
     "coming_summer",
+    "filled_in",
     "gregorian_year",
     "is_over",
     "next_summers",

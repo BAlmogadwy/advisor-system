@@ -4,7 +4,7 @@
 {% block title %}{% if result %}{{ result.title }}{% else %}{{ t.check_title }}{% endif %}{% endblock %}
 {% block extra_css %}<meta name="robots" content="noindex, nofollow">
 {{ block.super }}
-<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=3">{% endblock %}
+<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=4">{% endblock %}
 {% block gate_class %}{% if result.rows %} gate-wide{% endif %}{% endblock %}
 {% block gate_language %}<a class="btn btn-ghost" href="?lang={{ other }}" lang="{{ other }}" hreflang="{{ other }}">{% icon "globe" 18 %}{{ t.check_language }}</a>{% endblock %}
 

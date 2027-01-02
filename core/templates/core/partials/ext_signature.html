@@ -3,6 +3,7 @@
   Takes from the page: sign (extension_pages.signature_shown), wrong, left, t; and save_to, end_at:
   the addresses that save it and stop it.
 {% endcomment %}
+{% include "core/partials/ext_notice.html" with here="signature" %}
 <section class="side-sec" id="signature" aria-labelledby="signatureTitle">
   {% include "core/partials/ext_part.html" with part="signature" name=t.sign_title left=left.signature about=t.sign_about %}
   {% if sign.is_there %}<p id="signatureNow">{{ sign.now }}</p>{% endif %}
@@ -15,7 +16,7 @@
       {% include "core/partials/ext_field.html" with id="sign" name="starts_on" label=t.sign_from value=sign.values.starts_on wrong=wrong.starts_on kind="date" %}
       {% include "core/partials/ext_field.html" with id="sign" name="ends_on" label=t.sign_to value=sign.values.ends_on wrong=wrong.ends_on kind="date" %}
       <div class="ux-field"><label class="ux-field-label" for="sign-signature">{{ t.sign_picture }}</label><input class="form-control" type="file" id="sign-signature" name="signature" accept="image/png,image/jpeg,image/webp"{% if wrong.signature %} aria-invalid="true"{% endif %} aria-describedby="{% if wrong.signature %}sign-signature-wrong {% endif %}sign-files">{% if wrong.signature %}<p class="ux-field-error" id="sign-signature-wrong">{{ wrong.signature }}</p>{% endif %}</div>
-      <div class="ux-field"><label class="ux-field-label" for="sign-stamp">{{ t.sign_stamp }}</label><input class="form-control" type="file" id="sign-stamp" name="stamp" accept="image/png,image/jpeg,image/webp"{% if wrong.stamp %} aria-invalid="true"{% endif %} aria-describedby="{% if wrong.stamp %}sign-stamp-wrong {% endif %}sign-files">{% if wrong.stamp %}<p class="ux-field-error" id="sign-stamp-wrong">{{ wrong.stamp }}</p>{% endif %}</div>
+      <div class="ux-field"><label class="ux-field-label" for="sign-stamp">{{ t.sign_stamp }} <small>({{ t.optional }})</small></label><input class="form-control" type="file" id="sign-stamp" name="stamp" accept="image/png,image/jpeg,image/webp"{% if wrong.stamp %} aria-invalid="true"{% endif %} aria-describedby="{% if wrong.stamp %}sign-stamp-wrong {% endif %}sign-files">{% if wrong.stamp %}<p class="ux-field-error" id="sign-stamp-wrong">{{ wrong.stamp }}</p>{% endif %}</div>
     </div>
     <p class="ux-field-hint" id="sign-files">{{ t.sign_picture_about }}{% if sign.mine %} {{ t.sign_keep }}{% endif %}</p>
   </form>

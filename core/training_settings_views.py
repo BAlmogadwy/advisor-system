@@ -71,12 +71,8 @@ def _look(request: HttpRequest, department: str) -> tuple[Department, str] | Htt
 
 def _values(values: setup.Setup) -> dict[str, Any]:
     """What the fields hold before anybody types: the saved values, or something to start from."""
-    first = setup.suggested_dates(values.period)
-    days = {
-        name: getattr(values, name) or first[name]
-        for name in ("opens_on", "closes_on", "valid_until")
-    }
-    found = {name: day.isoformat() for name, day in days.items()}
+    begun = setup.filled_in(values)
+    found = {name: str(getattr(begun, name)) for name in ("opens_on", "closes_on", "valid_until")}
     found |= {
         "period": values.period,
         "department_line": values.department_line,
@@ -154,14 +150,17 @@ def _draw(
     row = switches.row_of(setup.KEY, where)
     values = setup.read(where, row)
     typed = request.POST if refused is not None else None
-    wrong = WORDS.fields(refused, language) if refused else {}
+    wrong = pages.marked(request, WORDS, refused)
     shown = _values(values)
+    until = shown["valid_until"]
     if typed is not None and part in ("dates", "text", "work"):
         shown |= {name: str(typed.get(name) or "") for name in shown if name in typed}
         if part == "work":
             shown["at_once"] = str(typed.get("at_once") or "")
     left = {one.part: one.words[language == "ar"] for one in TRAINING.missing(where)}
-    sign = pages.signature_shown(request, where, WORDS, typed if part == "signature" else None)
+    sign = pages.signature_shown(
+        request, where, WORDS, typed if part == "signature" else None, until=until
+    )
     paper = pages.paper_shown(where, typed if part == "paper" else None)
     code = where.code.lower()
     # The picture is fetched again only when something on it has changed.
@@ -217,13 +216,14 @@ def settings_view(request: HttpRequest, department: str) -> HttpResponse:
 @never_cache
 @require_POST
 def save_view(request: HttpRequest, department: str, part: str) -> HttpResponse:
-    """Save one part, and go on to the next one that is not done."""
+    """Save one part, and go on to the next one that is not done. After the last of them that is the
+    top of the page, where the way to the switch stands."""
     signs = part in ("signature", "signature-end")
     where = _begin(request, department, can.LETTERS_SIGN if signs else TRAINING.manage)
     if isinstance(where, HttpResponse):
         return where
     actor, post = actor_of(request), request.POST
-    version = pages.version_of(request)
+    version, was_ready = pages.version_of(request), not TRAINING.missing(where)
 
     def keep(read: Callable[[], dict[str, Any]]) -> Callable[[], object]:
         return lambda: switches.save_part(setup.KEY, where, part, lambda _: read(), version=version)
@@ -249,10 +249,13 @@ def save_view(request: HttpRequest, department: str, part: str) -> HttpResponse:
         pages.audit(request, f"training.settings.{part}", refused=refused, department=where.code)
         return _draw(request, where, part=part, refused=refused)
     pages.audit(request, f"training.settings.{part}", department=where.code)
-    pages.leave(request, WORDS.text("set_saved", pages.language(request)))
     left = [one.part for one in TRAINING.missing(where)]
     after = next((one for one in NEEDED if one in left), part.partition("-")[0])
-    return redirect(f"{reverse('training_settings', args=[where.code.lower()])}#{after}")
+    if not left and not was_ready:
+        after = ""
+    pages.leave(request, WORDS.text("set_saved", pages.language(request)), at=after)
+    address = reverse("training_settings", args=[where.code.lower()])
+    return redirect(f"{address}#extNotice" if after else address)
 
 
 def _fits(where: Department, values: setup.Setup) -> None:

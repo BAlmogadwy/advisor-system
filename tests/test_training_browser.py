@@ -38,6 +38,7 @@ from tests import training_kit as kit
 from tests.info_sign_support import ask_the_sign
 from tests.test_student_planner_browser import SETTLED, WIDE_FONTS, WIDTHS
 from tests.test_timetable_request_browser import (
+    DESK,
     FOCUS,
     PHONE,
     STILL,
@@ -77,6 +78,22 @@ CUT = """() => {
   }
   return cut;
 }"""
+#: Is the middle of something seen? It stands in the window, and nothing lies over it.
+SEEN = """(one) => {
+  const { left, top, width, height } = one.getBoundingClientRect();
+  return one.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+}"""
+#: The fields of one row that do not stand on one line with the others of it.
+UNEVEN = """() => [...document.querySelectorAll('.ext-pair')].flatMap((pair) => {
+  const all = [...pair.querySelectorAll('.form-control')].map((one) => ({
+    name: one.name,
+    row: one.closest('.ux-field').getBoundingClientRect().top,
+    top: one.getBoundingClientRect().top,
+  }));
+  return all
+    .filter((one) => all.some((other) => other.row === one.row && Math.abs(other.top - one.top) > 0.6))
+    .map((one) => one.name);
+})"""
 #: The longest names there are: an English one of the record, and what a form takes.
 LONG_EN = "ABDULRAHMAN MOHAMMED ABDULAZIZ BIN ABDULLAH ALMUTAIRIX"
 LONG_AR = "عبدالرحمن محمد عبدالعزيز بن عبدالله بن عبدالمحسن المثال الطويل"
@@ -111,6 +128,13 @@ class _Department(_Browsers):
         if request.url.endswith((PICTURE, DRAFT)) and request.failure in GIVEN_UP:
             return
         super()._watch_failure(request)
+
+    def _in_sight(self, page, *what) -> None:
+        """Each of these is seen where the page has come to rest."""
+        page.wait_for_load_state()
+        page.wait_for_function(SETTLED, arg=page.viewport_size["width"])
+        for one in what:
+            self.assertTrue(one.evaluate(SEEN), str(one))
 
     def _case(self, page, case) -> None:
         self._go(page, f"{LIST}{case.reference}/")
@@ -219,6 +243,10 @@ class TheWholeWayTests(_Department):
         expect(desk.locator("#do-send_back")).not_to_have_attribute("open", "")
         desk.locator("#do-send_back > summary").click()
         back = desk.locator("#do-send_back")
+        back.get_by_role("button", name="Send it back").click()
+        # Without a reason it stands open again, and whoever answers is at the reason.
+        expect(back.locator("[aria-invalid=true]")).to_be_focused()
+        self._in_sight(desk, back.locator("select"), back.locator(".ux-field-error"))
         back.locator("select").select_option("name")
         back.locator("textarea").fill("Please add the family name.")
         back.get_by_role("button", name="Send it back").click()
@@ -234,10 +262,11 @@ class TheWholeWayTests(_Department):
         expect(name).to_have_value(kit.NAME_AR)
         name.fill("سارة")
         card.get_by_role("button", name="Send it again").click()
-        # What is wrong stands at the field, and what was typed is still there.
-        expect(student.locator("#extProblem")).to_be_focused()
-        expect(card.locator("[aria-invalid=true]")).to_have_value("سارة")
-        expect(card).to_contain_text("Please write the full name.")
+        # What is wrong stands at the field, what was typed is still there, and it can be changed.
+        wrong = card.locator("[aria-invalid=true]")
+        expect(wrong).to_be_focused()
+        expect(wrong).to_have_value("سارة")
+        self._in_sight(student, wrong, card.get_by_text("Please write the full name."))
         name.fill("سارة أحمد علي المثال")
         card.get_by_role("button", name="Send it again").click()
         expect(card).to_have_attribute("data-state", "COMMITTEE")
@@ -727,28 +756,64 @@ class TheSettingsByPressesTests(_Department):
         self.member = self.head
 
     def test_a_head_goes_from_nothing_to_on_by_pressing(self) -> None:
-        page = self._page(self.head)
+        self._from_nothing_to_on(DESK)
+
+    def test_and_so_does_a_head_on_a_phone(self) -> None:
+        """The whole page scrolls there, and its bar lies over what stands at the top."""
+        self._from_nothing_to_on(PHONE)
+
+    def test_the_bar_of_the_page_hides_no_part_that_it_goes_to(self) -> None:
+        """On the smallest phone the bar has four lines, in Arabic."""
+        for language in ("en", "ar"):
+            for width in (1024, 768, 390, 320):
+                page = self._page(self.head, language, viewport={"width": width, "height": 700})
+                for part in ("rules", "signature", "work"):
+                    self._go(page, f"{SETTINGS}#{part}")
+                    self._in_sight(page, page.locator(f"#{part}Title"))
+                self._close()
+        self.assertEqual(self.trouble, [])
+
+    def _from_nothing_to_on(self, viewport: dict[str, int]) -> None:
+        page = self._page(self.head, viewport=viewport)
         self._go(page, "/ops/extensions/")
-        aids = page.locator("#training-aids")
+        aids, said = page.locator("#training-aids"), page.locator("#extNotice")
         expect(aids.locator(".ext-steps li")).to_have_count(4)
-        aids.get_by_role("link", name="Choose the summer and its dates").click()
-        for part in ("dates", "rules", "text"):
-            expect(page).to_have_url(re.compile(f"#{part}$"))
-            expect(page.locator(f"#{part}")).to_be_in_viewport()
+        aids.get_by_role("link", name="Confirm the text of the letter").click()
+        expect(page).to_have_url(re.compile("#text$"))
+        self._in_sight(page, page.locator("#textTitle"))
+        # What was saved is said right above the part that comes next.
+        for part, then in (("dates", "rules"), ("rules", "text"), ("text", "signature")):
             page.locator(f"#{part}").get_by_role("button", name="Save").click()
-        expect(page).to_have_url(re.compile("#signature$"))
+            expect(page.locator(f"#extNotice + #{then}")).to_be_attached()
+            expect(said).to_be_focused()
+            self._in_sight(page, said, page.locator(f"#{then}Title"))
+        # What is missing is marked, and the first of it waits to be typed.
         sign = page.locator("#signature")
-        sign.get_by_label("Name under the signature").fill("د. مثال المثال")
-        sign.get_by_label("Last day").fill(kit.day(300).isoformat())
-        for label, content in (
-            ("Picture of the signature", kit.picture(shadow=True)),
-            ("Picture of the stamp", kit.picture(500, 500, ink="#7a1b2f")),
-        ):
-            sign.get_by_label(label).set_input_files(
-                {"name": "photo.png", "mimeType": "image/png", "buffer": content}
-            )
         sign.get_by_role("button", name="Save").click()
-        page.get_by_role("link", name="Switch it on").click()
+        name = sign.get_by_label("Name under the signature")
+        expect(name).to_be_focused()
+        self._in_sight(page, name, sign.locator(".ux-field-error").first)
+        # The browser forgets a picture that was chosen beside it, so the page asks for it again.
+        for typed in ("", "د. مثال المثال"):
+            name.fill(typed)
+            for label, content in (
+                ("Picture of the signature", kit.picture(shadow=True)),
+                ("Picture of the stamp", kit.picture(500, 500, ink="#7a1b2f")),
+            ):
+                sign.get_by_label(label).set_input_files(
+                    {"name": "photo.png", "mimeType": "image/png", "buffer": content}
+                )
+            sign.get_by_role("button", name="Save").click()
+            if not typed:
+                expect(name).to_be_focused()
+                expect(sign.get_by_text("Choose this file again.")).to_have_count(2)
+                self.assertEqual(page.evaluate(UNEVEN), [])
+        # After the last one the way to the switch is in sight.
+        switch = page.get_by_role("link", name="Switch it on")
+        expect(switch).to_be_visible()
+        expect(said).to_be_focused()
+        self._in_sight(page, said, switch)
+        switch.click()
         # A switch to look at; a screen reader hears the words that stand in it.
         expect(aids.locator("summary.ext-switch")).to_have_text(re.compile(r"Off\s*Switch on"))
         aids.locator("summary.ext-switch").click()
@@ -765,6 +830,7 @@ class TheSettingsByPressesTests(_Department):
             )
 
         self.assertTrue(self._db(on))
+        self.trouble = [one for one in self.trouble if not one.startswith("400: ")]
         self.assertEqual(self.trouble, [])
 
     @contextmanager
@@ -824,5 +890,6 @@ class TheSettingsByPressesTests(_Department):
         opened.value.wait_for_function("document.images[0]?.naturalWidth > 800")
         self.assertFalse(self._db(DepartmentExtension.objects.exists))
         # The browser itself notes the letter that was refused, and the line that was cut.
-        self.trouble = [one for one in self.trouble if "400" not in one and "ERR_FAILED" not in one]
+        meant = re.compile(f"400: |failed: .*{DRAFT} ")
+        self.trouble = [one for one in self.trouble if not meant.match(one)]
         self.assertEqual(self.trouble, [])

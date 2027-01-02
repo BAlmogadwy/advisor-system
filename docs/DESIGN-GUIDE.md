@@ -68,6 +68,12 @@ the computer is drawn at 100 % in every browser.
 `.work` holds a main part (`.work-main`) and one beside it (`.work-side`). `.pane-foot` is the foot that
 stays in view. The five large tools start with the narrow menu (`core/sidebar_context.py`).
 
+Where the whole page scrolls, its bar lies over the top of it, on a phone in up to four lines. What an
+address leads to (`#rules`) needs a `scroll-margin-block-start` for that. After a form was sent, what
+came of it is in sight: the first field that is marked has the focus, or a `.page-note` says what was
+done, on a page in parts right above the part that comes next (`partials/ext_notice.html`). A browser
+forgets the files of a form that is shown again: say so at each of them (`extension_pages.marked`).
+
 ## Parts
 
 | For | Use |
