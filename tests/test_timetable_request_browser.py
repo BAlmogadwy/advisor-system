@@ -378,9 +378,10 @@ class _Browsers(StaticLiveServerTestCase):
         )
 
     def _watch_failure(self, request) -> None:
-        # What a page was still reading when it is left, the browser gives up: its files, the part of
-        # a case beside a list, the figures of a panel. On a slow computer that happens to any test
-        # that goes on to the next page, and nothing failed. A page or a save cut off is another matter.
+        # The browser gives up what a page was still reading when it is left, or no longer wants: its
+        # files, the part of a case beside a list, the figures of a panel. On a slow computer that
+        # happens to any test that goes on to the next page, and nothing failed. A page or a save that
+        # is cut off is another matter.
         only_read = request.method == "GET" and request.resource_type != "document"
         if request.failure != "net::ERR_ABORTED" or not only_read:
             self.trouble.append(f"failed: {request.url} {request.failure}")
@@ -465,18 +466,18 @@ class _Browsers(StaticLiveServerTestCase):
 class TheWatchTests(_Browsers):
     """What counts as trouble when a page is left before everything it asked for has come."""
 
-    def test_a_reading_may_be_cut_off_and_a_save_may_not(self):
+    def test_a_reading_may_be_cut_off_but_not_a_save_or_a_page(self):
         page = self._page(self.people.advisor)
         page.route("**/held/**", lambda route: None)  # an answer that never comes
         self._go(page, LIST_URL)
-        for method, counted in (("GET", 0), ("POST", 1)):
+        asks = "(method) => { fetch('/held/', { method }).catch(() => {}); }"
+        goes = "() => { location.href = '/held/'; }"
+        for act, how, counted in ((asks, "GET", 0), (asks, "POST", 1), (goes, None, 2)):
             with page.expect_request("**/held/**"):
-                page.evaluate(
-                    "(method) => { fetch('/held/', { method }).catch(() => {}); }", method
-                )
+                page.evaluate(act, how)
             with page.expect_event("requestfailed", lambda one: "/held/" in one.url):
                 self._go(page, LIST_URL)
-            self.assertEqual(len(self.trouble), counted, f"{method}: {self.trouble}")
+            self.assertEqual(len(self.trouble), counted, f"{how or 'a page'}: {self.trouble}")
 
 
 class TheWholeRoundTests(_Browsers):
