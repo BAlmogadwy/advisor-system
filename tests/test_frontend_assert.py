@@ -12,6 +12,13 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+PAGE_TESTS = ROOT / "tests" / "frontend"
+# The ways to node's own comparisons.
+NODES_OWN = re.compile(
+    r"""(?:require\s*\(|\bfrom|\bimport)\s*\(?\s*['"`](?:node:)?assert(?:/strict)?['"`]"""
+    r"""|\bassert\b[^;\n]*=\s*require\s*\(\s*['"`]node:test['"`]"""
+    r"|\bt\.assert\b|isDeepStrictEqual|partialDeepStrictEqual"
+)
 
 
 def test_an_element_equals_only_itself() -> None:
@@ -31,12 +38,43 @@ def test_an_element_equals_only_itself() -> None:
 
 
 def test_every_page_test_takes_its_assert_from_there() -> None:
-    nodes_own = re.compile(r"""['"](node:)?assert(/strict)?['"]""")
-    files = sorted((ROOT / "tests" / "frontend").rglob("*.cjs"))
+    files = [path for path in PAGE_TESTS.rglob("*") if path.suffix in {".cjs", ".js", ".mjs"}]
+    files.remove(PAGE_TESTS / "page-assert.cjs")
     assert len(files) > 90, files
-    strays = [
-        path.name
+    strays = sorted(
+        path.relative_to(PAGE_TESTS).as_posix()
         for path in files
-        if path.name != "page-assert.cjs" and nodes_own.search(path.read_text(encoding="utf-8"))
-    ]
+        if NODES_OWN.search(path.read_text(encoding="utf-8"))
+    )
     assert strays == [], f"Write `const assert = require('./page-assert.cjs');` in {strays}"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "const assert = require('node:assert/strict');",
+        'const assert = require("assert");',
+        "const assert = require(`node:assert`).strict;",
+        "const { strict: assert } = require('node:assert');",
+        "import assert from 'node:assert/strict';",
+        "const assert = await import('node:assert/strict');",
+        "const { test, assert } = require('node:test');",
+        "test('a card', t => t.assert.deepStrictEqual([one], [two]));",
+        "assert.ok(util.isDeepStrictEqual(one, two));",
+        "assert.partialDeepStrictEqual([one], [two]);",
+    ],
+)
+def test_every_way_to_the_other_assert_is_known(line: str) -> None:
+    assert NODES_OWN.search(line)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "const assert = require('./page-assert.cjs');",
+        "const { test } = require('node:test');\nassert.deepEqual([one], [two]);",
+        "card.classList.add('assert');",
+    ],
+)
+def test_nobody_else_is_told(line: str) -> None:
+    assert not NODES_OWN.search(line)
