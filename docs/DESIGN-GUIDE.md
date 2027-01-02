@@ -43,12 +43,15 @@ Colours are names (`--t0` to `--t4` for ink, `--card`, `--surface`, `--line`, `-
 `--sev-critical`, `--edge-warning` and so on). Dark mode is the same names with other values, so a
 page that writes no colour of its own is right in both.
 
-**Letters come late.** Until the two fonts have come, stand-ins of the same size are drawn
-(`Inter Stand-in` and `Naskh Stand-in` in `global.css`, and again in the error pages 404 and 500), so
-nothing jumps. A script that measures words measures them again at `loadingdone` of
-`document.fonts`. Chrome and Firefox draw the Naskh that Google sends at 112 % of its size, Safari at
-100 %: an Arabic page has room for both. A Naskh that is installed on the computer is drawn at 100 %
-in every browser, so an Arabic page is looked at with the font from the web.
+**Letters come late.** Until the two fonts have come, a computer draws others of the same size in
+their place, so nothing jumps: `Inter Stand-in` from Arial, `Naskh Stand-in` from Times New Roman, or
+from DejaVu on Linux (`global.css`, and again in the error pages 404 and 500). An Android phone has
+none of these for Arabic and shows its own letters for that moment. A script that measures words
+measures them again at `loadingdone` of `document.fonts`.
+
+**Arabic is looked at with the font from the web.** Chrome and Firefox draw the Naskh that Google
+sends at 112 % of its size, Safari at 100 %: a page has room for both. A Naskh that is installed on
+the computer is drawn at 100 % in every browser.
 
 ## The frame of a page
 
