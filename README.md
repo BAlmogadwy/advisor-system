@@ -61,6 +61,8 @@ minutes, while protecting hard student coverage and operational constraints.
 Optimise Current cannot add a campus day or idle minutes for any instructor,
 including during mandatory repairs; an incompatible repair is rolled back. The classic
 policy is controlled by `TIMETABLE_INSTRUCTOR_PRIORITY_ENABLED` (default on).
+A teacher's weekly limit of hours is a hard rule of both planners. "Avoid late classes" in the
+Generate window is a wish: seats come first, and it is off unless staff tick it.
 Scheduler Generate tries three seeds by default and reports confirmed student
 seating separately from estimated course clashes. The existing student score
 format remains stable.
@@ -169,7 +171,8 @@ A head of department switches a service on for the students of the department
 (`/ops/extensions/`). Training letters are the first. A student asks for an official letter
 (`/student/training/`) and sees it as it will look. The training committee approves with one
 press (`/ops/training/`), and the head decides on exceptions. The signed PDF is ready at once, and
-whoever receives it checks it at `/check/`. Switched on with `EXTENSIONS_ENABLED`; how is in
+whoever receives it checks it at `/check/`. An e-mail can tell the student that there is an answer.
+Switched on with `EXTENSIONS_ENABLED`; how is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md), "Services of the departments". What the next service can
 use is in `core/services/extensions/`.
 
@@ -181,6 +184,16 @@ own Chrome. The same helper fetches the college's lists of sections for *Section
 (`/ops/sections-import/`). Switched on with `PORTAL_HELPER_USERS`; how is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md), "Reading the students on the live site".
 
+### 13. Setting up a term, and who teaches
+*Term setup* (`/ops/term-setup/`) leads a department through what it decides before a timetable, for the
+men or for the women: the courses of the electives, the sections with the most students in each, and the
+teachers. At the end it opens the Generate window, filled in. It keeps nothing of its own: the same values
+stand in Section Planning (`/section-planning/`), the timetable workspace and the Instructors page
+(`/instructor-management/`). The department that teaches a course names its teachers, once for the
+students of every department. A timetable that is published, or whose term is running or over while a
+later one is planned, keeps its teachers; "Change teacher" in the workspace gives one of its sections
+another. Why it is so: ADR-034 to ADR-039 and ADR-042 in [DECISIONS.md](DECISIONS.md).
+
 ## Key endpoints
 
 | Method | Path | Purpose |
@@ -190,6 +203,8 @@ own Chrome. The same helper fetches the college's lists of sections for *Section
 | GET | `/student/` | The student's home page |
 | GET | `/planner/` | The staff's planner for one student |
 | GET | `/exam-timetable/` | Exam timetable builder |
+| GET | `/ops/term-setup/` | Term setup: from the electives to the Generate window |
+| GET | `/instructor-management/` | Instructors: who may teach a course, their hours and times |
 | GET | `/timetable-workspace/` | Timetable workspace (split view: `/split/`) |
 | GET | `/health/` | Liveness probe; also says when the server's caretaker has stopped looking |
 | GET | `/recommend/<student_id>/?year=1448&semester=0` | Course recs |
@@ -217,6 +232,13 @@ python manage.py access plan
 
 # Whose account it is, where that is wrong (only looks without --apply)
 python manage.py access link USERNAME ADVISOR_NUMBER
+
+# The elective lists of a term, from the live site to the local copy ("take" only looks without --apply)
+python manage.py term_electives export --year 1448 --term 2 > electives.json
+python manage.py term_electives take electives.json
+
+# Finished timetables whose teachers are not settled yet (only looks without --apply)
+python manage.py keep_timetable_teachers
 
 # Advisors and teachers that are not on the list of people yet (only looks without --apply)
 python manage.py people_convert
