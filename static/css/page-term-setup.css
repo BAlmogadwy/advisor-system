@@ -298,12 +298,13 @@ html[lang="ar"] .ts-plan { --state: 10rem; }
   .ts-max > .form-control { inline-size: 76px; }
 
   /* A course and who teaches it: its code and name, the names, and under them what is counted. */
-  .ts-t thead th.ts-c-who { position: static; display: flex; align-items: center; inline-size: auto; height: 44px; padding: 0 var(--page-pad); clip-path: none; }
-  #tsElsewhere thead { display: none; }
+  #tsGiven thead th.ts-c-who { position: static; display: flex; align-items: center; inline-size: auto; height: 44px; padding: 0 var(--page-pad); clip-path: none; }
   .ts-t.ts-give tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ts-t.ts-give tbody tr > :is(th, .ts-c-name, .ts-c-who) { grid-column: 1 / -1; }
   .ts-t.ts-give tbody tr > .ts-c-who { order: 1; margin-block-start: 8px; }
   .ts-t.ts-give tbody tr > .num { order: 2; margin-block-start: 4px; white-space: normal; }
+  /* Its label says it there. */
+  .ts-ok > .visually-hidden { display: none; }
   .ts-chip > button { inline-size: 44px; margin-inline-start: -8px; }
   .ts-t.ts-give tbody tr:has(+ .ts-pick) { border-block-end: 0; }
   .ts-t.ts-give tbody tr[data-changed] { background: var(--sel); }

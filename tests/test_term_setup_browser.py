@@ -258,6 +258,9 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             if look[2] > 500:  # Two tables with the same columns. On a phone they are cards.
                 ours, others = page.evaluate(COLUMNS)
                 self.assertEqual(ours[:4], others, look)
+            # Cards or not, a screen reader finds the names of the columns.
+            heads = page.locator("#tsPeople").get_by_role("columnheader")
+            self.assertEqual(heads.count(), 9, look)
             page.locator("#tsGivenOthers [data-open]").first.click()
             note("step 4, a list in the second table", *CHOOSING)
             # Somebody else names another one meanwhile.
