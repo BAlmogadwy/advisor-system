@@ -155,19 +155,27 @@ class PortalListBrowserTests(PortalHelperBrowser):
         next_term = page.locator("#phNext")
         expect(next_term).to_contain_text("1448/2 is not the planning term yet.")
         expect(next_term.get_by_role("link", name="Sections Import")).to_be_visible()
+        # One alone may be an odd case: it is said of them only.
+        of_one = "This student already has a result of this term, and the next term is not the planning term yet. So they are not saved."
+        kept, save = page.locator("#phKept"), page.get_by_role("button", name="Save")
+        self._read(page)
+        self._shown(page)
+        expect(kept).to_have_text(of_one)
+        expect(save).to_be_hidden()
         self._press(page, "Read all students")
-        words = "Results of this term are out, and the next term is not the planning term yet. So nothing is saved."
+        words = "The results of this term are out, and the next term is not the planning term yet. So nothing is saved."
         self._ends(page, words)
         self._count(page, "3 of 4", read=0, fresh=0, refused=0, failed=3)
-        # Who they were is said too.
+        # Who they were is said too, and why.
         expect(page.locator("#phNotRead tbody tr")).to_have_count(3)
-        expect(page.locator("#phNotRead tbody tr").first).to_contain_text(words)
-        self.assertEqual(self.portal.plans_of, three)
+        for row in page.locator("#phNotRead tbody tr").all():
+            expect(row).to_contain_text(of_one)
+        self.assertEqual(self.portal.plans_of, [STUDENT, *three])
         # One student can be looked at, and not be saved: also who has no result.
         self._read(page, last)
         expect(page.locator("#phWho")).to_contain_text(str(last), timeout=20_000)
-        expect(page.locator("#phKept")).to_have_text(words)
-        expect(page.get_by_role("button", name="Save")).to_be_hidden()
+        expect(kept).to_have_text(words)
+        expect(save).to_be_hidden()
         self.assertEqual(self._names(), ["Name Before"] * 4)
         # Once the next term is planned it goes on with everybody.
         with live_server_paused(self.server_thread):

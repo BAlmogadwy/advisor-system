@@ -265,7 +265,7 @@ def test_the_page_speaks_both_languages(
 def test_looking_shows_what_is_new_and_keeps_nothing(owner: Client) -> None:
     before = _everything()
     status, found = _send(owner, student=str(STUDENT), pages=pages_of(STUDENT, "Name After"))
-    assert (status, found["ok"], found["saved"], found["waits"]) == (200, True, False, False)
+    assert (status, found["ok"], found["saved"], found["waits"]) == (200, True, False, "")
     assert _everything() == before
     assert found["student"] == {"id": str(STUDENT), "name": "Name After", "program": "CS2"}
     assert (found["term"], found["complete"], found["courses"]) == ("1448/1", True, 30)
@@ -504,9 +504,9 @@ def test_who_has_a_result_is_not_saved_until_the_next_term_is_planned(
     before = _everything()
     pages = {**_with_result("A", "95"), **(_NO_WEEK if empty else {})}
     status, found = _send(owner, student=str(STUDENT), pages=pages)
-    assert (status, found["waits"], found["saved"]) == (200, True, False)
+    assert (status, found["waits"], found["saved"]) == (200, "has_result", False)
     status, found = _send(owner, student=str(STUDENT), pages=pages, save=True)
-    assert (status, found["error"], found["noted"]) == (400, "results_out", True)
+    assert (status, found["error"], found["noted"]) == (400, "has_result", True)
     assert _everything() == before
     # One of all: the page names them, and the reading goes on with the others.
     _others(4990102)
@@ -518,7 +518,7 @@ def test_who_has_a_result_is_not_saved_until_the_next_term_is_planned(
     standing = _standing(owner)
     assert (standing["left"], standing["again"]) == ([], [str(STUDENT)])
     assert [(one["id"], one["why"]) for one in standing["not_read"]] == [
-        (str(STUDENT), "results_out")
+        (str(STUDENT), "has_result")
     ]
     # The next term is planned.
     save_defaults(1448, 2, 1448, 1)
@@ -538,11 +538,11 @@ def test_once_three_have_one_nobody_is_saved(owner: Client) -> None:
     # A look is enough, and one student twice is one.
     for _twice in range(2):
         looked = _send(owner, student=str(first), pages=_with_result("A", "95", first))
-        assert (looked[0], looked[1]["waits"]) == (200, True)
+        assert (looked[0], looked[1]["waits"]) == (200, "has_result")
     done = _hand_in(owner, second, pages=_with_result("A", "95", second))
     assert done["state"] == "failed"
     assert _hand_in(owner, other, pages=pages_of(other))["state"] == "read"
-    assert _send(owner, student=str(last), pages=pages_of(last))[1]["waits"] is False
+    assert _send(owner, student=str(last), pages=pages_of(last))[1]["waits"] == ""
     before = _everything()
     status, done = _send(owner, student=str(third), pages=_with_result("A", "95", third), list=True)
     assert (status, done["ok"], done["error"]) == (400, False, "results_out")
@@ -554,12 +554,14 @@ def test_once_three_have_one_nobody_is_saved(owner: Client) -> None:
     begun = owner.post(LIST)
     assert (begun.status_code, begun.json()["error"]) == (400, "results_out")
     looked = _send(owner, **nobody_else)
-    assert (looked[0], looked[1]["saved"], looked[1]["waits"]) == (200, False, True)
+    assert (looked[0], looked[1]["saved"], looked[1]["waits"]) == (200, False, "results_out")
     assert _everything() == before
     # Nobody has lost their place on the list.
     standing = _standing(owner)
     assert (standing["left"], standing["read"]) == ([str(STUDENT), str(first), str(last)], 1)
     assert standing["again"] == [str(second), str(third)]
+    # Of each it is said that theirs has come, and at the end that all have.
+    assert {one["why"] for one in standing["not_read"]} == {"has_result"}
     # The next term is planned.
     save_defaults(1448, 2, 1448, 1)
     for number in (STUDENT, first, second, third, last):
@@ -574,14 +576,14 @@ def test_results_of_an_older_term_stop_nobody(owner: Client) -> None:
         PortalResult(term="1447/2", student_id=number) for number in numbers
     )
     status, found = _send(owner, student=str(STUDENT), pages=pages_of(STUDENT), save=True)
-    assert (status, found["saved"], found["waits"]) == (200, True, False)
+    assert (status, found["saved"], found["waits"]) == (200, True, "")
 
 
 def test_a_result_of_a_student_who_was_never_read_in_this_term_counts_too(owner: Client) -> None:
     """Of them only the pages themselves say what they take."""
     save_defaults(1448, 1, 1448, 1)
     pages = _with_result("A", "95")
-    assert _send(owner, student=str(STUDENT), pages=pages)[1]["waits"] is True
+    assert _send(owner, student=str(STUDENT), pages=pages)[1]["waits"] == "has_result"
     assert _send(owner, student=str(STUDENT), pages=pages, save=True)[0] == 400
     assert not StudentCourse.objects.filter(student_id=STUDENT).exists()
 
@@ -594,12 +596,12 @@ def test_the_result_of_an_elective_stands_at_its_row_of_the_plan(
     _the_plan_has_gse1()
     none_yet, passed = "<td></td><td></td>", "<td>B+</td><td>88</td>"
     status, found = _send(owner, student=str(STUDENT), pages=_in_an_elective(none_yet), save=True)
-    assert (status, found["saved"], found["waits"]) == (200, True, False)
+    assert (status, found["saved"], found["waits"]) == (200, True, "")
     before = _everything()
     pages = {**_in_an_elective(passed), **(_NO_WEEK if empty else {})}
-    assert _send(owner, student=str(STUDENT), pages=pages)[1]["waits"] is True
+    assert _send(owner, student=str(STUDENT), pages=pages)[1]["waits"] == "has_result"
     status, found = _send(owner, student=str(STUDENT), pages=pages, save=True)
-    assert (status, found["error"]) == (400, "results_out")
+    assert (status, found["error"]) == (400, "has_result")
     assert _everything() == before
 
 
@@ -609,9 +611,9 @@ def test_a_record_of_an_older_term_makes_no_elective_a_result_of_this_one(owner:
     _the_plan_has_gse1()
     pages = _in_an_elective("<td>B+</td><td>88</td>")
     status, found = _send(owner, student=str(STUDENT), pages=pages, save=True)
-    assert (status, found["saved"], found["waits"]) == (200, True, False)
+    assert (status, found["saved"], found["waits"]) == (200, True, "")
     # And now that it is on file as passed, it is none of this term's.
-    assert _send(owner, student=str(STUDENT), pages=pages)[1]["waits"] is False
+    assert _send(owner, student=str(STUDENT), pages=pages)[1]["waits"] == ""
 
 
 @pytest.mark.parametrize(("letter", "mark"), [("", "45"), ("F", "30"), ("IC", "20")])
@@ -622,7 +624,7 @@ def test_only_a_passed_course_of_this_term_says_that_results_are_out(
     save_defaults(1448, 1, 1448, 1)
     pages = _with_result(letter, mark)
     status, found = _send(owner, student=str(STUDENT), pages=pages, save=True)
-    assert (status, found["saved"], found["waits"]) == (200, True, False)
+    assert (status, found["saved"], found["waits"]) == (200, True, "")
 
 
 def test_online_nothing_is_stored_without_a_backup_of_last_night(

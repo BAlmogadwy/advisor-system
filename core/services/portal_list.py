@@ -110,7 +110,7 @@ def hand_in(
         row.save()
     else:
         _store(row, student_id, pages)
-        if row.why == portal_helper.RESULTS_OUT and portal_helper.results_are_out():
+        if row.why == portal_helper.HAS_RESULT and portal_helper.results_are_out():
             raise portal_helper.ResultsAreOut
     return {"state": row.state, **_how_far()}
 
@@ -124,7 +124,7 @@ def _store(row: PortalReading, student_id: str, pages: tuple[str, str]) -> None:
                 # Added up: when the answer to the first time was lost, nothing is new the second time.
                 row.changes += len(found["changes"])
             else:
-                row.state, row.why = State.FAILED, portal_helper.RESULTS_OUT
+                row.state, row.why = State.FAILED, portal_helper.HAS_RESULT
             row.save()
         return
     except (BackupMissing, portal_helper.ResultsAreOut):

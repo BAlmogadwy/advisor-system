@@ -115,7 +115,8 @@
     not_stored: 'تعذّر على هذا الموقع حفظ الصفحات.',
     not_ours: 'هذا الرقم ليس ضمن الطلاب الذين يقرأ الموقع بياناتهم من البوابة.',
     not_listed: 'هذا الطالب لم يعد في القائمة. أعد تحميل هذه الصفحة.',
-    results_out: 'صدرت نتائج من هذا الفصل، ولم يصبح الفصل القادم فصل التخطيط بعد، فلا يُحفظ شيء.',
+    has_result: 'صدرت لهذا الطالب نتيجة من هذا الفصل، ولم يصبح الفصل القادم فصل التخطيط بعد، فلا تُحفظ بياناته.',
+    results_out: 'صدرت نتائج هذا الفصل، ولم يصبح الفصل القادم فصل التخطيط بعد، فلا يُحفظ شيء.',
   } : {
     number: 'A student number has 7 digits.',
     closed: 'The portal’s tab is closed, or shows another site. Close it if it is still there, then open the portal again.',
@@ -132,7 +133,8 @@
     not_stored: 'This site could not store the pages.',
     not_ours: 'This number is not among the students the site reads from the portal.',
     not_listed: 'This student is not on the list any more. Reload this page.',
-    results_out: 'Results of this term are out, and the next term is not the planning term yet. So nothing is saved.',
+    has_result: 'This student already has a result of this term, and the next term is not the planning term yet. So they are not saved.',
+    results_out: 'The results of this term are out, and the next term is not the planning term yet. So nothing is saved.',
   };
   /* A word of the helper's or of the site's, or the site's own sentence. */
   const inWords = why => TROUBLE[why] || (/^\w*$/.test(why) ? WORDS.unknown : isolate(why));
@@ -388,8 +390,8 @@
     for (const { part, what, before, after } of changes) {
       line(q('phNew'), { words: what, small: part }, { words: before || '—' }, { words: after || '—' });
     }
-    q('phSave').hidden = found.waits;
-    q('phKept').textContent = found.waits ? TROUBLE.results_out : '';
+    q('phSave').hidden = Boolean(found.waits);
+    q('phKept').textContent = TROUBLE[found.waits] || '';
     q('phResult').hidden = false;
     q('phWho').focus();
   }

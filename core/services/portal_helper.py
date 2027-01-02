@@ -56,6 +56,7 @@ _NO_TIME = ("no time yet", "بلا موعد حتى الآن")
 
 #: The refusals that are this page's own. Its script has the words for them.
 NOT_OURS = "not_ours"
+HAS_RESULT = "has_result"
 RESULTS_OUT = "results_out"
 #: So many different students with a result of the running term: the results are out. One or two may
 #: be odd cases. They wait themselves, and the others are read.
@@ -226,7 +227,8 @@ def read(
     Raises ``ValueError`` with the reason where the pages must not be used. It is the scrape's
     ``StudentRefusedError`` where the portal would only bring the same again. With ``save`` it raises
     as :func:`may_store` does. Where this student shows a result before the next term is planned,
-    nothing is ``saved``: it ``waits``, and the site remembers that it has seen one.
+    nothing is ``saved``, and the site remembers that it has seen one. ``waits`` says why nothing may
+    be saved now.
     """
     if save:
         may_store()
@@ -266,7 +268,7 @@ def read(
         "term": str(of),
         "complete": complete,
         "saved": saved,
-        "waits": has_result or results_are_out(),
+        "waits": RESULTS_OUT if results_are_out() else HAS_RESULT if has_result else "",
         "courses": len(parse_study_plan(plan)),
         "week": week if complete else [],
         "changes": [
