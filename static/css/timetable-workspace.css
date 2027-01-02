@@ -30,6 +30,8 @@ main[data-tw] .page-header-chips > .tw-name {
   text-overflow: ellipsis; cursor: pointer;
 }
 html[dir="rtl"] main[data-tw] .page-header-chips > .tw-name { background-position: left 4px center; letter-spacing: 0; }
+/* The script says which way each line of the list runs; Firefox asks the list itself. */
+.tw-name { unicode-bidi: plaintext; }
 .tw-name:hover:not(:disabled) { background-color: var(--surface-2); }
 .tw-name option { background: var(--float); color: var(--t1); font-size: var(--text-sm); font-weight: 400; }
 .tw-scope { white-space: nowrap; }

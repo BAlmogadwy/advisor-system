@@ -16,6 +16,9 @@
   color: inherit; font: inherit; text-overflow: ellipsis; cursor: pointer;
 }
 html[dir="rtl"] .tws-title > select { background-position: left 2px center; }
+/* A name longer than its place is cut at its end, whichever way it runs. (Firefox asks the list for it,
+   the others its chosen line.) */
+.tws-title > select, .tws-title > select > option:checked { unicode-bidi: plaintext; }
 .tws-title > select > option { background: var(--float); color: var(--t1); font-size: var(--text-sm); font-weight: 400; }
 
 /* ── The line under it ── */

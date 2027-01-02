@@ -12,6 +12,7 @@ too narrow for two boards leads to the workspace. The repair panel has its own t
 
 from __future__ import annotations
 
+import io
 import os
 
 os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
@@ -20,6 +21,7 @@ from pathlib import Path
 
 import pytest
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+from PIL import Image, ImageOps, ImageStat
 
 from tests.info_sign_support import ask_the_sign
 from tests.test_design_contrast_browser import MEASURE
@@ -333,6 +335,24 @@ class SplitPageBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             is_open = "document.getElementById('twsModal').classList.contains('open')"
             self.assertEqual([*ask_the_sign(page, sign, tick, is_open), *errors], [], language)
             page.context.close()
+
+    def test_a_long_name_in_the_title_is_cut_at_its_end_also_in_arabic(self) -> None:
+        # What a list shows cannot be measured from outside it. Wide letters and then dots: where
+        # the ink is, there the name begins.
+        page, _errors = self._open("ar", "light", "")
+        title = page.locator("#twsScenario")
+        name = "W" * 8 + "." * 300
+        title.evaluate("(node, name) => { node.selectedOptions[0].textContent = name; }", name)
+        with Image.open(io.BytesIO(title.screenshot())) as picture:
+            grey = ImageOps.invert(picture.convert("L"))
+        # The arrow stands at the left.
+        text = grey.crop((24, 0, grey.width, grey.height))
+        middle = text.width // 2
+        begins, ends = (
+            sum(ImageStat.Stat(text.crop(box)).sum)
+            for box in ((0, 0, middle, text.height), (middle, 0, text.width, text.height))
+        )
+        self.assertGreater(begins, 2 * ends)
 
     def test_arabic_words_are_in_naskh(self) -> None:
         page, _errors = self._open("ar", "light", "")

@@ -46,11 +46,29 @@ BAR = """() => {
       return one.left < -1 || one.right > innerWidth + 1 || one.top < frame.top - 1 || one.bottom > frame.bottom + 1; }).map(said),
     wrapped: controls.filter(wraps).map(said),
     heights: controls.map(node => [said(node), Math.round(box(node).height)]),
-    nameCut: name.scrollWidth > name.clientWidth + 1,
+    nameCut: [name, document.getElementById('examRunTitle')]
+      .some(node => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1),
     saveBesideName: Math.min(save.bottom, title.bottom) - Math.max(save.top, title.top) > title.height / 2,
     actionsUnderName: box(document.getElementById('examExportBtn')).top >= title.bottom - 1,
     page: document.documentElement.scrollWidth - innerWidth,
   };
+}"""
+#: A name longer than any bar, in the language that the page is not in.
+LONG_NAMES = {
+    "en": "الاختبارات النهائية لكلية علوم وهندسة الحاسب الآلي في الفصل الأول" * 3,
+    "ar": "Final examinations of the college in the first term " * 3 + "again",
+}
+#: Whether the first letter of a name is seen, and whether the last one is.
+ENDS = """node => {
+  const box = node.getBoundingClientRect(), text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode();
+  return [0, text.length - 1].map(at => {
+    const range = document.createRange();
+    range.setStart(text, at);
+    range.setEnd(text, at + 1);
+    const letter = range.getBoundingClientRect();
+    return letter.left >= box.left - 1 && letter.right <= box.right + 1
+      && letter.top >= box.top - 1 && letter.bottom <= box.bottom + 1;
+  });
 }"""
 #: The terms named in the bar that are seen, and what of the bar lies on them.
 TERM = """node => {
@@ -285,6 +303,22 @@ class ExamHeaderTrayBrowserTests(ExamPageBrowserCase):
                 self.assertLessEqual(facts["panelScrolls"], 1, f"{where}: {facts}")
                 self.assertLessEqual(facts["newBottom"], facts["panelBottom"], f"{where}: {facts}")
                 self.assertLessEqual(facts["panelBottom"], facts["height"], f"{where}: {facts}")
+                page.context.close()
+
+    def test_a_long_name_is_cut_at_its_end_in_the_bar_and_stands_whole_in_the_list(self) -> None:
+        for language, name in LONG_NAMES.items():
+            for width in (1440, 1100, 390):
+                where = f"{language} {width}px"
+                page = self.open_page(language, width)
+                title = page.locator("#examRunTitle")
+                title.evaluate("(node, name) => { node.textContent = name; }", name)
+                self.assertEqual(title.evaluate(ENDS), [True, False], where)
+                self._list_of(page, 1, label=name)
+                page.locator("#examHistorySummary").click()
+                listed = page.locator("#historyList .et-run-info strong")
+                expect(listed).to_have_text(name)
+                expect(listed).to_be_visible()
+                self.assertEqual(listed.evaluate(ENDS), [True, True], where)
                 page.context.close()
 
     def test_a_row_of_the_saved_timetables_keeps_its_date_and_term_inside_on_a_phone(self) -> None:
