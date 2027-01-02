@@ -1739,10 +1739,9 @@ def recommendation_debug_view(request: HttpRequest) -> JsonResponse:
 
     section = (request.GET.get("section") or "").strip().upper() or None
     program = (request.GET.get("program") or "").strip().upper() or None
-    join_years_raw = (request.GET.get("join_years") or "").strip()
-    join_years = (
-        [x.strip() for x in join_years_raw.split(",") if x.strip()] if join_years_raw else None
-    )
+    join_years, err = _parse_join_years(request.GET.get("join_years"))
+    if err:
+        return err
     limit = _safe_int(request.GET.get("limit"), 150)
     # Same vocabulary as course_eligibility_view: mode=strict, anything else relaxed.
     strict_mode = (request.GET.get("mode") or "").strip().lower() == "strict"
@@ -1785,10 +1784,9 @@ def conflict_matrix_view(request: HttpRequest) -> JsonResponse:
 
     section = (request.GET.get("section") or "").strip().upper() or None
     program = (request.GET.get("program") or "").strip().upper() or None
-    join_years_raw = (request.GET.get("join_years") or "").strip()
-    join_years = (
-        [x.strip() for x in join_years_raw.split(",") if x.strip()] if join_years_raw else None
-    )
+    join_years, err = _parse_join_years(request.GET.get("join_years"))
+    if err:
+        return err
     limit = _safe_int(request.GET.get("limit"), 150)
 
     scope_err = require_program_scope(request, program)
@@ -1828,10 +1826,9 @@ def export_conflict_matrix_xlsx_view(request: HttpRequest) -> HttpResponseBase:
 
     section = (request.GET.get("section") or "").strip().upper() or None
     program = (request.GET.get("program") or "").strip().upper() or None
-    join_years_raw = (request.GET.get("join_years") or "").strip()
-    join_years = (
-        [x.strip() for x in join_years_raw.split(",") if x.strip()] if join_years_raw else None
-    )
+    join_years, err = _parse_join_years(request.GET.get("join_years"))
+    if err:
+        return err
     limit = _safe_int(request.GET.get("limit"), 150)
 
     scope_err = require_program_scope(request, program)
@@ -1942,10 +1939,9 @@ def course_eligibility_view(request: HttpRequest) -> JsonResponse:
 
     section = (request.GET.get("section") or "").strip().upper() or None
     program = (request.GET.get("program") or "").strip().upper() or None
-    join_years_raw = (request.GET.get("join_years") or "").strip()
-    join_years = (
-        [x.strip() for x in join_years_raw.split(",") if x.strip()] if join_years_raw else None
-    )
+    join_years, err = _parse_join_years(request.GET.get("join_years"))
+    if err:
+        return err
     mode, err = _parse_recommendation_mode(request.GET.get("mode"))
     if err:
         return err
@@ -1988,10 +1984,9 @@ def export_recommendation_debug_csv_view(request: HttpRequest) -> HttpResponse:
 
     section = (request.GET.get("section") or "").strip().upper() or None
     program = (request.GET.get("program") or "").strip().upper() or None
-    join_years_raw = (request.GET.get("join_years") or "").strip()
-    join_years = (
-        [x.strip() for x in join_years_raw.split(",") if x.strip()] if join_years_raw else None
-    )
+    join_years, err = _parse_join_years(request.GET.get("join_years"))
+    if err:
+        return err
     limit = _safe_int(request.GET.get("limit"), 150)
     strict_mode = (request.GET.get("mode") or "").strip().lower() == "strict"
 
@@ -2062,10 +2057,9 @@ def export_recommendation_debug_xlsx_view(request: HttpRequest) -> HttpResponse:
 
     section = (request.GET.get("section") or "").strip().upper() or None
     program = (request.GET.get("program") or "").strip().upper() or None
-    join_years_raw = (request.GET.get("join_years") or "").strip()
-    join_years = (
-        [x.strip() for x in join_years_raw.split(",") if x.strip()] if join_years_raw else None
-    )
+    join_years, err = _parse_join_years(request.GET.get("join_years"))
+    if err:
+        return err
     limit = _safe_int(request.GET.get("limit"), 150)
     strict_mode = (request.GET.get("mode") or "").strip().lower() == "strict"
 
@@ -2109,10 +2103,9 @@ def export_course_eligibility_csv_view(request: HttpRequest) -> HttpResponseBase
 
     section = (request.GET.get("section") or "").strip().upper() or None
     program = (request.GET.get("program") or "").strip().upper() or None
-    join_years_raw = (request.GET.get("join_years") or "").strip()
-    join_years = (
-        [x.strip() for x in join_years_raw.split(",") if x.strip()] if join_years_raw else None
-    )
+    join_years, err = _parse_join_years(request.GET.get("join_years"))
+    if err:
+        return err
     mode, err = _parse_recommendation_mode(request.GET.get("mode"))
     if err:
         return err
