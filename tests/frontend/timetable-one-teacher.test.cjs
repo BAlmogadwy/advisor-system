@@ -1,8 +1,9 @@
 /* One teacher per section (J1): the drawer shows the section's own teacher —
- * a name, "to be decided" with its reason, or None — and hides the link editor
- * that never had data; the run outcome and the quality panel say how many
+ * a name, "to be decided" with its reason, or None — and has nothing to give
+ * another one with; the run outcome and the quality panel say how many
  * sections have a teacher, in English and Arabic. Without the rule (no
- * `teacher` key, no coverage) every surface renders as before. */
+ * `teacher` key, no coverage) the drawer names whom the section's classes name,
+ * and every other surface renders as before. */
 const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -81,6 +82,16 @@ async function drawer(t, teacher, { arabic = false, meetingName = '', route = nu
   return { w, d, state, requests, chips: d.getElementById('twsDrawerInstrChips') };
 }
 
+/* The drawer only says who teaches the section: nothing to fill in, nothing to press
+ * beside the name, and the server is asked nothing. Its field "Add a teacher by name"
+ * and the button to take one away sent to addresses that had been gone since June 2026. */
+function onlySays(h) {
+  const body = h.d.getElementById('twsDrawerBody');
+  assert.ok(body.contains(h.chips));
+  assert.deepEqual([...body.querySelectorAll('input, datalist, #twsDrawerInstrChips button')].map(el => el.outerHTML), []);
+  assert.deepEqual(h.requests, []);
+}
+
 /* The right panel's Selection tab for the drawer's placement. */
 async function selection(h) {
   h.state.selectedPlacementId = 10;
@@ -89,12 +100,10 @@ async function selection(h) {
   return h.d.getElementById('twsRpanelBody');
 }
 
-test('the drawer names the section\'s own teacher and hides the dead link editor', async t => {
+test('the drawer names the section\'s own teacher, and only that', async t => {
   const h = await drawer(t, { id: 7, name: 'Dr B', status: 'engine', source: 'engine', reason: null }, { meetingName: 'stale' });
   assert.equal(h.chips.textContent.trim(), 'Dr B');
-  assert.equal(h.d.querySelector('.tws-drawer-instr-edit'), null);
-  assert.equal(h.d.getElementById('twsDrawerInstrInput'), null);
-  assert.ok(!h.requests.some(url => url.startsWith('/ops/tw/instructors/')), h.requests.join(' '));
+  onlySays(h);
 });
 
 for (const arabic of [false, true]) {
@@ -104,7 +113,7 @@ for (const arabic of [false, true]) {
     assert.equal(tbd.textContent, arabic ? 'يُحدَّد المدرس لاحقاً' : 'Teacher to be decided');
     assert.match(hint.textContent, arabic ? /أقصى عدد مسموح به من شعب هذا المقرر/ : /most sections of this course/);
     assert.doesNotMatch(h.chips.textContent, /stale/);
-    assert.equal(h.d.querySelector('.tws-drawer-instr-edit'), null);
+    onlySays(h);
   });
   test(`the drawer says None for a section nobody may teach (${arabic ? 'ar' : 'en'})`, async t => {
     const h = await drawer(t, { id: null, name: null, status: 'no_links', source: null, reason: null }, { arabic });
@@ -118,7 +127,7 @@ for (const arabic of [false, true]) {
       ? 'لم يُعرض المدرّس: ليس لهذه الشعبة الإنجليزية نمط أسبوعي كامل واحد على كل اللوحات. احذفها وضعها من جديد.'
       : 'Teacher not shown: this English section does not have one complete weekly pattern on every board. Remove it and place it again.');
     assert.doesNotMatch(h.chips.textContent, /Registrar Name/);
-    assert.equal(h.d.querySelector('.tws-drawer-instr-edit'), null);
+    onlySays(h);
   });
 }
 
@@ -240,12 +249,16 @@ test('a section the map leaves out keeps its meeting name', async t => {
   }
 });
 
-test('without the rule the drawer keeps its link editor', async t => {
-  const h = await drawer(t, undefined, { meetingName: 'stale' });
-  assert.equal(h.chips.textContent.trim(), 'None');
-  assert.ok(h.d.querySelector('.tws-drawer-instr-edit'));
-  assert.ok(h.requests.some(url => url.startsWith('/ops/tw/instructors/')));
-});
+for (const arabic of [false, true]) {
+  // It always said None there: the board never sent the list that it read.
+  test(`without the rule the drawer names whom the section's classes name, and only that (${arabic ? 'ar' : 'en'})`, async t => {
+    for (const [meetingName, said] of [['Registrar Name', 'Registrar Name'], ['', arabic ? 'لا يوجد' : 'None']]) {
+      const h = await drawer(t, undefined, { arabic, meetingName });
+      assert.equal(h.chips.textContent.trim(), said);
+      onlySays(h);
+    }
+  });
+}
 
 const COVERAGE = { assigned: 40, tbd: 3, tbd_d10_floor: 2, no_links: 5, sections_total: 48 };
 

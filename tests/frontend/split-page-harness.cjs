@@ -732,16 +732,16 @@ const PANEL_SCREENS = {
     look('removed');
     await h.click('#twsUndo');
     look('put back');
-    placed(h, 14).instructors = [{ id: 1, full_name: 'Dr. One', role: 'primary' }, { id: 2, full_name: 'Dr. Two', role: '' }];
-    h.on(/^\/ops\/tw\/instructors\/$/, { ok: true, instructors: [{ id: 1, full_name: 'Dr. One' }, { id: 2, full_name: 'Dr. Two' }] });
-    await h.w.loadAndRenderPane(0);
-    h.w.openDrawer(0, 999);
-    h.w.openDrawer(0, 14);
-    await rest(h);
-    look('its teachers');
-    field(h, 'twsDrawerInstrInput', 'Dr. Two');
-    await h.click('#twsDrawerInstrAdd');
-    look('its teachers saved');
+    // With one teacher per section: a name, to be decided, nobody, and not shown.
+    for (const [status, teacher] of Object.entries({ engine: { name: 'Dr. Two' }, tbd: { reason: 'clash' }, no_links: {}, unknown: { reason: 'incomplete_english_pattern' } })) {
+      placed(h, 14).teacher = { id: null, name: null, source: null, reason: null, status, ...teacher };
+      await h.w.loadAndRenderPane(0);
+      h.w.openDrawer(0, 999);
+      h.w.openDrawer(0, 14);
+      await rest(h);
+      look(`its teacher, ${status}`);
+    }
+    delete placed(h, 14).teacher;
     h.on(/\/lock\/$/, refusal('Cannot modify published scenario'));
     await h.click('#twsDrawerLock');
     look('a lock refused');
