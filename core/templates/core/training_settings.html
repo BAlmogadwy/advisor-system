@@ -2,7 +2,7 @@
 {% load static icons %}
 
 {% block title %}{{ t.set_title }}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=2">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=3">{% endblock %}
 {% block page_back %}<a class="ph-back" href="{% url 'extensions_page' %}#training-{{ code }}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{{ t.services }}</span></a>{% endblock %}
 {% block page_heading %}{{ t.set_title }}{% endblock %}
 {% block page_chips %}<span class="ph-chip">{{ department }}</span><span class="pill-status"{% if is_on %} data-tone="ok"{% endif %}>{% if is_on %}{{ t.is_on }}{% else %}{{ t.is_off }}{% endif %}</span>{% endblock %}

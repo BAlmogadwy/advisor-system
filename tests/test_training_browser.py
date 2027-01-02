@@ -36,6 +36,7 @@ from core.services.training.extension import TRAINING
 from tests import access_kit
 from tests import training_kit as kit
 from tests.info_sign_support import ask_the_sign
+from tests.test_student_planner_browser import SETTLED, WIDE_FONTS, WIDTHS
 from tests.test_timetable_request_browser import (
     FOCUS,
     PHONE,
@@ -58,7 +59,24 @@ BEFORE = (
 #: How Chromium, Firefox and Safari's engine call a request that the page gave up.
 GIVEN_UP = ("net::ERR_ABORTED", "NS_BINDING_ABORTED", "Load request cancelled")
 LIST = "/ops/training/"
+SERVICES = "/ops/extensions/"
 SETTINGS = "/ops/extensions/training/aids/"
+#: What is not seen whole of a department in the table of the services, and of the question
+#: whether to switch there. Where a row is a block, its name has no ground of its own.
+CUT = """() => {
+  const row = document.querySelector('#training-aids'), cut = [], block = getComputedStyle(row).display === 'grid';
+  if (block && getComputedStyle(row.querySelector('th')).backgroundColor !== 'rgba(0, 0, 0, 0)') cut.push('the name alone is grey');
+  for (const [name, one] of [['the department', row], ['the question', row.querySelector('.ext-float')]]) {
+    const { top, bottom } = one.getBoundingClientRect();
+    for (let box = one.parentElement; box; box = box.parentElement) {
+      const edge = box.getBoundingClientRect();
+      if (getComputedStyle(box).overflowY !== 'visible' && (top < edge.top - 1 || bottom > edge.bottom + 1)) {
+        cut.push(`${name} is cut by ${box.className || box.tagName}`);
+      }
+    }
+  }
+  return cut;
+}"""
 #: The longest names there are: an English one of the record, and what a form takes.
 LONG_EN = "ABDULRAHMAN MOHAMMED ABDULAZIZ BIN ABDULLAH ALMUTAIRIX"
 LONG_AR = "عبدالرحمن محمد عبدالعزيز بن عبدالله بن عبدالمحسن المثال الطويل"
@@ -638,6 +656,27 @@ class HowItLooksTests(_Department):
 
     def test_nothing_is_cut_on_the_settings_and_the_check_page(self) -> None:
         self._fits("settings")
+
+    def test_the_question_of_the_switch_is_seen_whole_with_one_department(self) -> None:
+        """A head has one row in the table, and the question hangs under it."""
+        wrong: list[str] = []
+        for language in ("en", "ar"):
+            page = self._page(self.head, language)
+            self._go(page, SERVICES)
+            asks = page.locator("#training-aids .ext-ask")
+            for fonts in ("normal", "wide"):
+                if fonts == "wide":
+                    page.evaluate(WIDE_FONTS)
+                for width in WIDTHS:
+                    page.set_viewport_size({"width": width, "height": 900})
+                    page.wait_for_function(SETTLED, arg=width)
+                    asks.locator("summary").click()
+                    expect(asks.locator("button")).to_be_focused()
+                    wrong += [f"{language}, {fonts}, {width}: {one}" for one in page.evaluate(CUT)]
+                    page.keyboard.press("Escape")
+            self._close()
+        self.assertEqual(wrong, [], "\n".join(["", *wrong]))
+        self.assertEqual(self.trouble, [])
 
     def test_the_sign_beside_the_hours_says_which_hours_count(self) -> None:
         """The sign that all pages share, by mouse, finger and keyboard. Without JavaScript its
