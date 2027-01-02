@@ -32,7 +32,7 @@ from core.services.readable_names import course_name, person_name
 from core.services.timetable_feedback_copy import bdi
 from core.services.training import paper, rules, service
 from core.services.training.extension import TRAINING
-from core.services.training.setup import KEY, Setup, gregorian_year, year_of
+from core.services.training.setup import KEY, Setup, filled_in, gregorian_year, year_of
 from core.services.training.words import WORDS, days_said
 
 S = ServiceRequest.Status
@@ -578,7 +578,8 @@ def reasons(kind: str, language: str, *, other_summer: bool = False) -> list[dic
 def example_place(
     department: Department, setup: Setup, programme: str = "", side: str = "F"
 ) -> service.Place:
-    """A student who does not exist, in a programme that takes part."""
+    """A student who does not exist, in a programme that takes part. Until the department has saved
+    its dates, they see the suggested ones."""
     codes = sorted(setup.offered) or sorted(setup.rules)
     code = programme if programme in codes else (codes[0] if codes else "")
     return service.Place(
@@ -586,7 +587,7 @@ def example_place(
         department=department,
         programme=code,
         side=side,
-        setup=setup,
+        setup=filled_in(setup),
         rule=setup.rules.get(code),
         is_on=True,
     )

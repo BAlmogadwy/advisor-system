@@ -12,6 +12,18 @@ and how each change was checked. How a change gets online is in
 - **The question before the switch is seen whole** (#532). On "Student services" a head with one
   department pressed the switch, and the table cut the question off and slid the department out of
   sight. Since the new look (#520).
+- **After every press it is in sight what came of it** (#534). In the settings "Saved." stands right
+  above the part that comes next. On a phone both were hidden under the bar of the page, and after the
+  last part the button to the switch was out of sight; now the page begins with it. Where something is
+  missing or wrong, the page goes to the first marked field and it can be typed in at once: in the
+  settings, in the form of a student and in the answer of the committee. Before, it stood at the top
+  and the marked field was further down.
+- **A chosen picture is not lost without a word** (#534). Where another field was forgotten, the page
+  asks for the signature and the stamp again. Before, both were gone and nothing said so, and a letter
+  could go out without its stamp. The last day of the signature now starts with the day until which the
+  letters are valid, and the stamp says that it is optional.
+- **"See it as a student" is whole before the dates are saved** (#534). It shows the suggested ones.
+  Before, it said "Letters closed on {day}."
 
 ## 2 January 2027
 

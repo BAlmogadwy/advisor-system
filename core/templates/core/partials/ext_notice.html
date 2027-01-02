@@ -1,2 +1,4 @@
-{% load icons %}{# What was just done, or why something was not. The script puts the focus on it. #}
-{% if problem %}<div class="page-note" id="extProblem" role="alert" tabindex="-1" data-tone="critical">{% icon "alert" 18 %}<div class="page-note-words"><p>{{ problem }}</p></div></div>{% elif notice %}<div class="page-note" id="extNotice" role="status" tabindex="-1" data-tone="done">{% icon "check" 18 %}<div class="page-note-words"><p>{{ notice }}</p></div></div>{% endif %}
+{% load icons %}{% comment %}
+  What was just done, or why something was not. The script puts the focus on it. On a page in parts,
+  what was done stands above the part where it goes on: `here`, the name of that part.
+{% endcomment %}{% if problem %}{% if not here %}<div class="page-note" id="extProblem" role="alert" tabindex="-1" data-tone="critical">{% icon "alert" 18 %}<div class="page-note-words"><p>{{ problem }}</p></div></div>{% endif %}{% elif notice and notice_at == here|default:"" %}<div class="page-note" id="extNotice" role="status" tabindex="-1" data-tone="done">{% icon "check" 18 %}<div class="page-note-words"><p>{{ notice }}</p></div></div>{% endif %}

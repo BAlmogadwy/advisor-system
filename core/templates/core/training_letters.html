@@ -2,7 +2,7 @@
 {% load static icons %}
 
 {% block title %}{{ t.title }}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=3">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=4">{% endblock %}
 {% block page_heading %}{{ t.title }}{% endblock %}
 
 {% block page_header_right %}<form method="get" id="trainingFind" role="search" class="page-find">
@@ -99,5 +99,5 @@
 </div>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'js/extensions.js' %}?v=2" defer></script>
+{% block extra_js %}<script src="{% static 'js/extensions.js' %}?v=3" defer></script>
 <script src="{% static 'js/list-page.js' %}?v=1" defer></script>{% endblock %}

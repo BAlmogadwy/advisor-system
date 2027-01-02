@@ -2,6 +2,7 @@
    - the picture of the letter that follows the form while it is filled in, and the settings,
    - a form that is sent once however often its button is pressed,
    - a form that floats open (`details.ext-ask`) takes the keyboard, and Escape puts it away,
+   - after a form was sent, what was done or what is wrong stands in sight,
    - in the panel beside the list, the list as it is narrowed, so that an answer leads back to it. */
 (() => {
   'use strict';
@@ -123,6 +124,22 @@
     });
   }
 
+  /* What came of the form that was sent is in sight and is read out: the first field that is
+     marked, ready to be changed, or else the words about the whole. */
+  function arrive() {
+    const marked = [...document.querySelectorAll('main [aria-invalid="true"]')].find((one) => one.offsetParent);
+    const words = document.querySelector('.page-note[tabindex="-1"]');
+    if (marked) {
+      const field = marked.matches('fieldset') ? marked.querySelector('input:checked') || marked.querySelector('input') : marked;
+      field.focus({ preventScroll: true });
+      // At the foot it is in sight already.
+      if (!marked.closest('.ext-do')) marked.scrollIntoView({ block: 'center' });
+    } else if (words) {
+      // The browser goes by itself to what the address names.
+      words.focus({ preventScroll: window.location.hash === `#${words.id}` });
+    }
+  }
+
   function wire(part) {
     part.querySelectorAll('form[method="post"]').forEach(sendOnce);
     part.querySelectorAll('details.ext-ask').forEach(asks);
@@ -140,6 +157,5 @@
       form.elements.list.value = window.location.search;
     }
   });
-  // What was done, or what went wrong, is read out and is in sight.
-  document.querySelector('.page-note[tabindex="-1"]')?.focus();
+  arrive();
 })();

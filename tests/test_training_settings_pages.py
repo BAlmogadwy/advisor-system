@@ -71,6 +71,13 @@ def steps(answer) -> dict[str, bool]:
     return {part: bool(done) for done, part in found}
 
 
+def said_above(answer) -> str:
+    """The part of the page that "Saved." stands above, or nothing where it stands at the top."""
+    after = answer.content.decode().split('id="extNotice"', 1)[1].split("</div></div>", 1)[1]
+    found = re.match(r'\s*<(?:section|details) class="side-sec[^"]*" id="(\w+)"', after)
+    return found[1] if found else ""
+
+
 # ── From nothing to on ──────────────────────────────────────────
 
 
@@ -93,27 +100,30 @@ def test_a_department_is_set_up_with_hardly_any_typing():
     assert head.get(f"{SETTINGS}letter/")["Content-Type"] == "image/png"
 
     # Each press saves what stands there, and leads to the next part that is not done.
-    assert save(head, "dates")["Location"] == f"{SETTINGS}#rules"
-    assert save(head, "rules")["Location"] == f"{SETTINGS}#text"
-    assert save(head, "text")["Location"] == f"{SETTINGS}#signature"
+    for part, then in (("dates", "rules"), ("rules", "text"), ("text", "signature")):
+        assert save(head, part)["Location"] == f"{SETTINGS}#extNotice"
+        assert said_above(head.get(SETTINGS)) == then
     assert steps(head.get(SETTINGS)) == {
         "dates": True,
         "rules": True,
         "text": True,
         "signature": False,
     }
-    shown = kit.form_on(head.get(SETTINGS), where("signature"))
+    page = head.get(SETTINGS)
+    shown = kit.form_on(page, where("signature"))
     assert shown["starts_on"] == kit.day().isoformat() and shown["title"] == "رئيس القسم"
+    assert shown["ends_on"] == kit.form_on(page, where("dates"))["valid_until"]
     answer = save(
         head,
         "signature",
         name="د. مثال المثال",
-        ends_on=kit.day(300).isoformat(),
         **files(signature=kit.picture(shadow=True), stamp=kit.picture(500, 500)),
     )
-    assert answer["Location"] == f"{SETTINGS}#signature"
+    # After the last one that is the top of the page, where the way to the switch stands.
+    assert answer["Location"] == SETTINGS
     page = head.get(SETTINGS)
     assert "Saved." in kit.words(page, "extNotice") and all(steps(page).values())
+    assert said_above(page) == ""
     assert f"{SERVICES}#training-aids" in page.content.decode()
 
     # Now it can be switched on, and the page says for whom.
@@ -128,6 +138,43 @@ def test_a_department_is_set_up_with_hardly_any_typing():
 
     kit.student()
     assert kit.student_client().get("/student/training/").status_code == 200
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_every_page_is_whole_before_anything_is_saved(language):
+    """What a student sees may be the first thing that a head opens."""
+    kit.plans()
+    head = kit.client(kit.head(), language)
+    for address in (SERVICES, SETTINGS, f"{SETTINGS}as-student/"):
+        assert "{" not in kit.words(head.get(address)), address
+    closes = kit.form_on(head.get(SETTINGS), where("dates"))["closes_on"]
+    assert closes in kit.part(head.get(f"{SETTINGS}as-student/"), "trainingWindow")
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_a_later_change_is_told_at_its_own_part(on):
+    head = kit.client(kit.ready(on=on))
+    for press, part, typed in (
+        ("text", "text", {}),
+        ("work", "work", {"note": "A note"}),
+        ("paper", "paper", files(paper=kit.paper())),
+        ("paper-end", "paper", {}),
+        ("signature-end", "signature", {}),
+    ):
+        answer = save(head, press, **typed)
+        assert answer["Location"] == f"{SETTINGS}#extNotice", press
+        page = head.get(SETTINGS)
+        assert "Saved." in kit.words(page, "extNotice") and said_above(page) == part, press
+    assert 'id="extNotice"' not in head.get(SETTINGS).content.decode(), "it is read once"
+
+
+def test_a_refusal_is_told_where_the_last_save_was_not_read_yet():
+    head = kit.client(kit.ready())
+    older = kit.form_on(head.get(SETTINGS), where("text"))
+    save(head, "dates")
+    answer = head.post(where("text"), older)
+    assert "This changed while the page was open" in kit.words(answer, "extProblem")
+    assert 'id="extNotice"' not in answer.content.decode()
 
 
 def test_the_plans_fill_in_the_conditions():
@@ -346,7 +393,10 @@ def test_no_programme_at_all_is_refused():
     typed = {name: value for name, value in shown.items() if not name.endswith("-offered")}
     answer = head.post(where("rules"), typed)
     assert answer.status_code == 400
-    assert "Choose at least one programme." in kit.words(answer, "rules")
+    assert "Choose at least one programme." in kit.words(answer, "rules-offered-wrong")
+    boxes = re.findall(r'<input[^>]*-offered"[^>]*>', answer.content.decode())
+    marked = 'aria-invalid="true" aria-describedby="rules-offered-wrong"'
+    assert boxes and all(marked in one for one in boxes)
     assert row().is_on and row().setup["rules"]["AI"]["offered"]
 
 
@@ -389,10 +439,12 @@ def test_what_leaves_no_room_for_the_text_is_refused():
     save(head, "paper", top="10", bottom="8")
     fill(head)
     signature, paper = signatures.current(kit.department()), signatures.paper_of(kit.department())
-    for part, typed in (("signature", {"title": "رئيس قسم " * 17}), ("paper-end", {})):
+    long = {"title": "رئيس قسم " * 17, **files(signature=kit.picture())}
+    for part, typed in (("signature", long), ("paper-end", {})):
         answer = save(head, part, **typed)
         assert answer.status_code == 400, part
         assert "does not fit on one page" in kit.words(answer, "extProblem")
+        assert "aria-invalid" not in answer.content.decode(), "a marked field would hide the reason"
     assert signatures.current(kit.department()) == signature
     assert signatures.paper_of(kit.department()) == paper
 
@@ -487,6 +539,36 @@ def test_a_file_that_is_no_picture_is_refused(given, said):
     assert answer.status_code == 400 and said in kit.words(answer, "signature")
     assert kit.form_on(answer, where("signature"))["name"] == "د. مثال"
     assert not DepartmentSignature.objects.exists()
+
+
+@pytest.mark.parametrize(
+    "name, stamp, said",
+    [
+        ("", kit.picture(500, 500), ("Choose this file again.", "Choose this file again.")),
+        ("د. مثال", b"no picture", ("Choose this file again.", "This is not a picture")),
+        ("", None, ("Choose this file again.", "")),
+    ],
+)
+def test_a_chosen_picture_is_asked_for_again_where_something_else_was_wrong(name, stamp, said):
+    """The browser does not keep it: a letter would go out without its stamp."""
+    kit.plans()
+    head = kit.client(kit.head())
+    chosen = {"signature": kit.picture()} | ({"stamp": stamp} if stamp else {})
+    answer = save(head, "signature", name=name, **files(**chosen))
+    page = answer.content.decode()
+    assert answer.status_code == 400 and not DepartmentSignature.objects.exists()
+    for field, words in zip(("signature", "stamp"), said, strict=True):
+        assert (f'id="sign-{field}-wrong"' in page) == bool(words), field
+        assert not words or words in kit.words(answer, f"sign-{field}-wrong"), field
+
+
+def test_the_last_day_of_a_summer_that_is_over_is_not_suggested():
+    kit.ready()
+    kept = row()
+    kept.setup["dates"]["valid_until"] = kit.day(-1).isoformat()
+    kept.save()
+    page = kit.client(kit.head("second")).get(SETTINGS)
+    assert kit.form_on(page, where("signature"))["ends_on"] == ""
 
 
 def test_an_empty_sheet_is_no_signature():

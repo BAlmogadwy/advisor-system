@@ -1,6 +1,6 @@
 {# The conditions of one programme, filled in from its study plan. What stands here is hidden while its students cannot ask. #}
 <div class="ext-rule" id="rule-{{ one.code }}" data-ext-programme="{{ one.code }}">
-  <label class="tick"><input type="checkbox" name="{{ one.code }}-offered" value="1" data-ext-offered{% if one.offered %} checked{% endif %}><span><b><bdi dir="ltr">{{ one.code }}</bdi></b> {{ t.set_offered }}</span></label>
+  <label class="tick"><input type="checkbox" name="{{ one.code }}-offered" value="1" data-ext-offered{% if one.offered %} checked{% endif %}{% if wrong.offered %} aria-invalid="true" aria-describedby="rules-offered-wrong"{% endif %}><span><b><bdi dir="ltr">{{ one.code }}</bdi></b> {{ t.set_offered }}</span></label>
   <div class="ext-pair">
     {% for cell in one.cells %}{% include "core/partials/ext_field.html" with id="rules" name=cell.name label=cell.label value=cell.value wrong=cell.wrong kind=cell.kind max=cell.most dir="ltr" only %}{% endfor %}
   </div>
