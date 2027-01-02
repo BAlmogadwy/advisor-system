@@ -168,6 +168,15 @@ html[dir="rtl"] .ca-pop-opt[aria-selected="true"] { box-shadow: inset -2px 0 0 v
 .ca-pop-opt[aria-disabled="true"] { background: none; cursor: default; }
 .ca-pop-opt[aria-disabled="true"] > * { color: var(--off-ink); }
 @media (forced-colors: active) { .ca-pop-opt[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+/* Where a finger types, a keyboard covers the lower half of the screen: it stands at the top, and ends
+   where that keyboard begins (--seen). */
+@media (max-width: 768px), (pointer: coarse) {
+  .ca-pop { inset-block: 0 auto; inset-inline: 0; margin-inline: auto; inline-size: auto; max-inline-size: 640px; max-block-size: var(--seen, 100dvh); border-start-start-radius: 0; border-start-end-radius: 0; }
+  .ca-pop-opt { box-sizing: border-box; min-block-size: 44px; padding-block: 11px; }
+  .ca-pop-head > .btn-circle { margin: -4px; }
+  .ca-pop-find { max-inline-size: none; }
+  :is(.ca-gone, .ca-pop-foot) > .btn { min-inline-size: 44px; }
+}
 .ca-pop-foot { display: flex; align-items: center; gap: 4px; padding: 8px 6px; border-block-start: 1px solid var(--line); }
 .ca-pop-foot > :last-child { margin-inline-start: auto; }
 
@@ -300,7 +309,6 @@ html[dir="rtl"] .im-rule[aria-invalid="true"] { box-shadow: inset -2px 0 0 var(-
   #imSideClose { display: none; }
 }
 @media (max-width: 768px) {
-  :is(.ca-gone, .ca-pop-foot) > .btn { min-inline-size: 44px; }
   .ca-teacher-name { min-block-size: 44px; font-size: var(--text-sm); }
   .im-name { min-block-size: 44px; margin-block: -11px; }
   .im-times { min-block-size: 44px; margin-block: -11px; }
@@ -311,11 +319,6 @@ html[dir="rtl"] .im-rule[aria-invalid="true"] { box-shadow: inset -2px 0 0 var(-
   .im-days { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; inline-size: 100%; }
   .im-days > .ux-seg-item { min-inline-size: 0; padding-inline: 2px; }
   @media (max-width: 360px) { .im-days > .ux-seg-item { font-size: var(--text-xs); } }
-  /* At the top of the window, and no longer than what the keyboard of a phone leaves of it. */
-  .ca-pop { inset-block: 0 auto; inset-inline: 0; inline-size: auto; max-block-size: var(--seen, 100dvh); border-start-start-radius: 0; border-start-end-radius: 0; }
-  .ca-pop-opt { box-sizing: border-box; min-block-size: 44px; padding-block: 11px; }
-  .ca-pop-head > .btn-circle { margin: -4px; }
-  .ca-pop-find { max-inline-size: none; }
 }
 /* The smallest phones: the names of the days need what the insets took. */
 @media (max-width: 360px) {

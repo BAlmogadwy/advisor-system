@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from itertools import pairwise
+from itertools import pairwise, product
 
 # Playwright's synchronous API runs through a greenlet; fixture creation is
 # synchronous ORM work while Django serves the page on its own thread.
@@ -502,49 +502,62 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
     # ── the search for an instructor ─────────────────────────────
 
     def test_the_search_stands_whole_beside_what_opened_it(self) -> None:
-        for language in ("en", "ar"):
-            for width, height in ((1440, 900), (1100, 560), (820, 700), (390, 640), (320, 560)):
-                page = self._page(language, width, height)
-                phone = width <= 640
-                for code in ("CS111", "AI463"):
-                    where = f"{language} {width}x{height} {code}"
-                    opener = page.locator(f'tr[data-course="{code}"] .ca-teacher-name')
-                    opener.click()
-                    pop = page.locator("#caPop")
-                    expect(pop).to_be_visible()
-                    expect(page.locator("#caPopSearch")).to_be_focused()
-                    expect(pop.locator(".ca-pop-opt")).to_have_count(4)
-                    whole = pop.evaluate(WHOLE)
-                    self.assertTrue(whole["inside"] and whole["over"], f"{where}: {whole}")
-                    self.assertEqual(page.evaluate(LAYOUT, "#caPop")["problems"], [], where)
-                    at, its = opener.bounding_box(), pop.bounding_box()
-                    if phone:
-                        # At the top of the window, clear of the keyboard of the phone.
-                        self.assertLess(its["y"], 1, where)
-                        self.assertEqual(page.evaluate(SMALL_TARGETS, "#caPop"), [], where)
-                        for option in pop.locator(".ca-pop-opt").all():
-                            self.assertGreaterEqual(option.bounding_box()["height"], 43.5, where)
-                        # Its last name can be reached in what the keyboard leaves of the screen.
-                        pop.evaluate("(pop) => pop.style.setProperty('--seen', '250px')")
-                        last = pop.locator(".ca-pop-opt").last
-                        last.scroll_into_view_if_needed()
-                        for part in (pop, last):
-                            box = part.bounding_box()
-                            self.assertLessEqual(box["y"] + box["height"], 250.5, where)
-                        pop.evaluate("(pop) => pop.style.removeProperty('--seen')")
-                    else:
-                        apart = max(
-                            its["y"] - at["y"] - at["height"], at["y"] - its["y"] - its["height"]
-                        )
-                        self.assertAlmostEqual(apart, 6, delta=1.5, msg=f"{where}: {at} {its}")
-                        near = (at["x"] + at["width"]) - (its["x"] + its["width"])
-                        if language == "en":
-                            near = its["x"] - at["x"]
-                        self.assertLess(abs(near), 130, f"{where}: {at} {its}")
-                    page.keyboard.press("Escape")
-                    expect(pop).to_be_hidden()
-                    expect(opener).to_be_focused()
-                page.context.close()
+        """Where a finger types it stands at the top, clear of the keyboard, and stays there."""
+        mouse = ((1440, 900), (1100, 560), (820, 700), (768, 640))
+        finger = ((1024, 768), (844, 390), (667, 375), (390, 640), (320, 560))
+        scrolled = """() => [document.querySelector('main'), document.querySelector('#imTabAssignments .table-wrap')]
+          .map((one) => { const at = one.scrollTop; one.scrollTop += one.scrollTop ? -40 : 40; return Math.abs(one.scrollTop - at); }).some((by) => by > 20)"""
+        for language, (width, height) in product(("en", "ar"), mouse + finger):
+            touch = (width, height) in finger
+            page = self._page(language, width, height, touch=touch)
+            self.assertEqual(page.evaluate("matchMedia('(pointer: coarse)').matches"), touch)
+            for code in ("CS111", "AI463"):
+                where = f"{language} {width}x{height} {code}"
+                opener = page.locator(f'tr[data-course="{code}"] .ca-teacher-name')
+                opener.click()
+                pop = page.locator("#caPop")
+                expect(pop).to_be_visible()
+                expect(page.locator("#caPopSearch")).to_be_focused()
+                expect(pop.locator(".ca-pop-opt")).to_have_count(4)
+                whole = pop.evaluate(WHOLE)
+                self.assertTrue(whole["inside"] and whole["over"], f"{where}: {whole}")
+                self.assertEqual(page.evaluate(LAYOUT, "#caPop")["problems"], [], where)
+                at, its = opener.bounding_box(), pop.bounding_box()
+                if touch or width <= 768:
+                    self.assertLess(its["y"], 1, where)
+                    self.assertAlmostEqual(its["width"], min(width, 640), delta=1, msg=where)
+                    self.assertAlmostEqual(
+                        its["x"], (width - its["width"]) / 2, delta=1, msg=f"{where}: in the middle"
+                    )
+                    self.assertEqual(page.evaluate(SMALL_TARGETS, "#caPop"), [], where)
+                    for option in pop.locator(".ca-pop-opt").all():
+                        self.assertGreaterEqual(option.bounding_box()["height"], 43.5, where)
+                    # The keyboard that opens for it can move the page.
+                    if height < 600:
+                        self.assertTrue(page.evaluate(scrolled), f"{where}: nothing to scroll")
+                        page.evaluate("new Promise((done) => setTimeout(done, 100))")
+                        self.assertEqual(pop.bounding_box(), its, where)
+                    # Its last name can be reached in what the keyboard leaves of the screen.
+                    pop.evaluate("(pop) => pop.style.setProperty('--seen', '190px')")
+                    last = pop.locator(".ca-pop-opt").last
+                    last.scroll_into_view_if_needed()
+                    for part in (pop, last):
+                        box = part.bounding_box()
+                        self.assertLessEqual(box["y"] + box["height"], 190.5, where)
+                    pop.evaluate("(pop) => pop.style.removeProperty('--seen')")
+                else:
+                    apart = max(
+                        its["y"] - at["y"] - at["height"], at["y"] - its["y"] - its["height"]
+                    )
+                    self.assertAlmostEqual(apart, 6, delta=1.5, msg=f"{where}: {at} {its}")
+                    near = (at["x"] + at["width"]) - (its["x"] + its["width"])
+                    if language == "en":
+                        near = its["x"] - at["x"]
+                    self.assertLess(abs(near), 130, f"{where}: {at} {its}")
+                page.keyboard.press("Escape")
+                expect(pop).to_be_hidden()
+                expect(opener).to_be_focused()
+            page.context.close()
 
     def test_the_search_stays_while_its_own_names_are_scrolled(self) -> None:
         """It goes when the list under it scrolls, for then it stands beside another course."""

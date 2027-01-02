@@ -708,7 +708,7 @@ const ca = {
   },
 
   /* Under what opened it, or over it where that has more room: never on top of it, so its list is
-     lower in a low window. On a phone the sheet puts it at the top of the window, clear of the
+     lower in a low window. Where a finger types, the style sheet puts it at the top, clear of the
      keyboard. */
   placePicker() {
     const pop = $('caPop'), at = this.trigger()?.getBoundingClientRect(), edge = 8, gap = 6;
@@ -1023,16 +1023,16 @@ if (IM_MAY_ASSIGN) {
   const elsewhere = to => ca.picker && to && !pop.contains(to) && !ca.trigger()?.contains(to);
   pop.addEventListener('focusout', event => { if (elsewhere(event.relatedTarget)) ca.closePicker({ focus: false }); });
   document.addEventListener('pointerdown', event => { if (elsewhere(event.target)) ca.closePicker({ focus: false }); });
-  const onPhone = () => Boolean(window.matchMedia?.('(max-width: 640px)').matches);
-  window.addEventListener('scroll', () => { if (ca.picker && !onPhone() && ca.hasMoved()) ca.closePicker(); }, true);
+  // Where a finger types, it stands beside no row, and the keyboard that opens for it can move the page.
+  const atTheTop = () => Boolean(window.matchMedia?.('(max-width: 768px), (pointer: coarse)').matches);
+  window.addEventListener('scroll', () => { if (ca.picker && !atTheTop() && ca.hasMoved()) ca.closePicker(); }, true);
   let width = window.innerWidth;
   window.addEventListener('resize', () => {
     // The keyboard of a phone changes the height alone.
     if (ca.picker && window.innerWidth !== width) ca.closePicker();
     width = window.innerWidth;
   });
-  /* How much of the screen the keyboard of a phone leaves: the search ends there. Two fingers that
-     enlarge the page leave as much as before. */
+  /* How much of the screen that keyboard leaves. Two fingers that enlarge the page leave as much as before. */
   window.visualViewport?.addEventListener('resize', () => {
     const { height, scale } = window.visualViewport;
     pop.style.setProperty('--seen', `${Math.round(height * scale)}px`);
