@@ -15,11 +15,11 @@ and how each change was checked. How a change gets online is in
   site does not have yet, and how many it has in another program or section. One press then reads exactly
   these, and adds who is new. It stops and goes on beside the list of all students, which stays as it is.
 - **A wrong file is refused before anybody is read** (#533). The page names the lines that are wrong and
-  says why. `scrape_students --csv` goes by the same rules now: a number without seven digits or a program
-  that is not read from the portal stops it at once, where until now only that student failed. It also
-  takes files it refused before: with more columns than the three, with a semicolon or a tab between
-  them, or saved by Excel on an Arabic Windows. The file that the dashboard makes of a list from Oracle
-  leaves out numbers without seven digits, and counts them.
+  says why. `scrape_students --csv` goes by the same rules now: a number without seven digits, a program
+  that is not read from the portal or a section other than M and F stops it before anybody is read. It
+  also takes files it refused before: with more columns than the three, with a semicolon or a tab
+  between them, or saved by Excel on an Arabic Windows. The file that the dashboard makes of a list from
+  Oracle leaves out numbers without seven digits, and counts them.
 
 ## 2 January 2027
 

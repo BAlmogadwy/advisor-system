@@ -38,6 +38,9 @@ def _why(text: str, *, arabic: bool = False) -> str:
         # As people write them: empty lines, spaces, small letters, a sum, and a student twice.
         b"\n student_id , Program,SECTION,n\n,,,\n 4990101 , cs2,m ,1\n\n4990102,ai,f,1\n"
         b"4990101,CS2,M,1\n,,,3\n",
+        # Spaces that do not break, as a list copied from a page of the web has them.
+        (HEAD + "4990101\xa0,CS2,M\xa0\n\xa0,\xa0,\xa0\n\xa04990102,AI,F,\xa0\n").encode(),
+        (HEAD + "4990101\xa0,CS2,M\xa0\n\xa0,\xa0,\xa0\n\xa04990102,AI,F,\xa0\n").encode("cp1256"),
         # Empty cells after the last column.
         (HEAD + LINES).replace("CS2,M", "CS2,M,,").encode(),
     ],
@@ -49,6 +52,8 @@ def _why(text: str, *, arabic: bool = False) -> str:
         "tabs",
         "more-columns",
         "by-hand",
+        "hard-spaces",
+        "hard-spaces-of-excel",
         "empty-cells",
     ],
 )
@@ -157,7 +162,10 @@ def test_no_line_is_lost_behind_a_quotation_mark(rest: str) -> None:
 def test_a_cell_may_have_two_lines_and_the_numbers_stay_those_of_the_file() -> None:
     text = 'n,student_id,program,section\n"one\r\ntwo",4990101,CS2,M\n\n"a ""b""",4990102,AI,F\n'
     assert read_students_file(text.encode()) == [ONE, TWO]
-    assert _why(text + "x,4990103,AI,\n") == "Line 6: the section has to be M or F."
+    wrong = text + '"one\ntwo",4990103,AI,\nx,4990104,AI,\n'
+    assert _why(wrong) == "\n".join(
+        f"Line {line}: the section has to be M or F." for line in (6, 8)
+    )
 
 
 def test_a_file_that_is_too_large_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:

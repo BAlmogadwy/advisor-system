@@ -107,10 +107,13 @@ def beside_the_site(students: list[ScrapeStudentRow]) -> dict[str, int]:
 
 def _text(raw: bytes) -> str:
     """Excel and PowerShell write UTF-8 only when they are asked to. Otherwise it is UTF-16, which
-    says so, or has the letters of an Arabic Windows. Those may be lost here: none of the three
-    columns has any."""
-    wide = raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
-    return raw.decode("utf-16" if wide else "utf-8-sig", errors="replace")
+    says so, or the letters that an Arabic Windows has."""
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return raw.decode("utf-16", errors="replace")
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1256")
 
 
 def _lines(text: str) -> list[tuple[int, list[str]]]:

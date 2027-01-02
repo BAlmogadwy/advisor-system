@@ -551,7 +551,7 @@
     let why = await renew(one);
     if (!why && (anew || !(goesOn || begun(one)))) why = await renew(one, anew || {});
     /* The site has its list now. */
-    if (!why && one === FILE) emptyTheBox();
+    if (!why && one === FILE) lookIntoTheBox();
     why ||= await through(one, one.far.left, IN_A_ROW);
     /* Whoever failed is asked once more, now that some time has passed. Each of them: they stood
        here and there on the list, so it says nothing that they fail one after the other now. */
@@ -573,6 +573,8 @@
     allow();
     offer();
     look();
+    /* Chosen meanwhile, in a window for files that was open before this list went on by itself. */
+    if (one === FILE && q('phFile').files.length) lookIntoTheBox();
   }
 
   /* What the buttons would do. The list that is being read has "Stop" meanwhile. */
@@ -632,7 +634,9 @@
     return form;
   };
 
-  const emptyTheBox = () => q('phFile').dispatchEvent(new Event('change'));
+  /* The box shows what its field has, and the site looks at it. The field is emptied as soon as its
+     file is copied. */
+  const lookIntoTheBox = () => q('phFile').dispatchEvent(new Event('change'));
 
   q('phFile').addEventListener('change', async () => {
     const [file] = q('phFile').files;
