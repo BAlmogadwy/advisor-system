@@ -25,7 +25,8 @@ and how each change was checked. How a change gets online is in
 - **Nobody is lost in the change** (#NEW). Where two programmes had different teachers for a course, all of
   them are on its list now. So a department may find people there whom another one had named, and can
   take them off.
-- **The heads of the tables no longer pass over the buttons at the foot of "Term setup"** (#NEW).
+- **Nothing lies over the buttons at the foot of "Term setup" any more** (#NEW): the heads of its tables
+  passed over them, and on a phone with Safari the words that say what is not saved yet.
 
 ### A new look for every page
 
