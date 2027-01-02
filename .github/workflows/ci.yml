@@ -264,6 +264,8 @@ jobs:
     # acting together.
     # So does the instructor teaching-time rules save: its STALE check is safe
     # only under the Instructor row lock, which SQLite discards.
+    # And the page of the Chrome helper: online a whole college is stored through
+    # it, and only PostgreSQL refuses a value that is too long or of another type.
     name: planner (PostgreSQL 16)
     runs-on: ubuntu-26.04
     services:
@@ -356,6 +358,7 @@ jobs:
             tests/test_extensions_postgres.py \
             tests/test_training_service.py \
             tests/test_training_staff_pages.py \
+            tests/test_portal_helper.py \
             --maxfail=1
       - name: Fail if the PostgreSQL-only tests did not actually run
         # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 132

@@ -120,7 +120,7 @@ class ImitationPortal:
                 """Quiet."""
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self._server.socket = _own_certificate().wrap_socket(self._server.socket, server_side=True)
+        self._server.socket = own_certificate().wrap_socket(self._server.socket, server_side=True)
         self.port: int = self._server.server_address[1]
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
 
@@ -241,7 +241,7 @@ class ImitationPortal:
         request.wfile.write(answer)
 
 
-def _own_certificate() -> ssl.SSLContext:
+def own_certificate() -> ssl.SSLContext:
     """For this run only. The browser of a test is told to take any."""
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "imitation portal")])

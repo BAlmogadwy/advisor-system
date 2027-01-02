@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from django.test import override_settings
+
 from core import portal_helper_views
 from core.models import Student, StudentTermSection
 from core.portal_helper_views import HELPER
@@ -19,10 +21,12 @@ from tests.imitation_portal import HOME, pages_of
 from tests.live_server_idle import live_server_paused
 from tests.portal_helper_support import (
     IN_A_HURRY,
+    LIVE_SITE,
     NEW_NAME,
     SITE,
     STUDENT,
     PortalHelperBrowser,
+    SecureFront,
     changed,
     expect,
 )
@@ -561,3 +565,48 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
             self.assertTrue(page.evaluate(ASKS)["ok"])
             page.goto(f"{SITE}/login/")
             self.assertEqual(page.evaluate(ASKS), {"ok": False, "why": "helper"})
+
+
+@override_settings(
+    ALLOWED_HOSTS=["smartacademicadviser.online"],
+    CSRF_TRUSTED_ORIGINS=[LIVE_SITE],
+    SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https"),
+    SECURE_SSL_REDIRECT=True,
+    SESSION_COOKIE_SECURE=True,
+    CSRF_COOKIE_SECURE=True,
+    X_FRAME_OPTIONS="DENY",
+    ACCESS_ROLES_ENABLED=True,
+)
+class OnTheLiveSiteTests(PortalHelperBrowser):
+    """The page at its address online, with what settings.py sets there. The address leads to this
+    computer, as every other does in these tests."""
+
+    site = LIVE_SITE
+
+    def _port(self) -> int:
+        front = SecureFront(self.server_thread.port)
+        self.addCleanup(front.close)
+        return front.port
+
+    def test_the_same_page_and_the_same_helper_work_there(self) -> None:
+        page = self._open()
+        self.assertEqual(page.url, "https://smartacademicadviser.online/ops/portal-helper/")
+        expect(page.locator("#phHelper")).to_contain_text("It is in this Chrome.")
+        self._sign_in(page)
+        self._read(page)
+        self._shown(page)
+        page.get_by_role("button", name="Save").click()
+        expect(page.locator("#phKept")).to_have_text("Saved.")
+        self.assertEqual(self._names_of_the_student(), NEW_NAME)
+
+        page.get_by_role("button", name="Read all students", exact=True).click()
+        expect(page.locator("#phListSaid")).to_have_text("Finished.", timeout=20_000)
+        self._facts(page, "#phCount", Students="1 of 1", Read="1", Failed="0")
+        self._what_left_the_portal_is_only_the_student()
+        self.assertEqual(self.trouble, [])
+        cookies = {one["name"]: one["secure"] for one in page.context.cookies(LIVE_SITE)}
+        self.assertEqual(set(cookies.values()), {True}, cookies)
+
+        other = page.context.new_page()
+        other.goto(f"{LIVE_SITE}/login/")
+        self.assertEqual(other.evaluate(ASKS), "no answer")

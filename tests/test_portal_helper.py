@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from django.contrib.auth.models import User
+from django.db.models import F
 from django.test import Client
 from django.utils import timezone
 
@@ -52,10 +53,20 @@ OPENED, ASKED = (PAGE, DOWNLOAD), (READ, LIST)
 STUDENT = 4990101
 
 
+def _a_backup(**ago: int) -> None:
+    """The mark that the live site's caretaker leaves when it has made one. Without a fresh one
+    nothing is stored on PostgreSQL, where these tests run too."""
+    when = timezone.now() - timedelta(**ago)
+    RateLimitBucket.objects.update_or_create(
+        key="caretaker:backup", defaults={"window_start": when}
+    )
+
+
 @pytest.fixture(autouse=True)
 def _it_is_on(db: None, settings: Any, tmp_path: Any, monkeypatch: Any) -> None:
     settings.PORTAL_HELPER_USERS = frozenset({"owner"})
     save_defaults(1448, 2, 1448, 1)
+    _a_backup(hours=1)
     # A lock of its own: another run of the tests in this folder holds the usual one now and then.
     monkeypatch.setattr(section_snapshot_guard, "_LOCK_PATH", tmp_path / "import.lock")
 
@@ -543,25 +554,12 @@ def test_only_a_passed_course_of_this_term_says_that_results_are_out(
     assert (status, found["saved"], found["waits"]) == (200, True, False)
 
 
-@pytest.fixture
-def online(monkeypatch: Any) -> Any:
-    """As on the server: its caretaker makes the backups. Gives the one that says when it did."""
-    monkeypatch.setattr(portal_helper, "backups_are_nightly", lambda: True)
-
-    def made(**ago: int) -> None:
-        when = timezone.now() - timedelta(**ago)
-        mark = {"defaults": {"window_start": when}}
-        RateLimitBucket.objects.update_or_create(key="caretaker:backup", **mark)
-
-    return made
-
-
 def test_online_nothing_is_stored_without_a_backup_of_last_night(
-    owner: Client, online: Any
+    owner: Client, monkeypatch: Any
 ) -> None:
-    online(hours=1)
+    monkeypatch.setattr(portal_helper, "backups_are_nightly", lambda: True)
     _begin(owner)
-    online(hours=30)
+    _a_backup(hours=30)
     before = _everything()
     one = {"student": str(STUDENT), "pages": pages_of(STUDENT)}
     for body in ({**one, "save": True}, {**one, "list": True}):
@@ -576,7 +574,7 @@ def test_online_nothing_is_stored_without_a_backup_of_last_night(
     assert _standing(owner)["left"] == [str(STUDENT)]
     # Looking changes nothing.
     assert _send(owner, **one)[0] == 200
-    online(hours=1)
+    _a_backup(hours=1)
     assert _hand_in(owner, STUDENT, pages=pages_of(STUDENT))["state"] == "read"
 
 
@@ -735,12 +733,19 @@ def test_what_is_wrong_on_the_site_refuses_nobody(owner: Client) -> None:
     assert "missing programme or invalid section" in _standing(owner)["not_read"][0]["why"]
 
 
+def _a_minute_passes() -> None:
+    """Two answers can come within one tick of a computer's clock."""
+    PortalReading.objects.update(read_at=F("read_at") - timedelta(minutes=1))
+
+
 def test_who_failed_is_asked_again_the_longest_ago_first(owner: Client) -> None:
     _others(4990102, 4990103)
     _begin(owner)
     done = _hand_in(owner, 4990102, why="slow", report=[{"trouble": "slow"}])
     assert (done["state"], done["failed"]) == ("failed", 1)
+    _a_minute_passes()
     _hand_in(owner, STUDENT, why="slow")
+    _a_minute_passes()
     found = _standing(owner)
     assert (found["left"], found["again"]) == (["4990103"], ["4990102", str(STUDENT)])
     assert [(one["id"], one["why"]) for one in found["not_read"]] == [

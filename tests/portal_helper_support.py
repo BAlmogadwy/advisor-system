@@ -7,15 +7,19 @@ The browser finds no other address than these three: every name is looked up in 
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
 import shutil
 import tempfile
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 import pytest
 from django.conf import settings
@@ -28,7 +32,14 @@ from core.portal_helper_views import HELPER
 from core.services import section_snapshot_guard
 from core.services.academic_settings import save_defaults
 from tests import browser_isolation
-from tests.imitation_portal import PORTAL_HOST, SIGN_IN_HOST, STAFF, ImitationPortal, pages_of
+from tests.imitation_portal import (
+    PORTAL_HOST,
+    SIGN_IN_HOST,
+    STAFF,
+    ImitationPortal,
+    own_certificate,
+    pages_of,
+)
 from tests.live_server_idle import live_server_paused, wait_for_live_server
 
 # Playwright leaves an event loop marked as running in the thread of a test.
@@ -37,8 +48,10 @@ os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
 playwright_api = pytest.importorskip("playwright.sync_api")
 expect = playwright_api.expect
 
+#: The two addresses that the helper answers: a copy on one's own computer, and the live site.
 SITE = "http://helper.localhost:8036"
-PAGE = f"{SITE}/ops/portal-helper/"
+LIVE_SITE = "https://smartacademicadviser.online"
+PAGE = "/ops/portal-helper/"
 STUDENT = 4990101
 NEW_NAME = "Name After"
 #: What the helper may ask the portal for, beside what the person opens to sign in.
@@ -72,8 +85,47 @@ IN_A_HURRY = (
 )
 
 
+class SecureFront:
+    """What stands before the live site (Caddy there): it takes the secure connection, and hands
+    everything on to the site with the word that it came by one."""
+
+    def __init__(self, site_port: int) -> None:
+        class Handler(BaseHTTPRequestHandler):
+            def _hand_on(self) -> None:
+                sent = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                head = {**dict(self.headers.items()), "X-Forwarded-Proto": "https"}
+                site = http.client.HTTPConnection("127.0.0.1", site_port, timeout=60)
+                site.request(self.command, self.path, sent, {**head, "Connection": "close"})
+                answer = site.getresponse()
+                body = answer.read()
+                site.close()
+                self.send_response_only(answer.status)
+                for name, value in answer.getheaders():
+                    if name.lower() not in {"connection", "content-length", "transfer-encoding"}:
+                        self.send_header(name, value)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            do_GET = do_POST = _hand_on
+
+            def log_message(self, *args: object) -> None:
+                """Quiet."""
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server.socket = own_certificate().wrap_socket(self._server.socket, server_side=True)
+        self.port: int = self._server.server_address[1]
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+
 @override_settings(ALLOWED_HOSTS=["*"], PORTAL_HELPER_USERS=frozenset({"owner"}))
 class PortalHelperBrowser(StaticLiveServerTestCase):
+    site = SITE
+
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()
@@ -117,13 +169,18 @@ class PortalHelperBrowser(StaticLiveServerTestCase):
             self.contexts.pop().close()
         wait_for_live_server(self.server_thread)
 
+    def _port(self) -> int:
+        """Where the site is on this computer."""
+        return self.server_thread.port
+
     def _open(self, helper: Path | None = HELPER, language: str = "en") -> Any:
         """A browser of its own with the helper in it, and the site's page in the first tab."""
+        site = urlsplit(self.site)
         names = ", ".join(
             (
                 f"MAP {PORTAL_HOST}:443 127.0.0.1:{self.portal.port}",
                 f"MAP {SIGN_IN_HOST}:443 127.0.0.1:{self.portal.port}",
-                f"MAP helper.localhost:8036 127.0.0.1:{self.server_thread.port}",
+                f"MAP {site.hostname}:{site.port or 443} 127.0.0.1:{self._port()}",
                 "MAP * ~NOTFOUND",
             )
         )
@@ -142,7 +199,7 @@ class PortalHelperBrowser(StaticLiveServerTestCase):
         self.contexts.append(context)
         # The list of names above keeps this browser on the computer. This would refuse the portal.
         context.unroute(browser_isolation.OFF_SITE)
-        where = {"domain": "helper.localhost", "path": "/"}
+        where = {"domain": site.hostname, "path": "/", "secure": site.scheme == "https"}
         context.add_cookies(
             [{"name": settings.SESSION_COOKIE_NAME, "value": self.session, **where}]
         )
@@ -152,7 +209,7 @@ class PortalHelperBrowser(StaticLiveServerTestCase):
             "request",
             lambda r: r.method == "POST" and self.sent.append(json.loads(r.post_data or "{}")),
         )
-        page.goto(PAGE)
+        page.goto(f"{self.site}{PAGE}")
         return page
 
     def _portal_tab(self, page: Any, button: str = "Open the portal") -> Any:
