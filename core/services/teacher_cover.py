@@ -159,7 +159,8 @@ def _goals(courses: list[Taught], weekly_hours: Mapping[int, int]) -> tuple[Any,
 
     # Our own courses and the others are two goals, not one sum in which ours weigh more. On some
     # hard lists that sum was not proved in 20 seconds, and these were in two.
-    ours, others, spread, nothing, uneven = [], [], [], [], []
+    wanted: tuple[list[Any], ...] = ([], [], [], [], [])
+    ours, others, spread, nothing, uneven = wanted
     for course, numbers in zip(courses, given, strict=True):
         without = course.sections - sum(numbers.values())
         (ours if course.ours else others).append(without)
