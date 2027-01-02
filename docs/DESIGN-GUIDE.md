@@ -113,6 +113,10 @@ Look at a finished page before you begin one: `staff_timetable_requests.html` fo
 - Write no `style="…"`, no colour, no size of text in px, no `uppercase`.
 - Raise the `?v=` of a file that you change.
 - Words come in both languages, side by side in the template. Keep them short and plain.
+- A name too long for its place is cut at its end. In a page of the other language that needs a box
+  with the name's own direction: put the `overflow: hidden` and the three dots on a `<bdi>` or on
+  something with `dir="auto"`, or the name loses its beginning. For a list (`<select>`) see `nameDir`
+  in `timetable-said.js`.
 - Comments say what the code cannot show.
 
 ## What watches over it
