@@ -542,7 +542,13 @@ class _Solver:
         ``target`` can use another), raising ``target`` while none exists.
         ``upper`` is the goal's value at the known seating, which meets every
         held goal: ``target`` never needs to pass it, so a search that has
-        found nothing by then is solver trouble, refused at once."""
+        found nothing by then is solver trouble, refused at once.
+
+        HiGHS's presolve can say "none" of a set that holds an answer (real
+        boards short of seats, 2027-01: 3 of 8,272 questions; without presolve
+        none). In the first two searches that costs time only; in the last it
+        would make the proven best one too high. So there the question is asked
+        again without presolve, and only that "none" raises ``target``."""
         np = self.np
         support = sorted(j for j, x in xs.items() if x > 1e-9)
         got = self._mip(support, goal, target)
@@ -554,7 +560,7 @@ class _Solver:
         while got is None:
             cheap = np.nonzero(rc <= target - z + _INT_EPS)[0]
             keep = sorted(set(support) | {int(j) for j in cheap})
-            got = self._mip(keep, goal, target)
+            got = self._mip(keep, goal, target) or self._mip(keep, goal, target, presolve=False)
             if got is None:
                 target += 1
                 if target > upper:
@@ -564,9 +570,11 @@ class _Solver:
             raise ExactSeatingUnavailable(f"{goal}: found {value}, expected {target}")
         return value, solution
 
-    def _mip(self, keep: list[int], goal: str, target: int) -> tuple[int, dict[int, int]] | None:
+    def _mip(
+        self, keep: list[int], goal: str, target: int, *, presolve: bool = True
+    ) -> tuple[int, dict[int, int]] | None:
         """The best whole answer worth at most ``target`` on the weeks in ``keep``;
-        ``None`` when there is none."""
+        ``None`` when there is none (see ``_integer_step`` on ``presolve``)."""
         mathopt = self.mathopt
         cols = self.cols
         model = mathopt.Model(name="exact_seating_mip")
@@ -611,10 +619,10 @@ class _Solver:
         if objective is not None:  # else nothing kept here counts: any seating is worth 0
             model.add_linear_constraint(objective <= target)
             model.minimize(objective)
-        return self._mip_answer(model, keep, xs)
+        return self._mip_answer(model, keep, xs, presolve)
 
     def _mip_answer(
-        self, model: Any, keep: list[int], xs: Mapping[int, Any]
+        self, model: Any, keep: list[int], xs: Mapping[int, Any], presolve: bool
     ) -> tuple[int, dict[int, int]] | None:
         mathopt = self.mathopt
         params = mathopt.SolveParameters(
@@ -625,6 +633,8 @@ class _Solver:
         # One thread, as every solver of the app; HiGHS takes it through its own
         # options (mathopt's generic ``threads`` is refused for HiGHS).
         params.highs.int_options["threads"] = 1
+        if not presolve:
+            params.highs.string_options["presolve"] = "off"
         res = mathopt.solve(model, mathopt.SolverType.HIGHS, params=params)
         reason = res.termination.reason
         if reason in (

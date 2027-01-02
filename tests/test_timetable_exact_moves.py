@@ -318,6 +318,34 @@ def test_the_rounding_and_the_integer_step_give_the_same_lists(monkeypatch, boar
         assert any(rounded)
 
 
+@pytest.mark.parametrize("board", ["triangle", "crowded 73"])
+def test_a_none_of_highs_presolve_never_raises_a_proven_count(monkeypatch, board):
+    """As ``timetable_exact_seating``: HiGHS's presolve can say "none" of a set that holds
+    an answer. Were it to say so every time, the lists would still match the brute force.
+    Mutations: no second question; the second with presolve on; presolve not switched off
+    at the solver."""
+    sections, profiles, tiers, tolerance, english_rule = BOARDS[board]()
+    moves = _moves(sections, 3, per_meeting=3)
+    real, real_run, asked, reached = tem._Lp.whole, tem._Lp._run, [], []
+
+    def whole(self, *args, presolve=True):
+        asked.append(presolve)
+        return None if presolve else real(self, *args, presolve=False)
+
+    def run(self, message, solver, params, model_params):
+        if solver == mathopt.SolverType.HIGHS:
+            reached.append(dict(params.highs.string_options))
+        return real_run(self, message, solver, params, model_params)
+
+    monkeypatch.setattr(tem._Search, "_round", lambda self, *args, **kwargs: None)
+    monkeypatch.setattr(tem._Lp, "whole", whole)
+    monkeypatch.setattr(tem._Lp, "_run", run)
+    with _flags(tolerance=tolerance, english_rule=english_rule):
+        _check(sections, profiles, tiers, moves)
+    assert False in asked and reached
+    assert all(options == {"presolve": "off"} for options in reached)
+
+
 @pytest.mark.parametrize("keep", [1, 2, 5])
 def test_each_list_keeps_its_best_rows(keep):
     sections, profiles, tiers, tolerance, english_rule = _clash_board(7)
@@ -574,6 +602,9 @@ def test_every_solve_runs_on_one_thread(monkeypatch):
     assert glop and highs
     assert all(p.threads == 1 for p in glop)
     assert all(p.highs.int_options["threads"] == 1 for p in highs)
+    # No question of this board ends in a "none" that would raise a count, so none is asked
+    # again without presolve, which takes longer.
+    assert not any("presolve" in p.highs.string_options for p in highs)
 
 
 def test_a_high_risk_move_comes_first():

@@ -59,6 +59,14 @@ and how each change was checked. How a change gets online is in
 - **Both Excel files go along** (#516). The totals are those of the timetable, what is apart has a
   table of its own, and the column "Status" says which rows that is.
 
+### The timetable workspace
+
+- **"Proven best" holds even when the solver errs** (#524). "Best seating", the proposed moves and
+  Optimise ask a solver whether a better seating exists. A shortcut of that solver (HiGHS's presolve)
+  can answer "none" although there is one: 3 times in some 8,300 questions, on copies of real
+  timetables with seats taken away. No wrong number on a page is known. But before the best number
+  goes up by one, the question is now asked again without the shortcut.
+
 ## 1 January 2027
 
 Four releases went online on this day:
