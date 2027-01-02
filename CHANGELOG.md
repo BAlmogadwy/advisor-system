@@ -5,71 +5,9 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
-## Waiting for the next release
-
-### The lists of sections from the portal
-
-- **One press brings the college's two lists of sections** (#529). On Sections Import *Fetch both lists*
-  takes those for men and for women from the portal, in the place of two pages saved by hand. You sign in
-  to the portal in your own Chrome, where the small helper of "Read from the portal" fetches them. Then
-  each list is previewed and stored as a file is. It takes the next term as soon as the portal has lists
-  for it, and until then the running one, and says so. It has the same switch as "Read from the portal",
-  and is off (ADR-041).
-- **While sections are being stored, the file and the choices beside it stay as they are** (#529). Until
-  now another file could be chosen meanwhile, and the page then showed the result beside the wrong name.
-- **A teacher's name is not broken into letters in a narrow window** (#529). On Sections Import, in a
-  window of some 1,050 pixels, the column of the teachers had no room left.
-
-### The department that teaches a course names its teachers
-
-- **The teachers of a course are named once, for the students of every department** (#528). Until now each
-  programme had a list of its own, and the department of the programme filled it in. Now Computer Science
-  names who teaches CS111, and each timetable shares its sections out among them, by their times, their
-  weekly hours and what fits. Men and women keep separate lists (ADR-042).
-- **The other departments see the names** (#528), on the Instructors page and in "Term setup", with the
-  department that chose them. A timetable of Information Systems now has the teachers that Computer
-  Science named, where it had none.
-- **A course of another college keeps a list for each department** (#528), which looks for the teachers of
-  its own students.
-- **The Instructors page goes by department** (#528): first the courses it teaches, then those of other
-  colleges, then those of the other departments. One programme can be shown alone.
-- **"Change teacher" in a finished timetable offers a course's own teachers** (#528). Whoever names them
-  may still take anybody.
-- **Nobody is lost in the change** (#528). Where two programmes had different teachers for a course, all of
-  them are on its list now. So a department may find people there whom another one had named, and can
-  take them off.
-- **Nothing lies over the buttons at the foot of "Term setup" any more** (#528): the heads of its tables
-  passed over them, and on a phone with Safari the words that say what is not saved yet.
-
-### The four boards
-
-- **The field "Add a teacher by name" is gone** (#530). It had saved nothing since June 2026, when the
-  address it wrote to was taken away. Teachers are given on the Instructors page and, in a finished
-  timetable, with "Change teacher" in the Timetable Workspace. Where one teacher per section is switched
-  off, the line "Teachers" goes with the field. It always said "None" there, while the class times under
-  it name whom they have.
-
-### The audit log
-
-- **The newest records are checked for changes, not the oldest** (#530). The check takes 2,000 records,
-  and it took the first ever written, so a change to a later one was never seen. Now it takes the
-  newest, each against the one before it. The page and the first page say which records were checked.
-
-### The reports
-
-- **The address of a report reads the join year as its page does** (#530). In a link kept from before or
-  typed by hand, `1445` found nobody, and a word that is no year gave a report on everybody. Now `45`,
-  `1445` and several years are read alike, and anything else is refused with a clear message, as the
-  pages do at the field.
-
-### Exam timetable
-
-- **An Arabic name keeps the dots under its last letter** (#527). The name of an opened timetable lost
-  them in the bar of the page, on a phone and, where the page is in English, on a computer too.
-
 ## 2 January 2027
 
-Two releases went online on this day:
+Three releases went online on this day:
 
 - **A0102** (commit `f443a274`, no migration): "Term setup", the page that leads through a new term's
   timetable, with its teachers (#517, #522). Section Planning counts as Generate does (#516), and a
@@ -77,6 +15,11 @@ Two releases went online on this day:
 - **B0102** (commit `84777490`, migrations `0114` and `0115`): the new look of every page
   (#520), the Instructors page on a phone (#523) and the second question to the solver (#524). Reading
   the students on the live site (#521) went along, switched off.
+- **C0102** (commit `49a2ee93`, migrations `0116` and `0117`): the department that teaches a course names
+  its teachers, once for everybody (#528). Three older faults are repaired (#530), and so are the dots
+  under an Arabic name (#527). The lists of sections from the portal (#529) went along, switched off.
+  Both portal buttons, this one and the one for the students (#521), were switched on for the owner's
+  account at 14:48.
 
 ### A new look for every page
 
@@ -134,6 +77,27 @@ Two releases went online on this day:
 - **Whoever may look but not change gets the same steps without the fields** (#517).
 - **On a phone the buttons of every confirm window are high enough for a finger** (#517).
 
+### The department that teaches a course names its teachers
+
+- **The teachers of a course are named once, for the students of every department** (#528). Until now each
+  programme had a list of its own, and the department of the programme filled it in. Now Computer Science
+  names who teaches CS111, and each timetable shares its sections out among them, by their times, their
+  weekly hours and what fits. Men and women keep separate lists (ADR-042).
+- **The other departments see the names** (#528), on the Instructors page and in "Term setup", with the
+  department that chose them. A timetable of Information Systems now has the teachers that Computer
+  Science named, where it had none.
+- **A course of another college keeps a list for each department** (#528), which looks for the teachers of
+  its own students.
+- **The Instructors page goes by department** (#528): first the courses it teaches, then those of other
+  colleges, then those of the other departments. One programme can be shown alone.
+- **"Change teacher" in a finished timetable offers a course's own teachers** (#528). Whoever names them
+  may still take anybody.
+- **Nobody is lost in the change** (#528). Where two programmes had different teachers for a course, all of
+  them are on its list now. So a department may find people there whom another one had named, and can
+  take them off.
+- **Nothing lies over the buttons at the foot of "Term setup" any more** (#528): the heads of its tables
+  passed over them, and on a phone with Safari the words that say what is not saved yet.
+
 ### Who may teach a course
 
 - **Two people who change the teachers of one course no longer overwrite each other** (#522). The
@@ -185,6 +149,19 @@ Two releases went online on this day:
   time of the last reading. The files made from the local copy leave out whoever was read later online, and
   a release seed is refused. Files made with the older program have to be made again.
 
+### The lists of sections from the portal
+
+- **One press brings the college's two lists of sections** (#529). On Sections Import *Fetch both lists*
+  takes those for men and for women from the portal, in the place of two pages saved by hand. You sign in
+  to the portal in your own Chrome, where the small helper of "Read from the portal" fetches them. Then
+  each list is previewed and stored as a file is. It takes the next term as soon as the portal has lists
+  for it, and until then the running one, and says so. It has the same switch as "Read from the portal",
+  and is off (ADR-041).
+- **While sections are being stored, the file and the choices beside it stay as they are** (#529). Until
+  now another file could be chosen meanwhile, and the page then showed the result beside the wrong name.
+- **A teacher's name is not broken into letters in a narrow window** (#529). On Sections Import, in a
+  window of some 1,050 pixels, the column of the teachers had no room left.
+
 ### What a reading of the portal stores
 
 - **A course passed at the second try is passed at once** (#519). Of a course taken again the portal
@@ -205,6 +182,32 @@ Two releases went online on this day:
   the presolve, can answer "none" although there is one: 3 times in some 8,300 questions, on copies
   of real timetables with seats taken away. No wrong number on a page is known. But before the best
   number goes up by one, the question is now asked again without the shortcut.
+
+### The four boards
+
+- **The field "Add a teacher by name" is gone** (#530). It had saved nothing since June 2026, when the
+  address it wrote to was taken away. Teachers are given on the Instructors page and, in a finished
+  timetable, with "Change teacher" in the Timetable Workspace. Where one teacher per section is switched
+  off, the line "Teachers" goes with the field. It always said "None" there, while the class times under
+  it name whom they have.
+
+### Exam timetable
+
+- **An Arabic name keeps the dots under its last letter** (#527). The name of an opened timetable lost
+  them in the bar of the page, on a phone and, where the page is in English, on a computer too.
+
+### The audit log
+
+- **The newest records are checked for changes, not the oldest** (#530). The check takes 2,000 records,
+  and it took the first ever written, so a change to a later one was never seen. Now it takes the
+  newest, each against the one before it. The page and the first page say which records were checked.
+
+### The reports
+
+- **The address of a report reads the join year as its page does** (#530). In a link kept from before or
+  typed by hand, `1445` found nobody, and a word that is no year gave a report on everybody. Now `45`,
+  `1445` and several years are read alike, and anything else is refused with a clear message, as the
+  pages do at the field.
 
 ### For whoever works on the code
 
