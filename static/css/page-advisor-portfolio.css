@@ -20,15 +20,15 @@ main[data-view="students"] [data-in="directory"] { display: none; }
 .ap-program { flex: none; }
 .ap-program > select { max-inline-size: 130px; }
 .page-header-right .btn-split-caret { --control-px: 6px; }
-@media (min-width: 1025px) and (max-width: 1240px) { main[data-view="students"] .page-header:has(.ap-pick) .page-find > .fb-search { inline-size: 180px; } }
+@media (min-width: 1131px) and (max-width: 1240px) { main[data-view="students"] .page-header:has(.ap-pick) .page-find > .fb-search { inline-size: 180px; } }
 @media (min-width: 769px) and (max-width: 1160px) {
   .page-header:has(.ap-pick) .ph-sign > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 @media (min-width: 769px) and (max-width: 940px) {
   main[data-view="students"] .ph-sign > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
-/* No room for both in one line: who is open, and under it what narrows their list. */
-@media (min-width: 769px) and (max-width: 1024px) {
+/* One line of both would cut the advisor's name: who is open, and under it what narrows their list. */
+@media (min-width: 769px) and (max-width: 1130px) {
   main[data-view] .page-header-left { flex: 1 0 auto; }
   main[data-view] :is(.page-header-right, .page-find) { flex: 0 1 auto; min-inline-size: 0; }
   main[data-view="students"] .page-header:has(.ap-pick) { flex-wrap: wrap; padding-block: 9px; }

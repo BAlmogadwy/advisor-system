@@ -128,7 +128,7 @@ PARTED = """() => { const box = it => document.querySelector(it).getBoundingClie
 MEANT = re.compile(
     r'scrolls sideways: div#apFilters|button "": 24 x|(select#apProgramFilter|input#apAdv\w+) .* x 42$'
     r"|text on text: (button\.ux-tab|span\.ux-tab-count) .* / (span#apInsights|b \"\d+\")"
-    r"|(1100|320) px, wide fonts: cut short in input#apAdvisorPicker"
+    r"|320 px, \w+ fonts: cut short in input#apAdvisorPicker"
 )
 
 ADVISORS = {

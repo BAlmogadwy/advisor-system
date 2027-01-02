@@ -235,6 +235,10 @@ class TheListOfTheRequestsTests(_College):
             self.assertEqual(page.evaluate(LAYOUT)["problems"], [])
             self._close()
 
+    def test_a_long_title_keeps_its_lines_under_the_field(self) -> None:
+        page = self._open(viewport={"width": 360, "height": 800})
+        self._a_long_title_keeps_its_lines(page, "#ttrSearch")
+
     def test_without_scripts_the_list_is_narrowed_by_its_button(self) -> None:
         page = self._open(script=False)
         expect(page.locator("#ttrSide")).to_be_hidden()

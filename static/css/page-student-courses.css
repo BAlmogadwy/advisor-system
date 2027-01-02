@@ -5,7 +5,7 @@
    sections of a course are course-sections.css. */
 
 /* ── the list ── */
-.cl-find { flex: none; inline-size: 190px; }
+@media (min-width: 769px) { .page-find > .cl-find { inline-size: 190px; } }
 #clList { container: cl / inline-size; }
 .cl-table { inline-size: 100%; }
 .cl-table { table-layout: fixed; }
@@ -94,8 +94,8 @@ html[dir="rtl"] .cl-table thead .cl-said { inline-size: 28%; }
 
 @media (max-width: 900px) {
   .page-header:has(.view-seg) .page-header-chips { display: none; }
-  .cl-find { inline-size: 130px; }
 }
+@media (min-width: 769px) and (max-width: 900px) { .page-find > .cl-find { inline-size: 130px; } }
 
 /* ── the plan as a map ── */
 .map-bar { flex-wrap: nowrap; align-items: center; min-height: 48px; }
@@ -130,12 +130,6 @@ html body .map-clear { flex: none; gap: 4px; padding-inline: 6px; color: var(--t
 }
 
 @media (max-width: 768px) {
-  /* The field is a sign until it is used, and then takes the bar. */
-  .page-header-right .cl-find { position: static; inline-size: 44px; min-block-size: 44px; margin: 0; padding: 0; justify-content: center; border-color: transparent; background: none; color: var(--t1); }
-  .page-header-right .cl-find > svg { inline-size: 20px; block-size: 20px; color: inherit; }
-  .cl-find > input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
-  .page-header-right .cl-find:is(:focus-within, :has(> input:not(:placeholder-shown))) { position: absolute; z-index: 1; inset-block: 5px; inset-inline: var(--page-pad); inline-size: auto; max-inline-size: none; padding-inline: 10px; border-color: var(--btn-neutral-border); background: var(--card); }
-  .cl-find:is(:focus-within, :has(> input:not(:placeholder-shown))) > input { position: static; inline-size: auto; block-size: auto; opacity: 1; font-size: 16px; }
   /* One button, to the other view. */
   .page-header-right .view-seg { border: 0; background: none; }
   .view-seg > [aria-current] { display: none; }

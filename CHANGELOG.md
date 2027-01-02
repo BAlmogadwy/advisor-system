@@ -39,8 +39,8 @@ and how each change was checked. How a change gets online is in
   of the staff did so only where the section asked for was full, closed or gone.
 - **Small things that did not work, and do now** (#520): a superuser can make a timetable without a
   side again while the access roles are on, the repair of a whole timetable finds a course by the code
-  it shows, and the first page counts every open request, also those of another term than the planned
-  one.
+  it shows, the first page counts every open request, also those of another term than the planned one,
+  and an advisor with two accounts is always called by the name on the older one.
 
 ### What a reading of the portal stores
 

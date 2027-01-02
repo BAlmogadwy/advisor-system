@@ -1035,12 +1035,14 @@ html body .page-note[tabindex="-1"]:focus-visible { outline: none !important; bo
 
 /* ── What the list is narrowed by ─────────────────────────
    `.page-find` in the page's bar: a form round one `.fb-search`. On a phone the field is a sign until
-   it is used, and then takes the bar. */
+   it is used, and then lies over the bar. The sign's place stays empty under it, so that a title of
+   two lines keeps them. */
 .page-find { flex: none; }
 .page-find > .fb-search { inline-size: 250px; max-inline-size: 100%; }
 @media (max-width: 768px) {
   .page-header:has(> .page-header-right > .page-find) { flex-wrap: nowrap; padding-block: 4px; }
   .page-header-right:has(> .page-find) { flex: none; flex-wrap: nowrap; gap: 0; margin-inline-end: -12px; }
+  .page-find { min-inline-size: 44px; min-block-size: 44px; }
   .page-find > .fb-search { justify-content: center; inline-size: 44px; min-block-size: 44px; padding: 0; border-color: transparent; background: none; color: var(--t1); }
   .page-find > .fb-search > svg { inline-size: 20px; block-size: 20px; color: inherit; }
   .page-find > .fb-search > input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }

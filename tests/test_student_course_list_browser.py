@@ -187,6 +187,14 @@ class TheListOfTheCoursesTests(_Browsers):
             find.blur()
             self.assertLessEqual(sign.bounding_box()["width"], 44)
 
+    def test_a_long_title_keeps_its_lines_under_the_field(self) -> None:
+        for path, field in ((LIST, "#clFind"), ("/student/plan-map/", "#mapFind")):
+            for language in ("en", "ar"):
+                with self.subTest(path=path, language=language):
+                    page = self._page(sp.SID, language, viewport={"width": 360, "height": 800})
+                    self._go(page, path)
+                    self._a_long_title_keeps_its_lines(page, field)
+
     def test_without_scripts_every_group_and_button_is_there(self) -> None:
         for viewport in (None, PHONE):
             page = self._open(script=False, **({"viewport": viewport} if viewport else {}))

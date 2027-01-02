@@ -33,6 +33,7 @@ from core.models import (
     TimetableRequestChange,
     UserScope,
 )
+from core.services import timetable_feedback_staff as feedback_staff
 from core.services import timetable_request_demand as demand
 from core.services import timetable_request_demand_page as pages
 from core.services import timetable_request_staff_copy as scopy
@@ -1007,8 +1008,12 @@ def test_a_department_that_is_no_more_is_shown_only_while_somebody_waits_there(s
     assert vice_dean().get(SUMS, {"department": "CYP"}).status_code == 404
 
 
-def test_two_accounts_of_one_advisor_are_one_row(sent):
-    """The name the college has for the advisor; signed in when either account has."""
+@pytest.mark.parametrize("answered", ["user_id", "-user_id"])
+def test_two_accounts_of_one_advisor_are_one_row(sent, monkeypatch, answered):
+    """The name the college has for the advisor, or else the one on the older account, in whatever
+    order the database answers; signed in when either account has."""
+    scopes = feedback_staff._advisor_scopes
+    monkeypatch.setattr(feedback_staff, "_advisor_scopes", lambda: scopes().order_by(answered))
     second = person("amina.too", role("advisor"), advisor_id="9002")
     User.objects.filter(pk=second.pk).update(last_login=timezone.now(), first_name="Other")
     person("omar.too", role("advisor"), advisor_id="9001")

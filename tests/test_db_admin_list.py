@@ -189,7 +189,10 @@ def test_every_name_it_looks_for_is_written_by_some_other_code() -> None:
         assert one.done or one.key == "maintenance", "the copies themselves say it"
 
 
-def test_the_newest_copy_is_named_by_its_size_and_time(boss: Client) -> None:
+def test_the_newest_copy_is_named_by_its_size_and_time(
+    boss: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(db_admin_ops, "_is_sqlite", lambda: True)
     assert rows(see(PAGE, client=boss))["maintenance"][1:] == ("No backup yet", "Never")
     folder = db_admin_ops.BACKUP_DIR
     folder.mkdir()

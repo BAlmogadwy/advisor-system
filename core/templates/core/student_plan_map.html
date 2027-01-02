@@ -5,7 +5,7 @@
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}مقررات خطتي ومتطلباتها{% else %}What can I take?{% endif %}{% endblock %}
 {% block page_chips %}<span class="ph-chip">{% term_name academic_year term %}</span>{% endblock %}
 {% block page_header_right %}{% if report %}
-  {% if plan_map %}<label class="fb-search cl-find">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}البحث عن مقرر{% else %}Find a course{% endif %}</span><input type="search" id="mapFind" placeholder="{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}" autocomplete="off" spellcheck="false"></label>{% endif %}
+  {% if plan_map %}<div class="page-find" role="search"><label class="fb-search cl-find">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}البحث عن مقرر{% else %}Find a course{% endif %}</span><input type="search" id="mapFind" placeholder="{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}" autocomplete="off" spellcheck="false"></label></div>{% endif %}
   {% include "core/partials/view_switch.html" with open="map" %}
 {% endif %}{% endblock %}
 {% block content_fill %}{% if plan_map %} data-fill="viewport"{% endif %}{% endblock %}

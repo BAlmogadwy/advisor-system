@@ -270,6 +270,16 @@ def words_of(value: object) -> str:
     return html.unescape(strip_tags(str(value)))
 
 
+#: The title of the page, its words set apart just so far that they, or what stands beside them,
+#: need a second line. Whether they got it.
+TITLE_OF_TWO_LINES = """() => {
+  const title = document.querySelector('.page-header h1'), left = title.parentElement, one = left.offsetHeight;
+  title.style.setProperty('transition', 'none', 'important');
+  for (let apart = 0; apart < 300 && left.offsetHeight < one * 1.5; apart += 1) title.style.setProperty('word-spacing', `${apart}px`);
+  return left.offsetHeight >= one * 1.5;
+}"""
+
+
 @override_settings(**rq.SWITCHES)
 class _Browsers(StaticLiveServerTestCase):
     """One Chromium for a class, the made-up study plan, and a watch on every page."""
@@ -423,6 +433,16 @@ class _Browsers(StaticLiveServerTestCase):
             """(asked) => Object.fromEntries([...asked.querySelectorAll('[data-change]')]
               .map((row) => [row.dataset.change, row.dataset.answer]))"""
         )
+
+    def _a_long_title_keeps_its_lines(self, page, field: str) -> None:
+        """On a phone the field of the page's bar lies over the bar while it is used. The place of its
+        sign stays: with it, a title that just needed a second line would be back in one."""
+        self.assertTrue(page.evaluate(TITLE_OF_TWO_LINES), "the title did not get a second line")
+        bar = page.locator(".page-header")
+        before = bar.bounding_box()
+        page.locator("label", has=page.locator(field)).click()
+        expect(page.locator(field)).to_be_focused()
+        self.assertEqual(bar.bounding_box(), before, "the bar moved")
 
     def _misfits(self, page, where: str, part: str = "main", widths=WIDTHS) -> list[str]:
         found = []
