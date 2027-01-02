@@ -39,12 +39,16 @@ const COURSES = [
   { course_code: "X'1", course_name: 'Already Mixed Case', programme_term: 2, credit_hours: 2, version: 'v-hala', instructor: { id: 1, full_name: 'Dr Hala Omar' } },
 ];
 
-/* `answer` gives the server's answer to a request, or undefined for the usual one. */
-async function page(t, { who = 'all', courses = COURSES, people = INSTRUCTORS, load = [], answer = () => undefined } = {}) {
+/* `answer` gives the server's answer to a request, or undefined for the usual one; `sides`: the sides
+ * whose instructors the roles show, by program; `screen`: what a phone shows of the page. */
+async function page(t, { who = 'all', courses = COURSES, people = INSTRUCTORS, load = [], sides, screen, answer = () => undefined } = {}) {
   const dom = new JSDOM(PAGES[who], { runScripts: 'outside-only', url: 'http://localhost/instructor-management/' });
   t.after(() => dom.window.close());
   const w = dom.window, d = w.document, posts = [], gets = [], notices = [], confirms = [];
   w.Element.prototype.scrollIntoView = () => {};   // a DOM without a layout has none
+  w.visualViewport = screen;
+  const may = d.getElementById('imAccess');
+  if (sides) may.textContent = JSON.stringify({ ...JSON.parse(may.textContent), sides });
   for (const script of SCRIPTS.slice(0, 4)) w.eval(script);
   w.notify = Object.fromEntries(['success', 'error', 'warning', 'info'].map(type => [type, text => notices.push({ type, text })]));
   w.dlg = { confirm: async options => { confirms.push(options); return w.confirmAnswer ?? true; } };
@@ -435,6 +439,27 @@ test('the first program is there at once; a program and its men or its women are
   assert.equal(h.reads(COURSES_OF).length, 3);
 });
 
+test('only a side that the roles show can be chosen, and the page begins with one', async t => {
+  const h = await page(t, { sides: { AI: ['F'], CS: ['M'], CS2: ['M', 'F'] } });
+  const asked = () => h.reads(COURSES_OF).map(url => url.split('?')[1]);
+  const open = () => [...h.d.querySelectorAll('#caSection input')].map(one => `${one.value}${one.disabled ? ' off' : ''}${one.checked ? ' chosen' : ''}`);
+  assert.equal(h.$('caProgram').value, 'AI');
+  assert.deepEqual(asked(), ['program=AI&section=F'], 'the men of AI are not asked for');
+  assert.deepEqual(open(), ['M off', 'F chosen']);
+  await h.choose('CS');
+  assert.equal(asked().at(-1), 'program=CS&section=M');
+  assert.deepEqual(open(), ['M chosen', 'F off']);
+  // Where both are seen the side stays as it was.
+  await h.choose('CS2');
+  assert.equal(asked().at(-1), 'program=CS2&section=M');
+  assert.deepEqual(open(), ['M chosen', 'F']);
+  await h.press(h.d.querySelector('#caSection input[value="F"]').closest('label'));
+  assert.equal(asked().at(-1), 'program=CS2&section=F');
+  await h.choose('CS');
+  assert.equal(asked().at(-1), 'program=CS&section=M');
+  assert.equal(asked().length, 5);
+});
+
 test('course names in capitals read in title case; Roman numerals, short words and mixed names stay', async t => {
   const names = ['INTRODUCTION TO COMPUTER SCIENCE II', 'ISLAMIC STUDIES: BELIEF AND WORSHIP', 'FUNDAMENTALS OF AI AND IOT', 'THE ART OF DATA', 'Already Mixed Case', 'مقدمة في الحوسبة'];
   const h = await page(t, { courses: names.map((course_name, i) => ({ course_code: `CS10${i}`, course_name })) });
@@ -704,6 +729,19 @@ test('the search goes away with Escape, a second press and a press elsewhere, an
   h.$('caSearch').dispatchEvent(new h.w.Event('pointerdown', { bubbles: true }));
   assert.equal(pop.hidden, true);
   assert.equal(h.posts.length, 0);
+});
+
+test('on a phone the search ends where the keyboard begins, also when the page is enlarged', async t => {
+  const screen = Object.assign(new EventTarget(), { height: 844, scale: 1 });
+  const h = await page(t, { screen });
+  const ends = () => h.$('caPop').style.getPropertyValue('--seen');
+  assert.equal(ends(), '', 'no keyboard yet');
+  Object.assign(screen, { height: 420 });
+  screen.dispatchEvent(new Event('resize'));
+  assert.equal(ends(), '420px');
+  Object.assign(screen, { height: 422, scale: 2 });
+  screen.dispatchEvent(new Event('resize'));
+  assert.equal(ends(), '844px', 'two fingers enlarge the page, and take nothing of the screen');
 });
 
 test('a limit that is changed is sent with the whole list; an empty one is no limit', async t => {

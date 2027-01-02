@@ -524,6 +524,14 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
                         self.assertEqual(page.evaluate(SMALL_TARGETS, "#caPop"), [], where)
                         for option in pop.locator(".ca-pop-opt").all():
                             self.assertGreaterEqual(option.bounding_box()["height"], 43.5, where)
+                        # Its last name can be reached in what the keyboard leaves of the screen.
+                        pop.evaluate("(pop) => pop.style.setProperty('--seen', '250px')")
+                        last = pop.locator(".ca-pop-opt").last
+                        last.scroll_into_view_if_needed()
+                        for part in (pop, last):
+                            box = part.bounding_box()
+                            self.assertLessEqual(box["y"] + box["height"], 250.5, where)
+                        pop.evaluate("(pop) => pop.style.removeProperty('--seen')")
                     else:
                         apart = max(
                             its["y"] - at["y"] - at["height"], at["y"] - its["y"] - its["height"]

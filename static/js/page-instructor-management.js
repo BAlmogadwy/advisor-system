@@ -475,7 +475,7 @@ async function imSaveForm() {
 
 // ── Who teaches the courses ───────────────────────────────────
 const ca = {
-  program: $('caProgram').value, side: 'M',
+  program: $('caProgram').value, side: '',
   courses: [], state: 'reading',     // then 'ready' or 'failed'
   ticked: new Set(),
   kept: new Set(),                   // given an instructor while only the courses without one are shown
@@ -916,7 +916,17 @@ for (const button of document.querySelectorAll('[data-im-again]')) {
   });
 }
 
-const caSideChosen = () => document.querySelector('input[name="caSection"]:checked').value;
+/* The side that is chosen for the program that is chosen. One whose instructors the roles do not show
+   cannot be: the other one is then. */
+function caSideChosen() {
+  const seen = IM_ACCESS.sides?.[$('caProgram').value];
+  const sides = [...document.querySelectorAll('input[name="caSection"]')];
+  if (seen?.length) {
+    for (const one of sides) one.disabled = !seen.includes(one.value);
+    if (sides.find(one => one.checked).disabled) sides.find(one => !one.disabled).checked = true;
+  }
+  return sides.find(one => one.checked).value;
+}
 $('caProgram').addEventListener('change', () => ca.showList($('caProgram').value, caSideChosen()));
 $('caSection').addEventListener('change', () => ca.showList($('caProgram').value, caSideChosen()));
 $('caSearch').addEventListener('input', () => { imShowList(); ca.kept.clear(); ca.filterCourses(); });
@@ -1022,6 +1032,12 @@ if (IM_MAY_ASSIGN) {
     if (ca.picker && window.innerWidth !== width) ca.closePicker();
     width = window.innerWidth;
   });
+  /* How much of the screen the keyboard of a phone leaves: the search ends there. Two fingers that
+     enlarge the page leave as much as before. */
+  window.visualViewport?.addEventListener('resize', () => {
+    const { height, scale } = window.visualViewport;
+    pop.style.setProperty('--seen', `${Math.round(height * scale)}px`);
+  });
 }
 
 /* "/" goes to the search of the list that is shown. */
@@ -1034,5 +1050,6 @@ document.addEventListener('keydown', event => {
   field.select();
 });
 
+ca.side = caSideChosen();
 ca.loadCourses();
 imReadRoster();

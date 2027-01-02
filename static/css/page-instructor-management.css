@@ -311,8 +311,8 @@ html[dir="rtl"] .im-rule[aria-invalid="true"] { box-shadow: inset -2px 0 0 var(-
   .im-days { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; inline-size: 100%; }
   .im-days > .ux-seg-item { min-inline-size: 0; padding-inline: 2px; }
   @media (max-width: 360px) { .im-days > .ux-seg-item { font-size: var(--text-xs); } }
-  /* Under the head of the window, clear of the keyboard of a phone. */
-  .ca-pop { inset-block: 0 auto; inset-inline: 0; inline-size: auto; max-block-size: none; border-start-start-radius: 0; border-start-end-radius: 0; }
+  /* At the top of the window, and no longer than what the keyboard of a phone leaves of it. */
+  .ca-pop { inset-block: 0 auto; inset-inline: 0; inline-size: auto; max-block-size: var(--seen, 100dvh); border-start-start-radius: 0; border-start-end-radius: 0; }
   .ca-pop-opt { box-sizing: border-box; min-block-size: 44px; padding-block: 11px; }
   .ca-pop-head > .btn-circle { margin: -4px; }
   .ca-pop-find { max-inline-size: none; }
