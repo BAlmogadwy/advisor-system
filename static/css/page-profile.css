@@ -1,0 +1,36 @@
+/* The reader's own account (profile.html): parts under each other, parted by lines. Whom or what a
+   part is about stands at its start, and what is read or filled in stands beside it, on a phone
+   under it. */
+.pf-parts { margin-inline: calc(-1 * var(--page-pad)); }
+.pf-part { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 420px); align-items: start; gap: 0 32px; padding: 20px var(--page-pad); border-block-end: 1px solid var(--line); }
+.pf-in { display: grid; gap: 14px; min-inline-size: 0; margin: 0; }
+.pf-in > .side-h { margin: 0 0 -6px; }
+.pf-in > p { margin: 0; color: var(--t1); line-height: 1.6; }
+.pf-in > p + p { color: var(--t2); }
+.pf-in .ux-field-hint { line-height: 1.5; }
+
+/* How strong the new password is, at the end of its field's name: a quarter of the bar for each
+   step, and a word. */
+.pf-strength { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; color: var(--t2); font-size: var(--text-xs); }
+.pf-strength[data-level="0"] { visibility: hidden; }
+.pf-strength-bar { inline-size: 88px; block-size: 4px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
+.pf-strength-bar::before { content: ''; display: block; inline-size: calc(var(--level, 0) * 25%); block-size: 100%; border-radius: inherit; background: var(--state); transition: inline-size var(--dur-fast) var(--ease); }
+.pf-strength[data-level="1"] { --level: 1; --state: var(--dot-critical); }
+.pf-strength[data-level="2"] { --level: 2; --state: var(--dot-warning); }
+.pf-strength[data-level="3"] { --level: 3; --state: var(--dot-ok); }
+.pf-strength[data-level="4"] { --level: 4; --state: var(--dot-ok); }
+
+/* What was refused, until the next save or until it is closed. */
+.pf-message { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--sev-critical-bg); color: var(--t1); line-height: 1.5; }
+.pf-message > svg { flex: none; margin-block-start: 3px; color: var(--sev-critical); }
+.pf-message > span { flex: 1; min-inline-size: 0; overflow-wrap: break-word; }
+.pf-message > .btn-circle { flex: none; margin: -3px -8px; }
+.pf-message[data-tone="info"] { background: var(--sev-info-bg); }
+.pf-message[data-tone="info"] > svg { color: var(--sev-info); }
+
+@media (max-width: 768px) {
+  .pf-part { grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 16px; border-block-end: 0; }
+  .pf-part + .pf-part { border-block-start: 8px solid var(--surface); }
+  .pf-message > .btn-circle { margin: -11px -12px; }
+  .pf-go > .btn { inline-size: 100%; }
+}

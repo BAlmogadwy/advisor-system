@@ -13,9 +13,10 @@
  *   or name filter and, on the page, a program filter. Kinds combine with AND.
  * - A real <table>: a hidden caption, sortable column headers (aria-sort),
  *   one row group per section part in seat order with its facts (students,
- *   ID range, split, changed, not recorded, no seat), a clash stripe, and
- *   flags as words that link to the other exam's list. Large lists render in
- *   batches at idle time, the count saying "Showing 400 of 900…" meanwhile.
+ *   ID range, split, changed, not recorded, no seat), and flags as words that
+ *   link to the other exam's list. A room's list names the course of each
+ *   student, an exam's list the room. Large lists render in batches at idle
+ *   time, the count saying "Showing 400 of 900…" meanwhile.
  * - Loading, failure and empty states in place; good news said as such.
  *
  * Nothing here requests a student or writes the address: the containers
@@ -45,6 +46,14 @@
     if (dir) node.dir = dir;
     node.textContent = String(text ?? '');
     return node;
+  }
+
+  // A person's name in capitals, as the pages write it (core/services/readable_names.py). For
+  // the eye alone: a search compares the name as it is recorded.
+  function personName(name) {
+    const text = String(name ?? '').replace(/\s+/g, ' ').trim();
+    if (!/[A-Z]/.test(text) || text !== text.toUpperCase()) return text;
+    return text.replace(/[A-Z]+(?:['\u2019][A-Z]+)*/g, part => part[0] + part.slice(1).toLowerCase());
   }
 
   // A name keeps its own direction; Arabic script says so inside English.
@@ -98,7 +107,10 @@
 
   const visuallyHidden = text => el('span', { class: 'visually-hidden' }, text);
 
-  function join(nodes, separator = ' · ') {
+  // A middle dot parts two facts of a line: it stays with the one before it, and never
+  // begins a line.
+  const DOT = '\u00a0· ';
+  function join(nodes, separator = DOT) {
     const out = doc.createDocumentFragment();
     nodes.filter(Boolean).forEach((node, index) => out.append(...(index ? [separator, node] : [node])));
     return out;
@@ -117,25 +129,53 @@
     return copy().text('section-with-group', { section: base, group: groupWord(item?.gender ?? item?.group) });
   }
 
-  // "Sun 08:00-10:00", each code isolated.
-  function slot(day, period) {
+  // A day as the timetable codes it: "Sun", or "W2-Sun" where it has weeks.
+  function dayParts(code) {
+    const match = /^W(\d+)-(.+)$/.exec(String(code ?? ''));
+    return match ? { week: Number(match[1]), label: match[2] } : { week: null, label: String(code ?? '') };
+  }
+
+  // The weekday in the page's language; a label that is no weekday stays as it is.
+  function weekday(label) {
+    const said = copy().raw(`weekday-${String(label).toLowerCase()}`);
+    return said ? doc.createTextNode(said) : bdi(label);
+  }
+
+  function day(code) {
+    const { week, label } = dayParts(code);
+    return week === null ? weekday(label) : copy().fragment('day-in-week', { week: ltr(week), day: weekday(label) });
+  }
+
+  // "Sun 08:00-10:00" or "Week 2, Sun 08:00-10:00", the time isolated.
+  function slot(dayCode, period) {
     const out = doc.createDocumentFragment();
-    if (day) out.append(bdi(day));
-    if (day && period) out.append(' ');
+    if (dayCode) out.append(day(dayCode));
+    if (dayCode && period) out.append(' ');
     if (period) out.append(bdi(period));
     return out;
   }
 
-  const slotText = (day, period) => [day, period].filter(Boolean).join(' ');
+  const slotText = (dayCode, period) => slot(dayCode, period).textContent;
+
+  // An exam by its code, and its name in quieter letters after it.
+  function examTitle(code, name) {
+    const out = doc.createDocumentFragment();
+    out.append(bdi(code));
+    if (name) out.append(' ', el('span', { class: 'et-exam-name' }, nameNode(name)));
+    return out;
+  }
 
   function pad(n) {
     return String(n).padStart(2, '0');
   }
 
+  // "23 September 21:10", with the year where it is another one, as the server says a day.
   function savedAt(iso) {
     const date = new Date(iso);
     if (!iso || Number.isNaN(date.getTime())) return '';
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    const words = { day: 'numeric', month: 'long', ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) };
+    const language = doc.documentElement.lang.startsWith('ar') ? 'ar-u-ca-gregory-nu-latn' : 'en-GB';
+    return `${date.toLocaleDateString(language, words)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
   }
 
   function clock(iso) {
@@ -227,20 +267,17 @@
 
   function sourceLine(run) {
     const label = bdi(run?.label || '', '');
-    return copy().fragment('source-run', { id: ltr(run?.id ?? ''), label, saved: ltr(savedAt(run?.saved_at || run?.created_at)) });
+    return copy().fragment('source-run', { id: ltr(run?.id ?? ''), label, saved: savedAt(run?.saved_at || run?.created_at) });
   }
 
-  // "✓ Lists match…" or "≠ Sections changed since saving: n": a mark and
-  // words. The whole run's check, or a scope's own count of changed sections.
-  function checkLine(check, scopeChanged = null) {
-    const changed = scopeChanged ?? (Number(check?.sections_changed || 0) + Number(check?.sections_new || 0)
-      + Number(check?.sections_gone || 0) + Number(check?.program_mix_changed || 0));
-    const status = scopeChanged === null ? (check?.status === 'matches' ? 'matches' : 'changed') : (scopeChanged ? 'changed' : 'matches');
-    const node = el('span', { class: `et-check-mark-line is-${status}`, 'data-check': status },
-      el('span', { class: 'et-check-glyph', 'aria-hidden': 'true' }, status === 'matches' ? '✓' : '≠'), ' ',
+  // The whole run's check: "Lists match…" or "Sections changed since saving: n".
+  function checkLine(check) {
+    const changed = Number(check?.sections_changed || 0) + Number(check?.sections_new || 0)
+      + Number(check?.sections_gone || 0) + Number(check?.program_mix_changed || 0);
+    const status = check?.status === 'matches' ? 'matches' : 'changed';
+    return el('span', { class: `pill-status ${status === 'matches' ? 'pill-g' : 'pill-a'}`, 'data-check': status },
       el('span', {}, status === 'matches' ? copy().fragment('check-matches')
         : copy().fragment('check-changed', { n: count(changed || (check?.changed?.length ?? 0)) })));
-    return node;
   }
 
   // ── The roster ──────────────────────────────────────────────
@@ -248,15 +285,12 @@
   // A section group: a section's own facts carry `gender`, a row's `group`.
   const groupKey = item => `${item.exam}|${item.section_key}|${item.gender ?? item.group}`;
 
-  const COLUMNS = [
-    { key: 'number', label: 'col-number', sort: null },
-    { key: 'id', label: 'col-id', sort: 'id' },
-    { key: 'name', label: 'col-name', sort: 'name' },
-    { key: 'program', label: 'col-program', sort: 'program' },
-    { key: 'section', label: 'col-section', sort: 'section' },
-    { key: 'room', label: 'col-room', sort: 'room' },
-    { key: 'flags', label: 'col-flags', sort: 'flags' },
-  ];
+  const COLUMN = Object.fromEntries(['number', 'name', 'id', 'course', 'section', 'room', 'program', 'flags']
+    .map(key => [key, { key, label: `col-${key}`, sort: key === 'number' ? null : key }]));
+  // Seven columns in either list: a room's students sit different exams in the
+  // one room, an exam's students the one exam in different rooms.
+  const columnsOf = answer => ['number', 'name', 'id', ...(answer?.scope?.kind === 'room' ? ['course', 'section'] : ['section', 'room']), 'program', 'flags']
+    .map(key => COLUMN[key]);
   const BASIS_RANK = { whole: 0, split: 0, no_seat: 1, unassigned: 2, not_scheduled: 3 };
 
   function schedule(callback) {
@@ -307,17 +341,19 @@
     let filterTimer = 0;
     let announceTimer = 0;
 
-    const tabs = el('div', { class: 'et-section-tabs', role: 'tablist', 'aria-label': words.raw('tabs-label') });
-    const more = el('select', { class: 'form-select et-section-more', 'aria-label': words.raw('more-sections-label') });
-    const tabRow = el('div', { class: 'et-section-strip' }, tabs, more);
-    const chips = el('div', { class: 'et-flag-chips', role: 'radiogroup', 'aria-label': words.raw('chips-label') });
+    // The roster answers the keys of its own tabs: the shared script leaves them alone.
+    const tabs = el('div', { class: 'ux-tabs et-section-tabs', role: 'tablist', 'aria-label': words.raw('tabs-label'), 'data-ux-tabs-wired': 'own' });
+    const more = el('select', { class: 'form-select form-select-sm et-section-more', 'aria-label': words.raw('more-sections-label') });
+    const tabRow = el('div', { class: 'et-section-strip' }, el('div', { class: 'ux-overflow' }, tabs), more);
+    const chips = el('div', { class: 'ux-seg et-flag-chips', role: 'radiogroup', 'aria-label': words.raw('chips-label') });
     const program = options.programFilter
-      ? el('select', { class: 'form-select et-roster-program', 'aria-label': words.raw('program-label') }) : null;
+      ? el('select', { class: 'form-select form-select-sm et-roster-program', 'aria-label': words.raw('program-label') }) : null;
     const filter = el('input', {
-      type: 'search', class: 'form-control et-roster-filter', autocomplete: 'off', spellcheck: 'false',
+      type: 'search', class: 'form-control form-control-sm et-roster-filter', autocomplete: 'off', spellcheck: 'false',
       'aria-label': words.raw('filter'), placeholder: words.raw('filter'),
     });
-    const tools = el('div', { class: 'et-roster-tools' }, chips, el('div', { class: 'et-roster-filters' }, program, filter));
+    const tools = el('div', { class: 'et-roster-tools' }, el('div', { class: 'ux-overflow et-seg-sm' }, chips),
+      el('div', { class: 'et-roster-filters' }, program, filter));
     const countLine = el('p', { class: 'et-roster-count', id: `${prefix}Count` });
     const status = el('div', { class: 'et-roster-status' });
     const caption = el('caption', { class: 'visually-hidden' });
@@ -326,21 +362,28 @@
     const table = el('table', { class: 'et-roster-table', role: 'table', 'aria-describedby': `${prefix}Count` }, caption, thead);
     const empty = el('div', { class: 'et-roster-empty', hidden: true });
     const panel = el('div', { class: 'et-roster-panel', id: `${prefix}Panel` }, table, empty);
-    const legend = el('p', { class: 'et-roster-legend' }, words.fragment('legend'));
-    const body = el('div', { class: 'et-roster', hidden: true }, tabRow, tools, countLine, panel, legend);
+    const body = el('div', { class: 'et-roster', hidden: true }, tabRow, tools, countLine, panel);
     container.replaceChildren(status, body);
+    body.querySelectorAll('.ux-overflow').forEach(strip => root.UXControls?.overflow?.wire(strip));
 
-    COLUMNS.forEach(column => {
-      const th = el('th', { scope: 'col', role: 'columnheader', class: `et-col-${column.key}` });
-      if (column.sort) {
-        th.setAttribute('aria-sort', 'none');
-        th.append(el('button', { type: 'button', class: 'et-sort', 'data-sort': column.sort },
-          words.raw(column.label), el('span', { class: 'et-sort-mark', 'aria-hidden': 'true' })));
-      } else {
-        th.append(words.raw(column.label));
-      }
-      headRow.append(th);
-    });
+    let columns = [];
+    function renderHead() {
+      columns = columnsOf(answer);
+      // No flag in the whole list: their column keeps its heading, and the names have the room.
+      const flagged = row => FLAGS.slice(1).some(flag => hasFlag(row, flag));
+      table.classList.toggle('is-flagless', !(answer?.rows || []).some(flagged));
+      headRow.replaceChildren(...columns.map(column => {
+        const th = el('th', { scope: 'col', role: 'columnheader', class: `et-col-${column.key}` });
+        if (column.sort) {
+          th.setAttribute('aria-sort', 'none');
+          th.append(el('button', { type: 'button', class: 'et-sort', 'data-sort': column.sort },
+            words.raw(column.label), el('span', { class: 'et-sort-mark', 'aria-hidden': 'true' })));
+        } else {
+          th.append(words.raw(column.label));
+        }
+        return th;
+      }));
+    }
 
     // ── Filters ──
 
@@ -379,6 +422,7 @@
           id: (a, b) => a.student_id - b.student_id,
           name: (a, b) => collator.compare(a.name || '', b.name || ''),
           program: (a, b) => collator.compare(a.program || '', b.program || ''),
+          course: (a, b) => collator.compare(a.exam || '', b.exam || ''),
           section: (a, b) => collator.compare(sectionName(a), sectionName(b)),
           room: (a, b) => (BASIS_RANK[a.room_basis] ?? 9) - (BASIS_RANK[b.room_basis] ?? 9) || collator.compare(a.room || '', b.room || ''),
           flags: (a, b) => flagScore(b) - flagScore(a),
@@ -420,16 +464,15 @@
         const membership = item.section?.membership;
         const marker = membership && membership !== 'matches' ? membership : null;
         const tab = el('button', {
-          type: 'button', role: 'tab', id: `${prefix}Tab${index}`, class: 'et-section-tab',
+          type: 'button', role: 'tab', id: `${prefix}Tab${index}`, class: 'ux-tab et-section-tab',
           'aria-selected': String(selected), 'aria-controls': `${prefix}Panel`, tabindex: selected ? '0' : '-1',
           'data-section': item.key,
         }, el('span', { class: 'et-tab-label' }, item.section?.section_status === 'mapped' ? bdi(item.label) : item.label),
-        ' ', el('span', { class: 'et-tab-count' }, bdi(NUMBER.format(item.count || 0))));
+        ' ', el('span', { class: 'ux-tab-count et-tab-count' }, bdi(NUMBER.format(item.count || 0))));
         if (marker) {
           tab.classList.add('is-changed');
           tab.append(el('span', { class: 'et-tab-dot', 'aria-hidden': 'true' }), visuallyHidden(` ${words.raw(`marker-${marker}`)}`));
         }
-        if (item.section && item.section.section_status !== 'mapped') tab.classList.add('is-unrecorded');
         return tab;
       }));
       const selectedTab = tabs.querySelector('[aria-selected="true"]');
@@ -458,7 +501,7 @@
       chips.replaceChildren(...shown.map(flag => {
         const checked = state.flag === flag;
         return el('button', {
-          type: 'button', role: 'radio', class: `et-flag-chip is-${flag}`, 'data-flag': flag,
+          type: 'button', role: 'radio', class: 'ux-seg-item et-flag-chip', 'data-flag': flag,
           'aria-checked': String(checked), tabindex: checked ? '0' : '-1',
         }, el('span', {}, words.fragment(`chip-${flag}`, { n: count(counts[flag]) })));
       }));
@@ -501,12 +544,12 @@
       const href = code && options.examHref ? options.examHref(code) : null;
       return el(href ? 'a' : 'span', {
         class: `et-flag et-flag--${kind === 'same_day' ? 'sameday' : kind}`, href, 'data-exam': href ? code : null,
-      }, el('span', { class: 'et-flag-icon', 'aria-hidden': 'true' }), words.fragment(`flag-${kind}`, { code: ltr(code) }), visuallyHidden(` — ${full}`));
+      }, el('span', {}, words.fragment(`flag-${kind}`, { code: ltr(code) })), visuallyHidden(` — ${full}`));
     }
 
     function flagWord(kind, cls) {
-      return el('span', { class: `et-flag et-flag--${cls}` }, el('span', { class: 'et-flag-icon', 'aria-hidden': 'true' }),
-        kind === 'no_seat' ? words.raw('no-seat') : words.raw('section-missing'),
+      return el('span', { class: `et-flag et-flag--${cls}` },
+        el('span', {}, kind === 'no_seat' ? words.raw('no-seat') : words.raw('section-missing')),
         visuallyHidden(` — ${words.raw(`flag-${kind}-full`)}`));
     }
 
@@ -527,29 +570,39 @@
       return cell;
     }
 
-    function studentRow(row, number, multiExam) {
-      const tr = el('tr', { role: 'row', class: `et-roster-row${row.clash ? ' is-clash' : ''}` });
-      const section = el('td', { role: 'cell', class: 'et-col-section' });
-      if (multiExam) section.append(bdi(row.exam), ' ');
-      section.append(row.section_status === 'mapped' && row.section ? bdi(row.section) : el('span', { class: 'et-muted-dash' }, '—'));
-      if (row.change) section.append(' ', el('span', { class: 'et-change-marker' }, el('span', { class: 'et-tab-dot', 'aria-hidden': 'true' }), words.raw(`marker-${row.change}`)));
-      tr.append(
-        el('td', { role: 'cell', class: 'et-col-number' }, NUMBER.format(number)),
-        el('td', { role: 'cell', class: 'et-col-id' }, bdi(row.student_id)),
-        el('td', { role: 'cell', class: 'et-col-name' }, nameNode(row.name),
-          el('span', { class: 'et-roster-sub' }, bdi(row.program))),
-        el('td', { role: 'cell', class: 'et-col-program' }, bdi(row.program)),
-        section,
-        roomCell(row),
-        flagsCell(row),
-      );
-      return tr;
+    const changeMarker = change => el('span', { class: 'et-change-marker' },
+      el('span', { class: 'et-tab-dot', 'aria-hidden': 'true' }), words.raw(`marker-${change}`));
+
+    // That a section changed is said by its heading; each row says it where a sort has taken
+    // the headings away.
+    function sectionCell(row) {
+      const cell = el('td', { role: 'cell', class: 'et-col-section' },
+        row.section_status === 'mapped' && row.section ? bdi(row.section) : el('span', { class: 'et-muted-dash' }, '—'));
+      if (row.change && state.sort) cell.append(' ', changeMarker(row.change));
+      return cell;
+    }
+
+    const plainCell = (key, ...content) => el('td', { role: 'cell', class: `et-col-${key}` }, ...content);
+    const CELL = {
+      number: (row, number) => plainCell('number', NUMBER.format(number)),
+      name: row => plainCell('name', nameNode(personName(row.name)), el('span', { class: 'et-roster-sub' }, bdi(row.program))),
+      id: row => plainCell('id', bdi(row.student_id)),
+      course: row => plainCell('course', bdi(row.exam)),
+      section: sectionCell,
+      room: roomCell,
+      program: row => plainCell('program', bdi(row.program)),
+      flags: flagsCell,
+    };
+
+    function studentRow(row, number) {
+      return el('tr', { role: 'row', class: `et-roster-row${row.clash ? ' is-clash' : ''}` }, columns.map(({ key }) => CELL[key](row, number)));
     }
 
     // The facts of one section part, from the scope's own rows. What is true
     // of the whole section (split, changed, not recorded) is said once, on
-    // its first group shown.
-    function groupHeading(row, multiExam, first) {
+    // its first group shown; a later one has the mark alone. `alone`: the list
+    // is this one group, and its facts stand over the list already.
+    function groupHeading(row, multiExam, first, alone) {
       const section = sections.get(groupKey(row));
       const name = sectionName(section || row);
       const parts = section?.parts || [];
@@ -557,9 +610,9 @@
       const facts = [];
       facts.push(multiExam ? join([bdi(row.exam), row.section_status === 'mapped' ? bdi(name) : name], ' ') : row.section_status === 'mapped' ? bdi(name) : name);
       if (SEATED.has(row.room_basis) && part?.room) {
-        const place = el('span', {}, bdi(part.room));
-        if (parts.length > 1) place.append(' (', words.fragment('part-of', { part: ltr(row.part), parts: ltr(parts.length) }), ')');
-        facts.push(place);
+        const which = parts.length > 1 ? words.fragment(inRoom() ? 'item-part' : 'part-of', { part: ltr(row.part), parts: ltr(parts.length) }) : null;
+        if (!inRoom()) facts.push(el('span', {}, bdi(part.room), which ? [' (', which, ')'] : null));
+        else if (which) facts.push(which);
         facts.push(words.fragment('students', { n: count(part.rows) }));
         // A range reads left to right as one run, in either language.
         if (part.first_id !== null && part.first_id !== undefined) facts.push(words.fragment('ids', { range: ltr(`${part.first_id}–${part.last_id}`) }));
@@ -591,10 +644,12 @@
       // it could not room is "no room yet".
       if (row.section_status !== 'mapped' && first) notes.push(words.fragment(SEATED.has(row.room_basis) ? 'unrecorded-note' : 'unrecorded-unroomed-note'));
       else if (row.room_basis === 'unassigned' && first) notes.push(words.fragment('unassigned-note'));
-      const th = el('th', { scope: 'rowgroup', role: 'rowheader', colspan: String(COLUMNS.length), class: 'et-roster-group-head' },
-        el('span', { class: 'et-group-facts' }, join(facts)),
+      if (alone && !notes.length) return null;
+      const changed = Boolean(section?.membership) && section.membership !== 'matches';
+      const th = el('th', { scope: 'rowgroup', role: 'rowheader', colspan: String(columns.length), class: 'et-roster-group-head' },
+        alone ? null : el('span', { class: 'et-group-facts' }, join(facts), changed && !first ? [' ', changeMarker(section.membership)] : null),
         ...notes.flatMap(note => [' ', el('span', { class: 'et-group-note' }, note)]));
-      if (section?.membership && section.membership !== 'matches' && first) th.classList.add('is-changed');
+      if (changed && first) th.classList.add('is-changed');
       return el('tr', { role: 'row', class: 'et-roster-group-row' }, th);
     }
 
@@ -605,7 +660,7 @@
         .map(section => {
           const name = sectionName(section);
           return el('tbody', { role: 'rowgroup', class: 'et-roster-group is-gone' }, el('tr', { role: 'row', class: 'et-roster-group-row' },
-            el('th', { scope: 'rowgroup', role: 'rowheader', colspan: String(COLUMNS.length), class: 'et-roster-group-head is-changed' },
+            el('th', { scope: 'rowgroup', role: 'rowheader', colspan: String(columns.length), class: 'et-roster-group-head is-changed' },
               el('span', { class: 'et-group-facts' }, multiExam ? join([bdi(section.exam), name], ' ') : name), ' ',
               el('span', { class: 'et-group-note' }, words.fragment('gone-note', { section: section.section_status === 'mapped' ? ltr(name) : name, saved: count(section.saved) })))));
         });
@@ -630,11 +685,14 @@
         scope: sectionTab ? `${scopeName} ${tabLabel(sectionTab, multiExam)}` : scopeName,
         n: NUMBER.format(rows.length),
         order: state.sort
-          ? words.text('order-column', { column: words.raw(COLUMNS.find(column => column.sort === state.sort.key).label) })
+          ? words.text('order-column', { column: words.raw(COLUMN[state.sort.key].label) })
           : words.raw('order-seat'),
       });
-      goneHeadings(multiExam).forEach(node => table.append(node));
+      const gone = goneHeadings(multiExam);
+      table.append(...gone);
       renderEmpty(rows);
+      const idOf = row => `${groupKey(row)}|${row.room_basis}|${row.part ?? ''}`;
+      const alone = !gone.length && rows.every(row => idOf(row) === idOf(rows[0]));
       let index = 0;
       let group = null;
       let groupId = null;
@@ -644,17 +702,19 @@
         const end = Math.min(rows.length, index + TIMING.batch);
         for (; index < end; index++) {
           const row = rows[index];
-          const id = grouped ? `${groupKey(row)}|${row.room_basis}|${row.part ?? ''}` : 'all';
+          const id = grouped ? idOf(row) : 'all';
           if (!group || id !== groupId) {
-            group = el('tbody', { role: 'rowgroup', class: 'et-roster-group' });
-            if (grouped) group.append(groupHeading(row, multiExam, !said.has(groupKey(row))));
+            const heading = grouped ? groupHeading(row, multiExam, !said.has(groupKey(row)), alone) : null;
+            group = el('tbody', { role: 'rowgroup', class: 'et-roster-group' }, heading);
             said.add(groupKey(row));
             table.append(group);
             groupId = id;
           }
-          group.append(studentRow(row, index + 1, multiExam));
+          group.append(studentRow(row, index + 1));
         }
         countLine.replaceChildren(words.fragment(index < rows.length ? 'showing-more' : 'showing', { shown: count(index), total: count(total) }));
+        // Every row in sight: the chips have said how many.
+        countLine.classList.toggle('visually-hidden', index === total);
         if (index < rows.length) schedule(step);
       };
       step();
@@ -673,13 +733,14 @@
       if (state.flag !== 'all' && !state.text && !state.program) {
         // Good news, said as such.
         empty.classList.add('is-good');
-        empty.append(el('p', {}, el('span', { class: 'et-good-mark', 'aria-hidden': 'true' }, '✓'), ' ',
-          words.fragment(`empty-good-${state.flag}`, { scope: scopeNode() })));
+        empty.append(el('p', { class: 'pill-status pill-g' }, el('span', {}, words.fragment(`empty-good-${state.flag}`, { scope: scopeNode() }))));
         return;
       }
       const clear = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary et-roster-clear' }, words.raw('clear-filters'));
       empty.append(el('p', {}, words.fragment('empty-filter')), clear);
     }
+
+    const inRoom = () => answer?.scope?.kind === 'room';
 
     function render({ tabsToo = true } = {}) {
       if (tabsToo) renderTabs();
@@ -845,6 +906,7 @@
         if (hiddenTab) swapped = state.section;
         status.replaceChildren();
         body.hidden = false;
+        renderHead();
         render();
       },
       loading({ students = null } = {}) {
@@ -857,7 +919,7 @@
         } else {
           body.hidden = true;
           status.append(el('div', { class: 'et-roster-skeleton', 'aria-busy': 'true' },
-            ...Array.from({ length: 8 }, () => el('span', { class: 'et-skeleton-bar' }))));
+            ...Array.from({ length: 8 }, () => el('span', { class: 'skel-cell et-skeleton-bar' }))));
         }
         loadingTimer = root.setTimeout(() => {
           status.prepend(el('p', { class: 'et-roster-loading', role: 'status' },
@@ -892,7 +954,7 @@
   }
 
   root.ExamRoster = Object.freeze({
-    copy, ltr, count, bdi, nameNode, el, join, visuallyHidden, fold, slot, slotText, savedAt, clock,
+    copy, ltr, count, bdi, DOT, personName, nameNode, el, join, visuallyHidden, fold, dayParts, weekday, day, slot, slotText, examTitle, savedAt, clock,
     groupWord, sectionName, send, readAnswer, problem, sourceLine, checkLine, createRoster, rovingKeys,
     groupKey, NUMBER,
   });

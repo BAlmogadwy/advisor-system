@@ -7,6 +7,42 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+### A new look for every page
+
+- **Every page is drawn anew from one set of parts** (#520). A white working surface, thin lines in
+  place of cards, one green for the main action and for what is chosen, other colours only for a state
+  or a clash. What the pages do, who may see them and how anything is worked out has not changed
+  (ADR-040). The rules and the parts are in `docs/DESIGN-GUIDE.md`.
+- **The work begins at the top of the page** (#520). Explanations stand behind an information sign, and
+  a page has one title, one line of filters and one main button. On a computer a pressed row opens
+  beside its list; on a phone it opens its page.
+- **A student finds everything they asked for on one page, "My requests"** (#520): timetable requests,
+  reports and questions about the timetable, questions to the advisor and training letters, each with
+  its result on top and the next step under it. The addresses of the two old lists lead there.
+- **A phone has the five places a student needs at the foot of the page** (#520).
+- **Every page loads about 100 kB less** (#520). The style sheets are a third of what they were.
+- **The first page of an advisor shows who waits longest and what for** (#520), the one of a head what
+  waits in the department and since when.
+- **The menu is in groups and shows each person only what their roles open** (#520). The five large
+  tools (timetable workspace, four boards, graph, exam timetable, exam student lists) start with it as
+  a narrow strip of icons.
+- **A page prints whole** (#520): without menus and buttons, and light also when the screen is dark.
+- **Names are easier to read** (#520). A course or a person whose name is stored in capitals, or
+  stretched in Arabic, is shown in normal letters. Nothing stored changes.
+- **Two fonts are left: Inter and Noto Naskh Arabic** (#520). Until they have come, a computer shows
+  letters of the same size in their place, so nothing jumps. Names of courses and people in the other
+  language stand on the side of the page they are read from.
+- **What was begun is not lost** (#520). An answer or a choice of roles begun beside a list stays when
+  another record is saved, for half an hour in the same tab. It goes at the next sign-in, and it never
+  covers what a colleague has changed meanwhile: the page says who changed it. The times being edited
+  in the workspace stay on the way over "All timetables".
+- **A clash in a student's request names the sections that would solve it** (#520). Until now the page
+  of the staff did so only where the section asked for was full, closed or gone.
+- **Small things that did not work, and do now** (#520): a superuser can make a timetable without a
+  side again while the access roles are on, the repair of a whole timetable finds a course by the code
+  it shows, the first page counts every open request, also those of another term than the planned one,
+  and an advisor with two accounts is always called by the name on the older one.
+
 ### What a reading of the portal stores
 
 - **A course passed at the second try is passed at once** (#519). Of a course taken again the portal
@@ -19,6 +55,19 @@ and how each change was checked. How a change gets online is in
   course before keeps that while they repeat it.
 - **Students with their last academic warning are read too** (#519). The list of who is read from the
   portal left three of them out, although they study like the others.
+
+### Reading the students on the live site
+
+- **"Read from the portal" needs no scraping computer** (#521). You sign in to the portal in your own
+  Chrome. A small helper there fetches the study plan and the timetable of each student, and the page
+  stores them as every scrape does: one student, after a look at what is new, or all of them, one after
+  the other. It is switched off: nobody finds it until the server's settings name who may use it
+  (ADR-041).
+- **It stores nothing where that would do harm** (#521): not without a backup of last night, and not
+  once the results of a term are out, until the next term is the planning term.
+- **An older copy never replaces what was read later on the live site** (#521). Each student has the
+  time of the last reading. The files made from the local copy leave out whoever was read later online, and
+  a release seed is refused. Files made with the older program have to be made again.
 
 ### Setting up a term, step by step
 
@@ -85,6 +134,13 @@ and how each change was checked. How a change gets online is in
   the presolve, can answer "none" although there is one: 3 times in some 8,300 questions, on copies
   of real timetables with seats taken away. No wrong number on a page is known. But before the best
   number goes up by one, the question is now asked again without the shortcut.
+
+### For whoever works on the code
+
+- **A page test can tell two buttons apart** (#525). For the comparison of Node, every button of a
+  test page was equal to every other, so a test of which one has the keyboard passed with any of
+  them. Now an element equals only itself, in all files of `tests/frontend`. All comparisons that
+  there were hold.
 
 ## 1 January 2027
 

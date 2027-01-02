@@ -7,6 +7,7 @@ SP202 M1, which the student holds."""
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 
 import pytest
@@ -26,7 +27,7 @@ from core.models import (
     TimetableRequestEvent,
     TimetableRequestMessage,
 )
-from core.services import course_sections, registration_day
+from core.services import course_sections, days_said, registration_day
 from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
 from core.services import timetable_request_copy as copy
@@ -83,6 +84,13 @@ def request_of(case: TimetableRequest, language: str = "en") -> BeautifulSoup:
     return soup(client.get(reverse("student_timetable_request", args=[case.reference])))
 
 
+def behind(part: Tag, sign: str) -> str:
+    """What an information sign tells who opens it."""
+    words_of = part.find(id=sign)
+    assert part.select_one(f'.ux-info[aria-describedby="{sign}"]') is not None
+    return read(words_of)
+
+
 def lines(part: Tag, *, folded: bool = False) -> dict[str, dict[str, str]]:
     """Each section that is listed: its times, what is said of the week, its seats, its button."""
     rest = part.select(".cs-rest .cs-line")
@@ -106,7 +114,8 @@ def test_the_page_of_a_course_lists_its_sections_with_their_times(world, languag
     page = page_of("SP211", language)
 
     part = page.select_one("#cdSections")
-    assert read(part.select_one("h2")) == words("title", language)
+    assert read(part.select_one("#cdSectionsHeading")) == words("title", language)
+    assert read(part.select_one("h2 .n")) == "2"
     found = lines(part)
     assert list(found) == ["M1", "M2"]
     assert found["M2"] == {
@@ -117,9 +126,10 @@ def test_the_page_of_a_course_lists_its_sections_with_their_times(world, languag
     }
     assert part.select_one(".cs-rest") is None
     # Nothing was uploaded, so of the seats it is only said who knows them.
-    assert read(part.select_one(".cs-note")) == " ".join(
+    assert behind(part, "cdSeatsAbout") == " ".join(
         [words("beside_registered", language), words("seats_unknown", language)]
     )
+    assert part.select_one("#cdSeats") is None
 
 
 def sp_meetings(classes: tuple[tuple[str, str, str], ...]) -> list[dict[str, str]]:
@@ -127,7 +137,7 @@ def sp_meetings(classes: tuple[tuple[str, str, str], ...]) -> list[dict[str, str
 
 
 @LANGUAGES
-def test_the_seats_are_told_with_their_day_and_a_full_section_is_folded_away(world, language):
+def test_the_seats_are_told_with_their_day_and_a_full_section_comes_last(world, language):
     day = sp.upload_seats()
     sp.seats(world.sections["SP211", "M1"], 25, 25)
     sp.seats(world.sections["SP211", "M2"], 25, 24)
@@ -135,13 +145,31 @@ def test_the_seats_are_told_with_their_day_and_a_full_section_is_folded_away(wor
     part = page_of("SP211", language).select_one("#cdSections")
 
     one = {"en": "1 free seat", "ar": "مقعد شاغر واحد"}[language]
-    assert {label: line["seats"] for label, line in lines(part).items()} == {"M2": one}
-    assert read(part.select_one(".cs-rest summary")) == words("rest", language, n=1)
-    full = lines(part, folded=True)["M1"]
-    assert full["seats"] == words("full", language)
+    found = lines(part)
+    assert [(label, line["seats"]) for label, line in found.items()] == [
+        ("M2", one),
+        ("M1", words("full", language)),
+    ]
     # It can still be asked for: that is how the department learns of it.
-    assert full["button"] == words("build_with", language, section="M1")
-    assert words("seats_on", language, date=day.isoformat()) in read(part.select_one(".cs-note"))
+    assert found["M1"]["button"] == words("build_with", language, section="M1")
+    assert part.select_one('.cs-line[data-full="true"] .cs-label').get_text(strip=True) == "M1"
+    # The numbers and their day are in sight together, and behind the sign stands the rest.
+    assert read(part.select_one("#cdSeats")) == words(
+        "seats_on", language, date=days_said.day(day, language)
+    )
+    assert behind(part, "cdSeatsAbout") == words("beside_registered", language)
+
+
+@LANGUAGES
+def test_of_many_sections_the_full_ones_are_folded_away(world, language):
+    sp.upload_seats()
+    sp.seats(world.sections["SP211", "M1"], 25, 25)
+    for number in range(3, course_sections.SHOWN_AT_ONCE + 2):
+        sp.add_section("SP211", f"M{number}", (("THU", "08:00", "09:00"),))
+    part = page_of("SP211", language).select_one("#cdSections")
+    assert len(lines(part)) == course_sections.SHOWN_AT_ONCE and "M1" not in lines(part)
+    assert list(lines(part, folded=True)) == ["M1"]
+    assert read(part.select_one(".cs-rest summary")) == words("rest", language, n=1)
 
 
 @pytest.mark.parametrize(
@@ -165,7 +193,7 @@ def test_a_section_that_meets_another_class_names_that_course(world):
     found = lines(page_of("SP212").select_one("#cdSections"))
     # It is the only one, so it is not hidden behind anything.
     assert found["M1"]["beside"] == "At the same time as SP202"
-    assert found["M1"]["button"] == "Build a timetable with M1"
+    assert found["M1"]["button"] == "Add M1"
 
 
 @pytest.mark.parametrize(
@@ -183,27 +211,25 @@ def test_the_students_own_section_comes_first_and_is_not_offered_to_them(source,
     # Full, and still at the top: it is theirs.
     assert (found["M1"]["beside"], found["M1"]["button"]) == (words(f"own_{kind}"), "")
     # Beside the other courses, not beside the class it would replace.
-    assert (found["M2"]["beside"], found["M2"]["button"]) == (
-        "No clash",
-        "Build a timetable with M2",
-    )
-    assert words(f"beside_{kind}") in read(part.select_one(".cs-note"))
+    assert (found["M2"]["beside"], found["M2"]["button"]) == ("No clash", "Add M2")
+    assert words(f"beside_{kind}") in behind(part, "cdSeatsAbout")
 
 
 def test_another_section_at_the_time_of_the_one_they_are_in_is_no_clash(world):
     sp.add_section("SP202", "M3", (("MON", "09:30", "10:20"),))
     found = lines(page_of("SP202").select_one("#cdSections"))
-    assert (found["M3"]["beside"], found["M3"]["button"]) == (
-        "No clash",
-        "Build a timetable with M3",
-    )
+    assert (found["M3"]["beside"], found["M3"]["button"]) == ("No clash", "Add M3")
 
 
 def test_without_a_week_nothing_is_said_to_fit_or_to_clash():
     sp.build_world(source=None)
     part = page_of("SP211").select_one("#cdSections")
     assert {line["beside"] for line in lines(part).values()} == {""}
-    assert read(part.select_one(".cs-note")) == words("seats_unknown")
+    assert behind(part, "cdSeatsAbout") == words("seats_unknown")
+    # With the seats and their day in sight a sign would have nothing to say.
+    sp.upload_seats()
+    part = page_of("SP211").select_one("#cdSections")
+    assert part.select_one("#cdSeats") and not part.select("#cdSeatsAbout, h2 .ux-info")
 
 
 @LANGUAGES
@@ -267,8 +293,8 @@ def test_an_open_request_is_the_week_they_wait_for_and_the_place_to_write(world)
     found = lines(part)
     assert found["M2"]["beside"] == words("own_asked")
     assert found["M1"]["beside"] == "At the same time as SP212"
-    assert words("beside_asked") in read(part.select_one(".cs-note"))
-    assert not part.select("form, button")
+    assert words("beside_asked") in behind(part, "cdSeatsAbout")
+    assert not part.select("form, .btn")
     (link,) = page.select("#cdOpenRequest a")
     assert link["href"] == reverse("student_timetable_request", args=[case.reference])
     assert case.reference in read(page.select_one("#cdOpenRequest"))
@@ -315,8 +341,8 @@ def test_a_named_elective_has_a_page_of_its_own_with_its_sections(world, languag
 def test_an_elective_whose_prerequisites_are_missing_says_which(world):
     sp.name_elective("SP472", needs="SP302, 90(HOURS)")
     page = page_of("SP472")
-    reasons = read(page.select_one(".cd-reasons"))
-    assert "SP302" in reasons and "90" in reasons
+    assert "SP302" in read(page.select_one("#cdPrereqs"))
+    assert "90" in read(page.select_one(".cd-reasons"))
     assert not page.select(".cd-actions button")
 
 
@@ -333,12 +359,32 @@ def test_a_course_nobody_named_for_this_plan_stays_unknown(world):
 
 
 def today(page: BeautifulSoup) -> dict[str, str]:
-    """What the table of changes says of a section today, by course."""
+    """What the row of a change says of the section that was asked for, as it is today."""
     return {
-        read(row.select_one("th bdi")): read(row.select_one(".ttr-now"))
-        for row in page.select("#ttrAsked tbody tr")
-        if row.select_one(".ttr-now")
+        row["data-change"]: read(row.select_one(".rq-seats"))
+        for row in page.select("#asked [data-change]")
+        if row.select_one(".rq-seats")
     }
+
+
+def best(part: Tag) -> dict[str, str] | None:
+    """The section that could be taken instead, which is told by itself."""
+    one = part.select_one(".rq-fits")
+    if one is None:
+        return None
+    times = read(one.select_one("p > span"))
+    return {
+        "label": one["data-section"],
+        "said": read(one.select_one("p")).removesuffix(times).strip(),
+        "when": times,
+        "button": read(one.select_one("button")),
+    }
+
+
+def is_open(part: Tag) -> bool:
+    """Whether the other sections are listed without a press."""
+    (rest,) = part.select("details.rq-rest")
+    return rest.has_attr("open")
 
 
 @pytest.fixture
@@ -357,41 +403,62 @@ def section_id(code: str, label: str) -> int:
     return TermSection.objects.get(course_key=code, section=label).pk
 
 
+#: What a row says of today: the seats of the section asked for, and the other sections.
+TODAYS = ".rq-others, .rq-seats"
+
+
 @LANGUAGES
-def test_a_request_for_a_full_section_opens_the_others(world, case, language):
+def test_a_request_for_a_full_section_tells_one_that_can_be_taken_first(world, case, language):
     day = sp.upload_seats()
     sp.seats(world.sections["SP211", "M1"], 25, 25)
+    # At the time of SP201, which is in the timetable they asked for.
+    sp.add_section("SP211", "M3", (("SUN", "09:30", "10:20"),))
 
     page = request_of(case, language)
 
     assert today(page) == {"SP211": words("full", language)}
-    assert page.select_one("#ttrAsked .ttr-now")["data-wanting"] == "true"
+    assert page.select_one("#ttrAsked .rq-seats").has_attr("data-wanting")
     part = page.select_one("#ttrOthers-SP211")
-    assert part.has_attr("open")
-    assert read(part.select_one("summary")) == words("others_title", language, course="SP211")
-    # The one they asked for is not one of the others.
-    assert lines(part) == {
-        "M2": {
-            "when": said(copy.times_html(sp_meetings(sp.MON_WED_1030), language)),
-            "beside": words("fits", language),
-            "seats": course_sections.free_text(13, language),
-            "button": words("write_that", language, section="M2"),
-        }
+    free = course_sections.free_text(13, language)
+    assert best(part) == {
+        "label": "M2",
+        "said": words("best_with_week", language, section="M2", free=free),
+        "when": said(copy.times_html(sp_meetings(sp.MON_WED_1030), language)),
+        "button": words("write_that", language, section="M2"),
+    }
+    # The others wait behind a line. The one they asked for is not one of them.
+    assert not is_open(part)
+    assert read(part.select_one("summary")) == words("others", language, n=1)
+    assert {label: line["beside"] for label, line in lines(part).items()} == {
+        "M3": words("clash", language, courses="SP201")
     }
     assert read(page.select_one("#ttrSectionsNote")) == " ".join(
         [
             words("beside_asked", language),
-            words("seats_on", language, date=day.isoformat()),
+            words("seats_on", language, date=days_said.day(day, language)),
         ]
     )
+
+
+def test_where_nothing_could_be_taken_instead_the_others_are_listed_at_once(world, case):
+    sp.upload_seats()
+    sp.seats(world.sections["SP211", "M1"], 25, 25)
+    sp.seats(world.sections["SP211", "M2"], 25, 25)
+    part = request_of(case).select_one("#ttrOthers-SP211")
+    assert best(part) is None and is_open(part)
+    assert lines(part)["M2"]["seats"] == words("full")
+    # Nobody could register it, so there is nothing to write.
+    assert lines(part)["M2"]["button"] == ""
 
 
 def test_a_section_with_seats_says_how_many_and_the_others_stay_closed(world, case):
     sp.upload_seats()
     page = request_of(case)
     assert today(page) == {"SP211": "13 free seats"}
-    assert not page.select_one("#ttrAsked .ttr-now").has_attr("data-wanting")
-    assert not page.select_one("#ttrOthers-SP211").has_attr("open")
+    assert not page.select_one("#ttrAsked .rq-seats").has_attr("data-wanting")
+    part = page.select_one("#ttrOthers-SP211")
+    assert best(part) is None and not is_open(part)
+    assert lines(part)["M2"]["button"] == words("write_that", section="M2")
 
 
 def test_a_course_in_two_sections_has_the_seats_of_the_fuller_one_if_both_are_known(world, case):
@@ -407,7 +474,8 @@ def test_where_the_seats_are_not_known_the_page_says_who_knows(case):
     page = request_of(case)
     assert today(page) == {}
     assert words("seats_unknown") in read(page.select_one("#ttrSectionsNote"))
-    assert not page.select_one("#ttrOthers-SP211").has_attr("open")
+    part = page.select_one("#ttrOthers-SP211")
+    assert best(part) is None and not is_open(part)
 
 
 @pytest.mark.parametrize("change", [{"closed": True}, {"section": "M8"}, {"section": "F8"}])
@@ -415,13 +483,29 @@ def test_a_section_that_is_no_longer_theirs_to_take_says_so(world, case, change)
     TermSection.objects.filter(pk=section_id("SP211", "M1")).update(**change)
     page = request_of(case)
     assert today(page) == {"SP211": "No longer open to you"}
-    assert page.select_one("#ttrOthers-SP211").has_attr("open")
+    # How many seats it has is not known here, and so not told.
+    assert best(page.select_one("#ttrOthers-SP211"))["said"] == "M2 fits your week"
+
+
+def test_the_classes_of_the_one_that_can_be_taken_are_dashed_in_the_week(world, case):
+    def dashed(page: BeautifulSoup) -> set[tuple[str, str, str]]:
+        drawn = json.loads(page.find(id="ttrWeek").get_text())
+        return {(c["code"], c["section"], c["day"]) for c in drawn if c["kind"] == "alt"}
+
+    page = request_of(case)
+    assert not dashed(page) and not page.select_one("#asked .wk-lg").has_attr("data-marks")
+    sp.upload_seats()
+    sp.seats(world.sections["SP211", "M1"], 25, 25)
+    page = request_of(case)
+    assert dashed(page) == {("SP211", "M2", "MON"), ("SP211", "M2", "WED")}
+    # And the key beside the week's name says what a dashed class is.
+    assert json.loads(page.select_one("#asked .wk-lg")["data-marks"]) == {"alt": "another section"}
 
 
 def test_a_course_without_another_section_says_so(world, case):
     world.sections["SP211", "M2"].delete()
     part = request_of(case).select_one("#ttrOthers-SP211")
-    assert words("none_other") in read(part) and not part.select(".cs-line")
+    assert read(part) == words("none_other", course="SP211")
 
 
 def test_another_section_is_compared_with_the_week_that_was_asked_for(world, people):
@@ -433,21 +517,25 @@ def test_another_section_is_compared_with_the_week_that_was_asked_for(world, peo
     page = request_of(case)
 
     others = page.select_one("#ttrOthers-SP212")
-    assert list(lines(others)) == ["M3"]
-    clashing = lines(others, folded=True)["M2"]
+    assert list(lines(others)) == ["M3", "M2"], "the one that fits comes first"
+    clashing = lines(others)["M2"]
     assert clashing["beside"] == "At the same time as SP202"
     # Nobody could register it in that week, so there is nothing to write.
     assert clashing["button"] == ""
     # The section they have now is not another one to choose.
-    assert words("none_other") in read(page.select_one("#ttrOthers-SP202"))
+    assert read(page.select_one("#ttrOthers-SP202")) == words("none_other", course="SP202")
 
 
+@pytest.mark.parametrize("full", [True, False], ids=["told first", "listed"])
 @LANGUAGES
-def test_the_button_writes_a_sentence_and_sends_nothing(world, case, language):
+def test_the_button_writes_a_sentence_and_sends_nothing(world, case, language, full):
+    sp.upload_seats()
+    sp.seats(world.sections["SP211", "M1"], 25, 25 if full else 12)
     client = sp.student_client(headers={"accept-language": language})
     address = reverse("student_timetable_request", args=[case.reference])
     page = soup(client.get(address))
     button = page.select_one("#ttrOthers-SP211 button")
+    assert (button.find_parent(class_="rq-fits") is not None) == full
     form = page.find(id=button["form"])
     field = page.find(id=button["formaction"].partition("#")[2])
     assert field.find_parent("form") is form and button["name"] == "section"
@@ -525,8 +613,7 @@ def test_after_a_refusal_for_want_of_a_seat_another_section_starts_a_new_plan(
     page = soup(client.get(address))
 
     part = page.select_one("#ttrOthers-SP211")
-    assert part.has_attr("open")
-    assert lines(part)["M2"]["button"] == words("build_with", language, section="M2")
+    assert best(part)["button"] == words("start_with", language, section="M2")
     assert words("beside_answered", language) in read(page.select_one("#ttrSectionsNote"))
     form = part.select_one("form")
     posted = {field["name"]: field.get("value", "") for field in form.select("input")}
@@ -536,29 +623,52 @@ def test_after_a_refusal_for_want_of_a_seat_another_section_starts_a_new_plan(
     assert draft.fixed_sections["SP211"] == section_id("SP211", "M2")
 
 
+@pytest.mark.parametrize(("reason", "beside"), [("FULL", []), ("PORTAL_REFUSED", ["SP211"])])
+def test_that_the_section_is_full_is_said_once(world, case, people, reason, beside):
+    """The answer says it. Beside an answer with another reason it is news."""
+    sp.upload_seats()
+    sp.seats(world.sections["SP211", "M1"], 25, 25)
+    tr.finish(case, people.advisor, SP211=f"NOT_POSSIBLE:{reason}")
+    assert today(request_of(case)) == dict.fromkeys(beside, words("full"))
+
+
 def test_after_another_refusal_the_others_stay_closed(case, people):
     tr.finish(case, people.advisor, SP211="NOT_POSSIBLE:LATER")
-    assert not request_of(case).select_one("#ttrOthers-SP211").has_attr("open")
+    part = request_of(case).select_one("#ttrOthers-SP211")
+    assert best(part) is None and not is_open(part)
+
+
+def test_another_timetable_is_offered_where_no_section_is(world, case, people):
+    """Below what was not made. With a section to build one with, its button does the same."""
+
+    def offered() -> list[str]:
+        page = request_of(case)
+        return [read(one) for one in page.select("#ttrNotChanged .rq-build > a.btn-primary")]
+
+    tr.finish(case, people.advisor, SP211="NOT_POSSIBLE:FULL")
+    assert offered() == []
+    world.sections["SP211", "M2"].delete()
+    assert offered() == ["Build another timetable"]
 
 
 def test_a_change_that_was_made_or_only_drops_a_course_needs_no_other_section(world, people):
     page, body = tr.plan("SP211", drop=["SP203"])
     case = tr.send(page, body, tr.option_with(body, SP211=""))
-    assert [one["id"] for one in request_of(case).select(".ttr-others")] == ["ttrOthers-SP211"]
+    assert [one["id"] for one in request_of(case).select(".rq-others")] == ["ttrOthers-SP211"]
     tr.finish(case, people.advisor, SP211="DONE", SP203="NOT_POSSIBLE:LATER")
     page = request_of(case)
-    assert not page.select(".ttr-others, .ttr-now, #ttrSectionsNote")
+    assert not page.select(f"{TODAYS}, #ttrSectionsNote")
 
 
 def test_a_change_the_registration_shows_already_needs_no_other_section(world, case):
     sp.hold(world.sections["SP211", "M1"])
     page = request_of(case)
-    assert not page.select(".ttr-others, .ttr-now, #ttrSectionsNote")
+    assert not page.select(f"{TODAYS}, #ttrSectionsNote")
 
 
 def test_only_the_request_that_counts_shows_the_sections_of_today(case, people):
     def shown(one: TimetableRequest) -> bool:
-        return bool(request_of(one).select(".ttr-others, .ttr-now, #ttrSectionsNote"))
+        return bool(request_of(one).select(f"{TODAYS}, #ttrSectionsNote"))
 
     tr.finish(case, people.advisor, SP211="NOT_POSSIBLE:FULL")
     assert shown(case)
@@ -572,9 +682,9 @@ def test_only_the_request_that_counts_shows_the_sections_of_today(case, people):
 def test_after_the_last_day_nothing_can_be_chosen_any_more(case):
     today_ = timezone.localdate()
     registration_day.set_day(planning_term(), today_)
-    assert request_of(case).select(".ttr-others")
+    assert request_of(case).select(".rq-others")
     registration_day.set_day(planning_term(), today_ - timedelta(days=1))
-    assert not request_of(case).select(".ttr-others, .ttr-now, #ttrSectionsNote")
+    assert not request_of(case).select(f"{TODAYS}, #ttrSectionsNote")
 
 
 def test_more_changes_ask_no_more_questions(world, people):
@@ -604,7 +714,9 @@ def staff_page(case: TimetableRequest, people, language: str = "en") -> Beautifu
 
 
 def instead(case: TimetableRequest, people, language: str = "en") -> list[str]:
-    return [read(one) for one in staff_page(case, people, language).select(".ttr-instead")]
+    return [
+        read(one) for one in staff_page(case, people, language).select("#ttrChecks .rq-instead")
+    ]
 
 
 @LANGUAGES
@@ -619,6 +731,28 @@ def test_staff_read_which_others_the_student_could_take(world, case, people, lan
     assert instead(case, people, language) == [
         words("instead", language, sections=f"M2 ({times}{comma}{seats})")
     ]
+
+
+@LANGUAGES
+def test_staff_who_find_it_full_themselves_read_the_others_beside_that(case, people, language):
+    """By the seats on file it has room, and no check says anything of it."""
+    (change,) = case.changes.all()
+
+    def named(answer: str) -> str:
+        case.refresh_from_db()
+        staff_service.save(
+            tr.staff(people.advisor),
+            case.reference,
+            version=case.version,
+            marks=tr.marks(case, SP211=answer),
+        )
+        page = staff_page(case, people, language)
+        assert instead(case, people, language) == []
+        return read(page.select_one(f"#ttrElse-{change.pk}"))
+
+    assert named("NOT_POSSIBLE:PORTAL_REFUSED") == ""
+    assert words("instead", language, sections="M2").rstrip(".") in named("NOT_POSSIBLE:FULL")
+    assert named("DONE") == ""
 
 
 def test_one_that_is_full_or_meets_another_class_is_not_named_to_staff(world, case, people):
@@ -664,7 +798,7 @@ def test_seats_named_to_staff_are_told_with_their_day(world, case, people, langu
     TermSection.objects.filter(pk=section_id("SP211", "M1")).update(closed=True)
     assert course_sections.free_text(13, language) in instead(case, people, language)[0]
     assert note() == said(sums_copy.text("seats_undated", language))
-    day = copy.date_html(sp.upload_seats(days_ago=40).isoformat())
+    day = days_said.day(sp.upload_seats(days_ago=40), language)
     assert note() == said(sums_copy.text("seats_on", language, date=day))
     # Without a number there is no day to tell.
     TermSection.objects.filter(pk=section_id("SP211", "M2")).update(registered_count=None)

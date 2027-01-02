@@ -1,19 +1,16 @@
 {% extends "core/base.html" %}
-{% load static %}
+{% load static icons %}
 
 {% block title %}{{ t.example_title }}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=1">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/extensions.css' %}?v=2">{% endblock %}
+{% block page_back %}<a class="ph-back" href="{% url 'extensions_page' %}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{{ t.back }}</span></a>{% endblock %}
 {% block page_heading %}{{ t.title }}{% endblock %}
-{% block page_chips %}<span class="ph-chip ph-chip-gray">{{ department }}</span><span class="ph-chip ph-chip-gray">{{ page.summer }}</span>{% endblock %}
-{% block page_header_right %}<a class="btn btn-neutral" href="{% url 'extensions_page' %}">{{ t.back }}</a>{% endblock %}
-{% block page_intro %}<p class="mb-0" id="trainingWindow" data-state="{{ page.window.state }}">{{ page.window.text }}</p>{% endblock %}
+{% block page_chips %}<span class="ph-chip">{{ department }}</span><span class="ph-chip">{{ page.summer }}</span>{% endblock %}
 
 {% block content %}
-<div class="ext">
-  <p class="ext-quiet" id="exampleAbout"><strong>{{ t.example_title }}.</strong> {{ t.example_about }}</p>
-  {% if programmes|length > 1 %}<nav class="ext-tabs ext-bar" aria-label="{{ t.programme }}"><ul>{% for one in programmes %}<li><a href="?programme={{ one }}"{% if one == programme %} aria-current="page"{% endif %}><bdi dir="ltr">{{ one }}</bdi></a></li>{% endfor %}</ul></nav>{% endif %}
-</div>
+<div class="page-note" id="exampleAbout" data-tone="info">{% icon "eye" 18 %}<div class="page-note-words"><h2 class="page-note-title">{{ t.example_title }}</h2> <p>{{ t.example_about }}</p></div></div>
+{% if programmes|length > 1 %}<div class="tab-line tabs-inline"><nav class="ux-tabs" aria-label="{{ t.programme }}">{% for one in programmes %}<a class="ux-tab" href="?programme={{ one }}"{% if one == programme %} aria-current="page"{% endif %}><bdi dir="ltr">{{ one }}</bdi></a>{% endfor %}</nav></div>{% endif %}
 {% include "core/partials/training_student.html" %}
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'js/extensions.js' %}?v=1"></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/extensions.js' %}?v=2" defer></script>{% endblock %}

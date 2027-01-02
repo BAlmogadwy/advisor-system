@@ -12,14 +12,11 @@ from pathlib import Path
 
 import pytest
 from django.db import connection
-from django.template.loader import render_to_string
 from django.test.utils import CaptureQueriesContext
-from django.utils import translation
 
 from core.models import TimetableRequest
 from core.services import timetable_request as requests
 from core.services import timetable_request_staff as staff_service
-from core.services.timetable_request_page import KIND_ICON
 from tests import student_planner_support as sp
 from tests import timetable_request_support as tr
 
@@ -30,14 +27,20 @@ ROOT = Path(__file__).resolve().parents[1]
 #: student's record by the same rules. They read no request. Neither does the repair of two
 #: entries for one advisor (people_repair): it gives their requests the number that stays.
 READERS = {
+    # The cases sent to an adviser say how long one has waited in the same words, and read no request.
+    "core/advisor_inbox_views.py",
     "core/management/commands/deployment_cutover.py",
     "core/migrations/0092_timetable_requests.py",
     # Its name alone: the migration after it.
     "core/migrations/0093_user_types.py",
+    # What waits today, on the first page of whoever is in charge. It only reads.
+    "core/dashboard_today.py",
     # The panel of the terms shows the last day to change registration, in the students' words, and
     # the page that sets it does too.
     "core/db_admin_views.py",
     "core/models.py",
+    # A student's list of everything they asked for, and the page of a question. They only read.
+    "core/my_requests_views.py",
     "core/planner_draft_views.py",
     "core/registration_day_views.py",
     # Who was told that the section is full needs the course still, and the sums give a free seat to
@@ -46,6 +49,8 @@ READERS = {
     "core/services/course_need_page.py",
     "core/services/course_need_sums.py",
     "core/services/course_needs.py",
+    # Which of an advisor's students wait for an answer, and since when. It only reads.
+    "core/services/advisor_students.py",
     # Which other sections go with the week of a request. It only reads one.
     "core/services/course_sections.py",
     # The addresses of the staff pages, with the role each one needs.
@@ -57,6 +62,9 @@ READERS = {
     "core/services/section_moves.py",
     "core/services/section_moves_copy.py",
     "core/services/section_moves_page.py",
+    "core/services/student_asks.py",
+    # The list of a student's courses says a class time in the same words, and reads no request.
+    "core/services/student_course_list.py",
     "core/services/timetable_request.py",
     "core/services/timetable_request_checks.py",
     "core/services/timetable_request_copy.py",
@@ -75,6 +83,8 @@ READERS = {
     # A training letter names its course by the same two sources, and reads no request.
     "core/services/training/paper.py",
     "core/sidebar_context.py",
+    # The pages about the expected timetable name a student in the same words, and read no request.
+    "core/staff_timetable_feedback_views.py",
     "core/staff_timetable_request_views.py",
     "core/student_auth_views.py",
     "core/student_timetable_request_views.py",
@@ -157,29 +167,3 @@ def test_the_whole_life_of_a_request_writes_to_its_own_tables_alone(settings):
     ]
     written = {found[1] for query in seen.captured_queries if (found := WRITE.match(query["sql"]))}
     assert written == OWN_TABLES
-
-
-@pytest.mark.parametrize("language", ["en", "ar"])
-def test_an_icon_is_as_thick_in_both_languages(language):
-    """Arabic writes 2.6 as 2,6. No browser reads that as a width, and the line gets thin."""
-    with translation.override(language):
-        icon = render_to_string("core/partials/stp_icon.html", {"name": "check", "weight": 2.6})
-    assert 'stroke-width="2.6"' in icon
-
-
-def test_the_server_draws_the_icons_the_planner_draws():
-    """The same icon must not look one way in the planner and another on a request."""
-    script = (ROOT / "static/js/plan-week.js").read_text(encoding="utf-8")
-    block = script[script.index("const PATHS = {") :]
-    planner = dict(re.findall(r"(\w+): '([^']+)'", block[: block.index("};")]))
-    template = (ROOT / "core/templates/core/partials/stp_icon.html").read_text(encoding="utf-8")
-    server = dict(re.findall(r"name == '(\w+)' %}([^{]+){%", template))
-    assert len(server) == template.count("name == '") > 10
-    assert server == {name: planner[name] for name in server}
-    # An icon it does not know would be drawn as nothing.
-    asked = set(KIND_ICON.values())
-    for path in (ROOT / "core/templates").rglob("*.html"):
-        page = path.read_text(encoding="utf-8")
-        asked.update(re.findall(r'stp_icon\.html" with name="(\w+)"', page))
-    assert len(asked) > 8
-    assert asked <= set(server)

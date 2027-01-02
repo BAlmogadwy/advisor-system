@@ -8,7 +8,7 @@
  * English and in Arabic; the unmodified production page script runs against
  * fake HTTP answers only.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -22,6 +22,7 @@ const AR = language === 'ar';
 const say = (en, ar) => (AR ? ar : en);
 const source = fs.readFileSync(path.join(__dirname, '../../static/js/page-exam-timetable.js'), 'utf8');
 const sharedSource = fs.readFileSync(path.join(__dirname, '../../static/js/shared-utils.js'), 'utf8');
+const iconsSource = fs.readFileSync(path.join(__dirname, '../../static/js/icons.js'), 'utf8');
 const reviewSource = fs.readFileSync(path.join(__dirname, '../../static/js/exam-review.js'), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const settled = async (times = 4) => { for (let i = 0; i < times; i++) await settle(); };
@@ -119,6 +120,7 @@ async function loaded(t, { run = runOf(), other = null, phone = true, delay = 0,
   };
   const context = dom.getInternalVMContext();
   vm.runInContext(sharedSource, context, { filename: 'shared-utils.js' });
+  vm.runInContext(iconsSource, context, { filename: 'icons.js' });
   vm.runInContext(reviewSource, context, { filename: 'exam-review.js' });
   window.__examJobPoll = { first: 0, quick: 0, steady: 0, slow: 0, slowAfter: 0, announce: 0, reveal: 0, stall: 0, minShown: 0, backoff: [0, 0, 0, 0], timeout: 2000, checkRetry: 30 };
   window.__examCardClickDelay = delay;
@@ -186,7 +188,7 @@ const SHORT = AR
   ? { Sun: 'أحد', Mon: 'اثنين', Tue: 'ثلاثاء', Wed: 'أربعاء', Thu: 'خميس' }
   : { Sun: 'Sun', Mon: 'Mon', Tue: 'Tue', Wed: 'Wed', Thu: 'Thu' };
 const TEXT = {
-  title: (weekday, number) => say(`${NAMES[weekday]} · day ${number}`, `${NAMES[weekday]} · اليوم ${number}`),
+  title: (weekday, number) => say(`${NAMES[weekday]}, day ${number}`, `${NAMES[weekday]}، اليوم ${number}`),
   week: (number, total) => say(`Week ${number} of ${total}`, `الأسبوع ${number} من ${total}`),
   noExams: say('No exams', 'لا اختبارات'),
   notPlaced: say('Not placed', 'لم تُوزَّع'),
@@ -220,8 +222,10 @@ test('when the phone query does not match the page draws the week board and no a
   assert.equal(ui.$('examPeriodOverview').hidden, false);
 });
 
-test('tabs, panel title, week line and period facts say the day, its week and its exams', async t => {
-  const ui = await loaded(t);
+test('tabs, panel title, week line and period facts say the day, its week, its exams and its invigilators', async t => {
+  const run = runOf();
+  run.qa.rooms = { invigilators_per_day: { 'W1-Tue': { M: 14, F: 10, total: 24 } } };
+  const ui = await loaded(t, { run });
   const tuesday = ui.tab('W1-Tue');
   assert.equal(text(tuesday.querySelector('.et-agenda-tab-name')), SHORT.Tue);
   assert.equal(text(tuesday.querySelector('.et-agenda-tab-number')), '3');
@@ -238,7 +242,12 @@ test('tabs, panel title, week line and period facts say the day, its week and it
   assert.equal(title.dataset.boardDay, 'W1-Tue');
   assert.equal(title.getAttribute('tabindex'), '-1');
   assert.equal(text(panel.querySelector('.et-agenda-week')), TEXT.week(1, 3));
-  assert.equal(text(panel.querySelector('.et-week-day-facts')), say('2 exams · 71 seats', 'اختباران · 71 مقعداً'));
+  assert.equal(text(panel.querySelector('.et-week-day-facts')), say('2 exams, 71 seats', 'اختباران، 71 مقعداً'));
+  // The invigilators in words: a finger points at no sign.
+  const staff = panel.querySelector('.et-agenda-head .et-day-invigilators');
+  assert.equal(text(staff.querySelector('span[aria-hidden="true"]')), say('24 invigilators', '24 مراقباً'));
+  assert.equal(text(staff.querySelector('.visually-hidden')), say('24 invigilators at the latest check', '24 مراقباً في آخر فحص'));
+  assert.equal(ui.panel('W2-Wed').querySelector('.et-day-invigilators'), null);
   assert.equal(text(ui.panel('W2-Wed').querySelector('h3')), TEXT.title('Wed', 9));
   assert.equal(text(ui.panel('W3-Thu').querySelector('.et-agenda-week')), TEXT.week(3, 3));
   assert.equal(text(ui.panel('W1-Sun').querySelector('.et-week-day-facts')), TEXT.noExams);
@@ -246,8 +255,8 @@ test('tabs, panel title, week line and period facts say the day, its week and it
   assert.deepEqual(periods.map(item => [item.dataset.day, item.dataset.period, item.dataset.boardRow, item.dataset.locked]),
     PERIODS.map(period => ['W1-Tue', period, `W1-Tue|${period}`, 'false']));
   assert.deepEqual(periods.map(item => plain(text(item.querySelector('h4.et-agenda-period-title')))), PERIODS);
-  assert.deepEqual(periods.map(item => text(item.querySelector('.et-agenda-period-facts'))), [say('2 exams · 71 seats', 'اختباران · 71 مقعداً'), TEXT.noExams, TEXT.noExams]);
-  assert.equal(ui.period('W2-Wed', P2).querySelector('.et-agenda-period-facts').textContent, say('1 exam · 14 seats', 'اختبار واحد · 14 مقعداً'));
+  assert.deepEqual(periods.map(item => text(item.querySelector('.et-agenda-period-facts'))), [say('2 exams, 71 seats', 'اختباران، 71 مقعداً'), TEXT.noExams, TEXT.noExams]);
+  assert.equal(ui.period('W2-Wed', P2).querySelector('.et-agenda-period-facts').textContent, say('1 exam, 14 seats', 'اختبار واحد، 14 مقعداً'));
   assert.equal(ui.period('W1-Tue', P1).classList.contains('et-empty'), false);
   assert.equal(ui.period('W1-Tue', P2).classList.contains('et-empty'), true);
 });
@@ -274,21 +283,21 @@ test('counts of 1, 2, 3 and 11 exams are said in the right form, and a run of pl
   assertDay(ui, 'Sun');
   assert.equal(text(ui.panel('Sun').querySelector('h3')), TEXT.title('Sun', 1));
   const facts = (day, period) => text(ui.period(day, period).querySelector('.et-agenda-period-facts'));
-  assert.equal(facts('Sun', P1), say('11 exams · 11 seats', '11 اختباراً · 11 مقعداً'));
-  assert.equal(facts('Sun', P2), say('3 exams · 3 seats', '3 اختبارات · 3 مقاعد'));
+  assert.equal(facts('Sun', P1), say('11 exams, 11 seats', '11 اختباراً، 11 مقعداً'));
+  assert.equal(facts('Sun', P2), say('3 exams, 3 seats', '3 اختبارات، 3 مقاعد'));
   assert.equal(facts('Sun', P3), TEXT.noExams);
-  assert.equal(facts('Mon', P1), say('2 exams · 2 seats', 'اختباران · مقعدان'));
-  assert.equal(facts('Mon', P2), say('1 exam · 1 seat', 'اختبار واحد · مقعد واحد'));
-  assert.equal(text(ui.panel('Sun').querySelector('.et-week-day-facts')), say('14 exams · 14 seats', '14 اختباراً · 14 مقعداً'));
+  assert.equal(facts('Mon', P1), say('2 exams, 2 seats', 'اختباران، مقعدان'));
+  assert.equal(facts('Mon', P2), say('1 exam, 1 seat', 'اختبار واحد، مقعد واحد'));
+  assert.equal(text(ui.panel('Sun').querySelector('.et-week-day-facts')), say('14 exams, 14 seats', '14 اختباراً، 14 مقعداً'));
   assert.equal(text(ui.tab('Mon').querySelector('.visually-hidden')), say(': 3 exams, 3 seats', ': 3 اختبارات، 3 مقاعد'));
   if (AR) {
     // The page's own forms agree with the strings above.
     const forms = vm.runInContext('AR_DAY_EXAMS', ui.context);
     const seats = vm.runInContext('AR_DAY_SEATS', ui.context);
-    assert.equal(`${ui.window.arabicCount(11, forms)} · ${ui.window.arabicCount(11, seats)}`, facts('Sun', P1));
-    assert.equal(`${ui.window.arabicCount(3, forms)} · ${ui.window.arabicCount(3, seats)}`, facts('Sun', P2));
-    assert.equal(`${ui.window.arabicCount(2, forms)} · ${ui.window.arabicCount(2, seats)}`, facts('Mon', P1));
-    assert.equal(`${ui.window.arabicCount(1, forms)} · ${ui.window.arabicCount(1, seats)}`, facts('Mon', P2));
+    assert.equal(`${ui.window.arabicCount(11, forms)}، ${ui.window.arabicCount(11, seats)}`, facts('Sun', P1));
+    assert.equal(`${ui.window.arabicCount(3, forms)}، ${ui.window.arabicCount(3, seats)}`, facts('Sun', P2));
+    assert.equal(`${ui.window.arabicCount(2, forms)}، ${ui.window.arabicCount(2, seats)}`, facts('Mon', P1));
+    assert.equal(`${ui.window.arabicCount(1, forms)}، ${ui.window.arabicCount(1, seats)}`, facts('Mon', P2));
   }
 });
 
@@ -593,20 +602,16 @@ test('turning the phone draws the other layout, and turning it back brings the a
   assert.equal(ui.all('.et-course').length, 7);
 });
 
-test('turning to the agenda while the Pin or Move of a card has the keyboard gives it to the Details of that card', async t => {
-  // The agenda draws neither button: the keyboard must not fall to the page.
-  for (const action of ['data-exam-move', 'data-exam-pin']) {
-    const ui = await loaded(t, { phone: false });
-    ui.card('MATH101').querySelector(`[${action}]`).focus();
-    assert.equal(ui.active().getAttribute(action), 'MATH101', action);
-    await ui.turn(true);
-    const details = ui.card('MATH101').querySelector('[data-exam-details]');
-    assert.equal(ui.active(), details, `${action}: the keyboard is on Details`);
-    assertDay(ui, 'W3-Mon', `${action}: the card's day`);
-    // Turned back, Details is drawn on the board too and keeps the keyboard.
-    await ui.turn(false);
-    assert.equal(ui.active(), ui.card('MATH101').querySelector('[data-exam-details]'), `${action}: back on the board`);
-  }
+test('turning to the agenda while the button of a card has the keyboard keeps it there, on the day of that card', async t => {
+  const ui = await loaded(t, { phone: false });
+  const button = () => ui.card('MATH101').querySelector('[data-exam-details]');
+  button().focus();
+  assert.equal(ui.active(), button());
+  await ui.turn(true);
+  assert.equal(ui.active(), button(), 'on the agenda');
+  assertDay(ui, 'W3-Mon', "the card's day");
+  await ui.turn(false);
+  assert.equal(ui.active(), button(), 'back on the board');
 });
 
 test('an exam moved on the board while the window was wide shows on the agenda at its new day', async t => {

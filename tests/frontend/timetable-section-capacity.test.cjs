@@ -1,7 +1,7 @@
 /* Max students for ONE section (owner 2026-12-02): Selection's row, the
  * dialog, the save, Undo and Redo, the refusals, and Arabic. The main
  * workspace with its full script and template; controlled HTTP; no server. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -94,7 +94,7 @@ test('Selection shows the number seating uses and where it comes from, with Chan
   assert.equal(row(h).querySelector('.tw-sel-cap-n').textContent, '40');
   assert.equal(row(h).querySelector('.tw-sel-hint').textContent, 'course default');
   assert.equal(button(h).textContent, 'Change…');
-  assert.match(button(h).className, /btn btn-sm btn-neutral/);
+  assert.match(button(h).className, /btn btn-sm btn-ghost/);
   h.caps[110] = 30;
   await h.w.selectBoard(2);
   await settle();
@@ -252,7 +252,7 @@ test('a refusal from the server stays inside the dialog and changes nothing', as
   input(h).value = '30';
   await submit(h);
   assert.ok(isOpen(h));
-  assert.match(h.d.getElementById('twCapacityAlert').textContent, /Another scenario owns/);
+  assert.match(h.d.getElementById('twCapacityAlert').textContent, /Another timetable owns/);
   assert.equal(h.w.TW.undoStack.length, 0);
   assert.equal(row(h).querySelector('.tw-sel-cap-n').textContent, '40');
 });

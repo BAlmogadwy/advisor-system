@@ -1,15 +1,14 @@
-"""Eligibility's "Copy IDs" comes back as itself, however often it is clicked.
+"""Eligibility's "Copy IDs" copies every student of the list and stays itself, however often it is
+clicked.
 
-The handler saves the button's markup, shows "Copied" for 1.5s, then puts the
-saved markup back. A second click inside that window saved the FLASH as the
-label, so the button read "Copied" for good. Found by the reviewer of #239,
-when this button was restyled as an export action and became more prominent.
+The button once saved its own markup and put a "Copied" in its place for a moment: a second click
+in that moment saved the "Copied", and the button read so for good. What is copied is told beside
+the page now, and nothing about the button changes.
 """
 
 from __future__ import annotations
 
 import os
-import re
 
 os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
 
@@ -22,8 +21,24 @@ from django.urls import reverse  # noqa: E402
 
 playwright = pytest.importorskip("playwright.sync_api")
 
-#: The flash state alone, not the whole class list.
-COPIED = re.compile(r"(?:^|\s)copied(?:$|\s)")
+#: More students than one page of the list shows, in the order of the report.
+IDS = [4_410_001 + 7 * n for n in range(130)]
+ANSWER = {
+    "course_code": "CS101",
+    "total_students": 200,
+    "per_program": [
+        {
+            "program": "CS",
+            "students": 200,
+            "eligible_count": len(IDS),
+            "course": {"name": "Programming", "hours": 3, "term": 1},
+        }
+    ],
+    "eligible": [
+        {"student_id": one, "program": "CS", "name": "Somebody", "gpa": "3.00", "earned": 30}
+        for one in IDS
+    ],
+}
 
 
 class CopyIdsFlashTests(StaticLiveServerTestCase):
@@ -39,7 +54,11 @@ class CopyIdsFlashTests(StaticLiveServerTestCase):
         cls._pw.stop()
         super().tearDownClass()
 
-    def test_a_second_click_during_the_flash_does_not_keep_it(self) -> None:
+    def _copied(self, page) -> list[str]:
+        # Lines, not one string: the Windows clipboard turns "\n" into "\r\n".
+        return page.evaluate("() => navigator.clipboard.readText()").splitlines()
+
+    def test_a_second_click_copies_again_and_changes_nothing(self) -> None:
         user = User.objects.create_superuser(
             username="copy-flash", email="copy-flash@example.test", password="unused"
         )
@@ -60,30 +79,29 @@ class CopyIdsFlashTests(StaticLiveServerTestCase):
             ]
         )
         page = context.new_page()
+        page.route("**/report/course-eligibility/**", lambda route: route.fulfill(json=ANSWER))
         page.goto(f"{self.live_server_url}{reverse('dashboard')}#eligibility")
+        page.fill("#elCourse", "CS101")
+        page.click("#elRun")
         button = page.locator("#elCopyIds")
         playwright.expect(button).to_be_visible()
-        # Two eligible students, as a loaded report would leave them in the table.
-        page.evaluate(
-            """() => {
-              const body = document.querySelector('#elTable tbody') || document.querySelector('#elTable');
-              body.insertAdjacentHTML('beforeend',
-                '<tr><td><span class="cr-id">4410001</span></td></tr>' +
-                '<tr><td><span class="cr-id">4410002</span></td></tr>');
-            }"""
-        )
-        before = button.inner_html()
+        before = button.evaluate("one => one.outerHTML")
         assert "<svg" in before and "Copy" in button.inner_text(), before
 
         button.click()
-        playwright.expect(button).to_have_class(COPIED)
-        flash = button.inner_html()
-        assert flash != before, "the click never flashed; this asserts nothing"
-        button.click()  # inside the 1.5s window
+        button.click()  # while the first is still being told
+        playwright.expect(page.locator("#toast-container")).to_contain_text("130")
+        assert button.evaluate("one => one.outerHTML") == before
+        assert self._copied(page) == [str(one) for one in IDS]
+        page.wait_for_timeout(1_800)  # past any timer a click could have started
+        assert button.evaluate("one => one.outerHTML") == before
 
-        playwright.expect(button).not_to_have_class(COPIED, timeout=5_000)
-        page.wait_for_timeout(1_800)  # past any timer the second click could have started
-        assert button.inner_html() == before
-        # Lines, not one string: the Windows clipboard turns "\n" into "\r\n".
-        copied = page.evaluate("() => navigator.clipboard.readText()")
-        assert copied.splitlines() == ["4410001", "4410002"], copied
+        # The order of the table is the order of the copy.
+        page.locator("#elTable thead .el-id").click()
+        page.locator("#elTable thead .el-id").click()
+        button.click()
+        page.wait_for_function(
+            "first => navigator.clipboard.readText().then((all) => all.startsWith(first))",
+            arg=str(IDS[-1]),
+        )
+        assert self._copied(page) == [str(one) for one in reversed(IDS)]

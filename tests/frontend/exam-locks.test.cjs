@@ -7,7 +7,7 @@
  * viewer who may not save); the unmodified production page script runs
  * against fake HTTP answers only.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -22,6 +22,7 @@ const language = process.env.EXAM_TEST_LANGUAGE;
 const AR = language === 'ar';
 const source = fs.readFileSync(path.join(__dirname, '../../static/js/page-exam-timetable.js'), 'utf8');
 const sharedSource = fs.readFileSync(path.join(__dirname, '../../static/js/shared-utils.js'), 'utf8');
+const iconsSource = fs.readFileSync(path.join(__dirname, '../../static/js/icons.js'), 'utf8');
 const reviewSource = fs.readFileSync(path.join(__dirname, '../../static/js/exam-review.js'), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const settled = async (times = 4) => { for (let i = 0; i < times; i++) await settle(); };
@@ -156,6 +157,7 @@ async function page(t, { run = null, onRequest = null, loadCourses = true, liveU
     throw error;
   };
   vm.runInContext(sharedSource, dom.getInternalVMContext(), { filename: 'shared-utils.js' });
+  vm.runInContext(iconsSource, dom.getInternalVMContext(), { filename: 'icons.js' });
   vm.runInContext(reviewSource, dom.getInternalVMContext(), { filename: 'exam-review.js' });
   window.__examJobPoll = { first: 0, quick: 0, steady: 0, slow: 0, slowAfter: 0, announce: 0, reveal: 0, stall: 0, minShown: 0, backoff: [0, 0, 0, 0], timeout: 2000, checkRetry: 30 };
   // A card click waits this long for a second click (a double-click pins).
@@ -229,22 +231,31 @@ function browserDrag(ui, code, places) {
   return accepted;
 }
 const refusal = ui => (ui.$('examLockRefusal').hidden ? '' : plain(ui.$('examLockRefusal').textContent));
-const lockRows = ui => Array.from(ui.$('examLockRows').querySelectorAll('tr'));
+const lockRows = ui => Array.from(ui.$('examLockRows').querySelectorAll('li'));
 
+// A place is said as its day and the time it begins.
+const DAY_SAID = AR ? { Sun: 'الأحد', Mon: 'الاثنين', Tue: 'الثلاثاء', Wed: 'الأربعاء', Thu: 'الخميس' } : Object.fromEntries(DAYS.map(day => [day, day]));
+const at = (day, period = '') => [DAY_SAID[day], period.split('-')[0]].filter(Boolean).join(' ');
+// A card's one button opens its side panel at once; Pin and Move… are there.
+const openPanel = async (ui, code) => {
+  card(ui, code).querySelector('[data-exam-details]').click();
+  await settled();
+};
 const TEXT = {
-  lockDay: day => (AR ? `قفل اليوم ${day}` : `Lock day ${day}`),
-  lockPeriod: (day, period) => (AR ? `قفل الفترة ${day} ${period}` : `Lock period ${day} ${period}`),
+  lockDay: day => (AR ? `قفل اليوم: ${at(day)}` : `Lock the day: ${at(day)}`),
+  lockPeriod: (day, period) => (AR ? `قفل الفترة: ${at(day, period)}` : `Lock the period: ${at(day, period)}`),
   lockColumn: period => (AR ? `قفل الفترة ${period} في كل الأيام` : `Lock period ${period} on every day`),
   columnLocked: period => (AR ? `${period} مقفلة في كل الأيام` : `${period} is locked on every day`),
   locked: AR ? 'مقفل' : 'Locked',
-  lockedIn: (day, period) => (AR ? `${day} ${period} مقفلة — ألغِ قفلها أولاً.` : `${day} ${period} is locked — unlock it first.`),
-  lockedOut: (code, day, period) => (AR ? `${code} في ${day} ${period} المقفلة — ألغِ قفلها أولاً.` : `${code} is in locked ${day} ${period} — unlock it first.`),
+  lockedNote: AR ? 'مقفل' : 'locked',
+  lockedIn: (day, period) => (AR ? `${at(day, period)} مقفلة. ألغِ قفلها أولاً.` : `${at(day, period)} is locked. Unlock it first.`),
+  lockedOut: (code, day, period) => (AR ? `${code} في فترة مقفلة (${at(day, period)}). ألغِ قفلها أولاً.` : `${code} is in a locked period (${at(day, period)}). Unlock it first.`),
   unsaved: (day, period) => (AR
-    ? `احفظ تغييراتك أولاً: في ${day} ${period} تغييرات لم تُحفظ بعد. احفظ الجدول ثم اقفلها.`
-    : `Save your changes first: ${day} ${period} has changes that are not saved yet. Save the timetable, then lock it.`),
+    ? `احفظ تغييراتك أولاً: في ${at(day, period)} تغييرات لم تُحفظ بعد. احفظ الجدول ثم اقفلها.`
+    : `Save your changes first: ${at(day, period)} has changes that are not saved yet. Save the timetable, then lock it.`),
   changes: count => (AR
-    ? `${{ 1: 'تغيير واحد في الأقفال لم يُحفظ', 2: 'تغييران في الأقفال لم يُحفظا', 3: '3 تغييرات في الأقفال لم تُحفظ' }[count]} — انقر «فحص التغييرات» ثم «حفظ التغييرات».`
-    : `${count} lock change${count === 1 ? '' : 's'} not saved — Check changes, then Save Changes.`),
+    ? `${{ 1: 'تغيير واحد في الأقفال لم يُحفظ', 2: 'تغييران في الأقفال لم يُحفظا', 3: '3 تغييرات في الأقفال لم تُحفظ' }[count]}. انقر «فحص التغييرات» ثم «حفظ التغييرات».`
+    : `${count} lock change${count === 1 ? '' : 's'} not saved. Check changes, then Save changes.`),
 };
 
 test('a loaded run shows its saved locks by day and period, with named toggles and closed cards', async t => {
@@ -277,7 +288,7 @@ test('a loaded run shows its saved locks by day and period, with named toggles a
     assert.ok(locked.classList.contains('et-locked'));
     assert.equal(locked.querySelector('.et-lock-badge').textContent, TEXT.locked);
   }
-  assert.equal(cell(ui, 'Mon', P1).dataset.locked, undefined);
+  assert.equal(cell(ui, 'Mon', P1).dataset.locked, 'false');
   assert.equal(cell(ui, 'Mon', P1).querySelector('.et-lock-badge'), null);
   assert.ok(rows[0].classList.contains('et-locked'));
   for (const code of ['AI212', 'AI225', 'CS111 (1)']) {
@@ -285,19 +296,21 @@ test('a loaded run shows its saved locks by day and period, with named toggles a
     assert.equal(closed.getAttribute('draggable'), 'false', code);
     assert.equal(closed.dataset.locked, 'true');
     // Its name says so, whatever the review view adds to it.
-    assert.ok(closed.getAttribute('aria-label').startsWith(`${code} — ${courses.find(course => course.course_code === code).course_name} (${TEXT.locked})`), closed.getAttribute('aria-label'));
-    for (const action of ['[data-exam-pin]', '[data-exam-move]']) {
-      const button = closed.querySelector(action);
-      assert.equal(button.getAttribute('aria-disabled'), 'true');
-      assert.equal(button.disabled, false, 'Reachable, to say why it does nothing');
+    assert.ok(closed.getAttribute('aria-label').startsWith(`${code} — ${courses.find(course => course.course_code === code).course_name} (${TEXT.lockedNote})`), closed.getAttribute('aria-label'));
+    await openPanel(ui, code);
+    for (const id of ['examInspectorPin', 'examInspectorMove']) {
+      assert.equal(ui.$(id).getAttribute('aria-disabled'), 'true', `${code} ${id}`);
+      assert.equal(ui.$(id).disabled, false, 'Reachable, to say why it does nothing');
     }
   }
   const open = card(ui, 'CS111 (2)');
   assert.equal(open.getAttribute('draggable'), 'true');
-  assert.equal(open.querySelector('[data-exam-move]').getAttribute('aria-disabled'), null);
+  assert.equal(open.dataset.locked, 'false');
+  await openPanel(ui, 'CS111 (2)');
+  assert.equal(ui.$('examInspectorMove').getAttribute('aria-disabled'), null);
   // The bar and the builder list what is locked; nothing is unsaved.
   assert.equal(ui.$('lockBar').classList.contains('d-none'), false);
-  assert.equal(plain(ui.$('lockCount').textContent), AR ? '4 فترات مقفلة · 3 اختبارات' : '4 locked cells · 3 exams');
+  assert.equal(plain(ui.$('lockCount').textContent), AR ? '4 فترات مقفلة، 3 اختبارات' : '4 locked periods, 3 exams');
   assert.deepEqual(lockRows(ui).map(row => JSON.parse(row.dataset.lockItem)), [['Sun', ''], ['Tue', P2]]);
   assert.equal(ui.$('examLockLine').hidden, true);
   assert.equal(ui.$('saveLoadedBtn').disabled, true);
@@ -309,7 +322,7 @@ test('a viewer who may not save sees the locks and no lock buttons', async t => 
   assert.equal(ui.window.document.querySelectorAll('.et-lock-toggle, [data-lock-remove]').length, 0);
   const mark = ui.$('schedGrid').querySelector('tbody th .et-lock-mark');
   assert.equal(mark.getAttribute('role'), 'img');
-  assert.equal(plain(mark.getAttribute('aria-label')), AR ? 'Sun مقفل' : 'Sun is locked');
+  assert.equal(plain(mark.getAttribute('aria-label')), AR ? 'الأحد مقفل' : 'Sun is locked');
   assert.equal(ui.$('schedGrid').querySelectorAll('tbody th .et-lock-mark').length, 1);
   assert.equal(ui.$('schedGrid').querySelectorAll('.et-lock-badge').length, 4);
   assert.equal(cell(ui, 'Mon', P1).querySelector('.et-cell-lockbar'), null, 'An unlocked cell has no lock row at all');
@@ -335,11 +348,11 @@ test('drops and moves into or out of a locked cell are refused before any reques
   assert.equal(refusal(ui), TEXT.lockedIn('Sun', P3));
   assert.equal(ui.$('examLockRefusal').getAttribute('role'), 'alert');
   // Said at the foot of the board, not in the toolbar that scrolls away with it:
-  // the board's foot, which it shares with the unsaved changes (stage 4).
+  // the board's foot.
   assert.equal(ui.$('examEditToolbar').contains(ui.$('examLockRefusal')), false);
   assert.equal(ui.$('examLockRefusal').parentElement.className, 'et-board-foot');
-  // The foot is in the board's column, beside the side panel (stage 5).
-  assert.equal(ui.$('examLockRefusal').parentElement.parentElement.className, 'et-schedule-main');
+  // The foot is in the board's column, beside the side panel.
+  assert.ok(ui.$('examLockRefusal').parentElement.parentElement.classList.contains('et-schedule-main'));
   assert.equal(ui.$('examLockRefusal').closest('section'), ui.$('examScheduleWorkspace'));
   ui.$('examLockRefusalClose').click();
   assert.equal(refusal(ui), '');
@@ -371,7 +384,8 @@ test('drops and moves into or out of a locked cell are refused before any reques
   assert.equal(over.defaultPrevented, false);
   assert.ok(cell(ui, 'Tue', P2).classList.contains('et-drag-refused'));
   // The Move dialog says so inside itself, and stays open.
-  card(ui, 'CS111 (2)').querySelector('[data-exam-move]').click();
+  await openPanel(ui, 'CS111 (2)');
+  ui.$('examInspectorMove').click();
   assert.equal(ui.$('examMoveDialog').hasAttribute('open'), true);
   ui.$('examMoveDay').value = 'Tue';
   ui.$('examMovePeriod').value = P2;
@@ -385,20 +399,25 @@ test('drops and moves into or out of a locked cell are refused before any reques
   ui.$('confirmExamMove').click();
   assert.deepEqual(placement(ui, 'CS111 (2)'), ['Mon', P2]);
   assert.equal(refusal(ui), '', 'An edit that went through clears the refusal');
-  // Move on a locked card explains itself and opens nothing.
-  const lockedMove = card(ui, 'AI212').querySelector('[data-exam-move]');
-  lockedMove.focus();
-  lockedMove.click();
+  // In the side panel of a locked exam, Move… opens nothing: the reason is under it.
+  await openPanel(ui, 'AI212');
+  ui.$('examInspectorMove').click();
   assert.equal(ui.$('examMoveDialog').hasAttribute('open'), false);
-  assert.equal(refusal(ui), TEXT.lockedOut('AI212', 'Sun', P1));
-  // Closed from the keyboard, the message hands focus back to the refused control.
+  assert.equal(ui.$('examInspectorMove').getAttribute('aria-describedby'), 'examInspectorActionNote');
+  assert.equal(plain(ui.$('examInspectorActionNote').textContent), TEXT.lockedOut('AI212', 'Sun', P1));
+  // Closed from the keyboard, a message hands focus back to the refused control.
+  lockButton(ui, 'Mon', P2).focus();
+  lockButton(ui, 'Mon', P2).click();
+  assert.equal(refusal(ui), TEXT.unsaved('Mon', P2));
   assert.equal(plain(ui.$('examLockRefusalClose').getAttribute('aria-label')), AR ? 'إغلاق الرسالة' : 'Close message');
   ui.$('examLockRefusalClose').focus();
   ui.$('examLockRefusalClose').click();
   assert.equal(refusal(ui), '');
-  assert.equal(ui.window.document.activeElement, lockedMove);
-  // The one request: the Move dialog asking for the other times, ranked.
-  assert.deepEqual(ui.requests.slice(before).map(request => request.url), ['/ops/exam-timetable/move-options/'], 'Nothing else was sent');
+  assert.equal(ui.window.document.activeElement, lockButton(ui, 'Mon', P2));
+  // All that was asked: the other times of the exam that may move, ranked.
+  const asked = ui.requests.slice(before);
+  assert.deepEqual([...new Set(asked.map(request => request.url))], ['/ops/exam-timetable/move-options/'], 'Nothing else was sent');
+  assert.deepEqual([...new Set(asked.map(request => JSON.parse(request.body).course_code))], ['CS111 (2)']);
 });
 
 test('the side panel of a locked card says why it stays, and a ranked time in a locked cell is never offered', async t => {
@@ -411,7 +430,7 @@ test('the side panel of a locked card says why it stays, and a ranked time in a 
   } });
   const click = code => card(ui, code).querySelector('.et-course-code').dispatchEvent(new ui.window.MouseEvent('click', { bubbles: true, detail: 1 }));
   const before = ui.requests.length;
-  // A click on a card opens its side panel (stage 5). A locked exam's panel
+  // A click on a card opens its side panel. A locked exam's panel
   // says why it stays where its other times would be, and asks for nothing.
   click('AI212');
   await new Promise(resolve => setTimeout(resolve, 5));
@@ -425,13 +444,13 @@ test('the side panel of a locked card says why it stays, and a ranked time in a 
   click('CS111 (2)');
   await new Promise(resolve => setTimeout(resolve, 5));
   await settled();
-  const offered = Array.from(ui.$('examInspectorTimes').querySelectorAll('.et-move-option-when'), when => when.textContent);
-  assert.deepEqual(offered, [`Mon · ${P3}`]);
+  const offered = Array.from(ui.$('examInspectorTimes').querySelectorAll('.et-time-when'), when => when.textContent);
+  assert.deepEqual(offered, [at('Mon', P3)]);
   // The Move dialog lists the same times, from the panel's answer.
   const asked = ui.requests.length;
-  card(ui, 'CS111 (2)').querySelector('[data-exam-move]').click();
+  ui.$('examInspectorMove').click();
   assert.equal(ui.$('examMoveDialog').open, true);
-  assert.deepEqual(Array.from(ui.$('examMoveDialog').querySelectorAll('.et-move-option-when'), when => when.textContent), [`Mon · ${P3}`]);
+  assert.deepEqual(Array.from(ui.$('examMoveDialog').querySelectorAll('.et-move-option-when'), when => when.textContent), [at('Mon', P3)]);
   assert.equal(ui.requests.length, asked, 'No second request for the same board');
 });
 
@@ -447,17 +466,22 @@ test('a pinned exam in a locked cell is refused as locked, the reason that outla
   assert.equal(plain(ui.$('examInspectorTimesStatus').textContent), TEXT.lockedOut('AI212', 'Sun', P1));
   assert.equal(plain(ui.$('examInspectorActionNote').textContent), TEXT.lockedOut('AI212', 'Sun', P1));
   assert.equal(ui.requests.length, before);
-  // The card's own Move says it on the board, as before.
-  card(ui, 'AI212').querySelector('[data-exam-move]').click();
+  // A double-click on the card, which would take the pin off, says it on the board.
+  card(ui, 'AI212').dispatchEvent(new ui.window.MouseEvent('dblclick', { bubbles: true }));
   assert.equal(refusal(ui), TEXT.lockedOut('AI212', 'Sun', P1));
+  assert.ok(card(ui, 'AI212').querySelector('.et-pin-mark'), 'still pinned');
   assert.equal(ui.requests.length, before);
 });
 
-test('pins into or out of a locked cell are refused, from the card and from the pin editor', async t => {
+test('pins into or out of a locked cell are refused, from the side panel, by a double-click and from the pin editor', async t => {
   const ui = await loaded(t);
   const before = ui.requests.length;
-  card(ui, 'AI212').querySelector('[data-exam-pin]').click();
-  assert.equal(card(ui, 'AI212').querySelector('[data-exam-pin]').getAttribute('aria-pressed'), 'false');
+  await openPanel(ui, 'AI212');
+  ui.$('examInspectorPin').click();
+  assert.equal(card(ui, 'AI212').querySelector('.et-pin-mark'), null);
+  assert.equal(plain(ui.$('examInspectorActionNote').textContent), TEXT.lockedOut('AI212', 'Sun', P1));
+  card(ui, 'AI212').dispatchEvent(new ui.window.MouseEvent('dblclick', { bubbles: true }));
+  assert.equal(card(ui, 'AI212').querySelector('.et-pin-mark'), null);
   assert.equal(refusal(ui), TEXT.lockedOut('AI212', 'Sun', P1));
   // Into a locked cell.
   ui.select('examPinCourse', 'CS111 (2)');
@@ -481,9 +505,11 @@ test('pins into or out of a locked cell are refused, from the card and from the 
   assert.equal(ui.$('examPinRows').querySelectorAll('tr').length, 1);
   // A pinned card is marked with the pin, never the padlock a locked cell shows.
   const pinned = card(ui, 'CS111 (2)');
-  const mark = pinned.querySelector('.et-pin-lock svg').innerHTML;
-  assert.equal(mark, pinned.querySelector('[data-exam-pin] svg').innerHTML);
-  assert.notEqual(mark, ui.$('schedGrid').querySelector('.et-lock-badge svg').innerHTML);
+  const mark = pinned.querySelector('.et-pin-mark svg').innerHTML;
+  const pin = ui.window.document.createElement('div');
+  pin.innerHTML = String(ui.window.uiIcon('pin', 12));
+  assert.equal(mark, pin.firstElementChild.innerHTML);
+  assert.notEqual(mark, lockButton(ui, 'Sun').querySelector('svg').innerHTML);
   assert.doesNotMatch(mark, /<rect/);
   assert.equal(ui.requests.length, before);
 });
@@ -500,7 +526,7 @@ test('a lock is editor state: it marks the board changed, and Check then Save ca
   assert.equal(cell(ui, 'Mon', P3).dataset.locked, 'true');
   assert.equal(ui.$('examLockLine').hidden, false);
   assert.equal(plain(ui.$('examLockLine').textContent), TEXT.changes(1));
-  assert.match(plain(ui.$('examChangeCount').textContent), AR ? /1 تغيير قفل/ : /1 lock change$/);
+  assert.equal(plain(ui.$('examTrayTitle').textContent), AR ? 'تغيير واحد لم يُحفظ' : '1 unsaved change');
   assert.equal(ui.$('saveLoadedBtn').disabled, false);
   assert.equal(ui.$('examChangesContent').querySelector('[data-change-group="locks"] [data-change-kind="lock"]').dataset.changeLock, JSON.stringify(['Mon', '']));
   assert.equal(checks(ui).length, 0, 'Live update is off: nothing checked yet');
@@ -593,7 +619,7 @@ test('Optimize and Fix keep the saved locks by sending none, and wait while a lo
   const optimiseName = plain(ui.$('optimizeLoadedBtn').textContent).trim();
   assert.equal(refusal(ui), AR
     ? `تغييرات الأقفال لم تُحفظ بعد. انقر «فحص التغييرات» ثم «حفظ التغييرات»، ثم استخدم «${optimiseName}».`
-    : `Lock changes are not saved yet. Check changes, then Save Changes, then use ${optimiseName}.`);
+    : `Lock changes are not saved yet. Check changes, then Save changes, then use ${optimiseName}.`);
   ui.$('minChangeBtn').click();
   await settled();
   assert.equal(ui.requests.length, before);
@@ -626,10 +652,10 @@ test('a run saved without rooms is given rooms on its next Check and Save before
   assert.equal(lockButton(ui, 'Mon').getAttribute('aria-pressed'), 'false');
   assert.equal(refusal(ui), AR
     ? 'حُفظ هذا الجدول دون قاعات، والقفل يُبقي القاعات المحفوظة. ستُوزَّع القاعات عند «فحص التغييرات» ثم «حفظ التغييرات»؛ اقفل بعد ذلك.'
-    : 'This timetable was saved without rooms, and a lock keeps the saved rooms. Rooms will be assigned when you Check changes, then Save Changes; lock it after that.');
+    : 'This timetable was saved without rooms, and a lock keeps the saved rooms. Rooms will be assigned when you Check changes, then Save changes; lock it after that.');
   assert.equal(plain(ui.$('examLockLine').textContent), AR
     ? 'ستُوزَّع القاعات عند «فحص التغييرات» ثم «حفظ التغييرات»، ثم يمكنك قفل الأيام والفترات.'
-    : 'Rooms will be assigned when you Check changes, then Save Changes. Lock days and periods after that.');
+    : 'Rooms will be assigned when you Check changes, then Save changes. Lock days and periods after that.');
   assert.equal(ui.$('saveLoadedBtn').disabled, false, 'Rooms are a change to save');
   ui.$('checkDraftBtn').click();
   await settled();
@@ -659,15 +685,15 @@ test('a Build from a saved run with locks says what it keeps, and names the save
   assert.equal(lockRows(ui).length, 2);
   const keeps = AR
     ? 'يُبقي البناء 4 فترات مقفلة (تضم 3 اختبارات) ويعيد بناء كل ما عداها حولها.'
-    : 'Build keeps 4 locked cells (3 exams) and rebuilds everything else around them.';
+    : 'Build keeps 4 locked periods (3 exams) and rebuilds everything else around them.';
   assert.equal(plain(ui.$('examLockNotice').textContent), keeps);
-  assert.match(plain(ui.$('examBuildSummary').textContent), AR ? /· 2 مقفل$/ : /· 2 locked$/);
+  assert.match(plain(ui.$('examBuildSummary').textContent), AR ? /، 2 مقفل$/ : /, 2 locked$/);
   // Cancelled: nothing is built.
   ui.state.confirm = false;
   ui.$('buildBtn').click();
   await settled();
   assert.equal(ui.dialogs.length, 1);
-  assert.equal(ui.dialogs[0].title, AR ? 'البناء حول الفترات المقفلة؟' : 'Build around the locked cells?');
+  assert.equal(ui.dialogs[0].title, AR ? 'البناء حول الفترات المقفلة؟' : 'Build around the locked periods?');
   assert.ok(plain(ui.dialogs[0].body).includes(keeps), ui.dialogs[0].body);
   assert.equal(ui.dialogs[0].confirmLabel, AR ? 'بناء' : 'Build');
   assert.equal(builds(ui).length, 0);
@@ -687,7 +713,7 @@ test('a Build from a saved run with locks says what it keeps, and names the save
   await settled();
   assert.ok(plain(ui.dialogs.at(-1).body).includes(AR
     ? 'يُبقي البناء 3 فترات مقفلة (تضم اختبارين) ويعيد بناء كل ما عداها حولها.'
-    : 'Build keeps 3 locked cells (2 exams) and rebuilds everything else around them.'));
+    : 'Build keeps 3 locked periods (2 exams) and rebuilds everything else around them.'));
   const second = builds(ui)[1];
   assert.equal(second.previous_run_id, 17);
   assert.deepEqual(second.exam_locks, [{ day: 'Sun' }]);
@@ -717,8 +743,10 @@ for (const [opened, running] of [['before', '1448/1'], ['after', '1448/2']]) {
     await settled();
     assert.equal(ui.$('examLockEditor').classList.contains('d-none'), true);
     assert.equal(plain(ui.$('etStatus').textContent), (AR
-      ? 'تم تحميل 6 مقرر. اختر المقررات ثم انقر بناء الجدول.'
-      : '6 courses loaded. Select courses then click Build Timetable.') + LOCKS_STAY);
+      ? 'حُمّل 6 مقررات. اختر المقررات ثم ابنِ الجدول.'
+      : '6 courses loaded. Choose the courses, then build the timetable.') + LOCKS_STAY);
+    // Seen as well as heard: nothing else on the page says it.
+    assert.equal(ui.$('etStatus').classList.contains('visually-hidden'), false);
     ui.$('buildBtn').click();
     await settled();
     assert.equal(ui.dialogs.length, 0, 'No locks, no question');
@@ -742,8 +770,10 @@ test('a timetable that is left for a new one says that its locks stay only when 
     ui.emit(program, 'change');
     await settled();
     assert.equal(plain(ui.$('etStatus').textContent), (AR
-      ? 'تغيّرت الفلاتر. انقر تحميل المقررات لتحديث القائمة ومراجعة التثبيتات.'
-      : 'Filters changed. Load Courses to refresh the list and review retained pins.') + said);
+      ? 'تغيّرت البرامج أو فئات الطلاب. حمّل المقررات لتحديث القائمة ومراجعة المواعيد الثابتة.'
+      : 'Programs or students changed. Load courses to refresh the list and review the fixed times.') + said);
+    // Seen only where it says more than the list itself: what becomes of the locks.
+    assert.equal(ui.$('etStatus').classList.contains('visually-hidden'), !said);
     assert.equal(lockRows(ui).length, said || !run.exam_locks ? 0 : 2);
   }
   // Load Courses says it too where nobody is registered in the new term yet.
@@ -802,14 +832,14 @@ test('a Build whose saved run was deleted meanwhile is refused, never built with
   source = null;
   ui.$('buildBtn').click();
   await settled();
-  assert.ok(plain(ui.dialogs.at(-1).body).includes(AR ? 'يُبقي البناء 4 فترات مقفلة' : 'Build keeps 4 locked cells'));
+  assert.ok(plain(ui.dialogs.at(-1).body).includes(AR ? 'يُبقي البناء 4 فترات مقفلة' : 'Build keeps 4 locked periods'));
   const [build] = builds(ui);
   assert.deepEqual(build.exam_locks, LOCKS);
   assert.deepEqual(built, [], 'Nothing was built without its locks');
   assert.equal(plain(ui.$('etStatus').textContent), `${AR ? 'خطأ' : 'Error'}: ${AR
     ? 'يُبقي القفل الجدول المحفوظ كما هو. حمّل الجدول المحفوظ ثم اقفله.'
     : 'A lock keeps a saved timetable as it is. Load the saved timetable, then lock it.'}`);
-  assert.equal(ui.$('etStatus').classList.contains('alert-danger'), true);
+  assert.equal(ui.$('etStatus').dataset.tone, 'critical');
 });
 
 test('a Build with locks is refused for an unselected locked exam, a changed start day or another scope', async t => {
@@ -820,8 +850,8 @@ test('a Build with locks is refused for an unselected locked exam, a changed sta
   box.checked = false;
   ui.emit(box, 'change');
   assert.equal(plain(lockRows(ui)[0].querySelector('.et-lock-problem').textContent), AR
-    ? 'AI212 في Sun 08:00-10:00 المقفلة غير محدد لهذا الجدول. أعد تحديده، أو ألغِ القفل.'
-    : 'AI212 in locked Sun 08:00-10:00 is not selected for this timetable. Select it again, or unlock it.');
+    ? 'AI212، في فترة مقفلة (الأحد 08:00)، غير محدد لهذا الجدول. أعد تحديده، أو ألغِ القفل.'
+    : 'AI212, in a locked period (Sun 08:00), is not selected for this timetable. Select it again, or unlock it.');
   ui.$('buildBtn').click();
   await settled();
   assert.equal(ui.dialogs.length, 0);
@@ -832,7 +862,7 @@ test('a Build with locks is refused for an unselected locked exam, a changed sta
   // A start day that relabels the days: "Sun" would now be the last day.
   ui.select('etStartDay', 'Mon');
   assert.equal(plain(lockRows(ui)[0].querySelector('.et-lock-problem').textContent), AR
-    ? 'Sun لم يعد ضمن إعدادات الجدول. ألغِ القفل، أو أعد الإعدادات.'
+    ? 'الأحد لم يعد ضمن إعدادات الجدول. ألغِ القفل، أو أعد الإعدادات.'
     : 'Sun is not in the timetable settings any more. Unlock it, or change the settings back.');
   assert.equal(lockRows(ui)[1].querySelector('.et-lock-problem'), null, 'Tue keeps its day identity');
   ui.$('buildBtn').click();
@@ -879,7 +909,7 @@ test('lock state stays with its day and period when a course code is renumbered'
   assert.deepEqual(placement(ui, 'CS111'), ['Tue', P2]);
   assert.equal(renamed.dataset.locked, 'true');
   assert.equal(renamed.getAttribute('draggable'), 'false');
-  assert.equal(card(ui, 'CS112').dataset.locked, undefined);
+  assert.equal(card(ui, 'CS112').dataset.locked, 'false');
   assert.equal(lockButton(ui, 'Tue', P2).getAttribute('aria-pressed'), 'true');
   drop(ui, 'CS111', 'Mon', P1);
   assert.equal(refusal(ui), TEXT.lockedOut('CS111', 'Tue', P2));
@@ -897,7 +927,7 @@ test('lock state stays with its day and period when a course code is renumbered'
   await settled();
   assert.ok(plain(ui.dialogs.at(-1).body).includes(AR
     ? 'يُبقي البناء 7 فترات مقفلة (تضم 4 اختبارات) ويعيد بناء كل ما عداها حولها.'
-    : 'Build keeps 7 locked cells (4 exams) and rebuilds everything else around them.'), ui.dialogs.at(-1).body);
+    : 'Build keeps 7 locked periods (4 exams) and rebuilds everything else around them.'), ui.dialogs.at(-1).body);
   assert.equal(builds(ui).at(-1).previous_run_id, 17, 'The timetable the Save rewrote');
   // Pinning the renumbered exam out of its locked cell is refused by identity.
   ui.select('examPinCourse', 'CS111 (1)');
@@ -920,20 +950,20 @@ const ALL_ISSUES = [
   { kind: 'room_cohort_changed', day: 'Sun', period: P2, room_code: 'B2-7', saved_gender: 'F', gender: 'M' },
 ];
 
-test('the Locked cells report groups every issue kind, worded, with the unlock note', async t => {
+test('the Locked periods report groups every issue kind, worded, with the unlock note', async t => {
   const run = savedRun({ issues: ALL_ISSUES, qa: {
     rooms: { unassigned_room_sections: [{ course_code: 'CS111 (1)', course_identity: 'cs111-fundamentals', day: 'Tue', period: P2, section: 'F1', gender: 'F', student_count: 1, locked: true },
       { course_code: 'IS201', course_identity: 'is201-db', day: 'Mon', period: P1, section: 'M1', gender: 'M', student_count: 3 }] },
     same_slot_conflicts: [{ student_id: 4401001, slot_index: 0, courses: ['AI212', 'AI225'] }, { student_id: 4401002, slot_index: 3, courses: ['IS201', 'MATH101'] }],
   } });
   const ui = await loaded(t, { run });
-  assert.equal(plain(ui.$('lockBarIssues').textContent), AR ? '8 مشكلات في الفترات المقفلة' : '8 issues in locked cells');
+  assert.equal(plain(ui.$('lockBarIssues').textContent), AR ? '8 مشكلات في الفترات المقفلة' : '8 issues in locked periods');
   assert.equal(ui.$('lockBarReview').hidden, false);
   ui.$('lockBarReview').click();
   assert.equal(ui.$('kpiDrill').classList.contains('d-none'), false);
-  assert.equal(ui.$('kpiDrillTitle').textContent, AR ? 'الفترات المقفلة' : 'Locked cells');
+  assert.equal(ui.$('kpiDrillTitle').textContent, AR ? 'الفترات المقفلة' : 'Locked periods');
   const note = plain(ui.$('kpiDrillNote').textContent);
-  assert.ok(note.startsWith(AR ? 'مقفل — لم يُنقل؛ ألغِ القفل للإصلاح.' : 'Locked — not moved; unlock to fix.'), note);
+  assert.ok(note.startsWith(AR ? 'الاختبار المقفل لا يُنقل. ألغِ القفل للإصلاح.' : 'Locked exams are not moved. Unlock to fix.'), note);
   assert.ok(note.includes(AR ? 'المقاعد المحفوظة تتجاوز سعة الاختبار الحالية' : "Saved seats exceed today's exam capacity"), note);
   const rows = Array.from(ui.$('kpiDrillBody').querySelectorAll('tr'));
   // Grouped by kind, in the report's order within a kind.
@@ -962,14 +992,14 @@ test('the Locked cells report groups every issue kind, worded, with the unlock n
     'B2-7 was saved for Female students (F); it now serves Male students (M).',
     'B1-101 holds AI212, AI225 at the same time.',
   ]);
-  assert.deepEqual(rows.map(row => plain(row.cells[1].textContent)), [`Sun · ${P1}`, 'Sun', `Tue · ${P2}`, `Tue · ${P2}`, `Sun · ${P2}`, `Sun · ${P1}`, `Sun · ${P2}`, `Sun · ${P1}`]);
+  assert.deepEqual(rows.map(row => plain(row.cells[1].textContent)), [at('Sun', P1), at('Sun'), at('Tue', P2), at('Tue', P2), at('Sun', P2), at('Sun', P1), at('Sun', P2), at('Sun', P1)]);
   assert.doesNotMatch(ui.$('kpiDrillBody').textContent, /registrations_changed|room_over_capacity|_/);
   // Rows of the existing lists that sit inside locked cells get a lock mark.
   ui.$('kpiDrillClose').click();
   ui.window.document.querySelector('[data-drill="room-unassigned"]').click();
   const unassigned = Array.from(ui.$('kpiDrillBody').querySelectorAll('tr'));
   assert.equal(unassigned.length, 2);
-  assert.equal(plain(unassigned[0].querySelector('.et-row-lock').getAttribute('aria-label')), AR ? 'مقفل — لم يُنقل؛ ألغِ القفل للإصلاح' : 'Locked — not moved; unlock to fix');
+  assert.equal(plain(unassigned[0].querySelector('.et-row-lock').getAttribute('aria-label')), AR ? 'مقفل، فلم يُنقل. ألغِ القفل للإصلاح.' : 'Locked, so not moved. Unlock to fix.');
   assert.equal(unassigned[1].querySelector('.et-row-lock'), null);
   ui.window.document.querySelector('[data-drill="conflicts"]').click();
   const conflicts = Array.from(ui.$('kpiDrillBody').querySelectorAll('tr'));
@@ -981,12 +1011,12 @@ test('before a Check, a new lock has no report yet, and the bar says so', async 
   const ui = await loaded(t, { run: savedRun({ locks: [] }) });
   lockButton(ui, 'Thu', P3).click();
   assert.equal(ui.$('lockBar').classList.contains('d-none'), false);
-  assert.equal(plain(ui.$('lockCount').textContent), AR ? 'فترة مقفلة واحدة · اختبار واحد' : '1 locked cell · 1 exam');
-  assert.equal(plain(ui.$('lockBarIssues').textContent), AR ? 'افحص التغييرات لمعرفة حال الفترات المقفلة.' : 'Check changes to report on the locked cells.');
+  assert.equal(plain(ui.$('lockCount').textContent), AR ? 'فترة مقفلة واحدة، اختبار واحد' : '1 locked period, 1 exam');
+  assert.equal(plain(ui.$('lockBarIssues').textContent), AR ? 'افحص التغييرات لمعرفة حال الفترات المقفلة.' : 'Check changes to report on the locked periods.');
   assert.equal(ui.$('lockBarReview').hidden, true);
   ui.$('checkDraftBtn').click();
   await settled();
-  assert.equal(plain(ui.$('lockBarIssues').textContent), AR ? 'لا مشكلات في الفترات المقفلة' : 'No issues in locked cells');
+  assert.equal(ui.$('lockBarIssues').hidden, true, 'Nothing is wrong, so nothing is said');
   assert.equal(ui.$('lockBarReview').hidden, false);
 });
 
@@ -1002,9 +1032,9 @@ test('Fix with fewest moves says what the locks kept and which breaks it could n
   await settled();
   const report = plain(ui.$('examRepairReport').textContent);
   assert.ok(report.includes(AR
-    ? 'بقيت مخالفة واحدة بين اختبارات مقفلة فقط: مقفلة — لم تُنقل؛ ألغِ القفل لإصلاحها.'
-    : '1 rule break is among locked exams only: locked — not moved; unlock to fix.'), report);
-  assert.ok(report.includes(AR ? 'بقيت الاختبارات في الفترات المقفلة في مواضعها (3 اختبارات).' : '3 exams in locked cells were not moved.'), report);
+    ? 'بقيت مخالفة واحدة بين اختبارات مقفلة فقط، ولم تُنقل. ألغِ القفل لإصلاحها.'
+    : '1 rule break is among locked exams only, which were not moved. Unlock to fix.'), report);
+  assert.ok(report.includes(AR ? 'بقيت الاختبارات في الفترات المقفلة في مواضعها (3 اختبارات).' : '3 exams in locked periods were not moved.'), report);
   assert.doesNotMatch(report, AR ? /مثبّتة أو نقلتَها/ : /between pinned exams/, 'The only break left is a locked one');
 });
 
@@ -1049,8 +1079,8 @@ test('linking into a locked cell, or unlinking a room shared inside one, is refu
   pick('IS201');
   ui.$('applyExamLink').click();
   assert.equal(plain(ui.$('examLinkNotice').textContent), AR
-    ? 'CS111 (1) في Tue 10:30-12:30 المقفلة، فلا يُنقل أي مقرر إليها أو منها لربطه. ألغِ القفل أولاً.'
-    : 'CS111 (1) is in locked Tue 10:30-12:30: no course can move into or out of it to link. Unlock it first.');
+    ? 'CS111 (1) في فترة مقفلة (الثلاثاء 10:30)، فلا يُنقل أي مقرر إليها أو منها لربطه. ألغِ القفل أولاً.'
+    : 'CS111 (1) is in a locked period (Tue 10:30): no course can move into or out of it to link. Unlock it first.');
   assert.equal(ui.$('examLinkRows').querySelectorAll('tr').length, 1);
   assert.equal(ui.$('examLinkDialog').hasAttribute('open'), false);
   ui.$('examLinkRows').querySelector('[data-link-remove]').click();
@@ -1093,14 +1123,14 @@ test('a column lock locks its period on every day in one step, and unlocks it on
   assert.equal(columnButton(ui, P2).getAttribute('aria-pressed'), 'true');
   assert.ok(columnButton(ui, P2).closest('th').classList.contains('et-locked'));
   for (const day of DAYS) assert.equal(cell(ui, day, P2).dataset.locked, 'true', day);
-  assert.equal(cell(ui, 'Mon', P1).dataset.locked, undefined);
+  assert.equal(cell(ui, 'Mon', P1).dataset.locked, 'false');
   assert.equal(columnButton(ui, P1).getAttribute('aria-pressed'), 'false');
   // Mon, Wed and Thu were added; Sun (its day) and Tue (its period) held it already.
   assert.equal(plain(ui.$('examLockLine').textContent), TEXT.changes(3));
   // One Undo step takes the whole column back, and Redo brings it again.
   ui.$('undoExamBtn').click();
   assert.equal(columnButton(ui, P2).getAttribute('aria-pressed'), 'false');
-  assert.equal(cell(ui, 'Mon', P2).dataset.locked, undefined);
+  assert.equal(cell(ui, 'Mon', P2).dataset.locked, 'false');
   assert.equal(ui.$('examLockLine').hidden, true);
   ui.$('redoExamBtn').click();
   assert.equal(columnButton(ui, P2).getAttribute('aria-pressed'), 'true');
@@ -1112,7 +1142,7 @@ test('a column lock locks its period on every day in one step, and unlocks it on
   // Unlocked, the period leaves every day; locked Sun keeps its other periods.
   columnButton(ui, P2).click();
   assert.equal(columnButton(ui, P2).getAttribute('aria-pressed'), 'false');
-  for (const day of DAYS) assert.equal(cell(ui, day, P2).dataset.locked, undefined, day);
+  for (const day of DAYS) assert.equal(cell(ui, day, P2).dataset.locked, 'false', day);
   assert.deepEqual([P1, P3].map(period => lockButton(ui, 'Sun', period).getAttribute('aria-pressed')), ['true', 'true']);
   ui.$('checkDraftBtn').click();
   await settled();
@@ -1126,7 +1156,7 @@ test('a column with one unsaved cell is refused whole; a viewer sees a locked co
   columnButton(ui, P3).click();
   assert.equal(refusal(ui), TEXT.unsaved('Mon', P3));
   assert.equal(columnButton(ui, P3).getAttribute('aria-pressed'), 'false');
-  for (const day of ['Mon', 'Tue', 'Wed', 'Thu']) assert.equal(cell(ui, day, P3).dataset.locked, undefined, `${day}: never half locked`);
+  for (const day of ['Mon', 'Tue', 'Wed', 'Thu']) assert.equal(cell(ui, day, P3).dataset.locked, 'false', `${day}: never half locked`);
   assert.equal(ui.$('examLockLine').hidden, true);
   assert.equal(ui.requests.length, before);
 

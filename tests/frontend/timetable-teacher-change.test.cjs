@@ -6,7 +6,7 @@
  * controls; the page and the server are the test's, and an answer comes when the test
  * gives it. Then the workspace page whole (timetable-classic-harness.cjs): where its
  * button is, what it sends and what the page does after it. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const { read, settle, plain, inLanguage } = require('./student-groups-harness.cjs');
@@ -313,7 +313,7 @@ const teacherWrites = h => h.sent.filter(([url]) => url.includes('/section-teach
 test('the button stands beside the teacher only where the timetable keeps its teachers, never at a section of the registrar', async t => {
   const h = await workspace(t);
   assert.ok(teacherField(h));
-  assert.deepEqual([button(h), h.$('#twRightBody .ux-info')], [null, null], 'this one follows the Instructors page');
+  assert.deepEqual([button(h), teacherField(h).querySelector('.ux-info')], [null, null], 'this one follows the Instructors page');
 
   const kept = await workspace(t, { scenario: KEPT });
   assert.equal(plain(button(kept).textContent), 'Change…');
@@ -331,7 +331,7 @@ test('in a published timetable the teacher is the one thing that still changes, 
   const h = await workspace(t, { scenario: { ...KEPT, status: 'published' } });
   const disabled = kind => h.$(`#twRightBody [data-tw-action="${kind}"]`).disabled;
   assert.deepEqual([disabled('move'), disabled('time'), disabled('teacher')], [true, true, false]);
-  assert.equal(note(h), 'This scenario is published: only its sections’ teachers can still change.');
+  assert.equal(note(h), 'This timetable is published: only its sections’ teachers can still change.');
   await pickTeacher(h, 8);
   assert.deepEqual(teacherWrites(h), [{ term_section_id: h.section, teacher_id: 8, seen: 5 }]);
   assert.match(teacherField(h).textContent, /Dr\. Two/, 'the board is read again');
@@ -419,5 +419,5 @@ test('before publishing the page says that the teachers can still change', async
   h.on(/\/scenarios\/1\/readiness\/$/, { ok: true, readiness: { ready: true, blocker_items: [], warning_items: [], blockers: [], warnings: [] } });
   await h.w.refreshPublishReadiness(true);
   await h.click('#twPublish');
-  assert.match(h.said().textContent, /only the teachers of this scenario’s sections can still change/);
+  assert.match(h.said().textContent, /only the teachers of this timetable’s sections can still change/);
 });

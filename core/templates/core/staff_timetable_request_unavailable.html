@@ -1,22 +1,14 @@
 {% extends "core/base.html" %}
-{% load static %}
+{% load icons %}
 
-{% block title %}{{ t.unavailable_title }}{% endblock %}
+{% block title %}{{ t.list_title }}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=9">
-<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=5">{% endblock %}
-
-{% block page_heading %}{{ t.unavailable_title }}{% endblock %}
+{% block page_heading %}{{ t.list_title }}{% endblock %}
 
 {% block content %}
 {% comment %}
   Anything that is not there for this member of staff: the feature switched off, or a request
   outside their scope, worded exactly like one that does not exist.
 {% endcomment %}
-<div class="plb stp ttr" id="ttrRoot">
-<section class="ttr-card">
-  <p id="ttrUnavailable">{{ message }}</p>
-  {% if can_timetable_requests_staff %}<div class="ttr-acts"><a class="btn btn-outline-secondary" href="{% url 'staff_timetable_requests' %}">{{ t.back }}</a></div>{% endif %}
-</section>
-</div>
+<div class="empty-state" id="ttrRoot">{% icon "alert" 28 %}<p class="empty-hint" id="ttrUnavailable">{{ message }}</p>{% if can_timetable_requests_staff %}<a class="btn btn-outline-secondary" href="{% url 'staff_timetable_requests' %}">{{ t.back }}</a>{% endif %}</div>
 {% endblock %}

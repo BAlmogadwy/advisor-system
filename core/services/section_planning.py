@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core.models import Course, ElectiveCourse, ProgrammeRequirement
-from core.services.course_identity import planner_course_key
+from core.services.course_identity import normalize_course_name, planner_course_key
 from core.services.section_limits import LIMIT_MAX, saved_limits, teaches
 from core.services.student_helpers import normalize_code
 
@@ -383,6 +383,9 @@ def get_all_courses_with_defaults(
     slot's limit holds (``slot_declared_limits``), so that is its default.
 
     Without *program*: every course, with the lowest limit any programme in scope declares.
+
+    ``course_name`` is for reading only: limits are saved by code, so the two courses that
+    share a code are one entry here, under both their names.
     """
     programs = [program] if isinstance(program, str) else program
     # Collect unique courses from ProgrammeRequirement (the curriculum catalog)
@@ -391,10 +394,15 @@ def get_all_courses_with_defaults(
         plans = plans.filter(program__in=programs)
     seen: dict[str, dict[str, Any]] = {}
     taught_by: dict[str, list[str]] = {}
-    for code, credits, prog in plans.values_list("course_code", "credit_hours", "program"):
+    names: dict[str, dict[str, str]] = {}
+    for code, name, credits, prog in plans.values_list(
+        "course_code", "course_name", "credit_hours", "program"
+    ):
         ncode = normalize_code(code)
         if prog not in taught_by.setdefault(ncode, []):
             taught_by[ncode].append(prog)
+        if name:
+            names.setdefault(ncode, {}).setdefault(normalize_course_name(name), name.strip())
         if ncode in seen:
             continue
         dept = _extract_department(ncode)
@@ -424,8 +432,8 @@ def get_all_courses_with_defaults(
                 for course in its["courses"]:
                     fills.setdefault(course, []).append({"program": its["program"], "slot": slot})
         seen |= _build_course_info([course for course in fills if course not in seen])
-        for course, names in teaches(fills).items():
-            taught_by[course] = [prog for prog in programs if prog in names]
+        for course, its_programs in teaches(fills).items():
+            taught_by[course] = [prog for prog in programs if prog in its_programs]
         # Each after the first slot it fills. One that a plan names itself stands there.
         for course in sorted(fills.keys() - set(order), reverse=True):
             order.insert(order.index(fills[course][0]["slot"]) + 1, course)
@@ -433,6 +441,8 @@ def get_all_courses_with_defaults(
     result: list[dict[str, Any]] = [
         {
             "course_code": code,
+            "course_name": " / ".join(names.get(code, {}).values())
+            or seen[code].get("course_name", ""),
             "department": seen[code]["department"],
             "credit_hours": seen[code]["credit_hours"],
             "is_external": seen[code]["is_external"],

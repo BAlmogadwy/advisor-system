@@ -202,8 +202,8 @@
   function confirmSubmit(dialog) {
     return Promise.resolve(dialog.confirm({
       title: say("Rebuild in the background?", "إعادة البناء في الخلفية؟"),
-      body: say("Every unlocked placement in this scenario is replaced by a new build. Locked sections keep their days and times.",
-        "تُستبدل كل الشعب غير المقفلة في هذا السيناريو ببناء جديد. الشعب المقفلة تبقى في أيامها وأوقاتها."),
+      body: say("Every unlocked placement in this timetable is replaced by a new build. Locked sections keep their days and times.",
+        "تُستبدل كل الشعب غير المقفلة في هذا الجدول ببناء جديد. الشعب المقفلة تبقى في أيامها وأوقاتها."),
       kind: "warning", confirmText: say("Rebuild", "إعادة البناء")
     }));
   }

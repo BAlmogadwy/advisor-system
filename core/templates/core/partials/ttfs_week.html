@@ -1,0 +1,9 @@
+{% load icons terms %}{% comment %}
+  The student's expected timetable now: the one drawing of a student's week, or why there is none.
+  Takes: current, as the view builds it; t; level, of its heading; and size, for a small one.
+{% endcomment %}<section class="fbk-week" id="ttfsCurrent" aria-labelledby="ttfsCurrentTitle">
+  <h{{ level }} class="side-h"><span id="ttfsCurrentTitle">{{ t.current_title }}</span>{% if current.registered %}<span class="ph-chip">{{ t.marker_registered }}</span>{% endif %}</h{{ level }}>
+  {% if current.week %}<div class="fbk-drawn">{% include "core/partials/week.html" with week=current.week size=size %}</div>
+  {% if current.untimed %}<p class="quiet">{{ t.current_untimed }}: {% for one in current.untimed %}<bdi dir="ltr">{{ one }}</bdi>{% if not forloop.last %}{{ t.list_separator }}{% endif %}{% endfor %}</p>{% endif %}
+  {% else %}<p class="quiet" dir="auto">{% if current.note %}{{ current.note }}{% else %}{{ t.current_empty }}{% endif %}</p>{% endif %}
+</section>

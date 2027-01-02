@@ -1,118 +1,42 @@
 {% extends "core/base.html" %}
-{% load static %}
+{% load static icons terms %}
 
 {% block title %}{{ case.reference }}{% endblock %}
-{% block page_heading %}{{ case.reference }}{% endblock %}
 
-{% block page_chips %}
-  <span class="ph-chip ph-chip-page">{{ status_label }}</span>
-  <span class="ph-chip ph-chip-context">{{ reason_label }}</span>
-{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-feedback.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'css/page-advisor-inbox.css' %}?v=1">{% endblock %}
+
+{% block page_back %}<a class="ph-back" href="{% url 'advisor_inbox' %}">{% icon "chevron-back" 18 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}العودة إلى الحالات{% else %}Back to the cases{% endif %}</span></a>{% endblock %}
+
+{% block page_heading %}<bdi dir="ltr">{{ case.reference }}</bdi>{% endblock %}
+
+{% block page_chips %}<span class="ph-chip ai-ago">{{ sent.ago|default:sent.day|capfirst }}</span><span class="pill-status" data-status="{{ case.status }}">{{ status_label }}</span>{% endblock %}
+
+{% block content_fill %} data-fill="viewport"{% endblock %}
 
 {% block content %}
-<div class="ai-case">
-
-  {# ── 1. what the student asked ── #}
-  <section class="card p-3 mb-3">
-    <h2 class="ai-case-h">{% if LANGUAGE_CODE == 'ar' %}سؤال الطالب{% else %}Student question{% endif %}</h2>
-    <p class="ai-case-body" dir="auto">{{ evidence.question|default:"—" }}</p>
-    {% if case.student_note %}
-      <h3 class="ai-case-sub">{% if LANGUAGE_CODE == 'ar' %}ملاحظة الطالب{% else %}Their note{% endif %}</h3>
-      <p class="ai-case-body" dir="auto">{{ case.student_note }}</p>
-    {% endif %}
-    <p class="ai-muted">
-      {{ student.name|default:"—" }} · {{ student.program|default:"—" }} · {{ case.student_id }}
-      · {% if LANGUAGE_CODE == 'ar' %}أُرسلت في {{ case.created_at|date:"j M Y، H:i" }}{% else %}submitted {{ case.created_at|date:"j M Y, H:i" }}{% endif %}
-    </p>
-  </section>
-
-  {# ── 2. what the virtual adviser said, exactly as stored ── #}
-  <section class="card p-3 mb-3">
-    <h2 class="ai-case-h">{% if LANGUAGE_CODE == 'ar' %}إجابة المرشد الافتراضي{% else %}Virtual adviser response{% endif %}</h2>
-    <p class="ai-case-body" dir="auto">{{ evidence.assistant_answer|default:"—" }}</p>
-    {% if citations %}
-      <h3 class="ai-case-sub">{% if LANGUAGE_CODE == 'ar' %}المصادر المعروضة مع تلك الإجابة{% else %}Sources shown with that answer{% endif %}</h3>
-      <ol class="ai-citations">
-        {% for c in citations %}
-          <li dir="auto">{{ c.document_title }} — {% if LANGUAGE_CODE == 'ar' %}الإصدار <bdi>{{ c.edition }}</bdi>، ص. <bdi>{{ c.page }}</bdi>{% else %}edition {{ c.edition }}, p. {{ c.page }}{% endif %} <code>{{ c.policy_id }}</code></li>
-        {% endfor %}
-      </ol>
-    {% else %}
-      <p class="ai-muted">{% if LANGUAGE_CODE == 'ar' %}لم يُستشهد بأي مصدر.{% else %}No sources were cited.{% endif %}</p>
-    {% endif %}
-  </section>
-
-  {# ── 3. why it came here ── #}
-  <section class="card p-3 mb-3">
-    <h2 class="ai-case-h">{% if LANGUAGE_CODE == 'ar' %}سبب الإحالة{% else %}Why it was escalated{% endif %}</h2>
-    <dl class="ai-case-meta">
-      <dt>{% if LANGUAGE_CODE == 'ar' %}سبب إحالتها إلى شخص مختص{% else %}Sent to a person because{% endif %}</dt><dd>{{ reason_label }}</dd>
-      <dt>{% if LANGUAGE_CODE == 'ar' %}الإجابة نفسها{% else %}The answer itself{% endif %}</dt><dd>{{ disposition_label|default:"—" }}</dd>
-      <dt>{% if LANGUAGE_CODE == 'ar' %}ما قيّد الإجابة{% else %}What limited it{% endif %}</dt>
-      <dd>{% for limit in limits %}{{ limit }}{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}</dd>
-    </dl>
-    {% if missing %}
-      <h3 class="ai-case-sub">{% if LANGUAGE_CODE == 'ar' %}المعلومات المسجّلة على أنها ناقصة{% else %}Recorded as missing{% endif %}</h3>
-      <ul class="ai-missing">
-        {% for m in missing %}<li dir="auto">{{ m.label_ar }} <code>{{ m.code }}</code></li>{% endfor %}
-      </ul>
-    {% endif %}
-    <details class="ai-summary">
-      <summary>{% if LANGUAGE_CODE == 'ar' %}الملخص المُنشأ آليًا{% else %}Generated summary{% endif %}</summary>
-      <pre class="ai-case-pre" dir="auto">{{ case.generated_summary }}</pre>
-    </details>
-  </section>
-
-  {# ── 4. what this adviser can do ── #}
-  {% if may_act %}<section class="card p-3 mb-3" id="ai-actions" data-action-url="{% url 'advisor_inbox_case_action' reference=case.reference %}">
-    <h2 class="ai-case-h">{% if LANGUAGE_CODE == 'ar' %}إجراءات المرشد{% else %}Adviser action{% endif %}</h2>
-    {% csrf_token %}
-
-    <div class="ai-action-row">
-      {% if may_take %}<button class="btn btn-neutral" type="button" data-ai-action="assign_to_me">{% if LANGUAGE_CODE == 'ar' %}الإسناد إليّ{% else %}Assign to me{% endif %}</button>{% endif %}
-      {% for status, status_text in next_status_labels %}
-        <button class="btn btn-neutral" type="button" data-ai-action="set_status" data-ai-status="{{ status }}">
-          {% if LANGUAGE_CODE == 'ar' %}تغيير الحالة إلى: {{ status_text }}{% else %}Mark {{ status_text|lower }}{% endif %}
-        </button>
-      {% endfor %}
-    </div>
-
-    {# Two fields, and the page says which is which. One box serving both is how #}
-    {# the first request to show a student their outcome publishes the notes. #}
-    <div class="ai-two-up">
+{% comment %}
+  One case on its own page. The work: who asks, what was asked and answered, why it came to a person,
+  and the reply, at whose foot it is saved. Beside it, what only staff read.
+{% endcomment %}
+<div class="work app-fill fbk-case ai-case" id="ai-actions" data-ref="{{ case.reference }}"{% if may_act %} data-action-url="{% url 'advisor_inbox_case_action' reference=case.reference %}"{% endif %}>
+  <div class="work-main">
+    <section class="side-sec whom" aria-labelledby="aiStudent">
+      <span class="avatar" aria-hidden="true">{{ student.name|letter }}</span>
       <div>
-        <label class="ai-label" for="ai-note">{% if LANGUAGE_CODE == 'ar' %}ملاحظة داخلية <span class="ai-muted">— لا تظهر للطالب أبدًا</span>{% else %}Internal note <span class="ai-muted">— the student never sees this</span>{% endif %}</label>
-        <textarea id="ai-note" rows="4" maxlength="4000"></textarea>
-        <button class="btn btn-neutral" type="button" data-ai-action="add_note" data-ai-source="ai-note">{% if LANGUAGE_CODE == 'ar' %}إضافة الملاحظة{% else %}Add note{% endif %}</button>
-        {% if case.adviser_notes %}<pre class="ai-case-pre ai-notes" dir="auto">{{ case.adviser_notes }}</pre>{% endif %}
+        <h2 class="beside-name" id="aiStudent">{% if student.name %}<bdi>{{ student.name|person_name }}</bdi>{% else %}{% if LANGUAGE_CODE == 'ar' %}سجل الطالب غير متاح{% else %}Student record unavailable{% endif %}{% endif %}</h2>
+        <p class="line-of"><bdi dir="ltr">{{ case.student_id }}</bdi>{% if student.program %}<bdi dir="ltr">{{ student.program }}</bdi>{% endif %}<span>{{ sent.at|said_moment }}</span></p>
       </div>
-      <div>
-        <label class="ai-label" for="ai-reply">{% if LANGUAGE_CODE == 'ar' %}الرد على الطالب <span class="ai-muted">— يظهر في محادثة الطالب</span>{% else %}Reply to the student <span class="ai-muted">— shown in their conversation</span>{% endif %}</label>
-        <textarea id="ai-reply" rows="4" maxlength="4000" dir="auto">{{ case.resolution_message }}</textarea>
-        <button class="btn btn-primary" type="button" data-ai-action="record_response" data-ai-source="ai-reply">{% if LANGUAGE_CODE == 'ar' %}حفظ الرد{% else %}Save reply{% endif %}</button>
-      </div>
-    </div>
-    <p class="ai-action-error" role="alert" hidden></p>
-  </section>{% endif %}
-
-  {# ── the trail ── #}
-  <section class="card p-3">
-    <h2 class="ai-case-h">{% if LANGUAGE_CODE == 'ar' %}السجل{% else %}History{% endif %}</h2>
-    <ol class="ai-events">
-      {% for row in event_rows %}{% with event=row.event %}
-        <li>
-          <span class="ai-event-kind">{{ row.kind_label }}</span>
-          <span class="ai-muted">{{ event.actor_label|default:"—" }} · {% if LANGUAGE_CODE == 'ar' %}{{ event.created_at|date:"j M Y، H:i" }}{% else %}{{ event.created_at|date:"j M Y, H:i" }}{% endif %}</span>
-          {% if event.to_status %}<span class="ai-muted">{% if LANGUAGE_CODE == 'ar' %}{{ row.from_label|default:"—" }} ← {{ row.to_label }}{% else %}{{ row.from_label|default:"—" }} → {{ row.to_label }}{% endif %}</span>{% endif %}
-        </li>
-      {% endwith %}{% empty %}
-        <li class="ai-muted">{% if LANGUAGE_CODE == 'ar' %}لم يُسجَّل شيء بعد.{% else %}Nothing recorded yet.{% endif %}</li>
-      {% endfor %}
-    </ol>
-  </section>
+      {% include "core/partials/adv_case_hand.html" %}
+    </section>
+    {% include "core/partials/adv_case_work.html" with level=2 %}
+    {% if may_act %}{% include "core/partials/adv_case_foot.html" with place="pane-foot" %}{% endif %}
+  </div>
+  <aside class="work-side">
+    {% include "core/partials/adv_case_staff.html" %}
+  </aside>
 </div>
 {% endblock %}
 
-{% block extra_js %}
-<script src="{% static 'js/page-advisor-inbox.js' %}?v=3"></script>
-{% endblock %}
+{% block extra_js %}<script src="{% static 'js/advisor-words.js' %}?v=1" defer></script>
+<script src="{% static 'js/page-advisor-inbox.js' %}?v=4" defer></script>{% endblock %}

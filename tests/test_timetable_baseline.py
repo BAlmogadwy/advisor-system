@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import UTC, datetime
 from io import StringIO
 
 import pytest
@@ -49,6 +50,8 @@ def _two_terms() -> None:
     in_state("B")
     one, two = student(700001), student(700002, " ds ", "F")
     Student.objects.update(name="Must not be exported", registration_no="NEITHER-THIS")
+    read = datetime(2026, 12, 3, 8, 0, tzinfo=UTC)
+    Student.objects.filter(pk=one.pk).update(portal_read_at=read)
     old = section(FIRST, "AI 101", "M1", "SUN 09:00 10:00 R1", available_capacity=20)
     new = section(SECOND, "AI 101", "M1", "MON 11:00 12:00 R2", "WED 11:00 12:00")
     alone = section(SECOND, "DS 201", "F1", source_file="C:/private/local-source.xlsx")
@@ -143,8 +146,20 @@ def test_the_command_writes_the_term_and_names_nobody(tmp_path):
     document = json.loads(payload)
     assert document["state"] == capture_current_timetable_state(SECOND)
     assert document["students"] == [
-        {"student_id": 700001, "program": "AI", "section": "M", "status": "active"},
-        {"student_id": 700002, "program": "DS", "section": "F", "status": "active"},
+        {
+            "student_id": 700001,
+            "program": "AI",
+            "section": "M",
+            "status": "active",
+            "portal_read_at": "2026-12-03T08:00:00.000000+00:00",
+        },
+        {
+            "student_id": 700002,
+            "program": "DS",
+            "section": "F",
+            "status": "active",
+            "portal_read_at": "",
+        },
     ]
     for private in ("Must not be exported", "NEITHER-THIS", "local-source", "AI998"):
         assert private not in payload.decode("utf-8")

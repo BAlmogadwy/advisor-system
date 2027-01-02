@@ -408,6 +408,27 @@ def test_nobody_else_saves_it(name, roles):
     assert not saved()
 
 
+@pytest.mark.parametrize(
+    "spec, made",
+    [
+        (role("superuser"), True),
+        (role("head", college()), False),
+        (role("head", department("IS")), False),
+    ],
+    ids=["superuser", "head of the college", "head of IS"],
+)
+def test_an_empty_timetable_without_a_side_is_made_by_who_covers_everything(spec, made):
+    """It names no programme and no side yet, so it is in nobody's department."""
+    body = {"academic_year": YEAR, "term": TERM, "name": "New"}
+    answer = post(client_of(person("maker", spec)), "tw_scenario_create", body)
+    found = TimetableScenario.objects.filter(name="New").values_list("gender", "programs")
+    if made:
+        assert (answer.status_code, list(found)) == (201, [("", [])]), answer.content[:300]
+    else:
+        refused_by_the_page(answer)
+        assert not found
+
+
 #: What holds for men and women together takes a role for both sides.
 BOTH_SIDES = {"weekly meetings", "the catalogue of electives"}
 

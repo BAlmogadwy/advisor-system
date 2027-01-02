@@ -22,6 +22,7 @@ from core.models import Student, TimetableRequest
 from core.services import timetable_request as requests
 from core.services import timetable_request_copy as copy
 from core.services import timetable_request_facts as facts
+from core.services import timetable_request_page as page
 from core.services import timetable_request_staff as staff_service
 from core.services import timetable_request_where as where
 from tests import student_planner_support as sp
@@ -140,16 +141,13 @@ def reads(case: TimetableRequest) -> dict[str, Any]:
     case.refresh_from_db()
     changes = list(case.changes.all())
     stand = where.stand_of(case)
-    everything = {
-        "this_term": True,
-        "last_day": None,
-        "can": facts.Offered(write=True, report=True, send=True),
-    }
     return {
         "words": [
             (
                 copy.headline(case, changes, language, stand=stand),
-                facts.facts(case, changes, stand, language, **everything),
+                facts.facts(case, changes, stand, language, this_term=True),
+                copy.check_question(changes, language),
+                page.told_rows(changes, language),
                 [copy.answer_label(c, language) for c in changes],
             )
             for language in ("en", "ar")

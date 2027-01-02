@@ -1,0 +1,169 @@
+{% load i18n icons terms %}{% get_current_language as LANGUAGE_CODE %}{% comment %}
+  One course, for the student who asks (course_facts.py): the page of the course, and the panel
+  beside the list of the courses (beside), which a script fills from that page.
+
+  Every sentence about the student was written in `services/course_detail.py` and arrives in both
+  languages; the template chooses a layout, never a wording. Nothing here decides whether a course
+  may be taken: that claim needs the canonical eligibility engine, and absence of a blocking reason
+  is not the same statement.
+{% endcomment %}
+<div class="cd-layout" id="cdFacts">
+
+{% if refusal %}
+  <section class="side-sec cd-top" aria-labelledby="cdHeading">
+    <h2 class="cd-title" id="cdHeading">{% if refusal_heading %}{{ refusal_heading }}{% elif LANGUAGE_CODE == 'ar' %}تعذّر عرض المقرر{% else %}Cannot show this course{% endif %}</h2>
+    <p dir="auto">{{ refusal }}</p>
+    {% if retry_after %}<p dir="auto">{% if LANGUAGE_CODE == 'ar' %}الثواني المتبقية قبل إمكان إعادة المحاولة: <span dir="ltr">{{ retry_after }}</span>.{% else %}You can try again in {{ retry_after }} seconds.{% endif %}</p>{% endif %}
+    {% if back %}<p class="cs-note"><a href="{{ back.url }}">{{ back.label }}</a></p>{% endif %}
+  </section>
+
+{% elif detail.kind == "NOT_IN_PLAN" %}
+  <section class="side-sec cd-top" aria-labelledby="cdHeading">
+    <h2 class="cd-title" id="cdHeading">{% if LANGUAGE_CODE == 'ar' %}المقرر غير مدرج في خطتك{% else %}Outside your plan{% endif %}</h2>
+    <p dir="auto">{% if LANGUAGE_CODE == 'ar' %}{{ detail.message_ar }}{% else %}{{ detail.message_en }}{% endif %}</p>
+  </section>
+
+{% elif detail.kind == "ELECTIVE_SLOT" %}
+  <section class="side-sec cd-top" aria-labelledby="cdHeading">
+    <h2 class="cd-title" id="cdHeading">{% if beside %}<a class="cd-code" href="{% url 'student_course_detail_page' detail.course_code %}"><bdi dir="ltr">{{ detail.course_code }}</bdi></a> {% endif %}<span>{% if LANGUAGE_CODE == 'ar' %}متطلب اختياري{% else %}Elective requirement{% endif %}</span></h2>
+    {% if detail.credit_hours %}<p class="cd-line"><span>{% hours_name detail.credit_hours %}</span></p>{% endif %}
+  </section>
+  <section class="side-sec" aria-labelledby="cdOptionsHeading">
+    <h2 class="side-h" id="cdOptionsHeading">{% if LANGUAGE_CODE == 'ar' %}مقررات هذا المتطلب{% else %}Courses for it{% endif %}</h2>
+    {% comment %}
+      The gate is `mapping_ready`, a BOOLEAN from the backend. No programme name appears in
+      this template: a template that knew which programmes were ready would be a second copy of
+      that rule in the layer least able to check itself.
+
+      When nothing is published the student gets ONE sentence: no empty option cards, no
+      greyed-out list of unmapped courses, no guessed alternatives. An empty list dressed as a
+      feature is worse than an honest absence, and this is the common case: 31 of 38 declared
+      slots.
+    {% endcomment %}
+    {% if detail.mapping_ready %}
+      <ul class="rows cd-options" role="list">
+        {% for option in detail.options %}
+          <li class="cd-option">
+            <p><a class="cd-code" href="{% url 'student_course_detail_page' option.course_code %}"><bdi dir="ltr">{{ option.course_code }}</bdi></a> <span dir="auto">{{ option.course_name|course_name }}</span>{% if option.credit_hours %} <small>{% hours_name option.credit_hours %}</small>{% endif %}</p>
+            {% comment %}
+              The gate, which the payload has always carried and this list used to drop. AI463
+              requires CS372 and 67 of 117 AI students have not passed it; DS487 requires IS252 and
+              24 of 88 DS students have not. Rendering code, name and hours alone turned a
+              conditional option into an unconditional offer for 91 students.
+
+              A statement about the OPTION, not about the reader: this list is not personalised and
+              must not start claiming who may take what. The student's own standing in a course is
+              what the course's own page is for, and every code here is a link to it.
+            {% endcomment %}
+            {% if option.prerequisites %}<p class="cd-under" dir="auto">{% if LANGUAGE_CODE == 'ar' %}المتطلبات السابقة:{% else %}requires{% endif %} {% for prereq in option.prerequisites %}<bdi dir="ltr">{{ prereq.course_code }}</bdi>{% if not forloop.last %}{% if LANGUAGE_CODE == 'ar' %}، {% else %}, {% endif %}{% endif %}{% endfor %}</p>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p dir="auto">{% if LANGUAGE_CODE == 'ar' %}{{ detail.message_ar }}{% else %}{{ detail.message_en }}{% endif %}</p>
+    {% endif %}
+  </section>
+
+{% else %}
+<div class="cd-main">
+  <section class="side-sec cd-top" aria-labelledby="cdHeading">
+    <h2 class="cd-title" id="cdHeading">{% if beside %}<a class="cd-code" href="{% url 'student_course_detail_page' detail.course_code %}"><bdi dir="ltr">{{ detail.course_code }}</bdi></a> {% endif %}<span dir="auto">{{ detail.course_name|course_name }}</span></h2>
+    <p class="cd-line">{% if detail.credit_hours %}<span>{% hours_name detail.credit_hours %}</span>{% endif %}{% if detail.plan_term %}<span>{% if LANGUAGE_CODE == 'ar' %}فصل الخطة {{ detail.plan_term }}{% else %}Plan term {{ detail.plan_term }}{% endif %}</span>{% endif %}
+      <span class="cd-status"><span class="pill-status{% if detail.your_status == 'passed' or detail.your_status == 'open_now' %} pill-g{% elif detail.your_status == 'studying' %} pill-b{% endif %}">{% if detail.your_status == 'passed' %}{% if LANGUAGE_CODE == 'ar' %}مجتاز{% else %}Passed{% endif %}{% elif detail.your_status == 'studying' %}{% if LANGUAGE_CODE == 'ar' %}قيد الدراسة{% else %}Studying{% endif %}{% elif detail.your_status == 'open_now' %}{% if LANGUAGE_CODE == 'ar' %}متطلباته مستوفاة{% else %}Requirements met{% endif %}{% elif detail.your_status == 'blocked' %}{% if LANGUAGE_CODE == 'ar' %}متطلباته غير مستوفاة{% else %}Requirements not met{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}حالته غير معروفة{% else %}Status not known{% endif %}{% endif %}</span>{% info "cdStatusAbout" %}{% if LANGUAGE_CODE == 'ar' %}{{ detail.status_ar }}{% else %}{{ detail.status_en }}{% endif %}{% endinfo %}</span></p>
+    {% if detail.counts_for %}<p class="cd-under" id="cdCountsFor" dir="auto">{% if LANGUAGE_CODE == 'ar' %}مقرر اختياري، ويُحتسب في خطتك عن{% else %}An elective. In your plan it counts for{% endif %} {% for slot in detail.counts_for %}<bdi dir="ltr">{{ slot }}</bdi>{% if not forloop.last %}{% if LANGUAGE_CODE == 'ar' %} أو {% else %} or {% endif %}{% endif %}{% endfor %}.</p>{% endif %}
+    {% comment %}
+      Offered only when the prerequisites are already satisfied, and worded as PLANNING rather than
+      permission: the planner arranges a week, it does not decide eligibility, and «إضافة إلى الجدول
+      المقترح» says only what the button does. Anything stronger would be the `eligible_now` claim
+      this surface refuses to make. Nor is it offered where the planner would not take the course yet.
+    {% endcomment %}
+    {% if detail.your_status == "open_now" and sections.can_add %}
+    <form method="post" action="{% url 'student_course_to_planner' detail.course_code %}" class="cd-actions">
+      {% csrf_token %}
+      <button type="submit" class="btn {% if need.sure %} btn-outline-secondary {% else %} btn-primary {% endif %}">{% if LANGUAGE_CODE == 'ar' %}إضافة إلى الجدول المقترح{% else %}Add to my timetable{% endif %}</button>
+      <small dir="auto">{% if LANGUAGE_CODE == 'ar' %}لن يسجّلك هذا الإجراء في المقرر.{% else %}This does not register you for the course.{% endif %}</small>
+    </form>
+    {% endif %}
+  </section>
+
+  {% if sections.known %}
+  <section class="side-sec" id="cdSections" aria-labelledby="cdSectionsHeading">
+    <h2 class="side-h"><span id="cdSectionsHeading">{{ sections.title }}</span>{% if sections.count %}<span class="n">{{ sections.count }}</span>{% endif %}{% if sections.about %}{% info "cdSeatsAbout" %}{{ sections.about }}{% endinfo %}{% endif %}</h2>
+    {% if sections.none %}
+      <p>{{ sections.none }}</p>
+    {% else %}
+      {% if sections.can_plan and not sections.open_request %}{% url 'student_course_to_planner' detail.course_code as to_planner %}{% endif %}
+      {% include "core/partials/course_sections.html" with part=sections %}
+    {% endif %}
+    {% if sections.seats %}<p class="cs-note" id="cdSeats">{{ sections.seats }}</p>{% endif %}
+    {% if sections.open_request %}<p class="cs-note" id="cdOpenRequest">{{ sections.open_request.text }} <a href="{% url 'student_timetable_request' sections.open_request.reference %}">{{ sections.open_request.link }}</a></p>{% endif %}
+    {% if sections.after_passing %}<p class="cs-note" id="cdAfterPassing">{{ sections.after_passing }}</p>{% endif %}
+    {% if need %}
+    <div class="cs-need" id="cdNeed" data-state="{{ need.state }}">
+      {% if need.first %}<p><strong>{{ need.first }}</strong></p>{% endif %}
+      {% for line in need.lines %}<p>{{ line }}</p>{% endfor %}
+      {% if need.button %}
+      <form method="post" action="{% if need.state == 'said' %}{% url 'student_course_need_back' detail.course_code %}{% else %}{% url 'student_course_need' detail.course_code %}{% endif %}">
+        {% csrf_token %}
+        <button type="submit" class="btn {% if need.sure %} btn-primary {% else %} btn-outline-secondary {% endif %}">{{ need.button }}</button>{% if need.about %}{% info "cdNeedAbout" %}{{ need.about }}{% endinfo %}{% endif %}
+        {% if need.note %}<small>{{ need.note }}</small>{% endif %}
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+
+<div class="cd-more">
+  <section class="side-sec" aria-labelledby="cdPrereqHeading">
+    <h2 class="side-h" id="cdPrereqHeading">{% if LANGUAGE_CODE == 'ar' %}المتطلبات السابقة{% else %}Prerequisites{% endif %}</h2>
+    {% if detail.prerequisites %}
+    <ul class="rows" role="list" id="cdPrereqs">
+      {% for prereq in detail.prerequisites %}
+      <li class="cd-of">
+        <p><a class="cd-code" href="{% url 'student_course_detail_page' prereq.course_code %}"><bdi dir="ltr">{{ prereq.course_code }}</bdi></a> <span dir="auto">{{ prereq.course_name|course_name }}</span></p>
+        <p class="cd-under"><span class="pill-status{% if prereq.student_status == 'passed' %} pill-g{% elif prereq.student_status == 'studying' %} pill-b{% endif %}">{% if LANGUAGE_CODE == 'ar' %}{{ prereq.student_status_ar }}{% else %}{{ prereq.student_status_en }}{% endif %}</span></p>
+      </li>
+      {% endfor %}
+    </ul>
+    {% elif not detail.credit_hours_required %}
+    <p dir="auto">{% if LANGUAGE_CODE == 'ar' %}لا توجد متطلبات سابقة لهذا المقرر.{% else %}This course has no prerequisites.{% endif %}</p>
+    {% endif %}
+    {% if reasons_to_tell %}
+    <ul class="cd-reasons" role="list">{% for reason in reasons_to_tell %}<li dir="auto">{% if LANGUAGE_CODE == 'ar' %}{{ reason.text_ar }}{% else %}{{ reason.text_en }}{% endif %}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if detail.credit_hours_required and not hours_told %}
+    <p class="cd-hours" dir="auto">{% if LANGUAGE_CODE == 'ar' %}يشترط{% if detail.prerequisites %} أيضًا{% endif %} إكمال ما لا يقل عن <span dir="ltr">{{ detail.credit_hours_required }}</span> ساعة معتمدة.{% else %}{% if detail.prerequisites %}Also requires{% else %}Requires{% endif %} at least {{ detail.credit_hours_required }} completed credit hours.{% endif %}</p>
+    {% endif %}
+    {% if detail.your_status == 'blocked' %}
+    {% if start_with %}<p class="cd-start">{% if LANGUAGE_CODE == 'ar' %}أقرب مقرر مستوفٍ للمتطلبات ضمن هذا التسلسل:{% else %}Nearest course on this chain with its requirements met:{% endif %} <a class="cd-code" href="{% url 'student_course_detail_page' start_with %}"><bdi dir="ltr">{{ start_with }}</bdi></a></p>{% endif %}
+    <p class="cd-ask"><a href="{% url 'student_advisor' %}">{% if LANGUAGE_CODE == 'ar' %}سؤال المساعد الافتراضي عن هذه المتطلبات{% else %}Ask the virtual assistant about this{% endif %}</a></p>
+    {% endif %}
+  </section>
+
+  {% if detail.unlocks %}
+  <section class="side-sec" aria-labelledby="cdUnlocksHeading">
+    {% comment %}
+      The heading used to read «اجتيازه يفتح لك» / "Passing this opens" over EVERY course that names
+      this one. For AI331 that is five courses and the sentence is true of three: the other two are
+      also waiting on a course each. The heading states the relation it lists, and each row says
+      whether passing this one is enough.
+    {% endcomment %}
+    <h2 class="side-h"><span id="cdUnlocksHeading">{% if LANGUAGE_CODE == 'ar' %}مقررات يُعد هذا المقرر متطلبًا سابقًا لها{% else %}Needed for{% endif %}</span><span class="n">{{ detail.unlocks|length }}</span></h2>
+    <ul class="rows" role="list" id="cdUnlocks">
+      {% for course in detail.unlocks %}
+      <li class="cd-of">
+        <p><a class="cd-code" href="{% url 'student_course_detail_page' course.course_code %}"><bdi dir="ltr">{{ course.course_code }}</bdi></a> <span dir="auto">{{ course.course_name|course_name }}</span></p>
+        {% if course.waiting_only_on_this %}<p class="cd-under" dir="auto">{% if LANGUAGE_CODE == 'ar' %}هذا هو آخر متطلب سابق غير مستوفى لهذا المقرر{% else %}Waiting on this course alone{% endif %}</p>
+        {% elif course.also_waiting_on or course.also_short_on_credit_hours %}<p class="cd-under" dir="auto">{% if LANGUAGE_CODE == 'ar' %}لا تزال له متطلبات أخرى غير مستوفاة:{% else %}Also waiting on{% endif %} {% for other in course.also_waiting_on %}<bdi dir="ltr">{{ other }}</bdi>{% if not forloop.last %}{% if LANGUAGE_CODE == 'ar' %}، {% else %}, {% endif %}{% endif %}{% endfor %}{% if course.also_short_on_credit_hours %}{% if course.also_waiting_on %}{% if LANGUAGE_CODE == 'ar' %}، {% else %}, {% endif %}{% endif %}{% if LANGUAGE_CODE == 'ar' %}الحد المطلوب من الساعات المعتمدة{% else %}credit hours{% endif %}{% endif %}</p>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% if detail.comes_before > detail.unlocks|length %}<p class="cd-under">{% if LANGUAGE_CODE == 'ar' %}عدد المقررات المتبقية التي تأتي بعده في تسلسل المتطلبات: {{ detail.comes_before }}{% else %}{{ detail.comes_before }} remaining courses come after it in all.{% endif %}</p>{% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endif %}
+
+</div>

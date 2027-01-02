@@ -1,0 +1,96 @@
+{% load icons terms static %}
+      {% with kpis=command_center.kpis %}
+      <dl class="fig-line">
+        <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd>{{ kpis.students|figure }}</dd></div>
+        <div><dt>{% if LANGUAGE_CODE == 'ar' %}بلا مرشد{% else %}Without an advisor{% endif %}</dt><dd>{{ kpis.unmapped_students|figure }}</dd></div>
+        <div><dt>{% if LANGUAGE_CODE == 'ar' %}يحتاجون إلى متابعة{% else %}Need attention{% endif %}{% info "ovAttention" %}{% if LANGUAGE_CODE == 'ar' %}المعدل أقل من 2.0، أو بلا ساعات مسجّلة.{% else %}GPA below 2.0, or no registered hours.{% endif %}{% endinfo %}</dt><dd>{{ kpis.attention|figure }}</dd></div>
+        <div><dt>{% if LANGUAGE_CODE == 'ar' %}في الفصل الأخير{% else %}In their final term{% endif %}</dt><dd>{{ kpis.final_term|figure }}</dd></div>
+        <div><dt>{% if LANGUAGE_CODE == 'ar' %}85 ساعة مكتسبة فأكثر{% else %}85 earned hours or more{% endif %}</dt><dd>{{ kpis.near_graduation|figure }}</dd></div>
+      </dl>
+      {% endwith %}
+      <div class="work ov-work">
+        <div class="work-main">
+          <div class="table-wrap bleed">
+          <table class="ov-needs" role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader" class="ov-what">{% if LANGUAGE_CODE == 'ar' %}يحتاج إلى إجراء{% else %}Needs action{% endif %}</th>
+                <th scope="col" role="columnheader" class="num ov-yours">{% if LANGUAGE_CODE == 'ar' %}لك{% else %}For you{% endif %}</th>
+                <th scope="col" role="columnheader" class="num ov-all">{% if asks.own %}{% if LANGUAGE_CODE == 'ar' %}القسم{% else %}Department{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}الإجمالي{% else %}Total{% endif %}{% endif %}</th>
+                <th scope="col" role="columnheader" class="ov-note"><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}تفاصيل{% else %}Details{% endif %}</span></th>
+                <th scope="col" role="columnheader" class="num ov-oldest">{% if LANGUAGE_CODE == 'ar' %}الأقدم{% else %}Oldest{% endif %}</th>
+                <td role="cell" class="ov-go"></td>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              {% for row in today.needs %}
+              <tr role="row" class="db-go{% if not row.yours and not row.everyones %} is-done{% endif %}" data-key="{{ row.key }}"{% if row.tone %} data-tone="{{ row.tone }}"{% endif %}>
+                <th scope="row" role="rowheader" class="ov-what"><a href="{{ row.url }}">{{ row.name }}</a></th>
+                <td role="cell" class="num ov-yours{% if not row.yours %} is-none{% endif %}" data-label="{% if LANGUAGE_CODE == 'ar' %}لك{% else %}For you{% endif %}">{% if row.yours is None %}<span class="db-no">–</span>{% elif row.yours %}<b>{{ row.yours|figure }}</b>{% else %}<span class="db-no">0</span>{% endif %}</td>
+                <td role="cell" class="num ov-all{% if row.everyones is None %} is-none{% endif %}" data-label="{% if asks.own %}{% if LANGUAGE_CODE == 'ar' %}القسم{% else %}Department{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}الإجمالي{% else %}Total{% endif %}{% endif %}">{% if row.everyones is None %}<span class="db-no">–</span>{% elif not row.everyones %}<span class="db-no">0</span>{% elif row.yours %}{{ row.everyones|figure }}{% else %}<b>{{ row.everyones|figure }}</b>{% endif %}</td>
+                <td role="cell" class="ov-note">{{ row.note }}</td>
+                <td role="cell" class="num ov-oldest{% if not row.oldest %} is-none{% endif %}" data-label="{% if LANGUAGE_CODE == 'ar' %}الأقدم{% else %}Oldest{% endif %}">{{ row.oldest|default:'<span class="db-no">–</span>' }}</td>
+                <td role="cell" class="ov-go">{% icon "chevron-forward" 14 %}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          </div>
+          {% if asks %}{% include "core/partials/dashboard/_asks.html" %}{% endif %}
+        </div>
+
+        <aside class="work-side" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجداول والبرامج والنشاط{% else %}Timetables, programs and activity{% endif %}">
+          {% if not roles_decide or nav_timetables %}
+          <section class="side-sec" aria-labelledby="ovTimetables">
+            <h2 class="side-h" id="ovTimetables">{% if LANGUAGE_CODE == 'ar' %}الجداول{% else %}Timetables{% endif %}</h2>
+            <ul class="rows ov-tt">
+              {% for one in command_center.timetables %}
+              <li>
+                <a href="/timetable-workspace/split/?scenario={{ one.id }}"><bdi>{{ one.name }}</bdi></a>
+                <span class="pill-status {% if one.status == 'published' %}pill-g{% else %}pill-muted{% endif %}">{% if one.status == "draft" %}{% if LANGUAGE_CODE == 'ar' %}مسودة{% else %}Draft{% endif %}{% elif one.status == "published" %}{% if LANGUAGE_CODE == 'ar' %}منشور{% else %}Published{% endif %}{% else %}{{ one.status }}{% endif %}</span>
+                <small>{% term_name one.academic_year one.term %}{% if LANGUAGE_CODE == 'ar' %}، الشعب المجدولة: {{ one.sections }}{% else %}, {{ one.sections }} section{{ one.sections|pluralize }} placed{% endif %}</small>
+                {% if forloop.first and command_center.timetable.scenario_id == one.id %}<small>{% if LANGUAGE_CODE == 'ar' %}الطلاب: {{ command_center.timetable.students|figure }}، اللوحات: {{ command_center.timetable.boards }}، <a href="{{ command_center.timetable.graph_url }}">الرسم البياني</a>{% else %}{{ command_center.timetable.students|figure }} students, {{ command_center.timetable.boards }} board{{ command_center.timetable.boards|pluralize }}, <a href="{{ command_center.timetable.graph_url }}">graph</a>{% endif %}</small>{% endif %}
+              </li>
+              {% empty %}
+              <li class="db-none">{% if LANGUAGE_CODE == 'ar' %}لا توجد جداول بعد.{% else %}No timetable yet.{% endif %}</li>
+              {% endfor %}
+            </ul>
+          </section>
+          {% endif %}
+
+          {% include "core/partials/dashboard/_programs.html" %}
+
+          {% if not roles_decide or nav_audit %}
+          <section class="side-sec" aria-labelledby="ovActivity">
+            <h2 class="side-h" id="ovActivity">{% if LANGUAGE_CODE == 'ar' %}أحدث نشاط{% else %}Latest activity{% endif %}<a href="/audit-explorer/">{% if LANGUAGE_CODE == 'ar' %}سجل التدقيق{% else %}Audit log{% endif %}</a></h2>
+            <ul class="ov-log">
+              {% for item in command_center.recent_activity %}
+              <li>
+                {% if item.today %}<time datetime="{{ item.at|date:'c' }}">{{ item.at|date:"H:i" }}</time>{% else %}{{ item.at|said_day }}{% endif %}
+                <div><a href="/audit-explorer/?user={{ item.actor|urlencode }}"><bdi>{{ item.actor }}</bdi></a> <bdi dir="ltr">{{ item.action }}</bdi>{% if item.status == "deny" or item.status == "error" or item.status == "critical" %} <span class="pill-status pill-r">{% if item.status == "deny" %}{% if LANGUAGE_CODE == 'ar' %}مرفوض{% else %}Denied{% endif %}{% elif item.status == "error" %}{% if LANGUAGE_CODE == 'ar' %}خطأ{% else %}Error{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}حرج{% else %}Critical{% endif %}{% endif %}</span>{% endif %}</div>
+              </li>
+              {% empty %}
+              <li class="db-none">{% if LANGUAGE_CODE == 'ar' %}لا يوجد نشاط في سجل التدقيق بعد.{% else %}No audit activity yet.{% endif %}</li>
+              {% endfor %}
+            </ul>
+            {% if command_center.audit.ok %}<p class="ov-chain"><span class="pill-status pill-g">{% if LANGUAGE_CODE == 'ar' %}السلسلة سليمة{% else %}Chain intact{% endif %}</span>{% info "ovChain" %}{% if LANGUAGE_CODE == 'ar' %}لم يتغير أي سجل بعد كتابته. سجلات HMAC: {{ command_center.audit.hmac_count|figure }}، وسجلات قديمة: {{ command_center.audit.legacy_count|figure }}.{% else %}No entry was changed after it was written. {{ command_center.audit.hmac_count|figure }} HMAC entries, {{ command_center.audit.legacy_count|figure }} older ones.{% endif %}{% endinfo %}</p>{% endif %}
+          </section>
+          {% endif %}
+
+          <section class="side-sec" aria-labelledby="ovSystem">
+            <h2 class="side-h" id="ovSystem">{% if LANGUAGE_CODE == 'ar' %}النظام{% else %}System{% endif %}{% if command_center.operations.users is not None %}<a href="/user-management/">{% if LANGUAGE_CODE == 'ar' %}المستخدمون{% else %}Users{% endif %}</a>{% endif %}</h2>
+            <dl class="facts at-end">
+              {% if command_center.operations.users is not None %}
+              <div><dt>{% if LANGUAGE_CODE == 'ar' %}المرشدون{% else %}Advisors{% endif %}</dt><dd>{{ command_center.operations.advisors|figure }}</dd></div>
+              <div><dt>{% if LANGUAGE_CODE == 'ar' %}المستخدمون{% else %}Users{% endif %}</dt><dd>{{ command_center.operations.users|figure }}</dd></div>
+              {% endif %}
+              <div><dt>{% if LANGUAGE_CODE == 'ar' %}الجداول{% else %}Timetables{% endif %}</dt><dd>{{ command_center.operations.scenarios|figure }}</dd></div>
+              <div><dt>{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</dt><dd>{{ command_center.academic.courses|figure }}</dd></div>
+              <div><dt>{% if LANGUAGE_CODE == 'ar' %}مقررات الخطط{% else %}Courses in the plans{% endif %}</dt><dd>{{ command_center.academic.requirements|figure }}</dd></div>
+              <div><dt>{% if LANGUAGE_CODE == 'ar' %}روابط المتطلبات السابقة{% else %}Prerequisite links{% endif %}</dt><dd>{{ command_center.academic.prerequisites|figure }}</dd></div>
+              <div><dt>{% if LANGUAGE_CODE == 'ar' %}مهام المخطط قيد التنفيذ{% else %}Planner jobs running{% endif %}</dt><dd>{{ command_center.operations.running_jobs|figure }}</dd></div>
+              <div><dt>{% if LANGUAGE_CODE == 'ar' %}مهام المخطط المتعثرة{% else %}Planner jobs failed{% endif %}</dt><dd>{{ command_center.operations.failed_jobs|figure }}</dd></div>
+            </dl>
+          </section>
+        </aside>
+      </div>

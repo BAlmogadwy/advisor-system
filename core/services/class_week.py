@@ -108,6 +108,20 @@ def clash_days(
     )
 
 
+def held_together(
+    one: Iterable[Mapping[str, Any]], other: Iterable[Mapping[str, Any]]
+) -> tuple[Meeting, ...]:
+    """When classes of both are held: each time from the later start to the earlier end."""
+    theirs = read_rows(other)
+    shared = {
+        Meeting(m.day, max(m.start, their.start), min(m.end, their.end))
+        for m in read_rows(one)
+        for their in theirs
+        if m.meets(their)
+    }
+    return tuple(sorted(shared))
+
+
 def in_week_order(classes: Iterable[_Row]) -> list[_Row]:
     """Classes as rows with a "day" and a "start", in the order of the week. One on a day that is
     none comes last."""

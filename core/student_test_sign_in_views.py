@@ -21,7 +21,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from core.models import Student
-from core.services.access.resolver import access_of, enabled
+from core.services.access.resolver import is_named_superuser
 from core.services.student_identity import normalize_student_id
 from core.services.student_otp import OTPError, provision_student_user
 from core.sidebar_context import get_sidebar_context
@@ -46,10 +46,7 @@ def tester_of(request: HttpRequest) -> Any | None:
             opened_by["hash"], user.get_session_auth_hash()
         ):
             return None
-    if not user.is_active or user.get_username() not in names:
-        return None
-    superuser = access_of(user).is_superuser if enabled() else user.is_superuser
-    return user if superuser else None
+    return user if is_named_superuser(user, names) else None
 
 
 @never_cache

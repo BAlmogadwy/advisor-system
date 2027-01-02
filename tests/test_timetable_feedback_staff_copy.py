@@ -179,6 +179,5 @@ def test_the_sidebar_link_reads_like_the_deck():
     sidebar = (ROOT / "core/templates/core/partials/sidebar.html").read_text(encoding="utf-8")
     english, arabic = scopy.STRINGS["nav"]
     assert english in sidebar and arabic in sidebar
-    for words in scopy.STRINGS["nav_count"]:
-        before, after = words.split("{count}")
-        assert f"{before}{{{{ timetable_feedback_staff_count }}}}{after}" in sidebar, words
+    link = sidebar.split("staff_timetable_feedback_queue")[1].split("</a>")[0]
+    assert "timetable_feedback_staff_count" in link

@@ -1,0 +1,76 @@
+/* page-advisor-inbox.css: the questions that came from the virtual advisor to a person, as a list and
+   one at a time.
+
+   The bars, the tabs, the table, the panel beside it and the states are the shared ones (global.css).
+   The strip of the student, who has the case, the facts and the history are drawn as on the cases of
+   the timetable feedback (page-feedback.css), which these pages load too. What is added here is
+   prefixed .ai-. */
+
+/* ── the state of a case ── */
+.pill-status[data-status="OPEN"] { --state: var(--dot-info); }
+.pill-status[data-status="ASSIGNED"] { --state: var(--dot-warning); }
+.pill-status[data-status="RESOLVED"] { --state: var(--dot-ok); }
+
+/* ── the list ── */
+.ai-work { --side-w: 448px; }
+.ai-ref { inline-size: 1%; }
+.ai-asked { min-inline-size: 200px; }
+.ai-asked > p { margin: 0; color: var(--t0); font-weight: 500; line-height: 1.4; overflow-wrap: break-word; }
+.ai-list tbody .ai-asked > small { display: flex; flex-wrap: wrap; gap: 0 10px; font-variant-numeric: tabular-nums; }
+.ai-state { inline-size: 172px; min-inline-size: 150px; }
+.ai-state > small { padding-inline-start: 15px; }
+.ai-with { inline-size: 140px; min-inline-size: 110px; color: var(--t2); line-height: 1.4; }
+.ai-with[data-none] { color: var(--t4); }
+.ai-with > span { display: none; }
+@container list-pane (min-width: 1000px) { .ai-state, .ai-with { inline-size: 220px; } }
+
+/* Where the table has no room, a case is a block: what was asked and by whom, and how it stands. */
+@container list-pane (max-width: 640px) {
+  .ai-list > tbody > tr { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; }
+  .ai-asked { grid-area: 1 / 1 / auto / 3; }
+  .ai-state { grid-area: 2 / 1; }
+  .ai-state > .pill-status { white-space: normal; }
+  .ai-list tbody .ai-ref { grid-area: 2 / 2; text-align: end; }
+  .ai-with { grid-area: 3 / 1 / auto / 3; font-size: var(--text-xs); }
+  .ai-with > span { display: inline; color: var(--t3); }
+  .ai-with[data-none] { display: none; }
+}
+
+/* ── one case ── */
+.ai-head > .fbk-hand { margin-block-start: 8px; }
+.side-sec .ai-question { color: var(--t0); font-size: var(--text-base); font-weight: 600; line-height: 1.5; white-space: pre-wrap; overflow-wrap: break-word; }
+/* A long message is not a headline. */
+.side-sec .ai-question[data-long] { font-weight: 400; }
+.ai-their { margin-block-start: 6px; }
+.ai-their > span { color: var(--t3); font-size: var(--text-xs); }
+.ai-their > p { white-space: pre-wrap; overflow-wrap: break-word; }
+.ai-words { color: var(--t1); line-height: 1.55; white-space: pre-wrap; overflow-wrap: break-word; }
+.ai-words .sa-body { display: grid; gap: 8px; white-space: normal; }
+.ai-words .sa-para { margin: 0; color: inherit; white-space: pre-wrap; }
+.ai-words .sa-list { display: grid; gap: 4px; margin: 0; padding-inline-start: 18px; }
+.side-sec .ai-words + .quiet { margin-block-start: 6px; }
+.ai-case :is(.ai-question, .ai-their, .ai-words, .ai-sources) { max-inline-size: 84ch; }
+.ai-sources { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; color: var(--t2); font-size: var(--text-xs); line-height: 1.5; list-style: none; }
+.ai-sources > li { display: flex; align-items: flex-start; gap: 6px; }
+/* A number stays with its word. */
+.ai-sources > li > span > span { white-space: nowrap; }
+.ai-sources svg { flex: none; margin-block-start: 2px; color: var(--t4); }
+/* A code goes to the next line whole, and breaks only where a line of its own is too short. */
+.ai-code { display: inline-block; max-inline-size: 100%; color: var(--t3); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.ai-case dd > span, .ai-head ~ * dd > span { display: block; }
+
+/* What only staff read stands on a ground of its own. */
+.ai-staff { background: var(--surface); }
+.ai-staff > .btn { margin-block-start: 8px; }
+.ai-kept { margin-block-end: 10px; color: var(--t1); line-height: 1.55; white-space: pre-wrap; overflow-wrap: break-word; }
+#aiHistory small { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.ai-foot { justify-content: flex-end; }
+.ai-foot > .ux-field-error { flex: 1 1 100%; margin: 0; }
+
+@media (max-width: 768px) {
+  /* The day stands beside the student's number. */
+  .ai-ago { display: none; }
+  .ai-case > .work-main > .whom > .fbk-hand { grid-column: 1 / -1; }
+}
+/* The names of the states in one line each: more of them than there is room for scroll. */
+@media (max-width: 640px) { .tab-line.ai-line:not(.tabs-inline) .ux-tabs > .ux-tab { flex: none; white-space: nowrap; } }

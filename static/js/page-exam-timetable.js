@@ -3,7 +3,7 @@
  *
  * Flow:
  *   1. Page load     → fetch filter chips (programs, sections) + history
- *   2. Load Courses  → POST filters → render a searchable course selection list
+ *   2. Load courses  → POST filters → render a searchable course selection list
  *   3. Build         → POST config → render KPI cards, schedule grid, conflict matrix
  *   4. Interact      → move exams, pin explicitly, check changes, open KPI details
  *   5. History       → load/delete saved runs
@@ -15,7 +15,7 @@
  *   _currentRunId    – ID of the currently viewed run (for export link)
  *   _drillData       – {overload: [], heavy: [], ...} detail records for KPI drilldown;
  *                      null for a detail the loaded run never recorded
- *   _programCourses  – {programName: Set(course_codes)} for programme-based filtering
+ *   _programCourses  – {programName: Set(course_codes)} for filtering by program
  */
 const IS_AR = LANGUAGE_CODE === 'ar';
 const CAN_DELETE_EXAM_TIMETABLE = document.querySelector('[data-exam-builder]')?.dataset.canDeleteExamTimetable === 'true';
@@ -23,13 +23,12 @@ const CAN_DELETE_EXAM_TIMETABLE = document.querySelector('[data-exam-builder]')?
 // sees which days and periods are locked, and no buttons.
 const CAN_EDIT_EXAM_TIMETABLE = document.querySelector('[data-exam-builder]')?.dataset.canEditExamTimetable === 'true';
 const T = {
-  ready:      IS_AR ? 'جاهز. حدد الفلاتر ثم انقر تحميل المقررات.' : 'Ready. Select filters then click Load Courses.',
   building:   IS_AR ? 'جارٍ بناء الجدول...' : 'Building timetable...',
   done:       IS_AR ? 'تم بناء الجدول بنجاح.' : 'Timetable built successfully.',
   error:      IS_AR ? 'خطأ' : 'Error',
-  fillAll:    IS_AR ? 'يرجى ملء جميع الحقول.' : 'Please fill in all fields.',
+  fillAll:    IS_AR ? 'سمِّ الجدول لبنائه.' : 'Name the timetable to build it.',
   invalidDays: IS_AR ? 'عدد أيام الاختبارات يجب أن يكون عدداً صحيحاً من 1 إلى 60.' : 'Exam days must be a whole number from 1 to 60.',
-  invalidMax: IS_AR ? 'الحد الأقصى للاختبارات في اليوم يجب أن يكون عدداً صحيحاً من 1 إلى 10.' : 'Max exams/day must be a whole number from 1 to 10.',
+  invalidMax: IS_AR ? 'الحد اليومي يجب أن يكون عدداً صحيحاً من 1 إلى 10.' : 'The daily exam target must be a whole number from 1 to 10.',
   invalidTime: IS_AR ? 'أدخل وقتاً من 00:00 إلى 23:59، مثل 16 أو 16:30.' : 'Enter a time from 00:00 to 23:59, such as 16 or 16:30.',
   incompletePeriod: IS_AR ? 'أكمل وقت البداية والنهاية لإتاحة هذه الفترة للتثبيت.' : 'Enter both start and end times to make this period available for pinning.',
   invalidRange: IS_AR ? 'يجب أن تنتهي كل فترة بعد بدايتها في اليوم نفسه.' : 'Each period must end after it starts on the same day.',
@@ -37,10 +36,11 @@ const T = {
   noPeriods: IS_AR ? 'أضف فترة اختبار واحدة على الأقل.' : 'Add at least one exam period.',
   noPrograms: IS_AR ? 'اختر برنامجاً واحداً على الأقل.' : 'Select at least one program.',
   noSections: IS_AR ? 'اختر فئة طلاب واحدة على الأقل.' : 'Select at least one student group.',
-  filtersChanged: IS_AR ? 'تغيّرت الفلاتر. انقر تحميل المقررات لتحديث القائمة ومراجعة التثبيتات.' : 'Filters changed. Load Courses to refresh the list and review retained pins.',
+  filtersChanged: IS_AR ? 'تغيّرت البرامج أو فئات الطلاب. حمّل المقررات لتحديث القائمة ومراجعة المواعيد الثابتة.' : 'Programs or students changed. Load courses to refresh the list and review the fixed times.',
   pinCourse: IS_AR ? 'تثبيت المقرر' : 'Pin course',
   updatePin: IS_AR ? 'تحديث التثبيت' : 'Update pin',
   choosePinCourse: IS_AR ? 'اختر مقرراً محدداً للاختبار' : 'Choose a selected course',
+  chooseOne: IS_AR ? 'اختر' : 'Choose',
   choosePinDay: IS_AR ? 'اختر اليوم' : 'Choose a day',
   choosePinPeriod: IS_AR ? 'اختر الفترة' : 'Choose a period',
   pinNotSelected: IS_AR ? 'أعد تحديد هذا المقرر أو ألغِ تثبيته.' : 'Reselect this course or remove its pin.',
@@ -48,12 +48,12 @@ const T = {
   pinSlotUnavailable: IS_AR ? 'هذا الموعد غير موجود في إعدادات الجدول. عدّل التثبيت أو ألغِه.' : 'This time is no longer in the timetable settings. Edit or remove the pin.',
   pinNeedsReview: IS_AR ? 'راجع التثبيتات المعلّمة قبل المتابعة.' : 'Resolve the highlighted pins before continuing.',
   pinNeedsCourses: IS_AR ? 'حمّل المقررات للتحقق من المواعيد المثبتة.' : 'Load courses to check the retained pins.',
-  pinSettingsChanged: IS_AR ? 'حمّل المقررات لبناء جدول جديد بهذه الإعدادات. ستبقى المواعيد المثبتة محفوظة للمراجعة.' : 'Load Courses to build with these changed settings. Your pins will be retained for review.',
+  pinSettingsChanged: IS_AR ? 'حمّل المقررات لبناء جدول جديد بهذه الإعدادات. ستبقى المواعيد المثبتة محفوظة للمراجعة.' : 'Load courses to build with these changed settings. Your pins are kept for review.',
   pinEdit: IS_AR ? 'تعديل' : 'Edit',
   pinRemove: IS_AR ? 'إلغاء التثبيت' : 'Unpin',
   pinsReady: IS_AR ? 'سيحافظ البناء على المواعيد المثبتة أدناه.' : 'The builder will keep the pinned times below.',
   pinsEmpty: IS_AR ? 'لا توجد مواعيد مثبتة. سيختار النظام المواعيد لجميع المقررات المحددة.' : 'No fixed times yet. The builder will schedule all selected courses.',
-  saveBeforeExport: IS_AR ? 'توجد تغييرات غير محفوظة. احفظ التغييرات أو حسّن الجدول قبل التصدير.' : 'Unsaved changes. Save Changes or Optimize before exporting.',
+  saveBeforeExport: IS_AR ? 'توجد تغييرات غير محفوظة. احفظ التغييرات أو حسّن الجدول قبل التصدير.' : 'Unsaved changes. Save changes or Optimize before exporting.',
   exportReady: IS_AR ? 'تحميل جدول الاختبارات المحفوظ كملف إكسل' : 'Download the saved exam timetable as Excel',
   noHistory:  IS_AR ? 'لا توجد عمليات سابقة.' : 'No previous runs.',
   reqFailed:  IS_AR ? 'فشل الطلب' : 'Request failed',
@@ -63,8 +63,10 @@ const T = {
   bucketViol: IS_AR ? 'مجموعة {prog}/فصل{term}: {courses} في نفس اليوم ({day})' : 'Bucket {prog}/Term{term}: {courses} on same day ({day})',
   infeasible: IS_AR ? 'الجدول غير ممكن! المجموعات التالية تحتوي مقررات أكثر من الأيام المتاحة:' : 'Infeasible schedule! The following buckets have more courses than available days:',
   infeasItem: IS_AR ? '{prog}/فصل{term}: {size} مقررات > {days} أيام ({courses})' : '{prog}/Term{term}: {size} courses > {days} days ({courses})',
-  loadingCourses: IS_AR ? 'جارٍ تحميل المقررات...' : 'Loading courses...',
-  coursesLoaded:  IS_AR ? 'تم تحميل {n} مقرر. اختر المقررات ثم انقر بناء الجدول.' : '{n} courses loaded. Select courses then click Build Timetable.',
+  loadCourses:    IS_AR ? 'تحميل المقررات' : 'Load courses',
+  loadAgain:      IS_AR ? 'تحميل من جديد' : 'Load again',
+  loadingCourses: IS_AR ? 'جارٍ تحميل المقررات…' : 'Loading courses…',
+  coursesLoaded:  n => (IS_AR ? `حُمّل ${arabicCount(n, AR_RUN_COURSES)}. اختر المقررات ثم ابنِ الجدول.` : `${n} ${n === 1 ? 'course' : 'courses'} loaded. Choose the courses, then build the timetable.`),
   noCourses:      IS_AR ? 'لا توجد تسجيلات فعلية في الجداول الدراسية المستوردة ضمن الفلاتر المحددة. راجع بيانات الجداول ثم أعد تحميل المقررات.' : 'No actual enrollments from imported student timetables match these filters. Review the timetable imports, then load courses again.',
   selectAll:      IS_AR ? 'تحديد الكل' : 'Select all',
   deselectAll:    IS_AR ? 'إلغاء تحديد الكل' : 'Deselect all',
@@ -74,7 +76,7 @@ const T = {
   deselectOnline: IS_AR ? 'إلغاء تحديد الإلكترونية' : 'Deselect online',
   loadFirst:      IS_AR ? 'يرجى تحميل المقررات أولاً.' : 'Please load courses first.',
   noSelected:     IS_AR ? 'يرجى اختيار مقرر واحد على الأقل.' : 'Please select at least one course.',
-  loadedRunAction: IS_AR ? 'هذا الجدول محفوظ. استخدم «حفظ التغييرات» أو «إصلاح بأقل تغيير» أو «تحسين الجدول الحالي» أو «إضافة مقررات…» لتعديله. أما «تحميل المقررات» فيبدأ جدولاً جديداً.' : 'This timetable is saved. Use Save Changes, Fix with fewest moves, Optimize or Add courses… to change it. Load Courses starts a new timetable.',
+  loadedRunAction: IS_AR ? 'لتعديله استخدم «حفظ التغييرات» أو «تحسين» أو «إضافة مقررات».' : 'Save changes, Improve and Add courses change it.',
   savingLoaded:   IS_AR ? 'جارٍ حفظ التغييرات...' : 'Saving loaded-run changes...',
   optimizing:     IS_AR ? 'جارٍ تحسين الجدول المحمّل...' : 'Optimizing from loaded run...',
   optimized:      IS_AR ? 'تم حفظ الجدول المحسّن.' : 'Optimized run saved.',
@@ -87,13 +89,11 @@ const T = {
   addingCourses:  IS_AR ? 'جارٍ إضافة المقررات…' : 'Adding courses…',
   coursesAdded:   IS_AR ? 'أُضيفت المقررات وحُفظت النتيجة جدولاً جديداً.' : 'Courses added. Saved as a new timetable.',
   coursesSavedNotAll: IS_AR ? 'حُفظت النتيجة جدولاً جديداً، وبقي بعض المقررات المضافة دون موعد. راجع التقرير.' : 'Saved as a new timetable. Not every course could be placed: see the report.',
-  buildPinned:    IS_AR ? 'بناء ({n} مثبت)' : 'Build ({n} pinned)',
-  show:           IS_AR ? 'عرض' : 'Show',
-  hide:           IS_AR ? 'إخفاء' : 'Hide',
   students:       IS_AR ? 'طلاب' : 'students',
   noConflicts:    IS_AR ? 'لا توجد تعارضات.' : 'No conflicts.',
-  rebuild:        IS_AR ? 'إعادة البناء ({n} مثبت)' : 'Rebuild ({n} pinned)',
-  pinCount:       IS_AR ? '{n} مقرر مثبت' : '{n} course(s) pinned',
+  pinCount:       n => (IS_AR
+    ? arabicCount(n, { one: 'مقرر مثبت واحد', two: 'مقرران مثبتان', few: '{n} مقررات مثبتة', many: '{n} مقرراً مثبتاً', other: '{n} مقرر مثبت' })
+    : `${n} ${n === 1 ? 'course' : 'courses'} pinned`),
   deleteRun:      IS_AR ? 'حذف هذا السجل؟' : 'Delete this run?',
   deleteRunBody:  IS_AR ? '<p>سيتم حذف هذا السجل نهائياً ولا يمكن التراجع.</p>' : '<p>This run will be permanently deleted. This cannot be undone.</p>',
   deleteConfirm:  IS_AR ? 'حذف نهائياً' : 'Delete permanently',
@@ -106,6 +106,60 @@ const CSRF = document.querySelector('[name=csrfmiddlewaretoken]')?.value
   || 'djCsrfToken';
 
 const $ = id => document.getElementById(id);
+
+/* ── What stands under the bar ── */
+// One thing at a time (main[data-view]): the setup, the board or the conflict
+// matrix. With no timetable open there is only the setup, and no tabs.
+const EXAM_VIEW_TABS = { board: 'examTimetableTab', matrix: 'examMatrixTab', setup: 'examSetupTab' };
+const examPage = document.querySelector('[data-exam-builder]');
+const examView = () => examPage.dataset.view;
+
+function showExamView(view) {
+  const open = !$('etResults').classList.contains('d-none');
+  const shown = open ? view : 'setup';
+  examPage.dataset.view = shown;
+  examPage.dataset.run = open ? 'open' : 'none';
+  $('examTabLine').hidden = !open;
+  $('examSetupDetails').hidden = shown !== 'setup';
+  $('etResults').hidden = shown === 'setup';
+  $('examScheduleWorkspace').hidden = shown !== 'board';
+  $('matrixPanel').hidden = shown !== 'matrix';
+  for (const [name, id] of Object.entries(EXAM_VIEW_TABS)) {
+    if (name === shown) $(id).setAttribute('aria-current', 'page');
+    else $(id).removeAttribute('aria-current');
+  }
+  // The setup's foot goes with it: the other views end with the room for "Back to top".
+  $('examBuildPanel').querySelector('.pane-foot').hidden = shown !== 'setup';
+  if (shown === 'setup') scheduleSetupRender();
+}
+
+// Where the keyboard goes when what held it is gone: the open view itself.
+function focusExamView() {
+  const target = $(examView() === 'setup' ? 'examSetupDetails' : 'examEditHeading');
+  target.setAttribute('tabindex', '-1');
+  target.focus({ preventScroll: true });
+}
+
+// A tab is a link to its view of the open timetable: followed in place, unless
+// it is asked for in a tab or window of its own.
+document.querySelector('.et-views')?.addEventListener('click', event => {
+  const view = Object.keys(EXAM_VIEW_TABS).find(name => EXAM_VIEW_TABS[name] === event.target.closest('a')?.id);
+  if (!view || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  showExamView(view);
+  if (view === 'setup') ensureOutsideCourses();
+});
+
+// "/" goes to the search of the open view, unless something is being typed.
+document.addEventListener('keydown', event => {
+  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+  if (event.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) return;
+  const search = { board: $('schedFilter'), setup: $('courseSearch') }[examView()];
+  if (!search || search.closest('[hidden]')) return;
+  event.preventDefault();
+  search.focus();
+  search.select();
+});
 
 // Preserve this tab's draft when an API request reaches a login/error page.
 // This page decodes responses itself, so its handlers keep the structured Save
@@ -160,7 +214,7 @@ function examResponseError(data) {
     ? 'لا يمكن فتح هذا الجدول المحفوظ بإصدار التطبيق الحالي، لذا لا يمكن إنشاء نسخة قابلة للتعديل منه.'
     : data.error || 'This saved timetable cannot be opened by this application version and cannot be copied for editing.');
   if (code === 'enrollment_source_changed') {
-    const error = new Error(IS_AR ? 'تغيّر مصدر تسجيلات الاختبارات. حمّل المقررات من الجداول الدراسية المستوردة وأعد البناء. لم تتغير مسودتك.' : 'The exam enrollment source has changed. Load Courses from imported student timetables and rebuild. Your draft is unchanged.');
+    const error = new Error(IS_AR ? 'تغيّر مصدر تسجيلات الاختبارات. حمّل المقررات من الجداول الدراسية المستوردة وأعد البناء. لم تتغير مسودتك.' : 'The exam enrollment source has changed. Load courses from imported student timetables and rebuild. Your draft is unchanged.');
     error.examRequestKind = 'enrollment-source-changed';
     return error;
   }
@@ -202,14 +256,14 @@ function examResponseError(data) {
   if (typeof code === 'string' && code.startsWith('add_courses')) return addCoursesRefusal(data);
   if (code !== 'courses_unavailable') return new Error(data.error || T.reqFailed);
   const unavailable = Array.isArray(data.unavailable_courses) ? data.unavailable_courses.map(String).join(', ') : '';
-  // Load Courses lists the running term's courses: no help to a timetable of another one.
+  // Load courses lists the running term's courses: no help to a timetable of another one.
   const message = ofAnotherTerm(data)
     ? (IS_AR
       ? `يتضمن هذا الجدول مقررات دون تسجيلات فعلية للفصل ${isolateLtr(data.exam_term)} في الجداول الدراسية المستوردة. لم تتغير مسودتك.`
       : `This timetable includes courses without actual enrollments of term ${data.exam_term} in imported student timetables. Your draft is unchanged.`)
     : (IS_AR
       ? 'يتضمن التحديد مقررات دون تسجيلات فعلية في الجداول الدراسية المستوردة. حمّل المقررات لمراجعة القائمة الحالية وإعادة البناء. لم تتغير مسودتك.'
-      : 'This selection includes courses without actual enrollments in imported student timetables. Load Courses to review the current list and rebuild. Your draft is unchanged.');
+      : 'This selection includes courses without actual enrollments in imported student timetables. Load courses to review the current list and rebuild. Your draft is unchanged.');
   const error = new Error(message + (unavailable ? (IS_AR ? ' المقررات غير المتاحة: ' : ' Unavailable courses: ') + unavailable : ''));
   error.examRequestKind = 'courses-unavailable';
   error.examOtherTerm = ofAnotherTerm(data);
@@ -218,12 +272,19 @@ function examResponseError(data) {
 
 function reviewExamCourseSource() {
   if (_builderBusy) return;
-  $('examSetupDetails').open = true;
+  showExamView('setup');
   $('loadCoursesBtn').focus({ preventScroll: true });
   $('examEnrollmentSource').scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 
 const shownExamRequestErrors = new WeakSet();
+// The way on from a note: a button after its words; on a phone the whole note is pressed.
+function noteWayOn(element, words) {
+  element.className = 'btn btn-sm btn-outline-secondary et-source-review-action';
+  element.innerHTML = String(safeHtml`<span>${words}</span>${uiIcon('chevron-forward', 16)}`);
+  return element;
+}
+
 function showExamRequestError(error, source) {
   if (error && typeof error === 'object') {
     source = error.examRequestSource || source;
@@ -242,7 +303,7 @@ function showExamRequestError(error, source) {
     _checkState = 'error';
     _checkError = message;
   }
-  const editorVisible = !$('etResults').classList.contains('d-none');
+  const editorVisible = examView() !== 'setup';
   for (const id of ['examRequestError', 'examEditorRequestError']) {
     const banner = $(id);
     if (!banner) continue;
@@ -250,7 +311,10 @@ function showExamRequestError(error, source) {
     banner.setAttribute('role', (id === 'examEditorRequestError') === editorVisible ? 'alert' : 'note');
     banner.dataset.errorSource = source;
     banner.dataset.errorKind = error.examRequestKind || 'request';
-    banner.textContent = message;
+    const words = document.createElement('span');
+    words.className = 'page-note-words';
+    words.textContent = message;
+    banner.replaceChildren(words);
     if (error.examRequestKind === 'auth') {
       const link = document.createElement('a');
       const destination = new URL('/login/', window.location.origin);
@@ -258,22 +322,17 @@ function showExamRequestError(error, source) {
       link.href = destination.href;
       link.target = '_blank';
       link.rel = 'noopener';
-      link.textContent = IS_AR ? 'تسجيل الدخول في تبويب جديد' : 'Sign in in a new tab';
-      banner.append(' ', link);
+      banner.append(' ', noteWayOn(link, IS_AR ? 'تسجيل الدخول في تبويب جديد' : 'Sign in in a new tab'));
     } else if (['courses-unavailable', 'enrollment-source-changed'].includes(error.examRequestKind) && !error.examOtherTerm) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'btn btn-outline-secondary et-source-review-action';
-      button.textContent = IS_AR ? 'مراجعة مصدر المقررات' : 'Review course source';
       button.addEventListener('click', reviewExamCourseSource);
-      banner.append(' ', button);
+      banner.append(' ', noteWayOn(button, IS_AR ? 'مراجعة مصدر المقررات' : 'Review course source'));
     } else if (error.examRequestKind === 'linked-exams') {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'btn btn-outline-secondary et-source-review-action';
-      button.textContent = IS_AR ? 'مراجعة الاختبارات المرتبطة' : 'Review linked exams';
       button.addEventListener('click', reviewLinkedExams);
-      banner.append(' ', button);
+      banner.append(' ', noteWayOn(button, IS_AR ? 'مراجعة الاختبارات المرتبطة' : 'Review linked exams'));
     }
   }
   const trackable = error && typeof error === 'object';
@@ -333,13 +392,29 @@ function buildQuietly(build) {
   }
 }
 
+// What a request does, or why it was refused. Always read aloud; seen when it
+// asks for something (``shown``) that the summary beside the form does not say.
+function setupSays(text, tone = 'info', shown = tone === 'warning') {
+  const status = $('etStatus');
+  status.textContent = text;
+  status.dataset.tone = tone;
+  status.dataset.shown = shown ? '1' : '';
+  settleSetupStatus();
+}
+
+function settleSetupStatus() {
+  const status = $('etStatus');
+  const plain = text => text.trim().replace(/\.$/, '');
+  const said = ['examBuildState', 'examBuildProblem'].some(id => !$(id).hidden && plain($(id).textContent) === plain(status.textContent));
+  status.classList.toggle('visually-hidden', !status.textContent || !status.dataset.shown || said);
+}
+
 function inputError(message, field) {
   if (_quietProblem !== null) {
     _quietProblem = message;
     return null;
   }
-  $('etStatus').textContent = message;
-  $('etStatus').className = 'alert alert-warning mt-2 py-2 mb-0';
+  setupSays(message, 'warning');
   const target = field?.id === 'examPinCourse' ? $('examPinCourseSearch')
     : field?.id === 'examLinkCourse' ? $('examLinkCourseSearch') : field;
   let parent = target?.parentElement;
@@ -353,7 +428,7 @@ function inputError(message, field) {
 
 function readExamScope() {
   const programs = getCheckedValues('progList');
-  const sections = getCheckedValues('secList');
+  const sections = checkedGroups();
   if (!programs.length) return inputError(T.noPrograms);
   if (!sections.length) return inputError(T.noSections);
   return { programs, sections };
@@ -420,27 +495,25 @@ function reconcilePinnedDayLabels() {
   }
 }
 
-function updateDayPreview() {
-  const days = generateDayLabels();
-  $('dayPreview').innerHTML = days.map(day => `<span>${escapeAttr(day)}</span>`).join('');
-  $('etCalendarSummary').textContent = days.length
-    ? (IS_AR ? `${days.length} أيام اختبار · عرض الأيام` : `${days.length} exam days · View days`)
-    : T.invalidDays;
+// What is wrong with a number of the calendar, under its fields.
+function checkCalendarNumbers() {
+  const wrong = [['etNumDays', 60, T.invalidDays], ['etMaxPerDay', 10, T.invalidMax]].filter(([id, maximum]) => {
+    const invalid = positiveInteger($(id).value, maximum) === null;
+    $(id).setAttribute('aria-invalid', String(invalid));
+    return invalid;
+  });
+  $('etCalendarProblem').textContent = wrong.map(([, , problem]) => problem).join(' ');
 }
 
-$('etStartDay').addEventListener('change', () => {
-  _loadedRunDaysOverride = null;
-  updateDayPreview();
-  reconcilePinnedDayLabels();
-  renderPinEditor();
-});
-$('etNumDays').addEventListener('input', () => {
-  _loadedRunDaysOverride = null;
-  updateDayPreview();
-  reconcilePinnedDayLabels();
-  renderPinEditor();
-});
-updateDayPreview();
+for (const [id, eventName] of [['etStartDay', 'change'], ['etNumDays', 'input']]) {
+  $(id).addEventListener(eventName, () => {
+    _loadedRunDaysOverride = null;
+    checkCalendarNumbers();
+    reconcilePinnedDayLabels();
+    renderPinEditor();
+  });
+}
+$('etMaxPerDay').addEventListener('input', checkCalendarNumbers);
 
 /* ── Structured period repeater ── */
 function normalizeExamTime(value) {
@@ -496,7 +569,6 @@ function renderPeriodFeedback(state = readExamPeriods()) {
       field.setAttribute('aria-label', `${IS_AR ? 'الفترة' : 'Period'} ${index + 1} ${name}`);
       field.setAttribute('aria-describedby', 'etPeriodsHelp etPeriodsFeedback');
       field.setAttribute('aria-invalid', String(error?.field === field));
-      field.classList.toggle('is-invalid', error?.field === field);
     }
     const remove = row.querySelector('.et-period-remove');
     const label = IS_AR ? `إزالة الفترة ${index + 1}` : `Remove period ${index + 1}`;
@@ -518,11 +590,9 @@ function syncPeriodsHidden() {
 function addPeriodRow(startVal, endVal, sync = true) {
   const row = document.createElement('div');
   row.className = 'et-period-row';
-  row.innerHTML =
-    `<span class="et-period-number" aria-hidden="true"></span><input type="text" placeholder="HH:MM" class="form-control form-control-compact et-period-start" value="${escapeAttr(startVal || '')}">` +
-    `<span class="et-period-sep">–</span>` +
-    `<input type="text" placeholder="HH:MM" class="form-control form-control-compact et-period-end" value="${escapeAttr(endVal || '')}">` +
-    `<button type="button" class="btn btn-sm btn-outline-secondary et-period-remove et-period-remove-btn" title="${IS_AR ? 'إزالة' : 'Remove'}">&times;</button>`;
+  // A time range reads from its start in both languages.
+  const field = (part, value) => safeHtml`<input type="text" placeholder="HH:MM" autocomplete="off" class="form-control et-period-${part}" value="${value || ''}">`;
+  row.innerHTML = String(safeHtml`<span class="et-period-number" aria-hidden="true"></span><span class="et-period-times" dir="ltr">${field('start', startVal)}<span class="et-period-sep" aria-hidden="true">–</span>${field('end', endVal)}</span><button type="button" class="btn btn-sm btn-icon btn-ghost et-period-remove">${uiIcon('close', 15)}</button>`);
   $('etPeriodsRepeater').appendChild(row);
   if (sync) syncPeriodsHidden();
   return row;
@@ -530,13 +600,18 @@ function addPeriodRow(startVal, endVal, sync = true) {
 
 function setPeriodRows(periods) {
   const box = $('etPeriodsRepeater');
-  box.innerHTML = '';
-  const values = periods.length ? periods : ['08:00-10:00', '10:30-12:30', '13:00-15:00'];
-  values.forEach(period => {
-    const [startVal, endVal] = String(period).split('-').map(s => s.trim());
-    addPeriodRow(startVal || '', endVal || '', false);
-  });
+  box.replaceChildren();
+  drawPeriodRows(periods.length ? periods : FIRST_PERIODS);
   syncPeriodsHidden();
+}
+
+// A new timetable's day, until the registrar changes it.
+const FIRST_PERIODS = ['08:00-10:00', '10:30-12:30', '13:00-15:00'];
+function drawPeriodRows(periods) {
+  for (const period of periods) {
+    const [startVal, endVal] = String(period).split('-').map(s => s.trim());
+    addPeriodRow(startVal, endVal, false);
+  }
 }
 
 /* Delegation keeps new and initial rows on the same interaction path. */
@@ -560,29 +635,21 @@ $('etPeriodsRepeater').addEventListener('click', event => {
 });
 
 $('etAddPeriod')?.addEventListener('click', () => addPeriodRow('', '').querySelector('input').focus());
+drawPeriodRows(FIRST_PERIODS);
 renderPeriodFeedback();
 
-/* ── Filter chips (programs & sections) ── */
-// Render toggle-able chips for a list of items (e.g. programs or sections).
-// Each chip is a <label> wrapping a hidden checkbox; clicking toggles state.
+/* ── Whom the timetable is for: a chip for each program, a tick for men and women ── */
 function renderChips(containerId, items, countId) {
   const box = $(containerId);
-  if (!items.length) {
-    box.innerHTML = `<small class="text-secondary">${IS_AR ? 'لا توجد بيانات' : 'None found'}</small>`;
-    $(countId).textContent = '';
-    return;
-  }
-  box.innerHTML = items.map(v =>
-    `<label class="et-chip active"><input type="checkbox" value="${escapeAttr(v)}" checked>${escapeAttr(containerId === 'secList' ? studentGroupLabel(v) : v)}</label>`
-  ).join('');
-  box.querySelectorAll('.et-chip').forEach(chip => {
-    const cb = chip.querySelector('input');
-    cb.addEventListener('change', () => {
-      chip.classList.toggle('active', cb.checked);
-      updateChipCount(containerId, countId, items.length);
-    });
-  });
-  updateChipCount(containerId, countId, items.length);
+  const people = containerId === 'secList';
+  // Men stand first, as on every page.
+  const order = value => ['M', 'F'].indexOf(value) + 1 || 9;
+  const shown = people ? [...items].sort((a, b) => order(a) - order(b)) : items;
+  box.innerHTML = String(!shown.length ? safeHtml`<span class="et-quiet">${IS_AR ? 'لا توجد بيانات' : 'None found'}</span>`
+    : safeHtml`${shown.map(value => safeHtml`<label class="${people ? 'tick' : 'chip-toggle'}"><input type="checkbox" value="${value}" checked><span>${people ? SETUP_TEXT.group[value] || value : value}</span></label>`)}`);
+  box.querySelectorAll('input').forEach(input => input.addEventListener('change', () => updateChipCount(containerId, countId, shown.length)));
+  if (shown.length) updateChipCount(containerId, countId, shown.length);
+  else $(countId).textContent = '';
 }
 
 function updateChipCount(containerId, countId, total) {
@@ -595,6 +662,9 @@ function updateChipCount(containerId, countId, total) {
 function getCheckedValues(containerId) {
   return [...$(containerId).querySelectorAll('input:checked')].map(cb => cb.value);
 }
+
+// The student groups in the server's order, whatever order they are shown in.
+const checkedGroups = () => getCheckedValues('secList').sort();
 
 function escapeAttr(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({
@@ -651,84 +721,141 @@ async function loadFilters() {
 }
 loadFilters();
 
-/* ── Step 1: Load Courses (preview) ── */
+/* ── The courses to examine ── */
 let _coursesLoaded = false;
+let _coursesLoading = false;
 
 const COMPUTER_PREFIXES = new Set(['AI', 'DS', 'CS', 'IS', 'COE', 'CYB']);
 
+// The list and the tools over it are there once its courses are loaded.
+function showCourseList(shown) {
+  $('coursePreview').classList.toggle('d-none', !shown);
+  $('courseTools').hidden = !shown;
+  $('courseEmptyState').hidden = shown;
+}
+
 function clearCoursePreview() {
   clearOutsideCourses();
-  $('courseEmptyState').hidden = false;
+  showCourseList(false);
   $('courseSearch').value = '';
   setCourseVisibility('all');
   $('courseNoMatches').hidden = true;
-  $('coursePreview').classList.add('d-none');
-  $('courseList').innerHTML = '';
-  $('courseCount').textContent = '';
-  $('toggleAllCourses').textContent = '';
-  $('selectComputerCourses').textContent = '';
-  $('selectGeneralCourses').textContent = '';
-  $('toggleOnlineCourses').textContent = '';
-  document.querySelectorAll('.select-sep').forEach(s => s.classList.add('d-none'));
+  $('courseList').replaceChildren();
+  sayCourseCounts('', '', false);
   $('buildBtn').disabled = true;
   _coursesLoaded = false;
   updateLoadedRunActions();
   renderPinEditor();
 }
 
-function renderCourseList(courses, { inTimetable = false } = {}) {
+// What both lists of the setup say of a course. Programs, credits and students
+// have their own columns where there is room, and stand under the name where
+// there is not.
+const plansSaid = plans => {
+  const all = $('progList').querySelectorAll('input').length;
+  return all > 1 && plans.length === all ? SETUP_TEXT.programs(all, all) : plans.join(', ');
+};
+function courseFactCells(course, code, { forId = null } = {}) {
+  const name = courseDisplayName(course.course_name) || code;
+  const plans = plansSaid(course.programs || []);
+  const credits = course.credit_hours || '';
+  const students = course.enrolled_count || 0;
+  const joint = IS_AR ? '؛ ' : '; ';
+  const more = [plans, credits && SETUP_TEXT.credits(credits)].filter(Boolean).join(joint);
+  // In the list that is ticked, the code and the name are the tick's own words.
+  const codeCell = forId ? safeHtml`<label class="et-course-code" dir="ltr" for="${forId}">${code}</label>` : safeHtml`<span class="et-course-code" dir="ltr">${code}</span>`;
+  const nameCell = forId ? safeHtml`<label class="et-course-name" for="${forId}">${name}</label>` : safeHtml`<span class="et-course-name">${name}</span>`;
+  return safeHtml`<td>${codeCell}</td>
+    <td class="et-course-title">${nameCell}${course.is_online ? safeHtml` <span class="et-online">${IS_AR ? 'إلكتروني' : 'Online'}</span>` : ''}<small class="et-course-more">${more}<span class="et-narrow">${more ? joint : ''}${SETUP_TEXT.students(students)}</span></small></td>
+    <td class="et-wide">${plans || '–'}</td><td class="et-wide num">${credits || '–'}</td><td class="num et-course-enrollment">${shownCount(students)}</td>`;
+}
+
+let _courseListSeq = 0;
+function renderCourseList(courses) {
   clearOutsideCourses();
   _courseMetadata = Object.fromEntries(courses.map(course => [course.course_code, course]));
   reconcilePinsWithCourses();
   reconcileLinksWithCourses();
-  $('courseEmptyState').hidden = true;
+  showCourseList(courses.length > 0);
   $('courseSearch').value = '';
   setCourseVisibility('all');
-  const box = $('courseList');
-  box.innerHTML = [...courses].sort((a, b) => a.course_code.localeCompare(b.course_code, 'en', { numeric: true })).map(c => {
-    const code = String(c.course_code ?? '');
-    const sourceCode = sourceCodeFromDisplay(code, c.source_course_code);
-    const plans = c.programs || [];
-    const searchable = [code, sourceCode, c.course_name || '', ...plans].join(' ').toLocaleLowerCase();
-    const online = c.is_online ? `<span class="et-online-badge">${IS_AR ? 'إلكتروني' : 'Online'}</span>` : '';
-    const inRun = inTimetable ? `<span class="et-add-badge">${IS_AR ? 'في الجدول' : 'In timetable'}</span>` : '';
-    return `<label class="et-chip et-course-option active" data-search="${escapeAttr(searchable)}">
-      <input type="checkbox" value="${escapeAttr(code)}" checked data-online="${c.is_online ? '1' : '0'}" data-source-code="${escapeAttr(sourceCode)}" data-course-name="${escapeAttr(c.course_name || '')}" data-course-identity="${escapeAttr(c.course_identity || '')}">
-      <span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}${inRun}<span class="et-course-name">${escapeAttr(courseDisplayName(c.course_name) || code)}</span></span>
-      <span class="et-course-plans">${escapeAttr(plans.join(' · ') || '—')}</span>
-      <span class="et-course-level"><span class="et-mobile-label">${IS_AR ? 'الساعات' : 'Credits'} </span>${escapeAttr(c.credit_hours || '—')}</span>
-      <span class="et-course-enrollment"><span class="et-mobile-label">${IS_AR ? 'الطلاب' : 'Students'} </span>${escapeAttr(c.enrolled_count ?? 0)}</span>
-    </label>`;
-  }).join('');
-  box.querySelectorAll('input').forEach(cb => cb.addEventListener('change', () => {
-    cb.closest('.et-course-option').classList.toggle('active', cb.checked);
-    updateCourseCount(courses.length);
-  }));
+  _courseListSeq += 1;
+  const sorted = [...courses].sort((a, b) => a.course_code.localeCompare(b.course_code, 'en', { numeric: true }));
+  $('courseList').innerHTML = String(safeHtml`${sorted.map((course, index) => {
+    const code = String(course.course_code ?? '');
+    const sourceCode = sourceCodeFromDisplay(code, course.source_course_code);
+    const searchable = [code, sourceCode, course.course_name || '', ...(course.programs || [])].join(' ').toLocaleLowerCase();
+    const id = `etCourse${index}`;
+    return safeHtml`<tr class="et-course-option" data-search="${searchable}"><td class="pick"><label><input id="${id}" type="checkbox" value="${code}" checked data-online="${course.is_online ? '1' : '0'}" data-source-code="${sourceCode}" data-course-name="${course.course_name || ''}" data-course-identity="${course.course_identity || ''}"></label></td>
+      ${courseFactCells(course, code, { forId: id })}
+      <td class="et-course-hold"><button type="button" class="et-course-fact" tabindex="-1" data-course-fix></button></td><td class="et-course-hold"><button type="button" class="et-course-fact" tabindex="-1" data-course-link></button></td></tr>`;
+  })}`);
   _coursesLoaded = courses.length > 0;
-  $('selectComputerCourses').textContent = T.selectComputer;
-  $('selectGeneralCourses').textContent = T.selectGeneral;
-  updateCourseCount(courses.length);
+  updateCourseCount();
+}
+$('courseList').addEventListener('change', () => updateCourseCount());
+
+// What the list says of each course it holds: its fixed time, and the courses it
+// shares a time with. Written again only where one of them changed.
+let _courseFactsKey = '';
+function renderCourseFacts() {
+  const comma = IS_AR ? '، ' : ', ';
+  const fixed = new Map(Object.values(_pinnedCourses).map(pin => [pin.course_code, placeSaid(pin.day, pin.period)]));
+  const shared = new Map(_linkedExams.flatMap(link => link.members.map(member => [member.course_code,
+    link.members.filter(other => other !== member).map(other => other.course_code).join(comma)])));
+  const key = JSON.stringify([_courseListSeq, [...fixed], [...shared]]);
+  if (key === _courseFactsKey) return;
+  _courseFactsKey = key;
+  const say = (button, words, none, name, sign) => {
+    if (button.dataset.said === (words || none)) return;
+    button.dataset.said = words || none;
+    button.classList.toggle('is-set', Boolean(words));
+    button.setAttribute('aria-label', name(words || none));
+    button.innerHTML = String(safeHtml`${words ? sign : ''}<bdi>${words || none}</bdi>`);
+  };
+  for (const row of $('courseList').rows) {
+    const code = row.querySelector('input').value;
+    say(row.querySelector('[data-course-fix]'), fixed.get(code), SETUP_TEXT.anyTime, words => SETUP_TEXT.fixedSaid(code, words), uiIcon('pin', 13));
+    say(row.querySelector('[data-course-link]'), shared.get(code), '–', words => SETUP_TEXT.linkedSaid(code, words), '');
+  }
 }
 
-// Show is a radio group (stage 6): its value is its checked radio's.
-function courseVisibilityRadio() {
-  return $('courseVisibility').querySelector('input:checked') || $('courseVisibility').querySelector('input');
-}
+// From a course in the list to its time, or to the courses it shares it with:
+// the course is chosen in that part, ready to be changed.
+$('courseList').addEventListener('click', event => {
+  const fact = event.target.closest('.et-course-fact');
+  if (!fact || _builderBusy) return;
+  const code = fact.closest('tr').querySelector('input').value;
+  const linking = fact.hasAttribute('data-course-link');
+  const select = $(linking ? 'examLinkCourse' : 'examPinCourse');
+  if ([...select.options].some(option => option.value === code)) {
+    select.value = code;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  goToPart(linking ? 'examLinkEditor' : 'examPinEditor', $(linking ? 'examLinkCourseSearch' : 'examPinCourseSearch'));
+  (linking ? linkCoursePicker : pinCoursePicker).close();
+});
 
-function courseVisibility() {
-  return courseVisibilityRadio()?.value || 'all';
-}
+const courseVisibility = () => $('courseVisibility').value || 'all';
 
 function setCourseVisibility(value) {
-  const radio = [...$('courseVisibility').querySelectorAll('input')].find(input => input.value === value);
-  if (radio) radio.checked = true;
+  $('courseVisibility').value = value;
+}
+
+// How many of the list are ticked, and how many of it a search or Show leaves:
+// one of the two is seen.
+function sayCourseCounts(ticked, shown, narrowed) {
+  $('courseCount').replaceChildren(...[ticked].flat());
+  $('courseSearchCount').textContent = shown;
+  $('courseCount').hidden = narrowed;
+  $('courseSearchCount').classList.toggle('visually-hidden', !narrowed);
 }
 
 // Filtering only changes visibility. Every selected identity stays in the payload.
 function filterCourseList() {
   const terms = $('courseSearch').value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const visibility = courseVisibility();
-  const rows = [...$('courseList').querySelectorAll('.et-course-option')];
+  const rows = [...$('courseList').rows];
   const focusedRow = document.activeElement?.closest('.et-course-option');
   let shown = 0, selected = 0;
   rows.forEach(row => {
@@ -740,7 +867,7 @@ function filterCourseList() {
   });
   // The other courses of a saved timetable: shown for All, Not selected and
   // (when online) Online; never for Selected - they are not in it.
-  const outside = [...($('courseOutsideList')?.querySelectorAll('.et-course-option') || [])];
+  const outside = [...$('courseOutsideList').rows];
   let outsideShown = 0;
   outside.forEach(row => {
     const matchesState = visibility === 'all' || visibility === 'unselected' || (visibility === 'online' && row.dataset.online === '1');
@@ -756,145 +883,80 @@ function filterCourseList() {
     unselected: rows.length - checkedRows + outside.length,
     online: online(rows) + online(outside),
   };
-  $('courseVisibility').querySelectorAll('[data-course-show-count]').forEach(meta => {
-    meta.textContent = shownCount(showCounts[meta.dataset.courseShowCount] ?? 0);
-  });
-  $('courseSearchCount').textContent = outside.length
-    ? ADD_TEXT.setupCount(shown + outsideShown, rows.length + outside.length, checkedRows)
-    : IS_AR ? `عرض ${shown} من ${rows.length} مقرر` : `Showing ${shown} of ${rows.length} courses`;
+  for (const option of $('courseVisibility').options) {
+    option.dataset.label ??= option.textContent;
+    option.textContent = `${option.dataset.label} ${shownCount(showCounts[option.value])}`;
+  }
+  const ticked = Object.assign(document.createElement('b'), { textContent: shownCount(checkedRows) });
+  const narrowed = Boolean(rows.length && (terms.length || visibility !== 'all'));
+  sayCourseCounts(rows.length ? [ticked, SETUP_TEXT.ofCourses(rows.length)] : '', !rows.length ? '' : outside.length
+    ? ADD_TEXT.setupCount(shown + outsideShown, rows.length + outside.length, checkedRows) : SETUP_TEXT.shownOf(shown, rows.length), narrowed);
   $('courseNoMatches').hidden = shown + outsideShown > 0;
-  $('selectVisibleCourses').disabled = shown === selected;
-  $('deselectVisibleCourses').disabled = selected === 0;
+  // The tick over the list: all of the courses shown, some, or none.
+  const all = $('pickShownCourses');
+  all.checked = shown > 0 && selected === shown;
+  all.indeterminate = selected > 0 && selected < shown;
+  all.disabled = !shown;
   if (focusedRow?.hidden) {
     const index = rows.indexOf(focusedRow);
     const next = rows.slice(index + 1).find(row => !row.hidden)
       || rows.slice(0, index).reverse().find(row => !row.hidden);
-    (next?.querySelector('input') || courseVisibilityRadio()).focus();
+    (next?.querySelector('input') || $('courseVisibility')).focus();
   }
 }
 
 function setVisibleCourses(checked) {
   // Snapshot visible rows first: changing checks can change the active filter.
-  const rows = [...$('courseList').querySelectorAll('.et-course-option')].filter(row => !row.hidden);
-  rows.forEach(row => {
-    row.querySelector('input').checked = checked;
-    row.classList.toggle('active', checked);
-  });
-  updateCourseCount($('courseList').querySelectorAll('input').length);
+  const rows = [...$('courseList').rows].filter(row => !row.hidden);
+  rows.forEach(row => { row.querySelector('input').checked = checked; });
+  updateCourseCount();
 }
 $('courseSearch').addEventListener('input', filterCourseList);
 $('courseVisibility').addEventListener('change', filterCourseList);
-$('selectVisibleCourses').addEventListener('click', () => setVisibleCourses(true));
-$('deselectVisibleCourses').addEventListener('click', () => setVisibleCourses(false));
+$('pickShownCourses').addEventListener('change', event => setVisibleCourses(event.target.checked));
 
-function updateCourseCount(total) {
-  const checked = $('courseList').querySelectorAll('input:checked').length;
-  $('courseCount').textContent = IS_AR ? `${checked} من ${total} محدد` : `${checked} of ${total} selected`;
+function updateCourseCount() {
   filterCourseList();
-  updateToggleLabel();
-  updateOnlineToggleLabel();
+  updateSelectMenu();
   renderPinEditor();
   updateLoadedRunActions();
 }
 
-function updateToggleLabel() {
-  const all = $('courseList').querySelectorAll('input[type=checkbox]');
-  const checked = $('courseList').querySelectorAll('input:checked');
-  $('toggleAllCourses').textContent = checked.length === all.length ? T.deselectAll : T.selectAll;
+// Ticks by rule, among all the loaded courses: a search's hidden ones too.
+const courseTicks = () => [...$('courseList').querySelectorAll('input')];
+function tickCourses(boxes, ticked) {
+  for (const box of boxes) box.checked = typeof ticked === 'function' ? ticked(box) : ticked;
+  updateCourseCount();
 }
+const isComputerCourse = box => COMPUTER_PREFIXES.has((box.value.match(/^[A-Za-z]+/) || [''])[0]);
+const allTicked = boxes => boxes.every(box => box.checked);
+const onlineTicks = () => courseTicks().filter(box => box.dataset.online === '1');
 
-$('toggleAllCourses').addEventListener('click', (e) => {
-  e.preventDefault();
-  const all = $('courseList').querySelectorAll('input[type=checkbox]');
-  const checked = $('courseList').querySelectorAll('input:checked');
-  const newState = checked.length < all.length;
-  all.forEach(cb => {
-    cb.checked = newState;
-    cb.closest('.et-chip').classList.toggle('active', newState);
-  });
-  updateCourseCount(all.length);
-});
-
-function selectByPrefixGroup(matchComputer) {
-  const all = $('courseList').querySelectorAll('input[type=checkbox]');
-  all.forEach(cb => {
-    const prefix = (cb.value.match(/^[A-Za-z]+/) || [''])[0];
-    const isComputer = COMPUTER_PREFIXES.has(prefix);
-    cb.checked = matchComputer ? isComputer : !isComputer;
-    cb.closest('.et-chip').classList.toggle('active', cb.checked);
-  });
-  updateCourseCount(all.length);
+// Each of the two that turn says what a press would do next.
+function updateSelectMenu() {
+  const online = onlineTicks();
+  $('toggleAllCourses').textContent = allTicked(courseTicks()) ? T.deselectAll : T.selectAll;
+  $('selectComputerCourses').textContent = T.selectComputer;
+  $('selectGeneralCourses').textContent = T.selectGeneral;
+  $('toggleOnlineCourses').hidden = !online.length;
+  $('toggleOnlineCourses').textContent = !online.length ? '' : allTicked(online) ? T.deselectOnline : T.selectOnline;
 }
-
-$('selectComputerCourses').addEventListener('click', (e) => {
-  e.preventDefault();
-  selectByPrefixGroup(true);
+$('toggleAllCourses').addEventListener('click', () => tickCourses(courseTicks(), !allTicked(courseTicks())));
+$('selectComputerCourses').addEventListener('click', () => tickCourses(courseTicks(), isComputerCourse));
+$('selectGeneralCourses').addEventListener('click', () => tickCourses(courseTicks(), box => !isComputerCourse(box)));
+// Online courses are added to what is ticked, or taken out of it: the rest stays.
+$('toggleOnlineCourses').addEventListener('click', () => tickCourses(onlineTicks(), !allTicked(onlineTicks())));
+// It acts once, then gives the keyboard back to its button.
+document.querySelector('.et-selection-menu').addEventListener('click', event => {
+  if (event.target.closest('button')) closePop(event.currentTarget, { focus: true });
 });
 
-$('selectGeneralCourses').addEventListener('click', (e) => {
-  e.preventDefault();
-  selectByPrefixGroup(false);
-});
-
-// Single toggle: if any online courses are currently UNchecked, click ticks
-// them all on (additive — leaves other selections untouched). If all online
-// courses are already checked, click unticks them all. Label adapts to the
-// next action.
-function updateOnlineToggleLabel() {
-  const link = $('toggleOnlineCourses');
-  if (!_coursesLoaded) {
-    link.hidden = true;
-    link.textContent = '';
-    return;
-  }
-  const online = $('courseList').querySelectorAll('input[type=checkbox][data-online="1"]');
-  if (!online.length) {
-    link.hidden = true;
-    link.textContent = '';
-    return;
-  }
-  link.hidden = false;
-  const allChecked = Array.from(online).every(cb => cb.checked);
-  link.textContent = allChecked ? T.deselectOnline : T.selectOnline;
-}
-
-$('toggleOnlineCourses').addEventListener('click', (e) => {
-  e.preventDefault();
-  const online = $('courseList').querySelectorAll('input[type=checkbox][data-online="1"]');
-  if (!online.length) return;
-  const allChecked = Array.from(online).every(cb => cb.checked);
-  const newState = !allChecked;
-  online.forEach(cb => {
-    cb.checked = newState;
-    cb.closest('.et-chip').classList.toggle('active', newState);
-  });
-  const total = $('courseList').querySelectorAll('input[type=checkbox]').length;
-  updateCourseCount(total);
-  updateOnlineToggleLabel();
-});
-
-// Presets act once, then return keyboard focus to their disclosure.
-document.addEventListener('click', event => {
-  document.querySelectorAll('.et-selection-menu[open]').forEach(menu => {
-    const action = event.target.closest('button');
-    if (action && menu.contains(action)) {
-      menu.open = false;
-      menu.querySelector('summary').focus({ preventScroll: true });
-    } else if (!menu.contains(event.target)) menu.open = false;
-  });
-});
-document.addEventListener('keydown', event => {
-  const menu = event.target.closest?.('.et-selection-menu[open]');
-  if (event.key !== 'Escape' || !menu) return;
-  event.preventDefault();
-  menu.open = false;
-  menu.querySelector('summary').focus({ preventScroll: true });
-});
-
-// Enable / disable the thin-threshold input alongside its toggle
-$('etRelaxThin').addEventListener('change', () => {
+// How few students a small course has: asked only while its clashes are allowed.
+function showThinThreshold() {
   $('etThinThreshold').disabled = !$('etRelaxThin').checked;
-});
+  $('etThinField').hidden = !$('etRelaxThin').checked;
+}
+$('etRelaxThin').addEventListener('change', showThinThreshold);
 
 // Clear course list when filters change
 ['progList', 'secList'].forEach(id => {
@@ -903,19 +965,16 @@ $('etRelaxThin').addEventListener('change', () => {
       const input = event.target;
       const requested = input.checked;
       input.checked = !requested;
-      input.closest('.et-chip')?.classList.toggle('active', input.checked);
       updateChipCount(id, id === 'progList' ? 'progCount' : 'secCount', $(id).querySelectorAll('input').length);
       if (!await confirmDiscardDraft()) { updateLoadedRunActions(); return; }
       input.checked = requested;
-      input.closest('.et-chip')?.classList.toggle('active', requested);
       updateChipCount(id, id === 'progList' ? 'progCount' : 'secCount', $(id).querySelectorAll('input').length);
     }
     const ofLocks = enterFreshBuildMode();
     // Not inside enterFreshBuildMode: a delete has just said "deleted" there.
     settleJobPanel();
     clearCoursePreview();
-    $('etStatus').textContent = T.filtersChanged + ofLocks;
-    $('etStatus').className = 'alert alert-info mt-2 py-2 mb-0';
+    setupSays(T.filtersChanged + ofLocks, 'info', Boolean(ofLocks));
   });
 });
 
@@ -927,9 +986,9 @@ $('loadCoursesBtn').addEventListener('click', async () => {
   const { programs, sections } = scope;
 
   $('loadCoursesBtn').disabled = true;
+  _coursesLoading = true;
   setBuilderBusy(true);
-  $('etStatus').textContent = T.loadingCourses;
-  $('etStatus').className = 'alert alert-info mt-2 py-2 mb-0';
+  setupSays(T.loadingCourses);
 
   try {
     const res = await fetch('/ops/exam-timetable/preview-courses/', {
@@ -949,46 +1008,40 @@ $('loadCoursesBtn').addEventListener('click', async () => {
     _loadedRunForRebuild = false;
     _scheduleHasDraftMoves = false;
     updatePinBar();
-    $('coursePreview').classList.remove('d-none');
     renderCourseList(courses);
 
     if (courses.length > 0) {
-      $('etStatus').textContent = T.coursesLoaded.replace('{n}', courses.length) + ofLocks;
-      $('etStatus').className = 'alert alert-success mt-2 py-2 mb-0';
+      setupSays(T.coursesLoaded(courses.length) + ofLocks, 'done', Boolean(ofLocks));
     } else {
-      $('etStatus').textContent = T.noCourses + ofLocks;
-      $('etStatus').className = 'alert alert-warning mt-2 py-2 mb-0';
+      setupSays(T.noCourses + ofLocks, 'warning');
     }
   } catch (err) {
-    $('etStatus').textContent = T.error + ': ' + showExamRequestError(err, 'courses');
-    $('etStatus').className = 'alert alert-danger mt-2 py-2 mb-0';
+    setupSays(T.error + ': ' + showExamRequestError(err, 'courses'), 'critical');
   } finally {
     $('loadCoursesBtn').disabled = false;
+    _coursesLoading = false;
     setBuilderBusy(false);
   }
 });
 
-/* ── Step 2: Build Timetable ── */
+/* ── Build ── */
 $('buildBtn').addEventListener('click', async () => {
   if (_builderBusy) return;
   if (_loadedRunForRebuild) {
-    $('etStatus').textContent = T.loadedRunAction;
-    $('etStatus').className = 'alert alert-warning mt-2 py-2 mb-0';
+    setupSays(T.loadedRunAction, 'warning');
     updateLoadedRunActions();
     return;
   }
 
   if (!_coursesLoaded) {
-    $('etStatus').textContent = T.loadFirst;
-    $('etStatus').className = 'alert alert-warning mt-2 py-2 mb-0';
+    setupSays(T.loadFirst, 'warning');
     return;
   }
 
   const selectedCourses = getCheckedValues('courseList');
   const selectedCourseEntries = getCheckedCourseEntries();
   if (!selectedCourses.length) {
-    $('etStatus').textContent = T.noSelected;
-    $('etStatus').className = 'alert alert-warning mt-2 py-2 mb-0';
+    setupSays(T.noSelected, 'warning');
     return;
   }
 
@@ -1021,8 +1074,7 @@ $('buildBtn').addEventListener('click', async () => {
   $('buildBtn').disabled = true;
   clearJobNotice();
   setBuilderBusy(true);
-  $('etStatus').textContent = T.building;
-  $('etStatus').className = 'alert alert-info mt-2 py-2 mb-0';
+  setupSays(T.building);
 
   let navigateToResult = false;
   try {
@@ -1055,7 +1107,7 @@ $('buildBtn').addEventListener('click', async () => {
       randomize,
       thin_conflict_threshold: thinThreshold,
       // The saved run the locks are kept from, and the locks kept - always
-      // named. Left to inheritance, a saved run deleted since Load Courses
+      // named. Left to inheritance, a saved run deleted since Load courses
       // (in another tab, by a colleague) would build with no locks and no
       // word; named, it is refused (exam_locks_source_required).
       previous_run_id: locks.keep ? locks.runId : _currentResultData?.run_id,
@@ -1082,14 +1134,12 @@ $('buildBtn').addEventListener('click', async () => {
     _loadedRunForRebuild = data.rebuild_mode === 'loaded_schedule';
     _scheduleHasDraftMoves = false;
     updatePinBar();
-    $('etStatus').textContent = T.done;
-    $('etStatus').className = 'alert alert-success mt-2 py-2 mb-0';
+    setupSays(T.done, 'done');
     loadHistory();
   } catch (err) {
     if (err.examJobKind || err.examInfo) reportJobOutcome(err);
     else {
-      $('etStatus').textContent = T.error + ': ' + showExamRequestError(err, 'build');
-      $('etStatus').className = 'alert alert-danger mt-2 py-2 mb-0';
+      setupSays(T.error + ': ' + showExamRequestError(err, 'build'), 'critical');
     }
   } finally {
     setBuilderBusy(false);
@@ -1101,7 +1151,7 @@ $('buildBtn').addEventListener('click', async () => {
 
 /* ── Program → courses mapping (for schedule filter) ── */
 // Built from buckets_summary in each build result.  Allows the schedule
-// filter to accept a programme name (e.g. "AI") and highlight all its courses.
+// filter to accept a program's name (e.g. "AI") and highlight all its courses.
 function loadedBaseSchedule(selectedCourses) {
   if (!_currentResultData || !Array.isArray(_currentResultData.schedule)) return undefined;
   const selectedSet = new Set(selectedCourses);
@@ -1166,7 +1216,7 @@ function collectLoadedRunPayload(mode, { label: named = null } = {}) {
     periods,
     max_per_day: maxPerDay,
     programs: getCheckedValues('progList'),
-    sections: getCheckedValues('secList'),
+    sections: checkedGroups(),
     selected_courses: selectedCourses,
     selected_course_entries: getCheckedCourseEntries(),
     pinned,
@@ -1420,12 +1470,12 @@ const JOB_TEXT = {
     ? 'اكتملت العملية دون حفظ جدول جديد، لكن تعذّر تحميل تقريرها هنا.'
     : 'It finished without saving a new timetable, but its report could not be loaded here.',
   noMoves: IS_AR
-    ? 'لم يُنقل أي اختبار، فلم يُحفظ شيء. يوضّح التقرير أسفل شريط أدوات التعديل السبب.'
-    : 'No exam was moved, so nothing was saved. The report under the editing toolbar says why.',
+    ? 'لم يُنقل أي اختبار، فلم يُحفظ شيء. يوضّح التقرير أعلى الجدول السبب.'
+    : 'No exam was moved, so nothing was saved. The report above the timetable says why.',
   // Optimize found nothing better: the same "finished, saved nothing" ending as a Fix that moved nothing.
   optimiseNoBetter: IS_AR
-    ? 'لم يُعثر على جدول أفضل، فلم يُحفظ شيء. تجد التفاصيل في التقرير أسفل شريط أدوات التعديل.'
-    : 'No better timetable was found, so nothing was saved. The report under the editing toolbar has the details.',
+    ? 'لم يُعثر على جدول أفضل، فلم يُحفظ شيء. تجد التفاصيل في التقرير أعلى الجدول.'
+    : 'No better timetable was found, so nothing was saved. The report above the timetable has the details.',
   // A Fix seen from elsewhere: the report belongs to the page that asked for it.
   movedNothing: IS_AR ? 'لم يُنقل أي اختبار، فلم يُحفظ شيء.' : 'No exam was moved, so nothing was saved.',
   notSaved: reason => {
@@ -1501,11 +1551,11 @@ const JOB_TEXT = {
   // Listed as the live page lists them - a code may carry its own brackets,
   // "CS111 (2)" - and with the step the live page gives, which belongs to the
   // reason and so stays with it, before where the draft is.
-  // Load Courses lists the running term's courses: no help to a timetable of
+  // Load courses lists the running term's courses: no help to a timetable of
   // another one, whose own term is named instead.
   coursesUnavailable: (list, term, running) => IS_AR
     ? `بعض المقررات المختارة ليس لها تسجيلات${running ? '' : ` للفصل ${isolateLtr(term)}`} في الجداول الدراسية المستوردة${list ? `. المقررات غير المتاحة: ${isolateLtr(list)}` : ''}${running ? '. حمّل المقررات لمراجعة القائمة الحالية' : ''}`
-    : `some selected courses have no enrollments${running ? '' : ` of term ${term}`} in the imported student timetables${list ? `. Unavailable courses: ${list}` : ''}${running ? '. Load Courses to review the current list' : ''}`,
+    : `some selected courses have no enrollments${running ? '' : ` of term ${term}`} in the imported student timetables${list ? `. Unavailable courses: ${list}` : ''}${running ? '. Load courses to review the current list' : ''}`,
   // One of the registrar's own, found on returning: said to be theirs, so it
   // is never read as the job the page was just showing.
   yoursWhileAway: (time, day = '') => IS_AR
@@ -1820,6 +1870,7 @@ function paintJobPanel(follow) {
   // Known to be over - its result still on its way - it is no longer running.
   const over = Boolean(outcome) || jobIsOver(job);
   const panel = $('examJobPanel');
+  panel.classList.toggle('is-done', outcome === 'done');
   panel.classList.toggle('is-failed', outcome === 'failed');
   panel.classList.toggle('is-cancelled', outcome === 'cancelled');
   panel.classList.toggle('is-lost', outcome === 'lost');
@@ -2563,7 +2614,7 @@ function jobRunGone(runId, { announce = true } = {}) {
 // started the job if it can take it, else the board, else the setup.
 function focusPastJobPanel(origin = null) {
   const usable = element => element && !element.disabled && !element.closest('[inert], [hidden], .d-none, details:not([open])');
-  const fallback = $('etResults').classList.contains('d-none') ? $('examSetupSummary') : $('examScheduleHeading');
+  const fallback = $(examView() === 'setup' ? 'examSetupDetails' : 'examEditHeading');
   const target = usable(origin) ? origin : fallback;
   if (!target) return;
   if (!target.matches('button, a, input, select, textarea, summary')) target.setAttribute('tabindex', '-1');
@@ -2584,46 +2635,35 @@ $('examJobClose')?.addEventListener('click', () => {
 // A job's outcome, or a refusal because one is running, is news, not an error,
 // and it is said once, where the registrar is looking.
 function reportJobOutcome(err) {
-  const status = $('etStatus');
-  const quiet = () => {
-    status.textContent = '';
-    status.className = 'alert mt-2 py-2 mb-0 d-none';
-  };
   // The registrar's own job: the panel shows how it ended, and says it.
   if (err.examJobKind) {
-    quiet();
+    setupSays('');
     return;
   }
   // A Save the busy solver turned away: the board's check line says it.
   if (err.examRequestKind === 'solver-busy') {
-    status.textContent = err.message;
-    status.className = 'alert alert-info mt-2 py-2 mb-0';
+    setupSays(err.message);
     return;
   }
   // Refused because a job holds the lane: the panel says so when it could
   // show that job. When the job had already ended, nothing waits any more.
   const refusal = err.examRefusal;
   if (refusal?.shown === 'shown') {
-    quiet();
+    setupSays('');
     return;
   }
   showJobNotice(refusal?.shown === 'ended' ? JOB_TEXT.refusedEnded(refusal.action) : err.message);
 }
 
-// Once a timetable is loaded, the builder's status line is inside a closed
-// section: news for the registrar goes to the board, and is said aloud there.
+// The setup's own status line says news while the setup is open. Away from it,
+// news goes to the board, and is said aloud there.
 function showJobNotice(message) {
-  const status = $('etStatus');
-  // Before a timetable is loaded, or with the setup section opened, the
-  // status line is seen - and heard - where the registrar is.
-  if ($('etResults').classList.contains('d-none') || $('examSetupDetails').open) {
-    status.textContent = message;
-    status.className = 'alert alert-info mt-2 py-2 mb-0';
-    status.dataset.jobNotice = message;
+  if (examView() === 'setup') {
+    setupSays(message, 'info', true);
+    $('etStatus').dataset.jobNotice = message;
     return;
   }
-  status.textContent = '';
-  status.className = 'alert mt-2 py-2 mb-0 d-none';
+  setupSays('');
   const notice = $('examEditorNotice');
   notice.textContent = message;
   notice.hidden = false;
@@ -2643,10 +2683,7 @@ function clearJobNotice() {
     const stillSaysIt = status.textContent === status.dataset.jobNotice;
     delete status.dataset.jobNotice;
     // Written over since by something else: that is not the notice's to clear.
-    if (stillSaysIt) {
-      status.textContent = '';
-      status.className = 'alert mt-2 py-2 mb-0 d-none';
-    }
+    if (stillSaysIt) setupSays('');
   }
 }
 
@@ -2662,8 +2699,7 @@ async function runLoadedRunAction(mode, button, busyText, successText, prepared 
   let focusAfterAction = false;
   button.disabled = true;
   setBuilderBusy(true);
-  $('etStatus').textContent = busyText;
-  $('etStatus').className = 'alert alert-info mt-2 py-2 mb-0';
+  setupSays(busyText);
   try {
     if (mode === 'save_loaded_changes') {
       if (_evaluatedEditorSignature !== editorSignature() || !_currentResultData?.input_fingerprint) {
@@ -2695,8 +2731,7 @@ async function runLoadedRunAction(mode, button, busyText, successText, prepared 
     if (data.saved === false) {
       // The repair moved nothing, so the server saved nothing: the board on
       // screen - and any unsaved drags on it - is still the registrar's draft.
-      $('etStatus').textContent = mode === 'optimize_loaded' ? T.optimizeNoBetter : T.repairUnchanged;
-      $('etStatus').className = 'alert alert-info mt-2 py-2 mb-0';
+      setupSays(mode === 'optimize_loaded' ? T.optimizeNoBetter : T.repairUnchanged);
       if (data.minimum_change) showRepairReport(data.minimum_change, { saved: false });
       if (data.optimisation) showOptimisationReport(data.optimisation, { saved: false, panelShown: Boolean(revealed) });
       return;
@@ -2710,8 +2745,7 @@ async function runLoadedRunAction(mode, button, busyText, successText, prepared 
     // Optimize saved something other than a better timetable (pins, locks,
     // links, settings or courses changed): never call that an optimised run.
     const notOptimised = mode === 'optimize_loaded' && isPlainObject(data.optimisation) && data.optimisation.improved !== true;
-    $('etStatus').textContent = mode === 'add_courses' ? addCoursesStatus(data.add_courses) : (notOptimised ? T.timetableSaved : successText);
-    $('etStatus').className = 'alert alert-success mt-2 py-2 mb-0';
+    setupSays(mode === 'add_courses' ? addCoursesStatus(data.add_courses) : (notOptimised ? T.timetableSaved : successText), 'done');
     // renderResults collapses the setup section that holds etStatus, so the
     // repair report goes to the editing area where it stays visible.
     if (data.minimum_change) showRepairReport(data.minimum_change);
@@ -2726,8 +2760,7 @@ async function runLoadedRunAction(mode, button, busyText, successText, prepared 
   } catch (err) {
     if (err.examJobKind || err.examInfo) reportJobOutcome(err);
     else {
-      $('etStatus').textContent = T.error + ': ' + showExamRequestError(err, 'save-optimize');
-      $('etStatus').className = 'alert alert-danger mt-2 py-2 mb-0';
+      setupSays(T.error + ': ' + showExamRequestError(err, 'save-optimize'), 'critical');
     }
   } finally {
     button.disabled = false;
@@ -2742,10 +2775,7 @@ async function runLoadedRunAction(mode, button, busyText, successText, prepared 
       // An Improve choice hands back to the menu's button: the menu is closed.
       const target = menuReturnPoint(button);
       if (target && !target.disabled && !target.closest('[hidden], .d-none')) target.focus({ preventScroll: true });
-      else {
-        $('examEditHeading').setAttribute('tabindex', '-1');
-        $('examEditHeading').focus({ preventScroll: true });
-      }
+      else focusExamView();
     }
   }
 }
@@ -2783,7 +2813,7 @@ let _linkDialog = null;        // { identities, options } while the time is chos
 // it, by the header's own labels. A lock keeps what the SAVED run holds there -
 // exams, rooms, invigilators - so a new or changed lock needs a Check, then a Save.
 let _examLocks = [];
-// After Load Courses from a saved run with locks, the run a Build keeps them
+// After Load courses from a saved run with locks, the run a Build keeps them
 // from: { runId, run } - the saved run, whose cells and exams the Build keeps.
 let _lockSource = null;
 // A lock keeps saved rooms: a run saved without rooms gets them on its next
@@ -2831,18 +2861,19 @@ let _queuedCheck = false;
 let _undoCommands = [];
 let _redoCommands = [];
 let _moveCourseCode = null;
-// The exam side panel (stage 5): the exam it shows, by code, and the run it
+// The exam side panel: the exam it shows, by code, and the run it
 // opened on (another run on the board closes it).
 let _inspectorCode = null;
 let _inspectorRunId = null;
 let _inspectorSharedAll = false;
+let _inspectorTimesAll = false;
 // Its other times: one request at a time, for one exam on one board. `data`
 // is the answer for `signature`, which the Move dialog reuses for that board.
 const _inspectorRank = { seq: 0, code: null, signature: null, data: null, timer: null, controller: null };
 // The options the panel lists, by the index each button carries.
 let _inspectorOptions = [];
 let _foundExamIdentity = null;
-// The phone's day agenda (stage 7): the day it shows, and the run that day
+// The phone's day agenda: the day it shows, and the run that day
 // belongs to (another run opens on its first day with exams).
 let _agendaDay = null;
 let _agendaRunId;
@@ -2878,7 +2909,7 @@ function editorSignature() {
     label: $('etLabel').value.trim(),
     days: generateDayLabels(), dayCount: $('etNumDays').value.trim(), periods,
     maxPerDay: $('etMaxPerDay').value.trim(),
-    programs: getCheckedValues('progList').sort(), sections: getCheckedValues('secList').sort(),
+    programs: getCheckedValues('progList').sort(), sections: checkedGroups(),
     relaxThin: $('etRelaxThin').checked,
     thinThreshold: $('etRelaxThin').checked ? $('etThinThreshold').value.trim() : '',
     randomize: $('etRandomize').checked, courses, pins, links, locks, placements,
@@ -2946,11 +2977,9 @@ function updateExportState() {
   button.title = sourceBlocked ? checkBeforeExport : _scheduleHasDraftMoves ? T.saveBeforeExport : blocked ? checkBeforeExport : T.exportReady;
   if (_currentRunId && !blocked) button.href = `/ops/exam-timetable/${_currentRunId}/export.xlsx`;
   else button.removeAttribute('href');
-  $('exportDraftNotice').classList.toggle('d-none', !_currentRunId || !blocked);
-  $('exportDraftNotice').textContent = sourceBlocked ? checkBeforeExport : _scheduleHasDraftMoves ? T.saveBeforeExport : checkBeforeExport;
-  // In the Export menu (stage 4) an export that waits says why under its name.
+  // In the Export menu an export that waits says why under its name.
   setMenuReason(button, blocked ? button.title : '');
-  // The health strip's Status label (stage 3): a label over its value, so no colon.
+  // The status label: over its value, so no colon.
   $('kStatusLabel').textContent = _currentResultData && (sourceBlocked || _evaluatedEditorSignature !== editorSignature() || ['loading', 'error'].includes(_checkState))
     ? (IS_AR ? 'الحالة السابقة (غير محدثة)' : 'Previous status (outdated)')
     : (IS_AR ? 'الحالة' : 'Status');
@@ -2967,7 +2996,7 @@ function updateExportState() {
   studentButton.title = studentReason;
   $('examStudentDataReason').textContent = studentReason;
   setMenuReason(studentButton, studentReason);
-  updateRosterTab();
+  updateViewLinks();
 }
 
 function setMenuReason(item, reason) {
@@ -2977,20 +3006,26 @@ function setMenuReason(item, reason) {
   line.hidden = !reason;
 }
 
-/* The Student lists view tab opens the saved run on the board, else the
-   newest saved; with none saved anywhere it waits and says why. */
-function updateRosterTab() {
-  const link = $('examRosterTab');
-  if (!link) return;
-  const none = !_currentRunId && _savedRunsTotal === 0;
-  link.href = link.dataset.base + (_currentRunId ? `?run=${encodeURIComponent(_currentRunId)}` : '');
-  link.setAttribute('aria-disabled', String(none));
-  if (none) link.setAttribute('aria-describedby', 'examRosterTabReason');
-  else link.removeAttribute('aria-describedby');
+/* The views' addresses follow the run on the board. Student lists (a tab, and a
+   link in the bar while there are no tabs) opens that saved run, else the newest
+   saved; with none saved anywhere it waits and says why. */
+function updateViewLinks() {
+  const run = _currentRunId ? `?run=${encodeURIComponent(_currentRunId)}` : '';
+  const page = window.location.pathname;
+  $('examTimetableTab').href = page + run;
+  $('examMatrixTab').href = page + (run && `${run}&view=matrix`);
+  $('examSetupTab').href = page + (run && `${run}&view=setup`);
+  const none = !run && _savedRunsTotal === 0;
+  for (const link of document.querySelectorAll('[data-roster-link]')) {
+    link.href = link.dataset.base + run;
+    link.setAttribute('aria-disabled', String(none));
+    if (none) link.setAttribute('aria-describedby', 'examRosterTabReason');
+    else link.removeAttribute('aria-describedby');
+  }
   $('examRosterTabReason').hidden = !none;
 }
-$('examRosterTab')?.addEventListener('click', event => {
-  if (event.currentTarget.getAttribute('aria-disabled') === 'true') event.preventDefault();
+document.addEventListener('click', event => {
+  if (event.target.closest('[data-roster-link][aria-disabled="true"]')) event.preventDefault();
 });
 
 /* Student data follows the Department files rule, and names the reason. */
@@ -3051,7 +3086,7 @@ function closeDepartmentExport() {
   const dialog = $('examDepartmentDialog');
   if (dialog.close) dialog.close();
   else dialog.removeAttribute('open');
-  // Department files is in the Export menu, closed by now (stage 4).
+  // Department files is in the Export menu, closed by now.
   menuReturnPoint($('departmentFilesBtn')).focus({ preventScroll: true });
 }
 
@@ -3070,7 +3105,6 @@ function renderDepartmentOptions(data) {
   $('examDepartmentList').replaceChildren();
   departments.forEach(department => {
     const label = document.createElement('label');
-    label.className = 'et-department-option';
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.name = 'departments';
@@ -3085,8 +3119,8 @@ function renderDepartmentOptions(data) {
     codes.textContent = (department.programs || []).filter(Boolean).join(', ') || (IS_AR ? 'غير مسجل' : 'Not recorded');
     programs.append((IS_AR ? 'البرامج: ' : 'Programs: '), codes);
     const counts = document.createElement('small');
-    counts.textContent = IS_AR ? `${department.course_count} مقرر · ${department.student_sittings} تسجيل اختبار`
-      : `${department.course_count} courses · ${department.student_sittings} student sittings`;
+    counts.textContent = IS_AR ? `${arabicCount(department.course_count, AR_COURSES_N)}، ${arabicCount(department.student_sittings, AR_SITTINGS_N, shownCount(department.student_sittings))}`
+      : `${plural(department.course_count, 'course', 'courses')}, ${shownCount(department.student_sittings)} student ${department.student_sittings === 1 ? 'sitting' : 'sittings'}`;
     text.append(name, programs, counts);
     label.append(checkbox, text);
     $('examDepartmentList').append(label);
@@ -3097,6 +3131,7 @@ function renderDepartmentOptions(data) {
     : { M: 'Male students', F: 'Female students', U: 'Not recorded' };
   (data.genders || []).filter(gender => genderLabels[gender]).forEach(gender => {
     const label = document.createElement('label');
+    label.className = 'tick';
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.name = 'genders';
@@ -3111,8 +3146,8 @@ function renderDepartmentOptions(data) {
     const input = document.createElement('input');
     input.type = 'date';
     input.dataset.day = day;
-    input.className = 'form-control form-control-sm';
-    label.append(String(day), input);
+    input.className = 'form-control';
+    label.append(daySaid(day), input);
     $('examDepartmentDates').append(label);
   });
   $('examDepartmentDatesDetails').open = false;
@@ -3134,7 +3169,7 @@ async function openDepartmentExport() {
   const token = ++_departmentRequestToken;
   $('examDepartmentFields').hidden = true;
   departmentExportError('');
-  departmentExportBusy(true, IS_AR ? 'جارٍ تحميل الأقسام...' : 'Loading departments...');
+  departmentExportBusy(true, IS_AR ? 'جارٍ تحميل الأقسام…' : 'Loading departments…');
   const dialog = $('examDepartmentDialog');
   if (dialog.showModal) dialog.showModal();
   else dialog.setAttribute('open', '');
@@ -3182,7 +3217,7 @@ async function downloadDepartmentFiles(event) {
   const token = ++_departmentRequestToken;
   const runId = _departmentContext.runId;
   departmentExportError('');
-  departmentExportBusy(true, IS_AR ? 'جارٍ تجهيز الملفات...' : 'Preparing files...');
+  departmentExportBusy(true, IS_AR ? 'جارٍ تجهيز الملفات…' : 'Preparing files…');
   let objectUrl;
   try {
     const response = await fetch(`/ops/exam-timetable/${runId}/departments/export/`, {
@@ -3260,7 +3295,10 @@ $('examDepartmentAll').addEventListener('change', event => {
 // Delegation also covers newly added period rows. Course bulk links call
 // updateCourseCount, while pins and drag/drop use updatePinBar.
 ['input', 'change'].forEach(eventName => $('examSettingsControls').addEventListener(eventName, event => {
-  if (event.target.matches('input, select') && !event.target.closest('#examPinEditor, #examLinkEditor')) updateLoadedRunActions();
+  if (!event.target.matches('input, select')) return;
+  // A refusal was of the form as it stood.
+  if ($('etStatus').dataset.tone === 'warning') setupSays('');
+  if (!event.target.closest('#examPinEditor, #examLinkEditor')) updateLoadedRunActions();
 }));
 
 function setBuilderBusy(busy) {
@@ -3292,19 +3330,20 @@ function updateBuildSummary() {
   const links = _linkedExams.length;
   $('examBuildSummary').textContent = !_coursesLoaded
     ? (IS_AR ? 'حمّل المقررات للمتابعة.' : 'Load courses to continue.')
-    : (IS_AR ? `${selected} مقرر · ${days} أيام · ${periods} فترات يومياً · ${pins} مثبت`
-      : `${selected} courses · ${days} days · ${periods} periods/day · ${pins} fixed`)
-      + (links ? (IS_AR ? ` · ${links} مرتبط` : ` · ${links} linked`) : '')
+    : (IS_AR ? `${selected} مقرر، ${days} أيام، ${periods} فترات يومياً، ${pins} مثبت`
+      : `${selected} courses, ${days} days, ${periods} periods a day, ${pins} fixed`)
+      + (links ? (IS_AR ? `، ${links} مرتبط` : `, ${links} linked`) : '')
       + (_examLocks.length ? LOCK_TEXT.summary(_examLocks.length) : '');
   scheduleSetupRender();
 }
 
-/* ── The setup in steps (stage 6, docs/EXAM-TIMETABLE-UI.md section 12) ── */
-// Beside the form, a rail of its steps says how each stands, and the build
-// summary says what a Build would make from the form as it stands and the
-// first thing it would refuse, with Build itself. Both only read the form: a
-// problem is found quietly (buildQuietly), never said the loud way, and no
-// editor is drawn again. Many changes in one task draw them once.
+/* ── The setup's summary (docs/EXAM-TIMETABLE-UI.md section 12) ── */
+// Each part of the form says how it stands, and the summary beside them says
+// what a Build would make from the form as it stands and the first thing it
+// would refuse, with Build itself. Both only read the form: a problem is found
+// quietly (buildQuietly), never said the loud way, and no editor is drawn
+// again. Many changes in one task draw them once.
+const AR_CREDITS = { one: 'ساعة واحدة', two: 'ساعتان', few: '{n} ساعات', many: '{n} ساعةً', other: '{n} ساعة' };
 const SETUP_TEXT = IS_AR ? {
   state: {
     saved: 'جدول محفوظ مفتوح',
@@ -3314,14 +3353,19 @@ const SETUP_TEXT = IS_AR ? {
     name: 'سمِّ الجدول لبنائه',
     ready: 'جاهز للبناء',
   },
-  allSet: 'كل شيء جاهز',
   stepSaid: { done: '، مكتمل', problem: '، يحتاج إلى مراجعة', todo: '، لم يكتمل', optional: '، اختياري' },
   countSaid: (key, count) => `، ${{ courses: 'المحدد', fixed: 'الثابت', linked: 'المرتبط', locked: 'المقفل' }[key]}: ${shownCount(count)}`,
   shuffle: on => (on ? 'مفعّل' : 'غير مفعّل'),
   programs: (count, total) => (count === total ? `الكل ${total}` : `${count} من ${total}`),
-  groups: { F: 'طالبات', M: 'طلاب' },
-  perStudent: 'لكل طالب',
-  slots: (days, periods) => `${arabicCount(days, AR_RUN_DAYS)} × ${arabicCount(periods, AR_RUN_PERIODS)} = ${arabicCount(days * periods, AR_RUN_PERIODS)}`,
+  group: { F: 'طالبات', M: 'طلاب' },
+  credits: n => arabicCount(Number(n), AR_CREDITS, String(n)),
+  students: n => arabicCount(n, AR_RUN_STUDENTS, shownCount(n)),
+  anyTime: 'أي وقت',
+  fixedSaid: (code, where) => `الموعد الثابت لـ${isolateLtr(code)}: ${where}`,
+  linkedSaid: (code, codes) => `ما يُعقد مع ${isolateLtr(code)} في موعد واحد: ${codes}`,
+  ofCourses: total => ` من ${arabicCount(total, AR_COURSES_GEN, shownCount(total))}`,
+  shownOf: (shown, total) => `يظهر ${shownCount(shown)} من ${arabicCount(total, AR_COURSES_GEN, shownCount(total))}`,
+  noDays: 'لا أيام ولا فترات بعد',
   calendar: ({ days, weeks, periods, pinned, locked }) => `أيام الاختبارات: ${arabicCount(days, AR_RUN_DAYS)}، ${arabicCount(periods, AR_RUN_PERIODS)} في اليوم`
     + (weeks ? `، الأسابيع: ${weeks}` : '')
     + (pinned ? `، فترات فيها مواعيد ثابتة: ${pinned}` : '') + (locked ? `، فترات مقفلة: ${locked}` : ''),
@@ -3336,17 +3380,22 @@ const SETUP_TEXT = IS_AR ? {
     name: 'Name the timetable to build it',
     ready: 'Ready to build',
   },
-  allSet: 'All set',
   stepSaid: { done: ', done', problem: ', needs attention', todo: ', to do', optional: ', optional' },
   countSaid: (key, count) => `, ${shownCount(count)} ${{ courses: 'selected', fixed: 'fixed', linked: 'linked', locked: 'locked' }[key]}`,
   shuffle: on => (on ? 'On' : 'Off'),
   programs: (count, total) => (count === total ? `All ${total}` : `${count} of ${total}`),
-  groups: { F: 'Female', M: 'Male' },
-  perStudent: 'per student',
-  slots: (days, periods) => `${setupPlural(days, 'day')} × ${setupPlural(periods, 'period')} = ${setupPlural(days * periods, 'exam period')}`,
+  group: { F: 'Women', M: 'Men' },
+  credits: n => `${n} credit${Number(n) === 1 ? '' : 's'}`,
+  students: n => setupPlural(n, 'student'),
+  anyTime: 'Any',
+  fixedSaid: (code, where) => `Fixed time of ${code}: ${where}`,
+  linkedSaid: (code, codes) => `At the same time as ${code}: ${codes}`,
+  ofCourses: total => ` of ${setupPlural(total, 'course')}`,
+  shownOf: (shown, total) => `Showing ${shownCount(shown)} of ${setupPlural(total, 'course')}`,
+  noDays: 'No days or periods yet',
   calendar: ({ days, weeks, periods, pinned, locked }) => `${setupPlural(days, 'exam day')}${weeks ? ` over ${setupPlural(weeks, 'week')}` : ''}, ${setupPlural(periods, 'period')} a day`
     + (pinned ? `; ${setupPlural(pinned, 'period')} with a fixed exam time` : '') + (locked ? `; ${setupPlural(locked, 'locked period')}` : ''),
-  keyPinned: 'Fixed exam time',
+  keyPinned: 'Fixed exam',
   keyLocked: 'Locked',
 };
 
@@ -3366,8 +3415,10 @@ function scheduleSetupRender() {
   _setupRenderQueued = true;
   queueMicrotask(() => {
     _setupRenderQueued = false;
-    renderSetupRail();
+    renderSetupParts();
     renderBuildPanel();
+    renderCourseFacts();
+    renderLoadButton();
   });
 }
 
@@ -3399,12 +3450,12 @@ function setupReadiness(selected) {
   return { state: $('etLabel').value.trim() ? 'ready' : 'name' };
 }
 
-// How each step stands: [state, count]. A state is done, a count, a problem,
-// to do, or optional (a step a Build needs nothing from).
+// How each part stands: [state, count]. A state is done, a count, a problem,
+// to do, or optional (a part a Build needs nothing from).
 function setupStepStates() {
   const chipsShown = Boolean($('progList').querySelector('input'));
   const scope = buildQuietly(readExamScope);
-  // Any name will do here: an empty one is a step to do, not a problem.
+  // Any name will do here: an empty one is still to do, not a problem.
   const header = buildQuietly(() => readExamHeader({ label: 'name' }));
   const context = pinContext();
   const pins = Object.values(_pinnedCourses);
@@ -3422,156 +3473,92 @@ function setupStepStates() {
   };
 }
 
-const railTarget = item => $(item.querySelector('.et-rail-link').getAttribute('href').slice(1));
-
-function renderSetupRail() {
-  const rail = $('examSetupRail');
-  if (!rail) return;
+// Said beside the part's own name; a sign there is seen where Build would refuse it.
+function renderSetupParts() {
   const states = setupStepStates();
-  rail.querySelectorAll('[data-setup-step]').forEach(item => {
-    // A step shows while its section does (the pin, link and lock editors come and go).
-    const section = railTarget(item);
-    item.hidden = !section || section.hidden || section.classList.contains('d-none');
-    const key = item.dataset.setupStep;
+  for (const part of $('examSettingsControls').querySelectorAll('[data-setup-step]')) {
+    const key = part.dataset.setupStep;
     const [state, count = 0] = states[key] || ['optional'];
-    if (item.dataset.state === state && item.dataset.count === String(count)) return;
-    item.dataset.state = state;
-    item.dataset.count = String(count);
-    const shown = document.createElement('span');
-    shown.setAttribute('aria-hidden', 'true');
-    shown.textContent = state === 'count' ? shownCount(count) : '';
-    const said = document.createElement('span');
-    said.className = 'visually-hidden';
-    said.textContent = state === 'count' ? SETUP_TEXT.countSaid(key, count) : SETUP_TEXT.stepSaid[state];
-    item.querySelector('[data-step-state]').replaceChildren(shown, said);
-  });
-  if (!_railHeld) updateRailSpy();
-}
-
-// The step being read: the last one whose section starts above a line near
-// the top of the page; a step chosen on the rail holds until its scroll ends.
-let _railCurrent = null;
-let _railHeld = null;
-let _railHeldTimer = 0;
-let _railSpyQueued = false;
-function setRailCurrent(key) {
-  if (_railCurrent === key) return;
-  _railCurrent = key;
-  $('examSetupRail').querySelectorAll('[data-setup-step]').forEach(item => {
-    const link = item.querySelector('.et-rail-link');
-    if (item.dataset.setupStep === key) link.setAttribute('aria-current', 'step');
-    else link.removeAttribute('aria-current');
-  });
-}
-
-function updateRailSpy() {
-  const rail = $('examSetupRail');
-  if (!rail || !rail.getClientRects().length) return;
-  const steps = [...rail.querySelectorAll('[data-setup-step]:not([hidden])')]
-    .map(item => ({ key: item.dataset.setupStep, section: railTarget(item) })).filter(step => step.section);
-  if (!steps.length) return;
-  const scroller = rail.closest('main');
-  const box = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
-  let line = Math.max(0, box.top) + Math.min(160, window.innerHeight * 0.3);
-  // The last steps can never rise to the line, so over the page's last screen of scrolling the line slides
-  // down to the bottom: each step still gets its turn, and at the end the last one in view is current.
-  const travel = scroller ? Math.min(scroller.clientHeight, scroller.scrollHeight - scroller.clientHeight) : 0;
-  if (travel > 0) {
-    const left = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
-    if (left < travel) line += Math.max(0, Math.min(window.innerHeight, box.bottom) - 48 - line) * (1 - Math.max(0, left) / travel);
+    if (part.dataset.state === state && part.dataset.count === String(count)) continue;
+    part.dataset.state = state;
+    part.dataset.count = String(count);
+    part.querySelector('[data-step-state]').textContent = state === 'count' ? SETUP_TEXT.countSaid(key, count) : SETUP_TEXT.stepSaid[state];
   }
-  let current = steps[0].key;
-  for (const step of steps) if (step.section.getBoundingClientRect().top <= line) current = step.key;
-  setRailCurrent(current);
 }
 
-function releaseRailAfter(delay) {
-  clearTimeout(_railHeldTimer);
-  _railHeldTimer = setTimeout(() => { _railHeld = null; }, delay);
+// The way to a part of the form: to its name, or to a field of it. A part that
+// waits for the courses leads to them.
+function goToPart(id, field = null) {
+  const wanted = $(id);
+  const part = wanted.classList.contains('d-none') ? $('examCoursesSection') : wanted;
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  part.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+  (part === wanted && field && !field.disabled ? field : part.querySelector('h2')).focus({ preventScroll: true });
 }
 
-function initSetupRail() {
-  const rail = $('examSetupRail');
-  if (!rail) return;
-  const watch = typeof MutationObserver === 'undefined' ? null : new MutationObserver(scheduleSetupRender);
-  rail.querySelectorAll('[data-setup-step]').forEach(item => {
-    const section = railTarget(item);
-    if (!section) return;
-    // A step chosen on the rail takes the keyboard to its heading.
-    const heading = section.querySelector('h2');
-    if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
-    watch?.observe(section, { attributes: true, attributeFilter: ['class', 'hidden'] });
-  });
-  // A browser that lays nothing out in a closed setup cannot follow the scroll while it
-  // is closed: opened again, the rail finds the step in view. Only a real change draws:
-  // a refused Build sets open on the open setup, which is recorded too, and a draw
-  // answering each such record could answer itself for ever.
-  const details = $('examSetupDetails');
-  if (details && watch) {
-    new MutationObserver(records => {
-      if ((records[0].oldValue !== null) !== details.open) scheduleSetupRender();
-    }).observe(details, { attributes: true, attributeFilter: ['open'], attributeOldValue: true });
-  }
-  rail.addEventListener('click', event => {
-    const item = event.target.closest('[data-setup-step]');
-    const section = item && railTarget(item);
-    if (!section) return;
-    event.preventDefault();
-    _railHeld = item.dataset.setupStep;
-    setRailCurrent(_railHeld);
-    // Released when its scroll ends, or soon if nothing scrolls.
-    releaseRailAfter(1000);
-    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    section.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
-    section.querySelector('h2')?.focus({ preventScroll: true });
-  });
-  document.addEventListener('scroll', () => {
-    if (_railHeld) { releaseRailAfter(160); return; }
-    if (_railSpyQueued) return;
-    _railSpyQueued = true;
-    (window.requestAnimationFrame || (step => setTimeout(step, 16)))(() => {
-      _railSpyQueued = false;
-      if (!_railHeld) updateRailSpy();
-    });
-  }, { capture: true, passive: true });
+// The name of a fact leads to the part it comes from; what is still missing, or
+// wrong, to where it is given.
+$('examBuildPanel').addEventListener('click', event => {
+  const way = event.target.closest('a[href^="#"]');
+  if (!way) return;
+  event.preventDefault();
+  const part = way.hash.slice(1);
+  const field = way.id === 'examBuildProblem' ? $(part).querySelector('[aria-invalid="true"]')
+    : way.id === 'examBuildState' ? { load: $('loadCoursesBtn'), name: $('etLabel') }[$('examBuildPanel').dataset.state] : null;
+  goToPart(part, field);
+});
+
+// The first thing to do for a new timetable; then the way to read the list
+// again; beside a saved timetable, the way to a new one.
+function renderLoadButton() {
+  const button = $('loadCoursesBtn');
+  const saved = savedTimetableOpen();
+  const first = !_coursesLoaded && !saved;
+  button.classList.toggle('btn-primary', first);
+  button.classList.toggle('btn-outline-secondary', !first);
+  button.classList.toggle('is-again', _coursesLoaded && !saved);
+  const words = _coursesLoading ? T.loadingCourses : _coursesLoaded && !saved ? T.loadAgain : T.loadCourses;
+  const label = button.querySelector('span');
+  if (label.textContent !== words) label.textContent = words;
 }
 
-function setFigure(id, value, unit = '') {
+function setFigure(id, value) {
   const element = $(id);
-  const shown = unit ? `${value} ${unit}` : String(value);
-  if (element.dataset.shown === shown) return;
-  element.dataset.shown = shown;
-  if (!unit) {
-    element.textContent = shown;
-    return;
-  }
-  const small = document.createElement('small');
-  small.textContent = unit;
-  element.replaceChildren(`${value} `, small);
+  if (element.textContent !== String(value)) element.textContent = value;
 }
 
 function setupScopeFigures() {
   const total = $('progList').querySelectorAll('input').length;
-  const groups = getCheckedValues('secList').map(group => SETUP_TEXT.groups[group] || group);
+  const groups = getCheckedValues('secList').map(group => SETUP_TEXT.group[group] || group);
   return {
-    programs: total ? SETUP_TEXT.programs(getCheckedValues('progList').length, total) : '—',
-    groups: groups.join(IS_AR ? '، ' : ', ') || '—',
+    programs: total ? SETUP_TEXT.programs(getCheckedValues('progList').length, total) : '–',
+    groups: groups.map((name, index) => (index ? name.toLocaleLowerCase() : name)).join(IS_AR ? '، ' : ', ') || '–',
   };
 }
 
+// The part a Build would stop at, or the one still to be done.
+function unfinishedPart(state) {
+  if (state === 'check') return $('examSettingsControls').querySelector('[data-state="problem"]')?.id || 'examConfigSection';
+  return { load: 'examCoursesSection', choose: 'examCoursesSection', name: 'examConfigSection' }[state] || '';
+}
+
 function renderBuildPanel() {
-  const panel = $('examBuildPanel');
-  if (!panel) return;
   const selected = _coursesLoaded ? getCheckedValues('courseList') : [];
   const readiness = setupReadiness(selected);
-  panel.dataset.state = readiness.state;
-  $('examBuildState').textContent = SETUP_TEXT.state[readiness.state];
-  $('examBuildPill').textContent = SETUP_TEXT.allSet;
-  $('examBuildPill').hidden = readiness.state !== 'ready';
-  const said = readiness.problem || readiness.note || '';
-  $('examBuildProblem').textContent = said;
-  $('examBuildProblem').hidden = !said;
-  $('examBuildProblem').classList.toggle('is-note', !readiness.problem);
+  $('examBuildPanel').dataset.state = readiness.state;
+  // One line over Build: the problem itself, or what is still to do.
+  const state = $('examBuildState');
+  const problem = $('examBuildProblem');
+  const way = unfinishedPart(readiness.state);
+  state.textContent = SETUP_TEXT.state[readiness.state];
+  state.hidden = ['ready', 'check'].includes(readiness.state);
+  problem.textContent = readiness.problem || readiness.note || '';
+  problem.hidden = !problem.textContent;
+  for (const line of [state, problem]) {
+    if (way) line.setAttribute('href', `#${way}`);
+    else line.removeAttribute('href');
+  }
+  settleSetupStatus();
 
   const days = generateDayLabels();
   const { periods } = readExamPeriods();
@@ -3582,11 +3569,11 @@ function renderBuildPanel() {
     + Math.max(0, link.members.filter(member => chosen.has(member.course_code)).length - 1), 0);
   const seats = selected.reduce((sum, code) => sum + (Number(_courseMetadata[code]?.enrolled_count) || 0), 0);
   const target = positiveInteger($('etMaxPerDay').value, 10);
-  setFigure('examBuildCourses', _coursesLoaded ? shownCount(selected.length) : '—');
-  setFigure('examBuildSeats', _coursesLoaded ? shownCount(seats) : '—');
+  setFigure('examBuildCourses', _coursesLoaded ? shownCount(selected.length) : '–');
+  setFigure('examBuildSeats', _coursesLoaded ? shownCount(seats) : '–');
   setFigure('examBuildPerPeriod', _coursesLoaded && slots
-    ? ((selected.length - merged) / slots).toLocaleString('en-US', { maximumFractionDigits: 1 }) : '—');
-  setFigure('examBuildTarget', target ?? '—', target ? SETUP_TEXT.perStudent : '');
+    ? ((selected.length - merged) / slots).toLocaleString('en-US', { maximumFractionDigits: 1 }) : '–');
+  setFigure('examBuildTarget', target ?? '–');
   setFigure('examBuildPins', shownCount(Object.keys(_pinnedCourses).length));
   setFigure('examBuildLinks', shownCount(_linkedExams.length));
   $('examBuildLocksRow').hidden = !_examLocks.length;
@@ -3621,7 +3608,7 @@ function renderBuildCalendar(days, periods) {
     }
     return cell;
   };
-  const places = days.map(day => /^W([1-9][0-9]*)-(Sun|Mon|Tue|Wed|Thu)$/.exec(examDayIdentity(day)));
+  const places = days.map(day => WEEK_DAY_LABEL.exec(examDayIdentity(day)));
   const weeks = new Map();
   const rows = [];
   if (places.every(Boolean)) {
@@ -3630,11 +3617,15 @@ function renderBuildCalendar(days, periods) {
       if (!weeks.has(week)) weeks.set(week, new Map());
       weeks.get(week).set(places[index][2], day);
     });
+    // The weeks are named once there is more than one.
+    const weekName = text => (weeks.size > 1 ? [Object.assign(element('span', 'et-cal-week'), { textContent: text })] : []);
     const head = element('div', 'et-cal-row et-cal-head');
+    head.append(...weekName(''));
     for (const name of WORK_DAYS) head.append(Object.assign(element('span', ''), { textContent: OVERVIEW_DAY_NAMES[name] }));
     rows.push(head);
-    for (const [, weekDays] of [...weeks].sort((a, b) => a[0] - b[0])) {
+    for (const [number, weekDays] of [...weeks].sort((a, b) => a[0] - b[0])) {
       const row = element('div', 'et-cal-row');
+      row.append(...weekName(OVERVIEW_TEXT.week(number)));
       for (const name of WORK_DAYS) row.append(weekDays.has(name) ? dayCell(weekDays.get(name)) : element('span', 'et-cal-day is-out'));
       rows.push(row);
     }
@@ -3651,34 +3642,30 @@ function renderBuildCalendar(days, periods) {
     // Weeks only where the days sit in week rows: a saved timetable's own day names make no weeks.
     days: days.length, weeks: weeks.size, periods: periods.length, pinned: pinnedCells, locked: lockedCells,
   }));
-  // What the calendar holds, and its key: said by the picture's own name.
+  // The key of what it holds: said by the picture's own name.
   const keyItem = (className, label) => Object.assign(element('span', `et-cal-key ${className}`), { textContent: label });
-  const keys = [pinnedCells ? keyItem('is-pinned', SETUP_TEXT.keyPinned) : null, lockedCells ? keyItem('is-locked', SETUP_TEXT.keyLocked) : null].filter(Boolean);
-  const legend = element('span', 'et-cal-legend');
-  legend.setAttribute('aria-hidden', 'true');
-  legend.append(...keys);
-  $('examBuildDays').replaceChildren(days.length && periods.length ? SETUP_TEXT.slots(days.length, periods.length) : '', ...(keys.length ? [legend] : []));
+  $('examBuildKey').replaceChildren(...[pinnedCells ? keyItem('is-pinned', SETUP_TEXT.keyPinned) : null, lockedCells ? keyItem('is-locked', SETUP_TEXT.keyLocked) : null].filter(Boolean));
+  $('examBuildDays').textContent = days.length && periods.length ? OVERVIEW_TEXT.size(days.length, days.length * periods.length) : SETUP_TEXT.noDays;
 }
 
-initSetupRail();
 scheduleSetupRender();
 
-/* ── The run header (stage 4, docs/EXAM-TIMETABLE-UI.md section 10) ── */
-// The timetable on the board - its name, its size and when it was saved -
-// and what can be done with it as a whole; with none on the board, a new one.
+/* ── The bar: the open timetable and what can be done with it ── */
+// Its name stands in the page's heading; its size and when it was saved, over the
+// list of the saved ones; its actions, at the bar's end.
 const AR_RUN_COURSES = { one: 'مقرر واحد', two: 'مقرران', few: '{n} مقررات', many: '{n} مقرراً', other: '{n} مقرر' };
 const AR_RUN_STUDENTS = { one: 'طالب واحد', two: 'طالبان', few: '{n} طلاب', many: '{n} طالباً', other: '{n} طالب' };
-const AR_UNSAVED_CHANGES = { one: 'تغيير واحد غير محفوظ', two: 'تغييران غير محفوظين', few: '{n} تغييرات غير محفوظة', many: '{n} تغييراً غير محفوظ', other: '{n} تغيير غير محفوظ' };
+const AR_UNSAVED_CHANGES = { one: 'تغيير واحد لم يُحفظ', two: 'تغييران لم يُحفظا', few: '{n} تغييرات لم تُحفظ', many: '{n} تغييراً لم يُحفظ', other: '{n} تغيير لم يُحفظ' };
 const RUN_HEAD_TEXT = IS_AR ? {
   courses: n => arabicCount(n, AR_RUN_COURSES, shownCount(n)),
   students: n => arabicCount(n, AR_RUN_STUDENTS, shownCount(n)),
   saved: 'حُفظ في',
   unsaved: n => arabicCount(n, AR_UNSAVED_CHANGES, shownCount(n)),
-  unsavedAny: 'تغييرات غير محفوظة',
+  unsavedAny: 'تغييرات لم تُحفظ',
 } : {
   courses: n => `${shownCount(n)} ${n === 1 ? 'course' : 'courses'}`,
   students: n => `${shownCount(n)} ${n === 1 ? 'student' : 'students'}`,
-  saved: 'Saved',
+  saved: 'saved',
   unsaved: n => `${shownCount(n)} unsaved ${n === 1 ? 'change' : 'changes'}`,
   unsavedAny: 'Unsaved changes',
 };
@@ -3691,7 +3678,7 @@ function menuReturnPoint(control) {
   return (menu && document.querySelector(`[aria-controls="${menu.id}"]`)) || control;
 }
 
-// Which term the courses in the setup are of, and a line under the name of a
+// Which term the courses in the setup are of, and a word beside the name of a
 // timetable whose term is not the running one. One that does not say its term
 // gets a dash: nothing is guessed.
 function renderTerms(data) {
@@ -3715,101 +3702,88 @@ function renderRunHeader() {
   $('examRunActions').hidden = !data;
   const courses = data ? data.courses_count ?? data.schedule?.length ?? 0 : 0;
   const students = data ? data.students_count ?? 0 : 0;
-  // When the run on the board was saved: a Save rewrites it in place.
-  const savedAt = data && _currentRunId
-    ? fmtDate(_savedResultData?.saved_at || _savedResultData?.created_at || data.saved_at || data.created_at) : '';
-  const key = data ? `${courses}|${students}|${savedAt}` : '';
+  // When the run on the board was saved, as the server says it: a Save rewrites it in place.
+  const saved = data && _currentRunId ? _savedResultData || data : null;
+  const key = data ? `${courses}|${students}|${saved?.saved_at || ''}` : '';
   if (key === _runHeaderKey) return;
   _runHeaderKey = key;
+  meta.hidden = !data;
   if (!data) {
-    meta.textContent = meta.dataset.empty;
+    meta.textContent = '';
     return;
   }
-  const nodes = [document.createTextNode(`${RUN_HEAD_TEXT.courses(courses)} · ${RUN_HEAD_TEXT.students(students)}`)];
-  if (savedAt) {
-    // Latin digits in an Arabic line: isolated, so the date and time read in order.
-    const when = document.createElement('bdi');
-    when.dir = 'ltr';
-    when.textContent = savedAt;
-    nodes.push(document.createTextNode(` · ${RUN_HEAD_TEXT.saved} `), when);
+  const comma = IS_AR ? '، ' : ', ';
+  const nodes = [document.createTextNode(`${RUN_HEAD_TEXT.courses(courses)}${comma}${RUN_HEAD_TEXT.students(students)}`)];
+  if (saved?.saved_said) {
+    const when = document.createElement('time');
+    when.dateTime = saved.saved_at;
+    when.textContent = saved.saved_said;
+    nodes.push(document.createTextNode(`${comma}${RUN_HEAD_TEXT.saved} `), when);
   }
   meta.replaceChildren(...nodes);
 }
 
-// The unsaved changes (stage 4): while the board differs from its saved run, a
-// bar at the board's foot says so and holds Review changes, Discard and Save.
+// The unsaved changes: while the board differs from its saved run the bar says
+// how many, and the panel under the words lists them, with Discard.
 function updateChangesTray(hasLoadedSchedule) {
   const tray = $('examChangesTray');
   if (!tray) return;
   const shown = Boolean(hasLoadedSchedule && _scheduleHasDraftMoves);
-  // Hidden under the keyboard, it hands the keyboard to the board.
+  // Hidden under the keyboard, it hands the keyboard to the open view.
   const focusInside = !shown && tray.contains(document.activeElement);
   tray.hidden = !shown;
   $('examDiscardBtn').disabled = _builderBusy || !_currentRunId;
-  if (focusInside) {
-    $('examEditHeading').setAttribute('tabindex', '-1');
-    $('examEditHeading').focus({ preventScroll: true });
-  }
+  if (!shown) $('examChangesDetails').open = false;
+  if (focusInside) focusExamView();
 }
-
-// The board's foot (the unsaved changes, a refused action's message) sticks
-// over the board's last rows: the page's scroller keeps what scrolls into view
-// clear of it - its height, its gap from the scroller's edge (the scroller's
-// padding, then its own offset: sticky insets count from the content edge)
-// and 8px of air.
-function updateBoardFootBlock() {
-  const foot = $('examBoardFoot');
-  const scroller = foot?.closest('main');
-  if (!scroller) return;
-  const style = getComputedStyle(foot);
-  const height = style.display === 'none' ? 0 : foot.getBoundingClientRect().height;
-  const gap = (parseFloat(style.bottom) || 0) + (parseFloat(getComputedStyle(scroller).paddingBottom) || 0);
-  const block = height ? Math.ceil(height + gap + 8) : 0;
-  scroller.style.setProperty('--et-foot-block', `${block}px`);
-}
-if (typeof ResizeObserver !== 'undefined' && $('examBoardFoot')) new ResizeObserver(updateBoardFootBlock).observe($('examBoardFoot'));
-// Its gap from the window's edge changes with the window's width.
-window.addEventListener('resize', updateBoardFootBlock);
-
-$('examReviewChangesBtn')?.addEventListener('click', () => {
-  const details = $('examChangesDetails');
-  if (!details) return;
-  details.open = true;
-  $('examChangesSummary').focus();
-});
 
 // Discard: the saved run again. Opening it asks first, as any draft is left.
 $('examDiscardBtn')?.addEventListener('click', () => {
   if (!_builderBusy && _currentRunId) loadRun(_currentRunId);
 });
 
-/* The saved timetables switcher (stage 4): the list opens under the header as
-   a popover. Escape or a click elsewhere closes it, and so does opening a
-   timetable from it; a dialog opened from it (Copy, Delete) keeps it open. */
-const RUN_SWITCHER_KEEPERS = 'dialog[open], [aria-modal="true"]';
+// A message at the board's foot lies over its last rows: what scrolls into view
+// stays clear of it.
+function updateBoardFootBlock() {
+  const height = $('examLockRefusal').getBoundingClientRect().height;
+  examPage.style.setProperty('--et-foot-block', `${height ? Math.ceil(height + 8) : 0}px`);
+}
+if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateBoardFootBlock).observe($('examLockRefusal'));
 
-function closeRunSwitcher({ focus = false } = {}) {
-  const details = $('examHistoryDetails');
+/* A panel that opens under its button (the saved timetables, the unsaved changes,
+   all the figures, checking and help): Escape or a click elsewhere closes it, and
+   so does moving on from it; a dialog opened from it (Copy, Delete) keeps it. */
+const POP_KEEPERS = 'dialog[open], [aria-modal="true"]';
+function closePop(details, { focus = false } = {}) {
   if (!details?.open) return;
   details.open = false;
-  if (focus) $('examHistorySummary').focus({ preventScroll: true });
+  if (focus) details.querySelector('summary').focus({ preventScroll: true });
 }
-
-$('examHistoryDetails')?.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || !event.currentTarget.open) return;
-  event.preventDefault();
-  event.stopPropagation();
-  closeRunSwitcher({ focus: true });
-});
-$('examHistoryDetails')?.addEventListener('focusout', event => {
-  const next = event.relatedTarget;
-  if (!next || event.currentTarget.contains(next) || next.closest(RUN_SWITCHER_KEEPERS)) return;
-  closeRunSwitcher();
-});
+const closeRunSwitcher = options => closePop($('examHistoryDetails'), options);
+for (const details of document.querySelectorAll('details.et-pop')) {
+  // The panel ends inside the window, wherever its button stands; more of it scrolls.
+  details.addEventListener('toggle', () => {
+    const panel = details.querySelector('.et-pop-panel');
+    if (!details.open) return;
+    panel.style.setProperty('--et-pop-room', `${Math.max(240, Math.floor(innerHeight - panel.getBoundingClientRect().top - 8))}px`);
+    panel.scrollIntoView?.({ block: 'nearest' });
+  });
+  details.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !details.open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closePop(details, { focus: true });
+  });
+  details.addEventListener('focusout', event => {
+    const next = event.relatedTarget;
+    if (next && !details.contains(next) && !next.closest(POP_KEEPERS)) closePop(details);
+  });
+}
 document.addEventListener('pointerdown', event => {
-  const details = $('examHistoryDetails');
-  if (!details?.open || details.contains(event.target) || document.querySelector(RUN_SWITCHER_KEEPERS)) return;
-  closeRunSwitcher();
+  if (document.querySelector(POP_KEEPERS)) return;
+  for (const details of document.querySelectorAll('details.et-pop[open]')) {
+    if (!details.contains(event.target)) closePop(details);
+  }
 });
 
 function updateLoadedRunActions() {
@@ -3862,13 +3836,10 @@ function updateLoadedRunActions() {
   // The header's Improve menu goes with its choices.
   if ($('examImproveAnchor')) $('examImproveAnchor').hidden = !hasLoadedSchedule;
   updateChangesTray(hasLoadedSchedule);
-  // The hidden Build button's tooltip explains nothing: the note does.
-  const note = $('loadedRunBuildNote');
-  if (note) {
-    note.hidden = !hasLoadedSchedule;
-    if (hasLoadedSchedule) $('loadCoursesBtn').setAttribute('aria-describedby', 'loadedRunBuildNote');
-    else $('loadCoursesBtn').removeAttribute('aria-describedby');
-  }
+  // Build is not there beside a saved timetable: Load courses says what it does.
+  $('loadedRunBuildNote').hidden = !hasLoadedSchedule;
+  if (hasLoadedSchedule) $('loadCoursesBtn').setAttribute('aria-describedby', 'loadedRunBuildNote');
+  else $('loadCoursesBtn').removeAttribute('aria-describedby');
   $('buildBtn').classList.toggle('d-none', hasLoadedSchedule);
   if (hasLoadedSchedule) {
     $('buildBtn').disabled = true;
@@ -3917,17 +3888,16 @@ function enterFreshBuildMode() {
   _drillCourseMetadata = new Map();
   _undoCommands = [];
   _redoCommands = [];
-  if ($('examSetupDetails')) $('examSetupDetails').open = true;
-  $('examSetupSummary')?.querySelector('.et-details-meta')?.remove();
   $('etResults').classList.add('d-none');
+  showExamView('setup');
   _checkState = 'checked';
   updatePinBar();
   updateLoadedRunActions();
   return said;
 }
 
-// The control that opened the details, so closing them returns there: since
-// stage 3 a health strip cell and a quick metric can open the same details.
+// The control that opened the details, so closing them returns there: a figure
+// of the bar, one of all the figures and a quick metric open the same details.
 let _drillOpener = null;
 function rememberDrillOpener(element, type) {
   _drillOpener = { element, container: element.closest('[id]'), type };
@@ -3941,17 +3911,21 @@ function drillOpenerTarget() {
   if (_drillOpener.element.isConnected) return _drillOpener.element;
   return container?.isConnected ? [...container.querySelectorAll('[data-open-drill], .kpi-click[data-drill]')].find(candidate => (candidate.dataset.openDrill || candidate.dataset.drill) === type) || null : null;
 }
-const drillControlShown = element => !element.closest('[hidden], .d-none, details:not([open])');
+// A control in a closed panel is reached through the panel's own button.
+const drillControlWay = element => element?.closest('details:not([open])')?.querySelector('summary') || element;
+const drillControlShown = element => {
+  const folded = element.closest('details:not([open])');
+  return !element.closest('[hidden], .d-none') && (!folded || element === folded.querySelector('summary'));
+};
 
 function closeDrill(restoreFocus = false) {
-  const fullCard = document.querySelector('.kpi-click.active');
-  // The health strip and the quick metrics both open these details.
   const openers = [...document.querySelectorAll('[data-open-drill][aria-expanded="true"]')];
   const opener = restoreFocus === true ? drillOpenerTarget() : null;
-  // The control that opened the details; if it is out of sight, the first in
-  // sight that opens them.
-  const candidates = [opener, ...($('examSummaryDetails')?.open ? [fullCard, ...openers] : [...openers, fullCard])].filter(Boolean);
-  const activeCard = candidates.find(drillControlShown) || candidates[0];
+  // The control that opened the details, or the way to it; if it is out of
+  // sight, the first in sight that opens them.
+  const candidates = [opener, ...openers, document.querySelector('.kpi-click.active')].filter(Boolean);
+  const reached = opener && drillControlShown(drillControlWay(opener)) ? opener : null;
+  const activeCard = reached || candidates.find(drillControlShown) || candidates[0];
   // A Check closes and reopens the details without a click: the opener stays
   // for that; a close that returns focus has used it.
   if (restoreFocus === true) _drillOpener = null;
@@ -3963,8 +3937,8 @@ function closeDrill(restoreFocus = false) {
   });
   if (restoreFocus === true) {
     const mappingNoticeClosed = activeCard?.id === 'examSectionMappingReview' && activeCard.closest('[hidden], .d-none');
-    const target = mappingNoticeClosed ? $('examEditHeading') : activeCard;
-    target?.focus({ preventScroll: true });
+    if (mappingNoticeClosed) focusExamView();
+    else drillControlWay(activeCard)?.focus({ preventScroll: true });
   }
 }
 
@@ -3986,8 +3960,14 @@ function cloneData(data) {
 const recordedCount = value => (Number.isFinite(value) ? value : null);
 function showRecordedCount(element, value) {
   const count = recordedCount(value);
-  if (count != null) { element.textContent = count; return; }
+  if (count != null) { element.textContent = shownCount(count); return; }
   element.innerHTML = `<span aria-hidden="true">—</span><span class="visually-hidden">${IS_AR ? 'لم يُحسب' : 'Not calculated'}</span>`;
+}
+
+// The most invigilators one day needs; null when the run never counted them.
+function busiestDayInvigilators(data) {
+  const days = Object.values(data.qa?.rooms?.invigilators_per_day || {});
+  return days.length ? Math.max(...days.map(counts => Number(counts?.total) || 0)) : null;
 }
 
 const EXAM_METRICS = [
@@ -3999,14 +3979,16 @@ const EXAM_METRICS = [
   { id: 'kOver2', value: data => data.qa?.students_over_limit_per_day ?? data.qa?.students_over_2_per_day ?? 0, lower: true,
     quick: IS_AR ? 'تجاوز الحد اليومي' : 'Over daily limit', drill: 'overload' },
   { id: 'kConflicts', value: data => data.qa?.conflict_count ?? 0, lower: true,
-    quick: IS_AR ? 'التعارضات' : 'Conflicts', drill: 'conflicts' },
+    quick: IS_AR ? 'التعارضات' : 'Clashes', drill: 'conflicts' },
   { id: 'kMaxCredit', value: data => data.qa?.max_credit_load_per_day ?? 0, lower: true },
   { id: 'kHeavyDay', value: data => data.qa?.heavy_day_students ?? 0, lower: true },
   { id: 'kRoomsUsed', value: data => data.qa?.rooms?.rooms_used ?? 0 },
   { id: 'kRoomUtil', value: data => Math.round(Number(data.qa?.rooms?.avg_utilization ?? 0) * 100), suffix: '%' },
   { id: 'kRoomUnassigned', value: data => data.qa?.rooms?.unassigned_room_sections?.length ?? 0, lower: true,
-    quick: IS_AR ? 'مجموعات بلا قاعة' : 'Unassigned groups', drill: 'room-unassigned' },
+    quick: IS_AR ? 'مجموعات دون قاعة' : 'Groups without a room', drill: 'room-unassigned' },
   { id: 'kRoomDouble', value: data => data.qa?.rooms?.room_double_bookings?.length ?? 0, lower: true },
+  { id: 'kInvigilators', value: data => recordedCount(data.qa?.rooms?.invigilators_total) },
+  { id: 'kInvigilatorsDay', value: data => busiestDayInvigilators(data) },
   { id: 'kMultiSittingCount', value: data => data.qa?.multi_sitting_sections ?? 0 },
   { id: 'kThinCount', value: data => data.qa?.thin_courses?.length ?? 0 },
   { id: 'kThinClash', value: data => data.qa?.thin_clash_risk?.length ?? 0, lower: true },
@@ -4018,11 +4000,11 @@ function hasCurrentEvaluation() {
 }
 
 function metricComparison(metric, fresh) {
-  if (needsExamSourceRebuild()) return { text: IS_AR ? 'تقرير سابق — مصدر المقررات يحتاج مراجعة' : 'Previous report — course source needs review', modifier: 'is-stale', compact: '' };
-  if (!fresh) return { text: IS_AR ? 'آخر تحقق — تغييرات لم تُفحص' : 'Last checked — changes pending', modifier: 'is-stale', compact: '' };
+  if (needsExamSourceRebuild()) return { text: IS_AR ? 'تقرير سابق: مصدر المقررات يحتاج مراجعة' : 'An earlier report: the course source needs review', modifier: 'is-stale', compact: '' };
+  if (!fresh) return { text: IS_AR ? 'من آخر فحص، قبل تغييراتك' : 'From the last check, before your changes', modifier: 'is-stale', compact: '' };
   const baseline = _savedResultData?.input_fingerprint;
   const current = _currentResultData?.input_fingerprint;
-  if (!baseline || !current) return { text: IS_AR ? 'تحقق واحفظ لبدء المقارنات' : 'Check and save to start comparisons', modifier: 'is-neutral' };
+  if (!baseline || !current) return { text: IS_AR ? 'افحص واحفظ لبدء المقارنات' : 'Check and save to start comparisons', modifier: 'is-neutral' };
   if (baseline !== current) {
     const text = lockChangesSinceSave().length ? LOCK_TEXT.comparisonPaused : IS_AR ? 'المقارنة متوقفة: تغيّرت بيانات الجدول' : 'Comparison paused: timetable data changed';
     return { text, modifier: 'is-neutral' };
@@ -4034,7 +4016,7 @@ function metricComparison(metric, fresh) {
     // One side never measured this metric (a run saved before it existed).
     const shown = value => (value == null ? '—' : `${value}${suffix}`);
     return {
-      text: IS_AR ? `المحفوظ ${shown(saved)} ← المتحقق ${shown(checked)}` : `Saved ${shown(saved)} → Checked ${shown(checked)}`,
+      text: IS_AR ? `المحفوظ ${shown(saved)} ← المفحوص ${shown(checked)}` : `Saved ${shown(saved)} → Checked ${shown(checked)}`,
       modifier: saved == null && checked == null ? 'is-neutral is-unchanged' : 'is-neutral',
       compact: `${shown(saved)} → ${shown(checked)}`,
     };
@@ -4044,10 +4026,10 @@ function metricComparison(metric, fresh) {
   const difference = after - before;
   const change = difference ? `${difference > 0 ? '+' : '−'}${Math.abs(difference)}${metric.suffix ? (IS_AR ? ' نقطة' : ' pp') : ''}` : (IS_AR ? 'دون تغيير' : 'unchanged');
   return {
-    text: IS_AR ? `المحفوظ ${before}${suffix} ← المتحقق ${after}${suffix} (${change})` : `Saved ${before}${suffix} → Checked ${after}${suffix} (${change})`,
+    text: IS_AR ? `المحفوظ ${before}${suffix} ← المفحوص ${after}${suffix} (${change})` : `Saved ${before}${suffix} → Checked ${after}${suffix} (${change})`,
     modifier: before === after ? 'is-neutral is-unchanged' : difference && metric.lower ? (difference < 0 ? 'is-better' : 'is-worse') : 'is-neutral',
     compact: `${before}${suffix} → ${after}${suffix}${difference ? ` (${change})` : ''}`,
-    // The change alone ("−2"), for the health strip; empty when unchanged.
+    // The change alone ("−2"), for the figures of the bar; empty when unchanged.
     delta: difference ? change : '',
     saved: before,
   };
@@ -4073,52 +4055,46 @@ function updateMetricComparisons() {
     const metrics = ['kConflicts', 'kOver2', 'kRoomUnassigned'].map(id => EXAM_METRICS.find(metric => metric.id === id));
     $('examQuickMetrics').innerHTML = metrics.map(metric => {
       const comparison = metricComparison(metric, fresh);
-      return `<button type="button" class="et-quick-metric" data-open-drill="${metric.drill}" aria-controls="kpiDrill" aria-expanded="${!$('kpiDrill').classList.contains('d-none') && $('kpiDrill').dataset.type === metric.drill}" ${_builderBusy ? 'disabled' : ''}><span class="et-quick-label">${metric.quick}${fresh ? '' : (IS_AR ? ' · سابق' : ' · previous')}</span><strong class="et-quick-value">${escapeAttr(metric.value(_currentResultData))}</strong><small class="et-quick-delta ${comparison.modifier}" dir="ltr" title="${escapeAttr(comparison.text)}">${escapeAttr(comparison.compact || '—')}</small></button>`;
+      return `<button type="button" class="et-quick-metric" data-open-drill="${metric.drill}" aria-controls="kpiDrill" aria-expanded="${!$('kpiDrill').classList.contains('d-none') && $('kpiDrill').dataset.type === metric.drill}" ${_builderBusy ? 'disabled' : ''}><span class="et-quick-label">${metric.quick}</span><strong class="et-quick-value">${escapeAttr(metric.value(_currentResultData))}</strong><small class="et-quick-delta ${comparison.modifier}" dir="ltr" title="${escapeAttr(comparison.text)}">${escapeAttr(comparison.compact || '—')}</small></button>`;
     }).join('');
     const context = metricComparison(metrics[0], fresh);
-    const contextText = context.compact ? (IS_AR ? 'مقارنة بالجدول المحفوظ' : 'Saved → latest check') : context.text;
+    const contextText = context.compact ? (IS_AR ? 'المحفوظ، ثم آخر فحص' : 'Saved, then the latest check') : context.text;
     $('examQuickMetrics').insertAdjacentHTML('beforeend', `<small class="et-quick-context">${escapeAttr(contextText)}</small>`);
     if (focused) [...$('examQuickMetrics').querySelectorAll('[data-open-drill]')].find(button => button.dataset.openDrill === focused)?.focus({ preventScroll: true });
   }
 }
 
-/* ── The health strip (stage 3, docs/EXAM-TIMETABLE-UI.md section 9) ── */
-// Eight figures of the latest check across the top of the results. The Status
-// cell is the status band it replaced (#kStatusBanner, filled by
-// renderResults); a cell with details opens them as the quick metrics do
-// ([data-open-drill]). A figure shows its change since the saved run by the
-// full summary's own rule (metricComparison).
-const AR_CREDIT_HOURS = { one: 'ساعة معتمدة واحدة', two: 'ساعتان معتمدتان', few: '{n} ساعات معتمدة', many: '{n} ساعة معتمدة', other: '{n} ساعة معتمدة' };
+/* ── The figures in the line of tabs ── */
+// Seven figures of the latest check. One with cases behind it is a button that opens
+// them ([data-open-drill]). A figure shows its change since the saved run by the
+// full summary's own rule (metricComparison), and says what it counts on a hover.
 const AR_GROUPS_WITHOUT_ROOM = { one: 'مجموعة واحدة دون قاعة', two: 'مجموعتان دون قاعة', few: '{n} مجموعات دون قاعة', many: '{n} مجموعة دون قاعة', other: '{n} مجموعة دون قاعة' };
 const AR_ROOMS_DOUBLE_BOOKED = { one: 'قاعة واحدة محجوزة مرتين', two: 'قاعتان محجوزتان مرتين', few: '{n} قاعات محجوزة مرتين', many: '{n} قاعة محجوزة مرتين', other: '{n} قاعة محجوزة مرتين' };
 const AR_INVIGILATORS = { one: 'مراقب واحد', two: 'مراقبان', few: '{n} مراقبين', many: '{n} مراقباً', other: '{n} مراقب' };
-// A count as the strip writes it: "1,526", in both languages.
+// A count as the page writes it: "1,526", in both languages.
 const shownCount = count => Number(count).toLocaleString('en-US');
 
 const HEALTH_TEXT = IS_AR ? {
-  clashes: 'اختباران في الوقت نفسه',
-  limit: n => `الحد ${arabicCount(n, AR_DAY_EXAMS, shownCount(n))} في اليوم`,
-  students: saved => (saved == null ? 'طلاب' : `طلاب · المحفوظ ${shownCount(saved)}`),
-  exams: n => arabicCount(n, AR_DAY_EXAMS, shownCount(n)),
-  credits: n => `${arabicCount(n, AR_CREDIT_HOURS, shownCount(n))} كحد أقصى`,
+  clashes: 'طلاب لديهم اختباران في الوقت نفسه',
+  limit: n => `طلاب تجاوزوا الحد: ${arabicCount(n, AR_DAY_EXAMS, shownCount(n))} في اليوم`,
+  students: 'طلاب لديهم اختباران أو أكثر في يوم واحد على الأقل',
   seats: (used, capacity) => `${shownCount(used)} من ${arabicCount(capacity, AR_DAY_SEATS, shownCount(capacity))}`,
   noRooms: 'لم تُسند القاعات',
-  // What a button shows, then what it adds for a screen reader.
-  unassigned: n => [arabicCount(n, AR_GROUPS_WITHOUT_ROOM, shownCount(n)), ''],
-  double: n => [arabicCount(n, AR_ROOMS_DOUBLE_BOOKED, shownCount(n)), ''],
-  peak: n => `الذروة ${shownCount(n)} في اليوم`,
+  invigilators: most => `المطلوبون في كل القاعات${most == null ? '' : `، وأكبر عدد في يوم واحد ${shownCount(most)}`}`,
+  rooms: 'مجموعات دون قاعة وقاعات محجوزة مرتين',
+  unassigned: n => arabicCount(n, AR_GROUPS_WITHOUT_ROOM, shownCount(n)),
+  double: n => arabicCount(n, AR_ROOMS_DOUBLE_BOOKED, shownCount(n)),
   notCalculated: 'لم يُحسب',
 } : {
-  clashes: 'two exams at the same time',
-  limit: n => `limit ${shownCount(n)} exam${n === 1 ? '' : 's'} a day`,
-  students: saved => (saved == null ? 'students' : `students · saved ${shownCount(saved)}`),
-  exams: n => `${shownCount(n)} exam${n === 1 ? '' : 's'}`,
-  credits: n => `${shownCount(n)} credit hour${n === 1 ? '' : 's'} at most`,
+  clashes: 'Students with two exams at the same time',
+  limit: n => `Students over the limit of ${shownCount(n)} exam${n === 1 ? '' : 's'} a day`,
+  students: 'Students with two exams or more on at least one day',
   seats: (used, capacity) => `${shownCount(used)} of ${shownCount(capacity)} seats`,
-  noRooms: 'rooms not assigned',
-  unassigned: n => [`${shownCount(n)} unassigned`, ` room group${n === 1 ? '' : 's'}`],
-  double: n => [`${shownCount(n)} double-booked`, ` room${n === 1 ? '' : 's'}`],
-  peak: n => `peak ${shownCount(n)} a day`,
+  noRooms: 'Rooms not assigned',
+  invigilators: most => `Needed in all the rooms${most == null ? '' : `, the most in one day ${shownCount(most)}`}`,
+  rooms: 'Room groups without a room, and rooms booked twice',
+  unassigned: n => `${shownCount(n)} without a room`,
+  double: n => `${shownCount(n)} booked twice`,
   notCalculated: 'Not calculated',
 };
 
@@ -4131,14 +4107,14 @@ function examRoomsAssigned(data) {
 
 const examMetric = id => EXAM_METRICS.find(metric => metric.id === id);
 const HEALTH_METRICS = {
+  courses: examMetric('kCourses'),
   clashes: examMetric('kConflicts'),
   'over-limit': examMetric('kOver2'),
   'multi-day': examMetric('kMultiExamDay'),
-  busiest: examMetric('kMaxDay'),
   seats: examMetric('kRoomUtil'),
+  // Staff to find: more or fewer is neither better nor worse.
+  invigilators: examMetric('kInvigilators'),
   rooms: { value: data => (data.qa?.rooms?.unassigned_room_sections?.length ?? 0) + (data.qa?.rooms?.room_double_bookings?.length ?? 0), lower: true },
-  // Staff to find, like the full summary's rooms used: neither better nor worse.
-  invigilators: { value: data => data.qa?.rooms?.invigilators_total ?? 0 },
 };
 
 function renderHealthStrip() {
@@ -4150,65 +4126,89 @@ function renderHealthStrip() {
   const rooms = qa.rooms || {};
   const roomsAssigned = examRoomsAssigned(data);
   const write = (element, text) => { if (element && element.textContent !== text) element.textContent = text; };
-  // One cell: its figure (null: none, shown as a dash), its change since the
-  // saved run and its note (a function of that change, or text; null: kept).
+  // One figure (null: none, shown as a dash), what it counts, and its change
+  // since the saved run.
   const figure = (key, value, note, { warn = false, compare = true, said = null } = {}) => {
     const cell = strip.querySelector(`[data-health="${key}"]`);
     if (!cell) return;
+    if (note && cell.title !== note) cell.title = note;
     const shown = cell.querySelector('[data-health-value]');
-    write(shown, value == null ? '—' : String(value));
+    write(shown, value == null ? '—' : typeof value === 'number' ? shownCount(value) : String(value));
     if (value == null) shown.setAttribute('aria-hidden', 'true');
     else shown.removeAttribute('aria-hidden');
     shown.classList.toggle('is-warn', warn);
     const comparison = compare ? metricComparison(HEALTH_METRICS[key], fresh) : {};
     const delta = comparison.delta || '';
-    if (note !== null) write(cell.querySelector('[data-health-note]'), typeof note === 'function' ? note(comparison) : note);
     const change = cell.querySelector('[data-health-change]');
-    write(change, delta);
-    change.className = `et-health-change${delta ? ` ${comparison.modifier}` : ''}`;
+    if (change) {
+      write(change, delta);
+      change.className = `et-fig-change${delta ? ` ${comparison.modifier}` : ''}`;
+    }
     // Read with the figure: its change in words, or that it is the last check's.
     const told = delta || comparison.modifier === 'is-stale' ? comparison.text : '';
     write(cell.querySelector('[data-health-said]'), said ?? (value == null ? HEALTH_TEXT.notCalculated : told));
   };
-  const link = (button, [text, more]) => {
-    write(button.querySelector('[data-health-link-text]'), text);
-    write(button.querySelector('[data-health-link-said]'), more);
-  };
 
+  figure('courses', shownCount(HEALTH_METRICS.courses.value(data)), '');
   const clashes = HEALTH_METRICS.clashes.value(data);
   figure('clashes', shownCount(clashes), HEALTH_TEXT.clashes, { warn: clashes > 0 });
   const overLimit = HEALTH_METRICS['over-limit'].value(data);
   figure('over-limit', shownCount(overLimit), HEALTH_TEXT.limit(Number(qa.max_per_day ?? 2)), { warn: overLimit > 0 });
   // A saved run that never measured it shows a dash, as the full summary does.
   const multiDay = HEALTH_METRICS['multi-day'].value(data);
-  figure('multi-day', multiDay == null ? null : shownCount(multiDay), comparison => HEALTH_TEXT.students(comparison.delta ? comparison.saved : null));
-  figure('busiest', HEALTH_TEXT.exams(Number(qa.max_exams_per_day_per_student ?? 0)), HEALTH_TEXT.credits(Number(qa.max_credit_load_per_day ?? 0)));
+  figure('multi-day', multiDay == null ? null : shownCount(multiDay), HEALTH_TEXT.students);
 
-  const roomsCell = strip.querySelector('[data-health="rooms"]');
-  const roomLinks = roomsCell?.querySelector('[data-health-links]');
+  // Room problems: each kind is named, and opens its own cases.
+  const problems = { 'room-unassigned': 0, 'room-double': 0 };
   if (roomsAssigned) {
     figure('seats', `${HEALTH_METRICS.seats.value(data)}%`, HEALTH_TEXT.seats(Number(rooms.total_demand ?? 0), Number(rooms.total_capacity_used ?? 0)));
-    const unassigned = rooms.unassigned_room_sections?.length ?? 0;
-    const doubled = rooms.room_double_bookings?.length ?? 0;
-    figure('rooms', shownCount(unassigned + doubled), null, { warn: unassigned + doubled > 0 });
-    if (roomLinks) {
-      const [unassignedLink, doubleLink] = roomLinks.querySelectorAll('[data-open-drill]');
-      link(unassignedLink, HEALTH_TEXT.unassigned(unassigned));
-      link(doubleLink, HEALTH_TEXT.double(doubled));
-    }
-    const peak = Object.values(rooms.invigilators_per_day || {}).reduce((most, counts) => Math.max(most, Number(counts?.total) || 0), 0);
-    figure('invigilators', shownCount(Number(rooms.invigilators_total ?? 0)), HEALTH_TEXT.peak(peak));
+    const invigilators = HEALTH_METRICS.invigilators.value(data);
+    figure('invigilators', invigilators == null ? null : shownCount(invigilators), HEALTH_TEXT.invigilators(busiestDayInvigilators(data)));
+    problems['room-unassigned'] = rooms.unassigned_room_sections?.length ?? 0;
+    problems['room-double'] = rooms.room_double_bookings?.length ?? 0;
+    figure('rooms', shownCount(HEALTH_METRICS.rooms.value(data)), HEALTH_TEXT.rooms);
   } else {
-    // A run built without rooms has no seats, room problems or invigilators to count.
-    for (const key of ['seats', 'rooms', 'invigilators']) figure(key, null, HEALTH_TEXT.noRooms, { compare: false, said: '' });
+    // A run built without rooms has no seats and no room problems to count, and no invigilators.
+    for (const key of ['seats', 'rooms']) figure(key, null, HEALTH_TEXT.noRooms, { compare: false, said: HEALTH_TEXT.noRooms });
   }
-  if (roomLinks) {
-    roomLinks.hidden = !roomsAssigned;
-    roomsCell.querySelector('[data-health-note]').hidden = roomsAssigned;
+  strip.querySelector('[data-health="invigilators"]')?.toggleAttribute('hidden', !roomsAssigned);
+  const roomsCell = strip.querySelector('[data-health="rooms"]');
+  const links = roomsCell?.querySelector('[data-health-links]');
+  if (links) {
+    const any = problems['room-unassigned'] + problems['room-double'] > 0;
+    roomsCell.querySelector('[data-health-value]').hidden = any;
+    links.hidden = !any;
+    for (const link of links.querySelectorAll('[data-open-drill]')) {
+      const count = problems[link.dataset.openDrill];
+      link.hidden = !count;
+      write(link, (link.dataset.openDrill === 'room-double' ? HEALTH_TEXT.double : HEALTH_TEXT.unassigned)(count));
+    }
   }
   // As the quick metrics: no details while the builder is busy.
   strip.querySelectorAll('[data-open-drill]').forEach(button => { button.disabled = _builderBusy; });
+  fitHealthStrip();
 }
+
+// Where the line has no room for all its figures, whole ones leave it, the quiet
+// ones first; exams without a room never do. All of them are behind the status.
+function fitHealthStrip() {
+  const strip = $('examHealthStrip');
+  if (!strip) return;
+  const cell = key => strip.querySelector(`[data-health="${key}"]`);
+  const toSettle = cell('rooms')?.querySelector('[data-health-links]:not([hidden])');
+  const steps = [
+    [strip, 'is-brief'], [cell('courses'), 'is-out'], [cell('invigilators'), 'is-out'], [cell('seats'), 'is-out'],
+    [cell('rooms'), toSettle ? 'is-nameless' : 'is-out'], [cell('multi-day'), 'is-out'], [cell('over-limit'), 'is-out'],
+  ];
+  strip.classList.remove('is-brief');
+  strip.querySelectorAll('.et-fig').forEach(figure => figure.classList.remove('is-out', 'is-nameless'));
+  for (const [part, leaves] of steps) {
+    // A figure with no room left stands in a second line, out of sight.
+    if (strip.scrollHeight <= strip.clientHeight + 1) return;
+    part?.classList.add(leaves);
+  }
+}
+if (typeof ResizeObserver !== 'undefined' && $('examHealthStrip')) new ResizeObserver(fitHealthStrip).observe($('examHealthStrip'));
 
 function currentExamByIdentity(identity) {
   return _currentResultData?.schedule?.find(entry => (entry.course_identity || entry.course_code) === identity) || null;
@@ -4276,9 +4276,9 @@ function repairMoveItem(move) {
   const arrow = IS_AR ? '←' : '→';
   // The arrow is decorative; the hidden word is what a screen reader hears.
   return `<li><strong><bdi dir="ltr">${escapeAttr(move.course_code)}</bdi></strong> `
-    + `<bdi dir="ltr">${escapeAttr(examLocation(move.from))}</bdi> `
+    + `<bdi>${escapeAttr(examLocation(move.from))}</bdi> `
     + `<span aria-hidden="true">${arrow}</span><span class="visually-hidden">${IS_AR ? ' إلى ' : ' to '}</span> `
-    + `<bdi dir="ltr">${escapeAttr(examLocation(move.to))}</bdi></li>`;
+    + `<bdi>${escapeAttr(examLocation(move.to))}</bdi></li>`;
 }
 
 function describeMinimumChange(report, { saved = true } = {}) {
@@ -4377,10 +4377,10 @@ const OPTIMISE_TEXT = {
     : (moved
       ? `Optimize found no better timetable. Your pins and locks were applied, which moved ${moved} exam${moved === 1 ? '' : 's'}; the timetable was saved.`
       : 'Optimize found no better timetable. No exam was moved; the timetable was saved with your current courses, pins, links, locks and settings.'),
-  // Exams of one programme and term spread over more days (the only gain).
+  // Exams of one program and term spread over more days (the only gain).
   spreadOut: () => IS_AR
     ? 'زادت الأيام الفاصلة بين اختبارات البرنامج الواحد في الفصل الدراسي نفسه.'
-    : 'Exams of the same programme and term now have more days between them.',
+    : 'Exams of the same program and term now have more days between them.',
   // The sentence a job panel has already said; the report then starts here.
   screenStays: () => IS_AR
     ? 'يبقى الجدول المعروض، بما فيه تغييراتك غير المحفوظة، كما هو.'
@@ -4431,31 +4431,32 @@ const MOVE_TEXT = {
   },
   // The spacing penalty is no count anyone reads: it says which way it went.
   spacing: better => better
-    ? (IS_AR ? 'اختبارات البرنامج والفصل الدراسي نفسه أكثر تباعداً' : 'Exams of one programme and term further apart')
-    : (IS_AR ? 'اختبارات البرنامج والفصل الدراسي نفسه أكثر تقارباً' : 'Exams of one programme and term closer together'),
-  noChange: () => IS_AR ? 'لا يتغير أي عدد' : 'No count changes',
+    ? (IS_AR ? 'اختبارات البرنامج والفصل الدراسي نفسه أكثر تباعداً' : 'Exams of one program and term further apart')
+    : (IS_AR ? 'اختبارات البرنامج والفصل الدراسي نفسه أكثر تقارباً' : 'Exams of one program and term closer together'),
+  now: place => IS_AR ? `موعده الآن: ${place}` : `Now ${place}`,
+  together: () => IS_AR ? 'تُنقل المقررات المرتبطة معاً.' : 'Linked courses move together.',
   clashes: items => IS_AR
     ? `يتعارض في هذا الوقت مع ${items.map(item => `${lockCodes(item.courses)} (${arabicCount(item.students, AR_STUDENT_COUNT)})`).join('، ')}`
     : `Clashes at this time with ${items.map(item => `${item.courses.join(' + ')} (${item.students} student${item.students === 1 ? '' : 's'})`).join(', ')}`,
   sameDay: codes => IS_AR
     ? `في اليوم نفسه مع ${lockCodes(codes)} من البرنامج والفصل الدراسي نفسيهما`
-    : `Same programme and term on this day as ${codes.join(', ')}`,
+    : `Same program and term on this day as ${codes.join(', ')}`,
   loading: () => IS_AR ? 'جارٍ ترتيب الأوقات الأخرى لهذا الاختبار…' : 'Ranking the other times for this exam…',
   summary: (better, same, worse) => IS_AR
-    ? `أفضل: ${better} · دون تغيير: ${same} · أسوأ: ${worse}`
-    : `Better: ${better} · No change: ${same} · Worse: ${worse}`,
+    ? `أفضل: ${better}، دون تغيير: ${same}، أسوأ: ${worse}`
+    : `Better: ${better}, no change: ${same}, worse: ${worse}`,
   noneAsGood: () => IS_AR
     ? 'لا يوجد وقت آخر يُبقي الجدول بالجودة نفسها. الأوقات أدناه مرتبة من الأقل ضرراً.'
     : 'No other time keeps the timetable as good as it is now. The times below are ranked from the least harm.',
   noOther: () => IS_AR ? 'لا يوجد وقت آخر مفتوح لهذا الاختبار.' : 'There is no other open time for this exam.',
-  worse: count => IS_AR ? `أوقات تجعل الجدول أسوأ (${count})` : `Times that make the timetable worse (${count})`,
+  worse: count => IS_AR ? `مواعيد تجعل الجدول أسوأ: ${count}` : `${count} that ${count === 1 ? 'makes' : 'make'} the timetable worse`,
   failed: message => IS_AR ? `تعذّر ترتيب الأوقات الأخرى: ${message}` : `Other times could not be ranked: ${message}`,
   sourceReview: () => IS_AR
     ? 'راجِع مصدر المقررات أولاً، ثم تُرتَّب الأوقات الأخرى.'
     : 'Review the course source first; then the other times can be ranked.',
   notMovable: () => IS_AR
     ? 'هذا الاختبار مثبت أو في خلية مقفلة، لذا يبقى في مكانه.'
-    : 'This exam is pinned or in a locked cell, so it stays where it is.',
+    : 'This exam is pinned or in a locked period, so it stays where it is.',
   // Only Arabic needs it: in English the server's own sentence is shown.
   refused: () => 'لم يقبل الخادم الجدول المعروض كما هو. أعد تحميل الجدول ثم حاول مرة أخرى.',
   serverFault: () => 'حدث خطأ في الخادم، ولم يُنقل أو يُحفظ أي شيء. أعد المحاولة.',
@@ -4565,14 +4566,17 @@ function clearRepairReport() {
   region.innerHTML = '';
   region.classList.remove('is-clean', 'is-partial');
 }
+$('examReportClose')?.addEventListener('click', () => { clearRepairReport(); focusExamEditor(); });
 
 /* ── Add courses: new courses into the saved timetable on the board ── */
 // A committee builds part of its courses, perfects the board, then adds the
 // rest to THAT board. The list shows every course of the timetable's own
-// programmes and sections - no Load Courses - with the courses already in it
+// programs and students - no Load courses - with the courses already in it
 // marked and never selectable; only the new ones can be ticked. The server
 // places them, moving an existing exam only when that is the one way to seat
 // a new one, and saves a new timetable beside this one.
+const AR_COURSES_N = { one: 'مقرر واحد', two: 'مقرران', few: '{n} مقررات', many: '{n} مقرراً', other: '{n} مقرر' };
+const AR_SITTINGS_N = { one: 'تسجيل اختبار واحد', two: 'تسجيلا اختبار', few: '{n} تسجيلات اختبار', many: '{n} تسجيل اختبار', other: '{n} تسجيل اختبار' };
 const AR_COURSES_GEN = { one: 'مقرر واحد', two: 'مقررين', few: '{n} مقررات', many: '{n} مقرراً', other: '{n} مقرر' };
 const AR_ADD_N = { one: 'إضافة مقرر واحد', two: 'إضافة مقررين', few: 'إضافة {n} مقررات', many: 'إضافة {n} مقرراً', other: 'إضافة {n} مقرر' };
 const AR_ADDED_N = { one: 'أُضيف مقرر واحد', two: 'أُضيف مقرران', few: 'أُضيفت {n} مقررات', many: 'أُضيف {n} مقرراً', other: 'أُضيف {n} مقرر' };
@@ -4588,14 +4592,16 @@ const addCodes = codes => (codes || []).map(addCode).join(IS_AR ? '، ' : ', ');
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
 const ADD_TEXT = {
-  scope: (programs, sections) => {
+  scope: (programs, groups) => {
     const all = IS_AR ? 'الكل' : 'all';
-    const p = programs.length ? programs.join(', ') : all;
-    const s = sections.length ? sections.join(', ') : all;
-    return IS_AR ? `البرامج: ${isolateLtr(p)} · الشعب: ${isolateLtr(s)}` : `Programmes: ${p} · Sections: ${s}`;
+    const people = ['M', 'F'].filter(group => groups.includes(group)).concat(groups.filter(group => !['M', 'F'].includes(group)))
+      .map(group => (IS_AR ? SETUP_TEXT.group[group] : SETUP_TEXT.group[group]?.toLocaleLowerCase()) || group);
+    return IS_AR
+      ? `البرامج: ${programs.length ? isolateLtr(programs.join(', ')) : all}؛ الطلاب: ${people.join('، ') || all}`
+      : `Programs: ${programs.join(', ') || all}; students: ${people.join(', ') || all}`;
   },
-  inTimetable: where => (IS_AR ? `في الجدول · ${isolateLtr(where)}` : `In timetable · ${where}`),
-  inTimetableOverflow: IS_AR ? `في الجدول · غير موزَّع (${T.overflow})` : `In timetable · not placed (${T.overflow})`,
+  inTimetable: where => (IS_AR ? `في الجدول، ${isolate(where)}` : `In timetable, ${where}`),
+  inTimetableOverflow: IS_AR ? `في الجدول، غير موزَّع (${T.overflow})` : `In timetable, not placed (${T.overflow})`,
   alreadyThere: IS_AR ? 'موجود في هذا الجدول' : 'already in this timetable',
   // "Current" registrations are the running term's. A timetable of another term
   // names its own, and is not told to drop an exam: it may long have been held.
@@ -4607,16 +4613,16 @@ const ADD_TEXT = {
   sameCode: codes => (IS_AR ? `الرمز نفسه لـ${addCodes(codes)} في هذا الجدول` : `Same code as ${codes.join(', ')} in this timetable`),
   rowName: (code, name) => (IS_AR ? `إضافة ${isolateLtr(code)} — ${name}` : `Add ${code} — ${name}`),
   count: (shown, total, chosen) => (IS_AR
-    ? `عرض ${shown} من ${arabicCount(total, AR_COURSES_GEN)} · ${arabicCount(chosen, AR_CHOSEN_N)}`
-    : `Showing ${shown} of ${plural(total, 'course', 'courses')} · ${chosen} chosen to add`),
+    ? `عرض ${shown} من ${arabicCount(total, AR_COURSES_GEN)}، ${arabicCount(chosen, AR_CHOSEN_N)}`
+    : `Showing ${shown} of ${plural(total, 'course', 'courses')}, ${chosen} chosen to add`),
   submit: count => {
     if (!count) return IS_AR ? 'إضافة المقررات' : 'Add courses';
     return IS_AR ? arabicCount(count, AR_ADD_N) : `Add ${plural(count, 'course', 'courses')}`;
   },
   noneTicked: IS_AR ? 'حدّد مقرراً واحداً على الأقل لإضافته.' : 'Tick at least one course to add.',
-  loading: IS_AR ? 'جارٍ تحميل مقررات برامج هذا الجدول وشعبه…' : "Loading the courses of this timetable's programmes and sections…",
+  loading: IS_AR ? 'جارٍ تحميل مقررات برامج هذا الجدول وطلابه…' : "Loading the courses of this timetable's programs and students…",
   loadFailed: IS_AR ? 'تعذّر تحميل قائمة المقررات.' : 'The course list could not be loaded.',
-  nothingToAdd: IS_AR ? 'جميع مقررات هذه البرامج والشعب موجودة في الجدول بالفعل.' : 'Every course of these programmes and sections is already in this timetable.',
+  nothingToAdd: IS_AR ? 'جميع مقررات هذه البرامج وهؤلاء الطلاب موجودة في الجدول بالفعل.' : 'Every course of these programs and students is already in this timetable.',
   missing: (codes, data) => {
     const one = codes.length === 1;
     if (ofAnotherTerm(data)) {
@@ -4632,8 +4638,8 @@ const ADD_TEXT = {
   // The reason itself, where the registrar is looking, and where to fix it:
   // the status line that also says it sits in the setup section, behind this list.
   cannotSend: reason => (IS_AR
-    ? `تعذّر إرسال إعدادات الجدول.${reason ? ` ${reason}` : ''} أغلق القائمة وصحّحها في «إعدادات الجدول والمقررات والمواعيد المثبتة».`
-    : `The timetable settings could not be sent.${reason ? ` ${reason}` : ''} Close this list and correct them under Timetable setup, courses and fixed times.`),
+    ? `تعذّر إرسال إعدادات الجدول.${reason ? ` ${reason}` : ''} أغلق القائمة وصحّحها في «الإعداد».`
+    : `The timetable settings could not be sent.${reason ? ` ${reason}` : ''} Close this list and correct them in Setup.`),
   unsaved: IS_AR
     ? 'احفظ تغييراتك، أو افتح الجدول المحفوظ مجدداً من «الجداول المحفوظة» لتجاهلها. تعمل إضافة المقررات على الجدول المحفوظ.'
     : 'Save your changes, or open the saved timetable again from Saved timetables to discard them. Adding courses works on the saved timetable.',
@@ -4646,15 +4652,14 @@ const ADD_TEXT = {
     }
     return prefix.trimEnd() + suffix;
   },
-  setupHeading: count => (IS_AR ? `مقررات أخرى في هذه البرامج والشعب (${count})` : `Other courses in these programmes and sections (${count})`),
-  setupNone: IS_AR ? 'جميع مقررات هذه البرامج والشعب موجودة في هذا الجدول.' : 'Every course of these programmes and sections is in this timetable.',
-  setupLoading: IS_AR ? 'جارٍ تحميل بقية مقررات هذه البرامج والشعب…' : 'Loading the other courses of these programmes and sections…',
-  setupFailed: IS_AR ? 'تعذّر تحميل بقية المقررات. أغلق هذا القسم وافتحه مجدداً للمحاولة.' : 'The other courses could not be loaded. Close this section and open it again to retry.',
+  setupHeading: IS_AR ? 'مقررات أخرى لهذه البرامج' : 'Other courses of these programs',
+  setupNone: IS_AR ? 'جميع مقررات هذه البرامج وهؤلاء الطلاب في هذا الجدول.' : 'Every course of these programs and students is in this timetable.',
+  setupLoading: IS_AR ? 'جارٍ تحميل بقية المقررات…' : 'Loading the other courses…',
+  setupFailed: IS_AR ? 'تعذّر تحميل بقية المقررات. افتح «الإعداد» مجدداً للمحاولة.' : 'The other courses could not be loaded. Open Setup again to retry.',
   inBadge: IS_AR ? 'في الجدول' : 'In timetable',
-  outBadge: IS_AR ? 'ليس في هذا الجدول' : 'Not in this timetable',
   setupCount: (shown, total, inRun) => (IS_AR
-    ? `عرض ${shown} من ${arabicCount(total, AR_COURSES_GEN)} · ${inRun} في هذا الجدول`
-    : `Showing ${shown} of ${plural(total, 'course', 'courses')} · ${inRun} in this timetable`),
+    ? `عرض ${shown} من ${arabicCount(total, AR_COURSES_GEN)}، ${inRun} في هذا الجدول`
+    : `Showing ${shown} of ${plural(total, 'course', 'courses')}, ${inRun} in this timetable`),
   // The report.
   headline: (placed, requested, moved, proven) => {
     if (!moved) {
@@ -4725,7 +4730,7 @@ const ADD_REFUSALS = {
     'احفظ تغييراتك، أو افتح الجدول المحفوظ مجدداً من «الجداول المحفوظة» لتجاهلها. تعمل إضافة المقررات على الجدول المحفوظ.',
   ],
   add_courses_already_in_timetable: ['This course is already in the timetable.', 'هذا المقرر موجود في الجدول بالفعل.'],
-  add_courses_outside_scope: ["This course has no students in this timetable's programmes and sections.", 'لا يوجد طلاب لهذا المقرر في برامج هذا الجدول وشعبه.'],
+  add_courses_outside_scope: ["This course has none of this timetable's students.", 'لا يوجد لهذا المقرر أحد من طلاب هذا الجدول.'],
   add_courses_unavailable: ['This course has no registrations in the imported student timetables any more. Open Add courses… again to see the current list.', 'لم يعد لهذا المقرر تسجيلات في الجداول الدراسية المستوردة. افتح «إضافة مقررات…» مجدداً لرؤية القائمة الحالية.'],
 };
 
@@ -4775,8 +4780,7 @@ function addSearchText(course) {
 
 function addPlacementText(course) {
   if (course.placement?.overflow) return ADD_TEXT.inTimetableOverflow;
-  const place = course.placement || {};
-  return ADD_TEXT.inTimetable([place.day, place.period].filter(Boolean).join(' '));
+  return ADD_TEXT.inTimetable(placeSaid(course.placement?.day || '', course.placement?.period));
 }
 
 let _addDialog = null;   // { runId, opener, data } while the list is open
@@ -4832,7 +4836,7 @@ async function loadAddCourses(seq) {
   const list = $('examAddCoursesList');
   $('retryAddCourses').hidden = true;
   list.setAttribute('aria-busy', 'true');
-  list.innerHTML = `<p class="et-add-empty">${escapeAttr(ADD_TEXT.loading)}</p>`;
+  list.innerHTML = String(safeHtml`<p class="et-add-empty">${ADD_TEXT.loading}</p>`);
   $('examAddCoursesCount').textContent = '';
   $('confirmAddCourses').textContent = ADD_TEXT.submit(0);
   let data;
@@ -4843,7 +4847,7 @@ async function loadAddCourses(seq) {
   } catch (err) {
     if (seq !== _addDialogSeq) return;
     list.setAttribute('aria-busy', 'false');
-    list.innerHTML = `<p class="et-add-empty">${escapeAttr(ADD_TEXT.loadFailed)}</p>`;
+    list.innerHTML = String(safeHtml`<p class="et-add-empty">${ADD_TEXT.loadFailed}</p>`);
     addCoursesError(['auth', 'term-unknown'].includes(err?.examRequestKind) ? err.message : ADD_TEXT.loadFailed);
     $('retryAddCourses').hidden = false;
     return;
@@ -4852,6 +4856,22 @@ async function loadAddCourses(seq) {
   _addDialog.data = data;
   list.setAttribute('aria-busy', 'false');
   renderAddCourses();
+}
+
+// A course of the scope: a tick where it can be added, and a check where it is in the timetable already,
+// with its time. `said` is what the name alone does not say: where it is, or under which code it comes.
+function addCourseRow(course, data) {
+  const inside = Boolean(course.in_timetable);
+  const code = (inside ? course.timetable_course_code : course.add_code) || course.course_code;
+  const name = courseDisplayName(course.course_name);
+  const said = inside ? safeHtml`<span class="et-add-badge">${course.missing ? ADD_TEXT.noRegistrations(data) : addPlacementText(course)}</span><span class="visually-hidden">${ADD_TEXT.alreadyThere}</span>`
+    : [code !== course.course_code && ADD_TEXT.addsAs(code), course.same_code_as?.length && ADD_TEXT.sameCode(course.same_code_as)]
+      .filter(Boolean).map(note => safeHtml`<span class="et-add-note">${note}</span>`);
+  const facts = safeHtml`<span class="et-course-code" dir="ltr">${code}</span><span class="et-add-course"><span class="et-course-name">${name}</span>${course.is_online ? safeHtml` <span class="et-online">${IS_AR ? 'إلكتروني' : 'Online'}</span>` : ''}</span><span class="et-add-said">${said}</span>
+    <bdi class="et-add-programs" dir="ltr">${(course.programs || []).join(', ') || '–'}</bdi><span class="et-add-students"><span class="et-add-unit">${IS_AR ? 'الطلاب' : 'Students'} </span>${course.enrolled_count ?? '–'}</span>`;
+  return inside
+    ? safeHtml`<div class="et-add-row is-in" data-search="${addSearchText(course)}" data-state="in">${uiIcon('check', 16)}${facts}</div>`
+    : safeHtml`<label class="et-add-row" data-search="${addSearchText(course)}" data-state="out"><input type="checkbox" value="${course.course_identity}" data-code="${code}" aria-label="${ADD_TEXT.rowName(code, name || code)}">${facts}</label>`;
 }
 
 function renderAddCourses() {
@@ -4868,21 +4888,7 @@ function renderAddCourses() {
     course_code: row.course_code, timetable_course_code: row.course_code, course_identity: row.course_identity, in_timetable: true, missing: true,
   }));
   const addable = courses.filter(course => !course.in_timetable);
-  const rows = [...courses, ...missingRows].map(course => {
-    const online = course.is_online ? `<span class="et-online-badge">${IS_AR ? 'إلكتروني' : 'Online'}</span>` : '';
-    const plans = escapeAttr((course.programs || []).join(' · ') || '—');
-    const students = `<span class="et-course-enrollment"><span class="et-mobile-label">${IS_AR ? 'الطلاب' : 'Students'} </span>${escapeAttr(course.enrolled_count ?? '—')}</span>`;
-    if (course.in_timetable) {
-      const code = course.timetable_course_code || course.course_code;
-      const badge = course.missing ? ADD_TEXT.noRegistrations(data) : addPlacementText(course);
-      return `<div class="et-add-row is-in" data-search="${escapeAttr(addSearchText(course))}" data-state="in"><span class="et-add-mark" aria-hidden="true">✓</span><span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}<span class="et-course-name">${escapeAttr(courseDisplayName(course.course_name))}</span><span class="et-add-badge">${escapeAttr(badge)}</span><span class="visually-hidden">${escapeAttr(ADD_TEXT.alreadyThere)}</span></span><span class="et-course-plans">${plans}</span>${students}</div>`;
-    }
-    const code = course.add_code || course.course_code;
-    const renumbered = code !== course.course_code ? `<span class="et-add-note">${escapeAttr(ADD_TEXT.addsAs(code))}</span>` : '';
-    const shared = Array.isArray(course.same_code_as) && course.same_code_as.length ? `<span class="et-add-note">${escapeAttr(ADD_TEXT.sameCode(course.same_code_as))}</span>` : '';
-    return `<label class="et-add-row" data-search="${escapeAttr(addSearchText(course))}" data-state="out"><input type="checkbox" value="${escapeAttr(course.course_identity)}" data-code="${escapeAttr(code)}" aria-label="${escapeAttr(ADD_TEXT.rowName(code, courseDisplayName(course.course_name) || code))}"><span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}<span class="et-course-name">${escapeAttr(courseDisplayName(course.course_name))}</span>${renumbered}${shared}</span><span class="et-course-plans">${plans}</span>${students}</label>`;
-  });
-  list.innerHTML = rows.join('') + (addable.length ? '' : `<p class="et-add-empty">${escapeAttr(ADD_TEXT.nothingToAdd)}</p>`);
+  list.innerHTML = String(safeHtml`<div class="et-add-heads" aria-hidden="true"><span>${IS_AR ? 'المقرر' : 'Course'}</span><span>${IS_AR ? 'البرامج' : 'Programs'}</span><span>${IS_AR ? 'الطلاب' : 'Students'}</span></div>${[...courses, ...missingRows].map(course => addCourseRow(course, data))}${addable.length ? '' : safeHtml`<p class="et-add-empty">${ADD_TEXT.nothingToAdd}</p>`}`);
   // Sent before and refused: ticked again - only those still addable.
   const again = _addSent?.runId === _addDialog?.runId ? new Set(_addSent.identities) : null;
   list.querySelectorAll('input[type=checkbox]').forEach(box => {
@@ -4936,7 +4942,7 @@ function submitAddCourses() {
   if (!name || name.length > 120 || [...name].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) { addCoursesError(ADD_TEXT.badName, $('examAddCoursesName')); return; }
   // Built and checked before the list closes: a refusal here keeps the ticks.
   // The name is the list's own; the setup's name field is not asked for.
-  $('etStatus').textContent = '';
+  setupSays('');
   const payload = collectLoadedRunPayload('add_courses', { label: name });
   if (!payload) { addCoursesError(ADD_TEXT.cannotSend($('etStatus').textContent.trim())); return; }
   // Only what was ticked: a course already in the timetable is never sent.
@@ -4969,26 +4975,24 @@ let _outsideSeq = 0;
 function clearOutsideCourses() {
   _outsideRunId = null;
   _outsideSeq += 1;
-  const group = $('courseOutsideGroup');
-  if (!group) return;
-  group.hidden = true;
-  $('courseOutsideList').innerHTML = '';
+  $('courseOutsideGroup').hidden = true;
+  $('courseOutsideList').replaceChildren();
   $('courseOutsideStatus').textContent = '';
   $('courseOutsideHeading').textContent = '';
 }
 
 async function ensureOutsideCourses() {
   const group = $('courseOutsideGroup');
-  if (!group || !$('examSetupDetails')?.open) return;
+  if (examView() !== 'setup') return;
   if (!loadedScheduleShown() || !_currentRunId || _builderBusy || needsExamSourceRebuild() || _sourceCoursesRejected) return;
   if (_outsideRunId === _currentRunId) return;
   const runId = _currentRunId;
   _outsideRunId = runId;
   const seq = ++_outsideSeq;
   group.hidden = false;
-  $('courseOutsideHeading').textContent = ADD_TEXT.setupHeading('…');
+  $('courseOutsideHeading').textContent = ADD_TEXT.setupHeading;
   $('courseOutsideStatus').textContent = ADD_TEXT.setupLoading;
-  $('courseOutsideList').innerHTML = '';
+  $('courseOutsideList').replaceChildren();
   let data;
   try {
     data = await fetchScopeCourses(runId);
@@ -5001,28 +5005,14 @@ async function ensureOutsideCourses() {
   if (seq !== _outsideSeq || runId !== _currentRunId) return;
   const outside = (Array.isArray(data.courses) ? data.courses : []).filter(course => !course.in_timetable)
     .sort((a, b) => String(a.add_code || a.course_code).localeCompare(String(b.add_code || b.course_code), 'en', { numeric: true }));
-  $('courseOutsideHeading').textContent = ADD_TEXT.setupHeading(outside.length);
+  $('courseOutsideHeading').append(' ', Object.assign(document.createElement('span'), { className: 'n', textContent: shownCount(outside.length) }));
   $('courseOutsideStatus').textContent = outside.length ? '' : ADD_TEXT.setupNone;
-  $('courseOutsideList').innerHTML = outside.map(course => {
-    const code = course.add_code || course.course_code;
-    const online = course.is_online ? `<span class="et-online-badge">${IS_AR ? 'إلكتروني' : 'Online'}</span>` : '';
-    return `<div class="et-course-option et-course-outside-row" role="listitem" data-search="${escapeAttr(addSearchText(course))}" data-online="${course.is_online ? '1' : '0'}">
-      <span class="et-add-mark" aria-hidden="true">+</span>
-      <span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}<span class="et-add-badge is-out">${escapeAttr(ADD_TEXT.outBadge)}</span><span class="et-course-name">${escapeAttr(courseDisplayName(course.course_name) || code)}</span></span>
-      <span class="et-course-plans">${escapeAttr((course.programs || []).join(' · ') || '—')}</span>
-      <span class="et-course-level"><span class="et-mobile-label">${IS_AR ? 'الساعات' : 'Credits'} </span>${escapeAttr(course.credit_hours || '—')}</span>
-      <span class="et-course-enrollment"><span class="et-mobile-label">${IS_AR ? 'الطلاب' : 'Students'} </span>${escapeAttr(course.enrolled_count ?? 0)}</span>
-    </div>`;
-  }).join('');
+  $('courseOutsideList').innerHTML = String(safeHtml`${outside.map(course => safeHtml`<tr class="et-course-option" data-search="${addSearchText(course)}" data-online="${course.is_online ? '1' : '0'}">${courseFactCells(course, course.add_code || course.course_code)}</tr>`)}`);
   filterCourseList();
 }
 
-// When the registrar opens the setup section, or searches its courses. Not
-// when the page opens it to point at a field: that is not a request to read
-// anything. The section toggles after the click, so it is read afterwards.
-$('examSetupSummary')?.addEventListener('click', () => {
-  setTimeout(() => { if ($('examSetupDetails').open) ensureOutsideCourses(); }, 0);
-});
+// When the registrar opens the setup by its tab, or searches its courses. Not
+// when the page opens it to point at a field: that is no request to read anything.
 $('courseSearch')?.addEventListener('focus', () => ensureOutsideCourses());
 
 /* The report of an Add, where Fix's report goes. */
@@ -5110,20 +5100,31 @@ function showAddCoursesReport(report) {
   updateDrillActionAvailability();
 }
 
+// A day, and a day and time, as they are said: "Week 2, Mon", "Week 2, Mon 10:30".
+// A label that is no weekday stays as the run has it.
+function daySaid(day) {
+  const place = WEEK_DAY_LABEL.exec(String(day));
+  if (place) return `${IS_AR ? `الأسبوع ${place[1]}، ` : `Week ${place[1]}, `}${WEEK_DAY_NAMES[place[2]]}`;
+  return WEEK_DAY_NAMES[day] || String(day ?? '');
+}
+function placeSaid(day, period = '') {
+  return [daySaid(day), String(period || '').split('-')[0]].filter(Boolean).join(' ');
+}
+
 function examLocation(entry) {
   if (!entry) return IS_AR ? 'غير مثبت' : 'Not pinned';
   if (entry.day === 'OVERFLOW') return T.overflow;
-  return `${entry.day} · ${entry.period}`;
+  return placeSaid(entry.day, entry.period);
 }
 
-function examActionMarkup(entry, { allowStaleMove = false, allowMove = true, compact = false, courseLabel = '' } = {}) {
+// Find and Move for an exam named in a list.
+function examActionMarkup(entry, { allowStaleMove = false, allowMove = true, courseLabel = '' } = {}) {
   const identity = entry?.course_identity || entry?.course_code || '';
   const label = courseLabel || `${entry?.course_code || ''} — ${courseDisplayName(entry?.course_name)}`;
-  const findLabel = IS_AR ? 'إظهار في الجدول' : 'Find in timetable';
-  const moveLabel = IS_AR ? 'نقل' : 'Move';
-  const description = action => escapeAttr(`${action}: ${label}`);
-  const note = allowMove ? '<small class="et-drill-action-note"></small>' : '';
-  return `<span class="et-drill-actions${compact ? ' et-course-card-actions' : ''}"><button type="button" class="btn btn-outline-secondary" data-find-exam="${escapeAttr(identity)}" aria-label="${description(findLabel)}" title="${description(findLabel)}">${compact ? examCourseIcon('find') : findLabel}</button>${allowMove ? `<button type="button" class="btn btn-outline-secondary" data-move-exam="${escapeAttr(identity)}"${allowStaleMove ? ' data-allow-unchecked="true"' : ''} aria-label="${description(moveLabel)}" title="${description(moveLabel)}">${compact ? examCourseIcon('move') : moveLabel}</button>` : ''}${compact ? '' : note}</span>${compact ? note : ''}`;
+  const find = `${IS_AR ? 'إظهار في الجدول' : 'Find in timetable'}: ${label}`;
+  const move = `${IS_AR ? 'نقل' : 'Move'}: ${label}`;
+  return safeHtml`<span class="et-drill-actions"><button type="button" class="btn btn-icon btn-ghost" data-find-exam="${identity}" aria-label="${find}" title="${find}">${findIcon}</button>${allowMove
+    ? safeHtml`<button type="button" class="btn btn-icon btn-ghost" data-move-exam="${identity}" data-allow-unchecked="${allowStaleMove ? 'true' : 'false'}" aria-label="${move}" title="${move}">${uiIcon('swap', 16)}</button>` : ''}</span>${allowMove ? safeHtml`<small class="et-drill-action-note"></small>` : ''}`;
 }
 
 // Exams the draft has placed elsewhere than the saved run (selected courses).
@@ -5156,43 +5157,39 @@ function updateChangeReview() {
   });
   const linkChanges = linkChangesSinceSave();
   const lockChanges = lockChangesSinceSave();
-  $('examChangeCount').textContent = (IS_AR ? `${moved.length} منقول · ${pinChanges.length} تغيير تثبيت` : `${moved.length} moved · ${pinChanges.length} pin changes`)
-    + (linkChanges.length ? (IS_AR ? ` · ${linkChanges.length} تغيير ربط` : ` · ${linkChanges.length} link changes`) : '')
-    + (lockChanges.length ? LOCK_TEXT.changeCount(lockChanges.length) : '');
   const changeTotal = moved.length + pinChanges.length + linkChanges.length + lockChanges.length;
-  $('examChangesSummary').textContent = IS_AR ? `مراجعة التغييرات (${changeTotal})` : `Review changes (${changeTotal})`;
   // Unsaved with nothing to list: the source data changed since the save.
-  if ($('examTrayTitle')) $('examTrayTitle').textContent = changeTotal ? RUN_HEAD_TEXT.unsaved(changeTotal) : RUN_HEAD_TEXT.unsavedAny;
-  const row = (entry, before, after, kind) => `<li class="et-change-item" data-change-identity="${escapeAttr(entry.course_identity || entry.course_code)}" data-change-kind="${kind}"><span class="et-change-course"><strong>${escapeAttr(entry.course_code)}</strong><small class="et-course-name">${escapeAttr(courseDisplayName(entry.course_name))}</small></span><span class="et-change-times"><span>${IS_AR ? 'المحفوظ: ' : 'Saved: '}<bdi dir="ltr">${escapeAttr(examLocation(before))}</bdi></span><span aria-hidden="true"> ${IS_AR ? '←' : '→'} </span><span>${IS_AR ? 'الحالي: ' : 'Current: '}<bdi dir="ltr">${escapeAttr(examLocation(after))}</bdi></span></span>${examActionMarkup(entry, { allowStaleMove: true })}</li>`;
-  const movedRows = moved.map(entry => row(entry, baseline.get(entry.course_identity || entry.course_code), entry, 'placement')).join('');
+  $('examTrayTitle').textContent = changeTotal ? RUN_HEAD_TEXT.unsaved(changeTotal) : RUN_HEAD_TEXT.unsavedAny;
+  // Where it was and where it is; the words before each are for a screen reader.
+  const times = (before, after) => safeHtml`<span class="et-change-times"><span class="visually-hidden">${IS_AR ? 'المحفوظ: ' : 'Saved: '}</span><bdi>${before}</bdi> <span aria-hidden="true">${IS_AR ? '←' : '→'}</span> <span class="visually-hidden">${IS_AR ? 'الحالي: ' : 'Current: '}</span><bdi>${after}</bdi></span>`;
+  const row = (entry, before, after, kind) => safeHtml`<li class="et-change-item" data-change-identity="${entry.course_identity || entry.course_code}" data-change-kind="${kind}"><span class="et-change-course"><strong><bdi dir="ltr">${entry.course_code}</bdi></strong> <span class="et-course-name">${courseDisplayName(entry.course_name)}</span></span>${times(examLocation(before), examLocation(after))}${examActionMarkup(entry, { allowStaleMove: true })}</li>`;
+  const movedRows = moved.map(entry => row(entry, baseline.get(entry.course_identity || entry.course_code), entry, 'placement'));
   const pinRows = pinChanges.map(identity => {
     const entry = currentExamByIdentity(identity) || baseline.get(identity) || _pinnedCourses[identity] || savedPins.get(identity);
     return row(entry, savedPins.get(identity), _pinnedCourses[identity], 'pin');
-  }).join('');
+  });
   const linkRows = linkChanges.map(change => {
-    const codes = change.members.map(member => `<bdi dir="ltr">${escapeAttr(member.course_code)}</bdi>`).join(' + ');
+    const codes = change.members.map((member, index) => safeHtml`${index ? ' + ' : ''}<bdi dir="ltr">${member.course_code}</bdi>`);
     const names = change.members.map(member => courseDisplayName(member.course_name)).filter(Boolean).join(IS_AR ? '، ' : ', ');
     const state = linked => linked ? (IS_AR ? 'مرتبطة' : 'Linked') : (IS_AR ? 'غير مرتبطة' : 'Not linked');
     const first = currentExamByIdentity(change.members[0].course_identity) || change.members[0];
     // Find and Move act on the first course: on the whole link only while it is one.
     const actions = examActionMarkup(first, { allowStaleMove: true, courseLabel: change.saved ? '' : change.members.map(member => member.course_code).join(' + ') });
-    return `<li class="et-change-item" data-change-identity="${escapeAttr(change.members[0].course_identity)}" data-change-kind="link" data-change-link="${escapeAttr(change.key)}"><span class="et-change-course"><strong>${codes}</strong><small class="et-course-name">${escapeAttr(names)}</small></span><span class="et-change-times"><span>${IS_AR ? 'المحفوظ: ' : 'Saved: '}${state(change.saved)}</span><span aria-hidden="true"> ${IS_AR ? '←' : '→'} </span><span>${IS_AR ? 'الحالي: ' : 'Current: '}${state(!change.saved)}</span></span>${actions}</li>`;
-  }).join('');
+    return safeHtml`<li class="et-change-item" data-change-identity="${change.members[0].course_identity}" data-change-kind="link" data-change-link="${change.key}"><span class="et-change-course"><strong>${codes}</strong> <span class="et-course-name">${names}</span></span>${times(state(change.saved), state(!change.saved))}${actions}</li>`;
+  });
   // A lock is a day or a period of it: listed by where it is, never by course.
-  const lockRows = lockChanges.map(change => {
-    const where = change.period
-      ? `<bdi dir="ltr">${escapeAttr(`${change.day} · ${change.period}`)}</bdi>`
-      : `<bdi dir="ltr">${escapeAttr(change.day)}</bdi> <small>${escapeAttr(LOCK_TEXT.wholeDay)}</small>`;
-    return `<li class="et-change-item et-change-lock" data-change-kind="lock" data-change-lock="${escapeAttr(lockItemKey(change))}"><span class="et-change-course"><strong class="et-lock-where">${lockIcon(!change.saved)}${where}</strong></span><span class="et-change-times"><span>${IS_AR ? 'المحفوظ: ' : 'Saved: '}${LOCK_TEXT.lockedState(change.saved)}</span><span aria-hidden="true"> ${IS_AR ? '←' : '→'} </span><span>${IS_AR ? 'الحالي: ' : 'Current: '}${LOCK_TEXT.lockedState(!change.saved)}</span></span></li>`;
-  }).join('');
+  const lockRows = lockChanges.map(change => safeHtml`<li class="et-change-item et-change-lock" data-change-kind="lock" data-change-lock="${lockItemKey(change)}"><span class="et-change-course"><strong class="et-lock-where">${lockIcon(!change.saved)}<bdi>${placeSaid(change.day, change.period)}</bdi></strong> <span class="et-course-name">${change.period ? '' : LOCK_TEXT.wholeDay}</span></span>${times(LOCK_TEXT.lockedState(change.saved), LOCK_TEXT.lockedState(!change.saved))}</li>`);
+  const group = (key, title, rows) => (rows.length ? safeHtml`<section class="et-change-group" data-change-group="${key}"><h4 class="side-h">${title} <span class="n">${rows.length}</span></h4><ul class="et-change-list">${rows}</ul></section>` : '');
   const anyLinks = _linkedExams.length || (_savedResultData.linked_exams || []).length;
-  $('examChangesContent').innerHTML = (movedRows ? `<section class="et-change-group"><h4>${IS_AR ? 'مواعيد الاختبارات' : 'Exam placements'}</h4><ul class="et-change-list">${movedRows}</ul></section>` : '')
-    + (pinRows ? `<section class="et-change-group"><h4>${IS_AR ? 'تغييرات التثبيت' : 'Pin changes'}</h4><ul class="et-change-list">${pinRows}</ul></section>` : '')
-    + (linkRows ? `<section class="et-change-group" data-change-group="links"><h4>${IS_AR ? 'الاختبارات المرتبطة' : 'Linked exams'}</h4><ul class="et-change-list">${linkRows}</ul></section>` : '')
-    + (lockRows ? `<section class="et-change-group" data-change-group="locks"><h4>${escapeAttr(LOCK_TEXT.changesGroup)}</h4><ul class="et-change-list">${lockRows}</ul></section>` : '')
-    + (!movedRows && !pinRows && !linkRows && !lockRows ? `<p class="et-change-empty">${anyLinks
-      ? (IS_AR ? 'لم تتغير مواعيد الاختبارات أو تثبيتاتها أو روابطها عن الجدول المحفوظ.' : 'Exam placements, pins and linked exams match the saved timetable.')
-      : (IS_AR ? 'لم تتغير مواعيد الاختبارات أو تثبيتاتها عن الجدول المحفوظ.' : 'Exam placements and pins match the saved timetable.')}</p>` : '');
+  const none = anyLinks
+    ? (IS_AR ? 'لم تتغير مواعيد الاختبارات أو تثبيتاتها أو روابطها عن الجدول المحفوظ.' : 'Exam placements, pins and linked exams match the saved timetable.')
+    : (IS_AR ? 'لم تتغير مواعيد الاختبارات أو تثبيتاتها عن الجدول المحفوظ.' : 'Exam placements and pins match the saved timetable.');
+  $('examChangesContent').innerHTML = String(safeHtml`${[
+    group('placements', IS_AR ? 'مواعيد الاختبارات' : 'Exam times', movedRows),
+    group('pins', IS_AR ? 'التثبيتات' : 'Pins', pinRows),
+    group('links', IS_AR ? 'الاختبارات المرتبطة' : 'Linked exams', linkRows),
+    group('locks', LOCK_TEXT.changesGroup, lockRows),
+  ]}${changeTotal ? '' : safeHtml`<p class="et-change-empty">${none}</p>`}`);
   if (focusedAction) [...$('examChangesContent').querySelectorAll(`[${focusedAction}]`)].find(button => button.getAttribute(focusedAction) === focusedIdentity && button.closest('[data-change-kind]')?.dataset.changeKind === focusedKind)?.focus({ preventScroll: true });
 }
 
@@ -5208,14 +5205,11 @@ function updateEditingStatus() {
   $('examSourceReviewNotice').hidden = !sourceRebuild;
   if ($('undoExamBtn')) $('undoExamBtn').disabled = _builderBusy || !_undoCommands.length;
   if ($('redoExamBtn')) $('redoExamBtn').disabled = _builderBusy || !_redoCommands.length;
-  const dirtyLabel = _scheduleHasDraftMoves
-    ? (IS_AR ? ' · تغييرات غير محفوظة' : ' · Unsaved changes')
-    : (IS_AR ? ' · محفوظ' : ' · Saved');
   const labels = {
-    checked: IS_AR ? 'تم التحقق' : 'Checked',
-    stale: IS_AR ? 'تغييرات لم يتم التحقق منها' : 'Changes not checked',
-    loading: IS_AR ? 'جارٍ التحقق…' : 'Checking…',
-    error: IS_AR ? 'تعذر التحقق — أعد المحاولة' : 'Check failed — retry',
+    checked: IS_AR ? 'تم الفحص' : 'Checked',
+    stale: IS_AR ? 'تغييرات لم تُفحص' : 'Changes not checked',
+    loading: IS_AR ? 'جارٍ الفحص…' : 'Checking…',
+    error: IS_AR ? 'تعذّر الفحص' : 'Check failed',
     waiting: IS_AR ? 'في انتظار الخادم' : 'Waiting for the server',
     review: IS_AR ? 'بيانات المصدر تحتاج مراجعة' : 'Source data needs review',
     source: IS_AR ? 'مراجعة مصدر المقررات مطلوبة' : 'Course source review required',
@@ -5225,34 +5219,27 @@ function updateEditingStatus() {
   const lockReview = _currentResultData && lockChangesSinceSave().length > 0;
   if (lockReview) labels.review = LOCK_TEXT.reviewLabel;
   const checkStatus = $('examCheckStatus');
-  const checkText = hasSchedule ? (labels[state] || labels.stale) + dirtyLabel : '';
+  const checkText = hasSchedule ? labels[state] || labels.stale : '';
   if (checkStatus && checkStatus.textContent !== checkText) checkStatus.textContent = checkText;
   $('etResults').dataset.calculationState = hasSchedule ? state : '';
-  for (const id of ['examSummaryCards', 'examHealthStrip', 'kStatusBanner', 'kpiDrill']) {
+  // Nothing to press while the figures are the board's own, or on their way by themselves.
+  $('checkDraftBtn').hidden = state === 'checked' || state === 'loading' || (state === 'stale' && $('examLiveUpdate').checked);
+  // On the board only the day heads' invigilators are the check's: the rest is the board's own.
+  for (const id of ['examSummaryCards', 'examHealthStrip', 'kStatusBanner', 'kpiDrill', 'schedGrid']) {
     $(id)?.classList.toggle('et-calculation-stale', hasSchedule && !fresh);
   }
-  // The day heads' invigilator counts are the latest check's, as the strip's.
-  $('schedGrid')?.toggleAttribute('data-figures-stale', hasSchedule && !fresh);
+  // Only what has to be read before going on; that a check is due, or on its way,
+  // is said in the line above the board.
   const banner = $('draftImpactBanner');
   if (banner) {
-    banner.classList.toggle('d-none', !hasSchedule || sourceRebuild || (fresh && state !== 'review'));
-    const bannerText = state === 'review'
-      ? (lockReview ? LOCK_TEXT.reviewBanner : IS_AR ? 'انقر «تحقق من التغييرات» لمراجعة بيانات المصدر المحدثة قبل الحفظ.' : 'Click Check changes to review the updated source data before saving.')
-      : (state === 'error' || state === 'waiting') && _checkError ? _checkError : (IS_AR
-      ? 'الأرقام والتفاصيل المعروضة تخص آخر تحقق. تحقق من التغييرات لتحديثها؛ لن يتم نقل أي اختبار.'
-      : 'Cards and details show the last checked arrangement. Check changes to update them; no exam will be moved.');
+    const bannerText = !hasSchedule || sourceRebuild ? ''
+      : state === 'review'
+        ? (lockReview ? LOCK_TEXT.reviewBanner : IS_AR ? 'انقر «فحص التغييرات» لمراجعة بيانات المصدر المحدثة قبل الحفظ.' : 'Click Check changes to review the updated source data before saving.')
+        : state === 'error' || state === 'waiting' ? _checkError : '';
+    banner.classList.toggle('d-none', !bannerText);
     if (banner.textContent !== bannerText) banner.textContent = bannerText;
   }
-  if ($('examLiveMode')) $('examLiveMode').textContent = $('examLiveUpdate')?.checked ? (IS_AR ? 'التحديث المباشر: مفعّل' : 'Live update: on') : (IS_AR ? 'التحديث المباشر: متوقف' : 'Live update: off');
   renderRunHeader();
-  if (_currentResultData) {
-    const courseCount = _currentResultData.courses_count ?? _currentResultData.schedule?.length ?? 0;
-    if ($('examSetupSummary')) {
-      let meta = $('examSetupSummary').querySelector('.et-details-meta');
-      if (!meta) { meta = document.createElement('span'); meta.className = 'et-details-meta'; $('examSetupSummary').appendChild(meta); }
-      meta.textContent = `${$('etLabel').value.trim()} · ` + (IS_AR ? `${courseCount} مقرر` : `${courseCount} courses`);
-    }
-  }
   updateMetricComparisons();
   renderHealthStrip();
   updateChangeReview();
@@ -5352,12 +5339,12 @@ async function refreshDraftImpact({ force = false, review = false } = {}) {
         if (retryAfter > 0) error.examRetryAfter = retryAfter * 1000;
         throw error;
       }
-      if (data.editor_revision !== revision) throw new Error(IS_AR ? 'استجابة تحقق قديمة. أعد التحقق.' : 'The check response does not match this edit. Check again.');
+      if (data.editor_revision !== revision) throw new Error(IS_AR ? 'نتيجة فحص قديمة. أعد الفحص.' : 'The check response does not match this edit. Check again.');
       const checkedPlacements = new Map((data.schedule || []).map(entry => [entry.course_identity || entry.course_code, entry]));
       if (checkedPlacements.size !== payload.base_schedule.length || payload.base_schedule.some(entry => {
         const checked = checkedPlacements.get(entry.course_identity || entry.course_code);
         return !checked || checked.day !== entry.day || checked.period !== entry.period;
-      })) throw new Error(IS_AR ? 'لا تطابق نتيجة التحقق المواعيد الحالية. أعد المحاولة.' : 'The check result does not match the current placements. Retry.');
+      })) throw new Error(IS_AR ? 'لا تطابق نتيجة الفحص المواعيد الحالية. أعد المحاولة.' : 'The check result does not match the current placements. Retry.');
       const workspaceAnchor = captureExamWorkspaceAnchor();
       clearExamRequestError('check');
       clearExamCourseSourceError();
@@ -5435,7 +5422,7 @@ function uniqueByOrder(items) {
   return out;
 }
 
-// The programme and section chips of a saved run's scope (an empty list: all).
+// The program and student chips of a saved run's scope (an empty list: all).
 function applyScopeChips(scope) {
   for (const [key, containerId, countId] of [
     ['programs', 'progList', 'progCount'],
@@ -5444,10 +5431,7 @@ function applyScopeChips(scope) {
     const selected = scope?.[key];
     if (!Array.isArray(selected)) continue;
     const inputs = [...$(containerId).querySelectorAll('input')];
-    for (const cb of inputs) {
-      cb.checked = !selected.length || selected.includes(cb.value);
-      cb.closest('.et-chip').classList.toggle('active', cb.checked);
-    }
+    for (const cb of inputs) cb.checked = !selected.length || selected.includes(cb.value);
     updateChipCount(containerId, countId, inputs.length);
   }
 }
@@ -5467,7 +5451,6 @@ function hydrateHeaderFromRun(data) {
     const firstDayToken = String(days[0]).split('-').at(-1);
     if (WORK_DAYS.includes(firstDayToken)) $('etStartDay').value = firstDayToken;
     $('etNumDays').value = String(days.length);
-    updateDayPreview();
   }
 
   if (periods.length) {
@@ -5475,10 +5458,11 @@ function hydrateHeaderFromRun(data) {
   }
 
   $('etMaxPerDay').value = String(data.qa?.max_per_day ?? 2);
+  checkCalendarNumbers();
 
   const thinThreshold = Number(data.qa?.thin_threshold ?? 0);
   $('etRelaxThin').checked = thinThreshold > 0;
-  $('etThinThreshold').disabled = thinThreshold <= 0;
+  showThinThreshold();
   $('etThinThreshold').value = String(thinThreshold > 0 ? thinThreshold : 4);
 
   const schedule = Array.isArray(data.schedule) ? data.schedule : [];
@@ -5522,12 +5506,8 @@ function hydrateHeaderFromRun(data) {
       is_online: false,
     });
   }
-  if (courseRows.length) {
-    $('coursePreview').classList.remove('d-none');
-    renderCourseList(courseRows, { inTimetable: true });
-  } else {
-    clearCoursePreview();
-  }
+  if (courseRows.length) renderCourseList(courseRows);
+  else clearCoursePreview();
 }
 
 function checkedExamReference(reference) {
@@ -5541,14 +5521,13 @@ function drillCourseMarkup(reference, options = {}) {
   const course = entry || { course_code: code, course_name: reference?.course_name || '' };
   const identity = entry?.course_identity || entry?.course_code || '';
   return examCourseCardMarkup(course, {
-    classes: 'et-drill-course',
-    attributes: `data-course-identity="${escapeAttr(identity)}"`,
-    actions: examActionMarkup(entry, { ...options, compact: true, courseLabel: `${code} — ${courseDisplayName(course.course_name) || code}` }),
+    identity,
+    actions: examActionMarkup(entry, { ...options, courseLabel: `${code} — ${courseDisplayName(course.course_name) || code}` }),
   });
 }
 
 function drillCourseListMarkup(references) {
-  return `<span class="et-drill-course-list">${(references || []).map(reference => drillCourseMarkup(reference)).join('')}</span>`;
+  return safeHtml`<span class="et-drill-course-list">${(references || []).map(reference => drillCourseMarkup(reference))}</span>`;
 }
 
 function studentGroupLabel(gender) {
@@ -5577,17 +5556,19 @@ function examSectionMarkup(section, { showStudents = false, showGender = false }
   const group = Number.isInteger(index) && Number.isInteger(count) && index > 0 && count >= index && count > 1
     ? (IS_AR ? `مجموعة قاعة ${index} من ${count}` : `Room group ${index} of ${count}`) : '';
   const gap = official.trim() && ['missing', 'ambiguous'].includes(section.mapping_status) ? sectionMappingLabel(section.mapping_status) : '';
-  return `<div class="et-section-detail"><strong class="et-official-section"><bdi>${escapeAttr(name)}</bdi></strong>${showGender && section.gender ? `<small>${escapeAttr(studentGroupLabel(section.gender))}</small>` : ''}${group ? `<small class="et-room-group">${escapeAttr(group)}</small>` : ''}${gap ? `<small class="et-section-gap">${escapeAttr(gap)}</small>` : ''}${showStudents ? `<small>${escapeAttr(section.student_count ?? 0)} ${T.students}</small>` : ''}</div>`;
+  return safeHtml`<div class="et-section-detail"><strong class="et-official-section"><bdi>${name}</bdi></strong>${showGender && section.gender ? safeHtml`<small>${studentGroupLabel(section.gender)}</small>` : ''}${
+    group ? safeHtml`<small class="et-room-group">${group}</small>` : ''}${gap ? safeHtml`<small class="et-section-gap">${gap}</small>` : ''}${
+    showStudents ? safeHtml`<small>${section.student_count ?? 0} ${T.students}</small>` : ''}</div>`;
 }
 
 function roomSectionsMarkup(row) {
   if (Array.isArray(row.section_parts) && row.section_parts.length) {
-    return row.section_parts.map(part => examSectionMarkup(part, { showStudents: row.section_parts.length > 1 })).join('');
+    return row.section_parts.map(part => examSectionMarkup(part, { showStudents: row.section_parts.length > 1 }));
   }
-  const group = row.room_group ? `<small class="et-room-group">${IS_AR ? 'مجموعة القاعة: ' : 'Room group: '}<bdi>${escapeAttr(row.room_group)}</bdi></small>` : '';
-  return examSectionMarkup(row) + group;
+  return [examSectionMarkup(row), row.room_group ? safeHtml`<small class="et-room-group">${IS_AR ? 'مجموعة القاعة:' : 'Room group:'} <bdi>${row.room_group}</bdi></small>` : ''];
 }
 
+const AR_ENROLLMENTS = { one: 'تسجيل مقرر واحد', two: 'تسجيلا مقررين', few: '{n} تسجيلات مقررات', many: '{n} تسجيل مقرر', other: '{n} تسجيل مقرر' };
 function updateSectionMappingNotice() {
   const notice = $('examSectionMappingNotice');
   if (!notice) return;
@@ -5597,8 +5578,8 @@ function updateSectionMappingNotice() {
   notice.hidden = !missing && !ambiguous;
   const previous = hasCurrentEvaluation() ? '' : (IS_AR ? 'آخر تحقق: ' : 'Last checked: ');
   const message = previous + (IS_AR
-    ? `${missing} تسجيل مقرر دون شعبة مسجلة · ${ambiguous} تسجيل مقرر له عدة شعب محتملة. راجع سجلات التسجيل لتأكيد الشعب.`
-    : `${missing} course enrollments without a recorded section · ${ambiguous} with multiple possible sections. Review the enrollment records to confirm their sections.`);
+    ? `${[missing && `${arabicCount(missing, AR_ENROLLMENTS)} دون شعبة مسجلة`, ambiguous && `${missing ? ambiguous : arabicCount(ambiguous, AR_ENROLLMENTS)} بعدة شعب محتملة`].filter(Boolean).join('، و')}. راجع سجلات التسجيل لتأكيد الشعب.`
+    : `${[missing && `${plural(missing, 'course enrollment has', 'course enrollments have')} no recorded section`, ambiguous && `${missing ? plural(ambiguous, 'has', 'have') : plural(ambiguous, 'course enrollment has', 'course enrollments have')} several possible sections`].filter(Boolean).join(', and ')}. Confirm the sections in the enrollment records.`);
   if ($('examSectionMappingText').textContent !== message) $('examSectionMappingText').textContent = message;
   const button = $('examSectionMappingReview');
   button.hidden = !mapping?.details?.length;
@@ -5619,8 +5600,8 @@ function updateDrillActionAvailability() {
       const locked = lockedPlaceOf(entry.course_code);
       if (locked) reason = LOCK_TEXT.lockedOut(entry.course_code, locked.day, locked.period);
       else if (groupPin(entry.course_code)) reason = IS_AR ? 'ألغِ التثبيت للنقل.' : 'Unpin to move.';
-      else if (needsExamSourceRebuild() && !button.hasAttribute('data-allow-unchecked')) reason = IS_AR ? 'راجع مصدر المقررات وأعد البناء قبل النقل من هذه التفاصيل السابقة.' : 'Review the course source and rebuild before moving from these previous details.';
-      else if (!fresh && !button.hasAttribute('data-allow-unchecked')) reason = IS_AR ? 'تحقق من التغييرات قبل النقل من هذه التفاصيل السابقة.' : 'Check changes before moving from these previous details.';
+      else if (needsExamSourceRebuild() && button.dataset.allowUnchecked !== 'true') reason = IS_AR ? 'راجع مصدر المقررات وأعد البناء قبل النقل من هذه التفاصيل السابقة.' : 'Review the course source and rebuild before moving from these previous details.';
+      else if (!fresh && button.dataset.allowUnchecked !== 'true') reason = IS_AR ? 'تحقق من التغييرات قبل النقل من هذه التفاصيل السابقة.' : 'Check changes before moving from these previous details.';
     }
     button.disabled = Boolean(reason);
     button.title = reason || button.getAttribute('aria-label') || '';
@@ -5640,8 +5621,8 @@ function updateDrillActionAvailability() {
 
 function revealExamChip(chip) {
   selectAgendaDayOf(chip);
-  // The page owns vertical navigation. Only the day column stays fixed when
-  // scrolling sideways; period headings scroll away with the timetable.
+  // To the middle of whatever scrolls the board; sideways, the column that
+  // stays in view must not cover the card.
   chip.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'auto' });
   const grid = $('schedGrid');
   const viewport = grid.getBoundingClientRect();
@@ -5663,6 +5644,7 @@ function findExamInTimetable(identity) {
   if (_builderBusy) return;
   const entry = currentExamByIdentity(identity);
   if (!currentExamIsSelected(entry)) return;
+  showExamView('board');
   const chip = [...$('schedGrid').querySelectorAll('.et-course')].find(item => item.dataset.course === entry.course_code);
   if (!chip) return;
   _foundExamIdentity = identity;
@@ -5671,7 +5653,7 @@ function findExamInTimetable(identity) {
   selectAgendaDayOf(chip);
   chip.focus({ preventScroll: true });
   revealExamChip(chip);
-  if ($('examFindStatus')) $('examFindStatus').textContent = `${entry.course_code} — ${courseDisplayName(entry.course_name)} · ${examLocation(entry)}`;
+  if ($('examFindStatus')) $('examFindStatus').textContent = `${entry.course_code} — ${courseDisplayName(entry.course_name)}${IS_AR ? '، ' : ', '}${examLocation(entry)}`;
 }
 
 document.addEventListener('click', event => {
@@ -5680,51 +5662,53 @@ document.addEventListener('click', event => {
   const move = event.target.closest('[data-move-exam]');
   if (!move || move.disabled || _builderBusy) return;
   const entry = currentExamByIdentity(move.dataset.moveExam);
-  if (!currentExamIsSelected(entry) || (!hasCurrentEvaluation() && !move.hasAttribute('data-allow-unchecked'))) return;
+  if (!currentExamIsSelected(entry) || (!hasCurrentEvaluation() && move.dataset.allowUnchecked !== 'true')) return;
   openExamMoveDialog(entry.course_code);
 });
+
+// A time of the checked run, by its number or as "Mon:08:00-10:00", and the state
+// of a case, in the lists below.
+function slotSaid(value) {
+  const slot = _slotsByIndex[value];
+  if (slot) return placeSaid(slot.day, slot.period);
+  const label = /^([^:]+):(.+)$/.exec(String(value));
+  return label ? placeSaid(label[1], label[2]) : `#${value}`;
+}
+const casePill = (tone, text, extra = '') => safeHtml`<span class="pill-status${extra}" data-tone="${tone}">${text}</span>`;
+const caseHead = cells => safeHtml`<tr>${cells.map(cell => (Array.isArray(cell) ? safeHtml`<th class="num">${cell[0]}</th>` : safeHtml`<th>${cell}</th>`))}</tr>`;
+const caseList = items => items.map((item, index) => safeHtml`${index ? (IS_AR ? '، ' : ', ') : ''}${item}`);
+const caseWhen = text => safeHtml`<bdi class="et-case-when">${text}</bdi>`;
 
 const _drillRenderers = {
   'section-mapping'(rows) {
     return {
       title: IS_AR ? 'شعب المقررات التي تحتاج مراجعة' : 'Teaching sections requiring review',
-      head: `<tr><th>${IS_AR ? 'المقرر' : 'Course'}</th><th>${IS_AR ? 'فئة الطلاب' : 'Student group'}</th><th>${IS_AR ? 'الطلاب' : 'Students'}</th><th>${IS_AR ? 'المشكلة' : 'Issue'}</th><th>${IS_AR ? 'التفاصيل' : 'Details'}</th></tr>`,
-      body: rows.map(row => `<tr><td>${drillCourseMarkup(row, { allowMove: false })}</td><td>${escapeAttr(studentGroupLabel(row.gender))}</td><td>${escapeAttr(row.student_count ?? 0)}</td><td>${escapeAttr(sectionMappingLabel(row.mapping_status))}</td><td>${escapeAttr(sectionMappingReason(row.reason))}</td></tr>`).join(''),
+      head: caseHead(IS_AR ? ['المقرر', 'فئة الطلاب', ['الطلاب'], 'المشكلة', 'التفاصيل'] : ['Course', 'Student group', ['Students'], 'Issue', 'Details']),
+      body: rows.map(row => safeHtml`<tr><td>${drillCourseMarkup(row, { allowMove: false })}</td><td>${studentGroupLabel(row.gender)}</td><td class="num">${row.student_count ?? 0}</td><td>${sectionMappingLabel(row.mapping_status)}</td><td>${sectionMappingReason(row.reason)}</td></tr>`),
       colspan: 5,
     };
   },
   'room-unassigned'(rows) {
     return {
       title: IS_AR ? 'مجموعات دون قاعة' : 'Unassigned room groups',
-      head: `<tr><th>${IS_AR ? 'المقرر' : 'Course'}</th><th>${IS_AR ? 'الموعد' : 'Time'}</th><th>${IS_AR ? 'الشعبة ومجموعة القاعة' : 'Teaching section and room group'}</th><th>${IS_AR ? 'فئة الطلاب' : 'Student group'}</th><th>${IS_AR ? 'الطلاب' : 'Students'}</th></tr>`,
-      body: rows.map(row => `<tr><td>${rowLockMark(row)}${drillCourseMarkup(row)}</td><td><bdi dir="ltr">${escapeAttr(`${row.day || ''} · ${row.period || ''}`)}</bdi></td><td>${roomSectionsMarkup(row)}</td><td>${escapeAttr(studentGroupLabel(row.gender))}</td><td>${escapeAttr(row.student_count ?? 0)}</td></tr>`).join(''),
+      head: caseHead(IS_AR ? ['المقرر', 'الموعد', 'الشعبة ومجموعة القاعة', 'فئة الطلاب', ['الطلاب']] : ['Course', 'Time', 'Teaching section and room group', 'Student group', ['Students']]),
+      body: rows.map(row => safeHtml`<tr><td>${rowLockMark(row)}${drillCourseMarkup(row)}</td><td>${caseWhen(placeSaid(row.day || '', row.period))}</td><td>${roomSectionsMarkup(row)}</td><td>${studentGroupLabel(row.gender)}</td><td class="num">${row.student_count ?? 0}</td></tr>`),
       colspan: 5,
     };
   },
   'room-double'(rows) {
     return {
       title: IS_AR ? 'تعارضات حجز القاعات' : 'Room double bookings',
-      head: `<tr><th>${IS_AR ? 'القاعة' : 'Room'}</th><th>${IS_AR ? 'الموعد' : 'Time'}</th><th>${IS_AR ? 'المقررات' : 'Courses'}</th></tr>`,
-      body: rows.map(row => {
-        const slot = _slotsByIndex[row.slot_index];
-        return `<tr><td>${rowLockMark(row, row.courses)}${escapeAttr(row.room_code || '')}</td><td>${escapeAttr(slot ? `${slot.day} · ${slot.period}` : `#${row.slot_index}`)}</td><td>${drillCourseListMarkup(row.courses)}</td></tr>`;
-      }).join(''),
+      head: caseHead(IS_AR ? ['القاعة', 'الموعد', 'المقررات'] : ['Room', 'Time', 'Courses']),
+      body: rows.map(row => safeHtml`<tr><td>${rowLockMark(row, row.courses)}<bdi dir="ltr">${row.room_code || ''}</bdi></td><td>${caseWhen(slotSaid(row.slot_index))}</td><td>${drillCourseListMarkup(row.courses)}</td></tr>`),
       colspan: 3,
     };
   },
   conflicts(rows) {
-    const slotLabel = (si) => {
-      const s = _slotsByIndex[si];
-      return s ? `${s.day} ${s.period}` : `#${si}`;
-    };
+    const between = IS_AR ? '، ' : ', ';
     return {
-      title: IS_AR ? 'تفاصيل التعارضات' : 'Conflict Detail',
-      head: `<tr>
-        <th>${IS_AR ? 'النوع' : 'Type'}</th>
-        <th>${IS_AR ? 'الطالب / المجموعة' : 'Student / Bucket'}</th>
-        <th>${IS_AR ? 'الفترة / اليوم' : 'Slot / Day'}</th>
-        <th>${IS_AR ? 'المقررات' : 'Courses'}</th>
-      </tr>`,
+      title: IS_AR ? 'التعارضات' : 'Clashes',
+      head: caseHead(IS_AR ? ['النوع', 'الطالب أو المجموعة', 'الموعد', 'المقررات'] : ['Kind', 'Student or group', 'Time', 'Courses']),
       // A student in two linked courses sits both papers at one time: a real
       // clash that no tool may separate, so it says what it is.
       note: rows.some(r => r.kind === 'linked-same-slot') ? (IS_AR
@@ -5732,85 +5716,48 @@ const _drillRenderers = {
         : 'A linked-exam clash is a student registered in two linked courses: two papers at one time. Fix with fewest moves never separates linked courses; unlink them or review the registration.') : '',
       body: rows.map(r => {
         const isBucket = r.kind === 'bucket-day';
-        const typeBadge = isBucket
-          ? `<span class="badge bg-warning text-dark">${IS_AR ? 'مجموعة' : 'Bucket'}</span>`
-          : r.kind === 'linked-same-slot'
-            ? `<span class="badge bg-danger et-linked-clash">${IS_AR ? 'تعارض اختبار مرتبط' : 'Linked-exam clash'}</span>`
-            : `<span class="badge bg-danger">${IS_AR ? 'طالب' : 'Student'}</span>`;
-        const who = isBucket
-          ? `${r.program || ''}/Term${r.programme_term ?? ''}`
-          : `<strong>${r.student_id}</strong>`;
-        const when = isBucket ? (r.day || '') : slotLabel(r.slot_index);
-        const courses = drillCourseListMarkup(r.courses);
-        return `<tr>
-          <td>${rowLockMark(r, r.courses)}${typeBadge}</td>
-          <td>${who}</td>
-          <td>${when}</td>
-          <td>${courses}</td>
-        </tr>`;
-      }).join(''),
+        const kind = isBucket ? casePill('warning', IS_AR ? 'مجموعة' : 'Bucket')
+          : r.kind === 'linked-same-slot' ? casePill('critical', IS_AR ? 'تعارض اختبار مرتبط' : 'Linked-exam clash', ' et-linked-clash')
+            : casePill('critical', IS_AR ? 'طالب' : 'Student');
+        const who = isBucket ? `${r.program || ''}${between}${IS_AR ? 'الفصل' : 'Term'} ${r.programme_term ?? ''}` : r.student_id;
+        return safeHtml`<tr><td>${rowLockMark(r, r.courses)}${kind}</td><td><bdi>${who}</bdi></td><td>${caseWhen(isBucket ? daySaid(r.day || '') : slotSaid(r.slot_index))}</td><td>${drillCourseListMarkup(r.courses)}</td></tr>`;
+      }),
       colspan: 4,
     };
   },
   overload(rows) {
     return {
-      title: IS_AR ? 'تفاصيل الطلاب المتجاوزين' : 'Overloaded Students Detail',
-      head: `<tr>
-        <th>${IS_AR ? 'الطالب' : 'Student ID'}</th>
-        <th>${IS_AR ? 'اليوم' : 'Day'}</th>
-        <th>${IS_AR ? 'العدد' : 'Count'}</th>
-        <th>${IS_AR ? 'المقررات' : 'Courses'}</th>
-      </tr>`,
-      body: rows.map(r => `<tr>
-        <td><strong>${r.student_id}</strong></td>
-        <td>${r.day}</td>
-        <td><span class="badge bg-danger">${r.count}</span></td>
-        <td>${drillCourseListMarkup(r.courses)}</td>
-      </tr>`).join(''),
+      title: IS_AR ? 'الطلاب فوق الحد اليومي' : 'Students over the daily limit',
+      head: caseHead(IS_AR ? ['الطالب', 'اليوم', ['الاختبارات'], 'المقررات'] : ['Student', 'Day', ['Exams'], 'Courses']),
+      body: rows.map(r => safeHtml`<tr><td><bdi>${r.student_id}</bdi></td><td>${caseWhen(daySaid(r.day))}</td><td class="num et-case-count">${r.count}</td><td>${drillCourseListMarkup(r.courses)}</td></tr>`),
       colspan: 4,
     };
   },
   heavy(rows) {
     return {
-      title: IS_AR ? 'تفاصيل الأيام الثقيلة' : 'Heavy Day Students Detail',
-      head: `<tr>
-        <th>${IS_AR ? 'الطالب' : 'Student ID'}</th>
-        <th>${IS_AR ? 'اليوم' : 'Day'}</th>
-        <th>${IS_AR ? 'مجموع الساعات' : 'Total Cr.'}</th>
-        <th>${IS_AR ? 'شدة' : 'Severity'}</th>
-        <th>${IS_AR ? 'المقررات' : 'Courses'}</th>
-      </tr>`,
-      body: rows.map(r => {
-        const sev = r.penalty >= 100
-          ? `<span class="badge bg-danger">${IS_AR ? 'حرج' : 'Critical'}</span>`
-          : `<span class="badge bg-warning text-dark">${IS_AR ? 'مرتفع' : 'High'}</span>`;
-        return `<tr>
-          <td><strong>${r.student_id}</strong></td>
-          <td>${r.day}</td>
-          <td>${r.total_credits}</td>
-          <td>${sev}</td>
-          <td>${drillCourseListMarkup(r.courses)}</td>
-        </tr>`;
-      }).join(''),
+      title: IS_AR ? 'الطلاب في يوم ثقيل' : 'Students with a heavy day',
+      head: caseHead(IS_AR ? ['الطالب', 'اليوم', ['مجموع الساعات'], 'الشدة', 'المقررات'] : ['Student', 'Day', ['Credit hours'], 'Severity', 'Courses']),
+      body: rows.map(r => safeHtml`<tr><td><bdi>${r.student_id}</bdi></td><td>${caseWhen(daySaid(r.day))}</td><td class="num">${r.total_credits}</td><td>${r.penalty >= 100
+        ? casePill('critical', IS_AR ? 'حرج' : 'Critical') : casePill('warning', IS_AR ? 'مرتفع' : 'High')}</td><td>${drillCourseListMarkup(r.courses)}</td></tr>`),
       colspan: 5,
     };
   },
   // Exam pairs and how many students sit both on that day. Never students.
   // The count comes second so a phone shows it without scrolling past cards.
   'same-day-pairs'(rows) {
-    const examCell = exam => `${drillCourseMarkup(exam?.code || '')}<small class="et-pair-period"><bdi dir="ltr">${escapeAttr(exam?.period || '')}</bdi></small>`;
-    const clash = `<span class="et-pair-clash" title="${escapeAttr(IS_AR ? 'في الفترة نفسها، ومحسوب أيضاً ضمن التعارضات' : 'Same period, also counted under Conflicts')}">${IS_AR ? 'تعارض' : 'Clash'}<span class="visually-hidden">${IS_AR ? ': في الفترة نفسها' : ': same period'}</span></span>`;
+    const examCell = exam => safeHtml`${drillCourseMarkup(exam?.code || '')}<small class="et-pair-period"><bdi dir="ltr">${exam?.period || ''}</bdi></small>`;
+    const clash = safeHtml`<span class="pill-status et-pair-clash" data-tone="critical" title="${IS_AR ? 'في الفترة نفسها، ومحسوب أيضاً ضمن التعارضات' : 'Same period, also counted under Clashes'}">${IS_AR ? 'تعارض' : 'Clash'}<span class="visually-hidden">${IS_AR ? ': في الفترة نفسها' : ': same period'}</span></span>`;
     return {
       title: IS_AR ? 'أزواج الاختبارات في اليوم نفسه' : 'Exam pairs on the same day',
       // A student is in every pair they sit on a day, so pairs outnumber the card.
       note: IS_AR
-        ? 'يُحسب الطالب في كل زوج يؤديه في اليوم نفسه (ثلاثة اختبارات تكوّن ثلاثة أزواج)، لذا قد يزيد مجموع الأعداد على رقم البطاقة.'
-        : 'A student is counted in every pair they sit on the same day (three exams make three pairs), so these counts can add up to more than the card.',
-      head: `<tr><th>${IS_AR ? 'اليوم' : 'Day'}</th><th>${IS_AR ? 'طلاب يؤدون الاختبارين' : 'Students sitting both'}</th><th>${IS_AR ? 'الاختبار الأول' : 'First exam'}</th><th>${IS_AR ? 'الاختبار الثاني' : 'Second exam'}</th></tr>`,
+        ? 'يُحسب الطالب في كل زوج يؤديه في اليوم نفسه (ثلاثة اختبارات تكوّن ثلاثة أزواج)، لذا قد يزيد مجموع الأعداد على الرقم أعلاه.'
+        : 'A student is counted in every pair they sit on the same day (three exams make three pairs), so these counts can add up to more than the figure above.',
+      head: caseHead(IS_AR ? ['اليوم', ['طلاب يؤدون الاختبارين'], 'الاختبار الأول', 'الاختبار الثاني'] : ['Day', ['Students sitting both'], 'First exam', 'Second exam']),
       body: rows.map(row => {
         const [first, second] = row.courses || [];
-        return `<tr><td class="et-pair-day"><bdi dir="ltr">${escapeAttr(row.day || '')}</bdi></td><td><strong class="et-pair-count">${escapeAttr(row.student_count ?? 0)}</strong>${row.clash ? ` ${clash}` : ''}</td><td>${examCell(first)}</td><td>${examCell(second)}</td></tr>`;
-      }).join(''),
+        return safeHtml`<tr><td class="et-pair-day">${caseWhen(daySaid(row.day || ''))}</td><td class="num"><strong class="et-pair-count">${row.student_count ?? 0}</strong>${row.clash ? safeHtml` ${clash}` : ''}</td><td>${examCell(first)}</td><td>${examCell(second)}</td></tr>`;
+      }),
       colspan: 4,
       empty: Array.isArray(_drillData['same-day-pairs'])
         ? (IS_AR ? 'لا يوجد طالب لديه أكثر من اختبار في يوم واحد.' : 'No student has more than one exam on a day.')
@@ -5819,50 +5766,21 @@ const _drillRenderers = {
   },
   'thin-courses'(rows) {
     return {
-      title: IS_AR ? 'مقررات صغيرة (مخففة)' : 'Thin Courses Relaxed',
-      head: `<tr>
-        <th>${IS_AR ? 'المقرر' : 'Course'}</th>
-        <th>${IS_AR ? 'الطلاب' : 'Students'}</th>
-        <th>${IS_AR ? 'تعارضات أُسقطت' : 'Edges dropped'}</th>
-        <th>${IS_AR ? 'المقررات المتعارضة' : 'Neighbours dropped'}</th>
-      </tr>`,
-      body: rows.map(r => `<tr>
-        <td>${drillCourseMarkup(r.course_code)}</td>
-        <td>${r.total_students}</td>
-        <td>${r.dropped_edges}</td>
-        <td>${drillCourseListMarkup(r.neighbours)}</td>
-      </tr>`).join(''),
+      title: IS_AR ? 'مقررات صغيرة سُمح بتعارضها' : 'Small courses allowed to clash',
+      head: caseHead(IS_AR ? ['المقرر', ['الطلاب'], ['تعارضات أُسقطت'], 'المقررات المتعارضة'] : ['Course', ['Students'], ['Clashes allowed'], 'With these courses']),
+      body: rows.map(r => safeHtml`<tr><td>${drillCourseMarkup(r.course_code)}</td><td class="num">${r.total_students}</td><td class="num">${r.dropped_edges}</td><td>${drillCourseListMarkup(r.neighbours)}</td></tr>`),
       colspan: 4,
     };
   },
   'multi-sitting'(rows) {
     return {
       title: IS_AR ? 'شعب موزعة على قاعات' : 'Sections split across rooms',
-      head: `<tr>
-        <th>${IS_AR ? 'المقرر' : 'Course'}</th>
-        <th>${IS_AR ? 'شعبة المقرر' : 'Teaching section'}</th>
-        <th>${IS_AR ? 'الطلاب' : 'Students'}</th>
-        <th>${IS_AR ? 'أكبر سعة قاعة' : 'Max room cap'}</th>
-        <th>${IS_AR ? 'مجموعات القاعات' : 'Room groups'}</th>
-        <th>${IS_AR ? 'الفترات' : 'Slots'}</th>
-        <th>${IS_AR ? 'القاعات' : 'Rooms'}</th>
-        <th>${IS_AR ? 'الحالة' : 'State'}</th>
-      </tr>`,
-      body: rows.map(r => {
-        const incompleteBadge = r.incomplete
-          ? `<span class="badge bg-warning text-dark">${IS_AR ? 'غير مكتمل' : 'Incomplete'}</span>`
-          : `<span class="badge bg-success">${IS_AR ? 'مكتمل' : 'Complete'}</span>`;
-        return `<tr>
-          <td>${rowLockMark(r, [r.course_code])}${drillCourseMarkup(r.course_identity || r.course_code)}</td>
-          <td>${examSectionMarkup(r, { showGender: true })}</td>
-          <td>${r.enrolment || 0}</td>
-          <td>${r.max_room_cap || 0}</td>
-          <td>${r.sittings || 0}</td>
-          <td>${[...new Set(r.slots || [])].map(s => { const slot = _slotsByIndex[s]; return `<span class="badge bg-secondary me-1"><bdi dir="ltr">${escapeAttr(slot ? `${slot.day} ${slot.period}` : String(s))}</bdi></span>`; }).join('')}</td>
-          <td>${(r.rooms || []).map(rm => `<code>${escapeAttr(!rm || rm === 'UNASSIGNED' ? (IS_AR ? 'دون قاعة' : 'Unassigned') : rm)}</code>`).join(' ')}</td>
-          <td>${incompleteBadge}</td>
-        </tr>`;
-      }).join(''),
+      head: caseHead(IS_AR ? ['المقرر', 'شعبة المقرر', ['الطلاب'], ['أكبر سعة قاعة'], ['مجموعات القاعات'], 'المواعيد', 'القاعات', 'الحالة']
+        : ['Course', 'Teaching section', ['Students'], ['Largest room'], ['Room groups'], 'Times', 'Rooms', 'State']),
+      body: rows.map(r => safeHtml`<tr><td>${rowLockMark(r, [r.course_code])}${drillCourseMarkup(r.course_identity || r.course_code)}</td><td>${examSectionMarkup(r, { showGender: true })}</td><td class="num">${r.enrolment || 0}</td><td class="num">${r.max_room_cap || 0}</td><td class="num">${r.sittings || 0}</td><td>${
+        caseList([...new Set(r.slots || [])].map(slot => caseWhen(slotSaid(slot))))}</td><td>${
+        caseList((r.rooms || []).map(room => safeHtml`<bdi dir="ltr" class="et-case-room">${!room || room === 'UNASSIGNED' ? (IS_AR ? 'دون قاعة' : 'Unassigned') : room}</bdi>`))}</td><td>${
+        r.incomplete ? casePill('warning', IS_AR ? 'غير مكتمل' : 'Incomplete') : casePill('ok', IS_AR ? 'مكتمل' : 'Complete')}</td></tr>`),
       colspan: 8,
     };
   },
@@ -5872,33 +5790,20 @@ const _drillRenderers = {
     return {
       title: LOCK_TEXT.drillTitle,
       note: [LOCK_TEXT.drillNote, capacity ? LOCK_TEXT.capacityNote : ''].filter(Boolean).join(' '),
-      head: `<tr>${LOCK_TEXT.drillHead.map(text => `<th>${escapeAttr(text)}</th>`).join('')}</tr>`,
+      head: caseHead(LOCK_TEXT.drillHead),
       body: rows.map(issue => {
         const kind = LOCK_ISSUE[issue.kind];
-        const where = issue.period ? `${issue.day || ''} · ${issue.period}` : String(issue.day || '');
-        return `<tr class="et-lock-issue" data-lock-issue="${escapeAttr(issue.kind)}"><td><span class="et-lock-kind">${escapeAttr(kind?.label || String(issue.kind || ''))}</span></td><td><bdi dir="ltr">${escapeAttr(where)}</bdi></td><td>${escapeAttr(kind ? kind.detail(issue) : '')}</td></tr>`;
-      }).join(''),
+        return safeHtml`<tr class="et-lock-issue" data-lock-issue="${issue.kind}"><td><span class="et-lock-kind">${kind?.label || String(issue.kind || '')}</span></td><td>${caseWhen(placeSaid(issue.day || '', issue.period))}</td><td>${kind ? kind.detail(issue) : ''}</td></tr>`;
+      }),
       colspan: 3,
       empty: Array.isArray(_drillData['exam-locks']) ? LOCK_TEXT.drillEmpty : LOCK_TEXT.barUnchecked,
     };
   },
   'thin-clash'(rows) {
-    const slotLabel = (si) => {
-      const s = _slotsByIndex[si];
-      return s ? `${s.day} ${s.period}` : `#${si}`;
-    };
     return {
-      title: IS_AR ? 'تعارضات فعلية بسبب التخفيف' : 'Realised Relaxation Clashes',
-      head: `<tr>
-        <th>${IS_AR ? 'الطالب' : 'Student'}</th>
-        <th>${IS_AR ? 'الفترة' : 'Slot'}</th>
-        <th>${IS_AR ? 'المقررات المتعارضة' : 'Courses in collision'}</th>
-      </tr>`,
-      body: rows.map(r => `<tr>
-        <td><strong>${r.student_id}</strong></td>
-        <td><span class="badge bg-secondary">${slotLabel(r.slot_index)}</span></td>
-        <td>${drillCourseListMarkup(r.courses)}</td>
-      </tr>`).join(''),
+      title: IS_AR ? 'تعارضات المقررات الصغيرة' : 'Clashes of the small courses',
+      head: caseHead(IS_AR ? ['الطالب', 'الموعد', 'المقررات المتعارضة'] : ['Student', 'Time', 'Courses that clash']),
+      body: rows.map(r => safeHtml`<tr><td><bdi>${r.student_id}</bdi></td><td>${caseWhen(slotSaid(r.slot_index))}</td><td>${drillCourseListMarkup(r.courses)}</td></tr>`),
       colspan: 3,
     };
   },
@@ -5933,10 +5838,10 @@ function openDrill(type, { navigate = false } = {}) {
   $('kpiDrillTitle').textContent = r.title;
   $('kpiDrillNote').textContent = rows.length ? (r.note || '') : '';
   $('kpiDrillNote').hidden = !$('kpiDrillNote').textContent;
-  $('kpiDrillHead').innerHTML = r.head;
-  $('kpiDrillBody').innerHTML = rows.length
+  $('kpiDrillHead').innerHTML = String(r.head);
+  $('kpiDrillBody').innerHTML = String(safeHtml`${rows.length
     ? r.body
-    : `<tr><td colspan="${r.colspan}" class="text-center text-secondary py-3">${r.empty || (IS_AR ? 'لا توجد بيانات' : 'No records')}</td></tr>`;
+    : safeHtml`<tr><td colspan="${r.colspan}" class="et-drill-none">${r.empty || (IS_AR ? 'لا توجد بيانات' : 'No records')}</td></tr>`}`);
   panel.classList.remove('d-none');
   updateDrillActionAvailability();
   examReview?.refresh();
@@ -5994,7 +5899,6 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
   if (!evaluation) clearJobNotice();
   const workspaceAnchor = evaluation && preserveViewport ? captureExamWorkspaceAnchor() : null;
   const openDrillType = !$('kpiDrill').classList.contains('d-none') ? $('kpiDrill').dataset.type : null;
-  const matrixOpen = !$('conflictMatrix').classList.contains('d-none');
   const matrixScroll = { left: $('etMatrixViewport').scrollLeft, top: $('etMatrixViewport').scrollTop };
   const matrixFocusKey = document.activeElement?.closest('[data-matrix-key]')?.dataset.matrixKey;
   _renderingResults = true;
@@ -6066,23 +5970,23 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
   }
 
   // KPIs
-  $('kCourses').textContent  = data.courses_count ?? data.qa?.total_courses ?? 0;
-  $('kStudents').textContent = data.students_count ?? data.qa?.total_students ?? 0;
+  $('kCourses').textContent  = shownCount(data.courses_count ?? data.qa?.total_courses ?? 0);
+  $('kStudents').textContent = shownCount(data.students_count ?? data.qa?.total_students ?? 0);
   $('kSlots').textContent    = data.qa?.slots_used ?? 0;
   $('kMaxDay').textContent   = data.qa?.max_exams_per_day_per_student ?? 0;
   showRecordedCount($('kMultiExamDay'), data.qa?.multi_exam_day_students);
 
   const mpd = data.qa?.max_per_day ?? 2;
   $('kOverLabel').textContent = IS_AR
-    ? `طلاب بأكثر من ${mpd} اختبارات/يوم`
-    : `Students >${mpd} exams/day`;
+    ? `طلاب تجاوزوا ${arabicCount(mpd, AR_EXAMS)} في اليوم`
+    : `Students with more than ${mpd} a day`;
 
   const overLimit = data.qa?.students_over_limit_per_day ?? data.qa?.students_over_2_per_day ?? 0;
-  $('kOver2').textContent = overLimit;
+  $('kOver2').textContent = shownCount(overLimit);
   $('kOver2').className   = 'v' + (overLimit > 0 ? ' warn' : '');
 
   const cc = data.qa?.conflict_count ?? 0;
-  $('kConflicts').textContent = cc;
+  $('kConflicts').textContent = shownCount(cc);
   $('kConflicts').className   = 'v' + (cc > 0 ? ' warn' : '');
 
   // Credit KPIs
@@ -6090,7 +5994,7 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
   $('kMaxCredit').textContent = maxCr;
   $('kMaxCredit').className   = 'v' + (maxCr > 8 ? ' warn' : '');
   const hd = data.qa?.heavy_day_students ?? 0;
-  $('kHeavyDay').textContent = hd;
+  $('kHeavyDay').textContent = shownCount(hd);
   $('kHeavyDay').className   = 'v' + (hd > 0 ? ' warn' : '');
 
   // Room KPIs
@@ -6104,6 +6008,17 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
   const doubleB = (rqa.room_double_bookings ?? []).length;
   $('kRoomDouble').textContent = doubleB;
   $('kRoomDouble').className = 'v' + (doubleB > 0 ? ' warn' : '');
+  const staffed = examRoomsAssigned(data);
+  $('kRoomSeats').hidden = !staffed;
+  $('kRoomSeats').textContent = HEALTH_TEXT.seats(Number(rqa.total_demand ?? 0), Number(rqa.total_capacity_used ?? 0));
+  // The invigilators those rooms need, in the men's and the women's apart where there are both.
+  for (const [id, count] of [['kInvigilators', rqa.invigilators_total], ['kInvigilatorsDay', busiestDayInvigilators(data)]]) {
+    $(id).parentElement.hidden = !staffed;
+    showRecordedCount($(id), count);
+  }
+  const sides = [rqa.invigilators_total_M, rqa.invigilators_total_F];
+  $('kInvigilatorsSplit').hidden = !sides.every(count => recordedCount(count) > 0);
+  ['kInvigilatorsM', 'kInvigilatorsF'].forEach((id, index) => { $(id).textContent = shownCount(sides[index] ?? 0); });
 
   // Thin-relaxation KPIs — only shown when threshold > 0
   const thinThreshold = data.qa?.thin_threshold ?? 0;
@@ -6130,26 +6045,24 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
     const labelKey = primaryStatus.replace(/-/g, '_');
     // Defensive fallback: an unknown primary_status value (a future
     // backend enum we don't yet know about) renders the raw key as
-    // its label and the secondary badge style — never throws, never
+    // its label and a dot without a tone — never throws, never
     // silently disappears. The registrar sees an honest "I don't
     // recognise this status" signal rather than a missing card.
     const primaryLabel = copyMap.dataset[labelKey] || primaryStatus;
     const primaryEl = $('kStatusPrimary');
     primaryEl.textContent = primaryLabel;
-    const severityColour = ({
-      clean: 'bg-success',
-      clean_with_approved_thin_conflicts: 'bg-success',
-      requires_room_action: 'bg-warning text-dark',
-      requires_section_review: 'bg-warning text-dark',
-      contains_overflow: 'bg-warning text-dark',
-      contains_manual_override: 'bg-warning text-dark',
-      contains_workload_warnings: 'bg-warning text-dark',
-      infeasible: 'bg-danger',
-      unrenderable: 'bg-secondary',
-      future_version_unrenderable: 'bg-secondary',
-    })[labelKey] || 'bg-secondary';
-    primaryEl.className = 'badge ' + severityColour;
-    // Render flags as smaller pills, deduplicated and ordered by
+    primaryEl.title = primaryLabel; // A narrow line cuts it short.
+    primaryEl.dataset.tone = ({
+      clean: 'ok',
+      clean_with_approved_thin_conflicts: 'ok',
+      requires_room_action: 'warning',
+      requires_section_review: 'warning',
+      contains_overflow: 'warning',
+      contains_manual_override: 'warning',
+      contains_workload_warnings: 'warning',
+      infeasible: 'critical',
+    })[labelKey] || 'none';
+    // The flags beside it, deduplicated and ordered by
     // registrar-action severity (most-actionable first), with unknown
     // flags appended alphabetically so a future backend addition is
     // visible (with the raw key) rather than swallowed.
@@ -6172,7 +6085,7 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
       'legacy_incomplete_qa',
     ];
     const flagsEl = $('kStatusFlags');
-    flagsEl.innerHTML = '';
+    flagsEl.replaceChildren();
     const uniqueFlags = [...new Set(statusFlags)];
     uniqueFlags.sort((a, b) => {
       const ai = FLAG_DISPLAY_ORDER.indexOf(a.replace(/-/g, '_'));
@@ -6188,20 +6101,12 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
       // Same defensive fallback as primary_status: unknown flag renders
       // the raw key, never disappears.
       const flagLabel = copyMap.getAttribute(`data-flag-${flagKey}`) || flag;
-      // The health strip's Status note (stage 3): the flags as quiet text
-      // under the status, "a · b", not a row of pills.
-      if (index) {
-        const separator = document.createElement('span');
-        separator.className = 'et-health-sep';
-        separator.setAttribute('aria-hidden', 'true');
-        separator.textContent = '·';
-        flagsEl.append(' ', separator, ' ');
-      }
       const item = document.createElement('span');
-      item.className = 'et-health-flag';
+      item.className = 'et-status-flag';
       item.textContent = flagLabel;
-      flagsEl.appendChild(item);
+      flagsEl.append(...(index ? [IS_AR ? '، ' : ', '] : []), item);
     });
+    flagsEl.hidden = !uniqueFlags.length;
   } else {
     banner.classList.add('d-none');
   }
@@ -6264,10 +6169,7 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
 
   // Conflict matrix
   renderConflictMatrix(data.conflicts ?? [], data.courses ?? []);
-  if (evaluation && matrixOpen) {
-    $('conflictMatrix').classList.remove('d-none');
-    $('toggleMatrix').textContent = T.hide;
-    $('toggleMatrix').setAttribute('aria-expanded', 'true');
+  if (evaluation && examView() === 'matrix') {
     $('etMatrixViewport').scrollLeft = matrixScroll.left;
     $('etMatrixViewport').scrollTop = matrixScroll.top;
   }
@@ -6284,9 +6186,8 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
     _evaluatedInputsChanged = false;
     _reviewedInputFingerprint = data.input_fingerprint || null;
     _scheduleHasDraftMoves = false;
-    if ($('examSetupDetails')) $('examSetupDetails').open = false;
-    if ($('examSummaryDetails')) $('examSummaryDetails').open = false;
-    if ($('examChangesDetails')) $('examChangesDetails').open = false;
+    for (const id of ['examSummaryDetails', 'examChangesDetails']) $(id).open = false;
+    showExamView('board');
   }
   _renderingResults = false;
   updateLoadedRunActions();
@@ -6294,45 +6195,39 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
   restoreExamWorkspaceAnchor(workspaceAnchor);
 }
 
-function compactExamCourseName(name) {
-  const words = String(name || '').trim().split(/\s+/).filter(Boolean);
-  // Some catalog names start with a copied course number or punctuation.
-  // Omit that prefix only in this compact view; retain letter-bearing 3D/C++ tokens.
-  const firstWord = words.findIndex(word => /\p{L}/u.test(word));
-  if (firstWord < 0) return '';
-  const nameWords = words.slice(firstWord);
-  return nameWords.slice(0, 2).join(' ') + (nameWords.length > 2 ? '…' : '');
+// "Show it on the board": a target, which the shared icons do not have.
+const findIcon = safeHtml`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>`;
+function onlineMarkMarkup(course) {
+  const label = IS_AR ? 'مقرر عن بُعد' : 'Online course';
+  return course?.is_online ? safeHtml`<span class="et-sign et-course-online" role="img" aria-label="${label}" title="${label}">${uiIcon('globe', 12)}</span>` : '';
 }
 
-// The timetable and all QA details share one compact card and icon vocabulary.
-function examCourseIcon(name) {
-  const paths = {
-    pin: '<path d="M16 3 9 3 10 9 6 13 11 13 11 21 13 18 13 13 18 13 14 9Z"/>',
-    move: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
-    related: '<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M21 21v-2a6 6 0 0 0-4-5"/>',
-    lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
-    online: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a17 17 0 0 1 0 18 17 17 0 0 1 0-18"/>',
-    find: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
-    link: '<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/>',
-  };
-  return `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths[name] || ''}</svg>`;
+// A card of the board: the exam's code, small marks of what it is and what holds
+// it, and at its end its students - or what the colours show instead, in
+// .et-review-badges (exam-review.js). Its button covers the card: the keyboard's
+// way to the side panel. The day agenda, with room for it, also shows the name.
+// `notes` are states its name carries, as "locked" in a locked cell.
+function boardCardMarkup(code, course, { classes = '', draggable = false, locked = false, open = false, named = false, marks = [], notes = [] }) {
+  const name = courseDisplayName(course?.course_name);
+  const note = notes.filter(Boolean).join(IS_AR ? '، ' : ', ');
+  const label = `${code} — ${name || code}`;
+  const said = `${label}${note ? ` (${note})` : ''}`;
+  const count = course?.enrolled_count;
+  return safeHtml`<span class="et-course ${classes}" role="group" tabindex="-1" aria-label="${said}" title="${said}" data-course="${code}" data-exam-note="${note}" data-locked="${locked ? 'true' : 'false'}" draggable="${draggable ? 'true' : 'false'}"><button type="button" class="et-open" data-exam-details="${code}" aria-controls="examInspector" aria-expanded="${open ? 'true' : 'false'}" aria-label="${INSPECTOR_TEXT.details}: ${label}"></button><strong class="et-course-code">${code}</strong>${marks}${onlineMarkMarkup(course)}${named && name ? safeHtml`<span class="et-course-name">${name}</span>` : ''}<span class="et-review-badges"></span>${Number.isSafeInteger(count) && count >= 0 ? safeHtml`<span class="et-count" aria-hidden="true">${shownCount(count)}</span>` : ''}</span>`;
 }
 
-function examCourseCardMarkup(course, { classes, attributes = '', actions = '', extra = '', pinned = false, note = '' }) {
+// An exam in the details: its code and name, with what can be done about it.
+function examCourseCardMarkup(course, { identity = '', actions = '' }) {
   const code = String(course?.course_code || '');
-  // The name screens show (shared-utils.js); data keeps the stored name.
-  const fullName = courseDisplayName(course?.course_name);
-  const shortName = compactExamCourseName(fullName);
-  // `note`: a state the card's name carries, as "locked" in a locked cell.
-  const label = `${code} — ${fullName || code}${note ? ` (${note})` : ''}`;
-  const onlineLabel = IS_AR ? 'مقرر عن بُعد' : 'Online course';
-  return `<span class="et-course-card ${classes}" role="group" tabindex="-1" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}"${note ? ` data-exam-note="${escapeAttr(note)}"` : ''} ${attributes}><strong class="et-course-code">${pinned ? `<span class="et-pin-lock" aria-hidden="true">${examCourseIcon('pin')}</span> ` : ''}${escapeAttr(code)}${course?.is_online ? ` <span class="et-course-online" role="img" aria-label="${onlineLabel}" title="${onlineLabel}">${examCourseIcon('online')}</span>` : ''}</strong>${shortName ? `<span class="et-course-short-name">${escapeAttr(shortName)}</span><span class="et-course-full-name" aria-hidden="true">${escapeAttr(fullName)}</span>` : ''}${actions}${extra}<span class="et-review-badges"></span></span>`;
+  const name = courseDisplayName(course?.course_name);
+  const label = `${code} — ${name || code}`;
+  return safeHtml`<span class="et-drill-course" role="group" aria-label="${label}" title="${label}" data-course-identity="${identity}"><strong class="et-course-code">${code}</strong>${onlineMarkMarkup(course)}${name ? safeHtml`<span class="et-course-name">${name}</span>` : ''}<span class="et-review-badges"></span>${actions}</span>`;
 }
 
 /* ── Week grids ── */
 // A run of more than five days whose labels are all the setup form's week
 // days (W1-Sun ... W3-Thu) is drawn one table per week, days across and
-// periods down (docs/EXAM-TIMETABLE-UI.md, stage 2). A run of five days or
+// periods down (docs/EXAM-TIMETABLE-UI.md, section 7). A run of five days or
 // fewer, or a saved one with other labels, keeps the day-rows table. Returns
 // [{ number, days: Map(weekday -> label) }] in week order, or null.
 const WEEK_DAY_LABEL = /^W([1-9][0-9]*)-(Sun|Mon|Tue|Wed|Thu)$/;
@@ -6357,31 +6252,48 @@ const AR_DAY_SEATS = { one: 'مقعد واحد', two: 'مقعدان', few: '{n} 
 // What a moved card's name adds: "CS113 — Programming II (moved since the last save)".
 const MOVED_SINCE_SAVE_NOTE = IS_AR ? 'نُقل منذ آخر حفظ' : 'moved since the last save';
 
-// A day's column head: its name, its place in the timetable ("Day 4") and its
-// lock. A weekday the timetable does not use has a name only. The name and its
-// place share a box that lets "Day 4" drop under the name in a narrow column,
-// so the lock stays inside it.
-function weekDayHeadMarkup(name, number = null, lock = '') {
-  const place = IS_AR ? `اليوم ${number}` : `Day ${number}`;
-  const count = number ? safeHtml`<span class="et-week-day-number">${place}</span>` : '';
-  return safeHtml`<span class="et-week-day-head"><span class="et-week-day-name"><span class="et-grid-day-label">${WEEK_DAY_NAMES[name] || name}</span>${count}</span>${lock}</span>`;
+// A day's invigilators at the latest check, from the rooms' own count; none for a
+// run without rooms or a day it has no count of.
+function dayInvigilators(day) {
+  const data = _currentResultData;
+  const total = data && examRoomsAssigned(data) ? data.qa?.rooms?.invigilators_per_day?.[day]?.total : null;
+  if (!Number.isSafeInteger(total) || total < 0) return null;
+  const shown = shownCount(total);
+  const words = IS_AR ? arabicCount(total, AR_INVIGILATORS, shown) : `${shown} invigilator${total === 1 ? '' : 's'}`;
+  return { shown, words, said: IS_AR ? `${words} في آخر فحص` : `${words} at the latest check` };
 }
 
-// "6 exams · 1,526 seats": a seat for each student in each exam that day, so
-// the seats the day's rooms must hold. Shown only when every exam's enrolment
-// is known. The day's invigilators follow (stage 3), when there are any.
-function weekDayFactsMarkup(entries, invigilators = '') {
-  if (!entries.length) return safeHtml`<span class="et-week-day-facts">${IS_AR ? 'لا اختبارات' : 'No exams'}</span>`;
+// The person and the number; on a phone, where nothing can be pointed at, its word too.
+function dayInvigilatorsMarkup(staff, { inWords = false } = {}) {
+  if (!staff) return '';
+  return safeHtml`<span class="et-day-invigilators" title="${staff.said}">${uiIcon('user', 12)}<span aria-hidden="true">${inWords ? staff.words : staff.shown}</span><span class="visually-hidden">${staff.said}</span></span>`;
+}
+
+// "6 exams, 1,002 seats", then the day's invigilators. A seat is one for each
+// student in each exam that day, so the seats the day's rooms must hold; they are
+// said only when every exam's enrolment is known. All of it in words is in its title.
+function weekDayFactsMarkup(entries, day, { inWords = false } = {}) {
+  if (!entries.length) return safeHtml`<span class="et-week-day-line"><span class="et-week-day-facts">${IS_AR ? 'لا اختبارات' : 'No exams'}</span></span>`;
   const exams = IS_AR ? arabicCount(entries.length, AR_DAY_EXAMS) : `${entries.length} exam${entries.length === 1 ? '' : 's'}`;
-  const staff = invigilators ? safeHtml` · ${invigilators}` : '';
+  const staff = dayInvigilators(day);
+  const line = (facts, whole) => safeHtml`<span class="et-week-day-line" title="${[whole, staff?.said].filter(Boolean).join('. ')}"><span class="et-week-day-facts">${facts}</span>${dayInvigilatorsMarkup(staff, { inWords })}</span>`;
   const counts = entries.map(entry => entry?.enrolled_count);
-  if (!counts.every(count => Number.isSafeInteger(count) && count >= 0)) return safeHtml`<span class="et-week-day-facts">${exams}${staff}</span>`;
+  if (!counts.every(count => Number.isSafeInteger(count) && count >= 0)) return line(exams, exams);
   const total = counts.reduce((sum, count) => sum + count, 0);
-  const shown = total.toLocaleString('en-US');
+  const shown = shownCount(total);
   const seats = IS_AR ? arabicCount(total, AR_DAY_SEATS, shown) : `${shown} seat${total === 1 ? '' : 's'}`;
-  const hint = IS_AR ? 'المقاعد: مقعد لكل طالب في كل اختبار' : 'Seats: one for each student in each exam';
-  // Each count holds together; a narrow column breaks the line at the dot.
-  return safeHtml`<span class="et-week-day-facts" title="${hint}"><span class="et-week-day-fact">${exams}</span> · <span class="et-week-day-fact">${seats}</span>${staff}</span>`;
+  // The unit is a part of its own: a narrow column head leaves it out of sight.
+  const [count, unit] = seats.startsWith(shown) ? [shown, seats.slice(shown.length)] : [seats, ''];
+  return line(safeHtml`${exams}<span class="et-week-day-seats">${IS_AR ? '، ' : ', '}${count}<span class="et-week-day-unit">${unit}</span></span>`,
+    IS_AR ? `${exams}، ${seats}: مقعد لكل طالب في كل اختبار` : `${exams}, ${seats}: one for each student in each exam`);
+}
+
+// A day's column head: its name, what it holds and its lock. Its place in the
+// timetable ("Day 4") is said, not shown.
+function weekDayHeadMarkup(name, { day = null, number = null, entries = null, lock = '' } = {}) {
+  const facts = entries ? weekDayFactsMarkup(entries, day) : safeHtml`<span class="visually-hidden">${IS_AR ? 'ليس يوم اختبار' : 'Not an exam day'}</span>`;
+  const place = number ? safeHtml`<span class="et-week-day-number visually-hidden"> ${IS_AR ? `اليوم ${number}` : `Day ${number}`} </span>` : '';
+  return safeHtml`<span class="et-week-day-head"><span class="et-grid-day-label">${WEEK_DAY_NAMES[name] || name}</span>${place}${facts}${lock}</span>`;
 }
 
 // A period's row head in the week grids: its start over its end. The text
@@ -6394,22 +6306,8 @@ function boardPeriodLabel(period) {
   return safeHtml`<span class="et-grid-period-label"><bdi dir="ltr">${text}</bdi></span>`;
 }
 
-// A day's invigilators at the latest check (stage 3), from the rooms' count
-// for the day: in a week grid's day head after the day's facts, in the day
-// rows under the day. Nothing when the run has no rooms or no count for it.
-const INVIGILATOR_ICON = safeHtml`<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="7" r="4"/><path d="M5 21v-1a7 7 0 0 1 14 0v1"/></svg></span>`;
-function dayInvigilatorsMarkup(day) {
-  const data = _currentResultData;
-  if (!data || !examRoomsAssigned(data)) return '';
-  const total = data.qa?.rooms?.invigilators_per_day?.[day]?.total;
-  if (!Number.isSafeInteger(total) || total < 0) return '';
-  const shown = shownCount(total);
-  const said = IS_AR ? `${arabicCount(total, AR_INVIGILATORS, shown)} في آخر فحص` : `${shown} invigilator${total === 1 ? '' : 's'} at the latest check`;
-  return safeHtml`<span class="et-day-invigilators" title="${said}">${INVIGILATOR_ICON}<span aria-hidden="true">${shown}</span><span class="visually-hidden">${said}</span></span>`;
-}
-
-/* ── The period overview (stage 3, docs/EXAM-TIMETABLE-UI.md section 9) ── */
-// Every period of the run at a glance, above the board: one bar a period,
+/* ── The period overview ── */
+// Every period of the run at a glance, among all its figures: one bar a period,
 // darker for more seats (a seat for each student in each exam, as the day
 // heads count them), the days in their weeks as the board draws them.
 // Selecting a day takes the board to it.
@@ -6424,7 +6322,7 @@ const PERIOD_HEAT_STEPS = [1, 150, 300, 450, 600, 800];
 const periodHeat = ({ exams, seats }) => (!exams ? 0 : seats == null ? 'unknown'
   : Math.max(1, PERIOD_HEAT_STEPS.filter(step => seats >= step).length));
 const OVERVIEW_TEXT = IS_AR ? {
-  size: (days, periods) => `${arabicCount(days, AR_RUN_DAYS, shownCount(days))} · ${arabicCount(periods, AR_RUN_PERIODS, shownCount(periods))}`,
+  size: (days, periods) => `${arabicCount(days, AR_RUN_DAYS, shownCount(days))}، ${arabicCount(periods, AR_RUN_PERIODS, shownCount(periods))}`,
   week: number => `الأسبوع ${number}`,
   exams: n => arabicCount(n, AR_DAY_EXAMS, shownCount(n)),
   seats: n => arabicCount(n, AR_DAY_SEATS, shownCount(n)),
@@ -6435,7 +6333,7 @@ const OVERVIEW_TEXT = IS_AR ? {
   and: '، ',
   then: '؛ ',
 } : {
-  size: (days, periods) => `${shownCount(days)} day${days === 1 ? '' : 's'} · ${shownCount(periods)} period${periods === 1 ? '' : 's'}`,
+  size: (days, periods) => `${shownCount(days)} day${days === 1 ? '' : 's'}, ${shownCount(periods)} period${periods === 1 ? '' : 's'}`,
   week: number => `Week ${number}`,
   exams: n => `${shownCount(n)} exam${n === 1 ? '' : 's'}`,
   seats: n => `${shownCount(n)} seat${n === 1 ? '' : 's'}`,
@@ -6486,7 +6384,7 @@ function renderPeriodOverview({ dayOrder = [], periodOrder = [], grid = {}, cour
     // The name starts with what the button shows, then reads what its bars show.
     const label = `${placeText(day)}: ${periods.map(entry => `${entry.period}: ${periodText(entry)}`).join(OVERVIEW_TEXT.then)}`;
     const { name, number } = places.get(day);
-    const bars = periods.map(entry => safeHtml`<i class="et-heat" data-heat="${periodHeat(entry)}" title="${entry.period} · ${periodText(entry)}"></i>`);
+    const bars = periods.map(entry => safeHtml`<i class="et-heat" data-heat="${periodHeat(entry)}" title="${placeSaid(day, entry.period)}: ${periodText(entry)}"></i>`);
     return safeHtml`<button type="button" class="et-overview-day" data-overview-day="${day}" aria-label="${label}"><span class="et-overview-day-name"><bdi>${name}</bdi></span><span class="et-overview-bars">${bars}</span><span class="et-overview-day-number">${number}</span></button>`;
   };
   const groups = weeks
@@ -6498,20 +6396,18 @@ function renderPeriodOverview({ dayOrder = [], periodOrder = [], grid = {}, cour
   $('examPeriodOverviewSize').textContent = OVERVIEW_TEXT.size(dayOrder.length, dayOrder.length * periodOrder.length);
   const extreme = (element, title, entry) => {
     element.hidden = !entry;
-    element.innerHTML = entry ? String(safeHtml`${title}: <b>${placeText(entry.day)} · <bdi dir="ltr">${entry.period}</bdi></b> · ${OVERVIEW_TEXT.seats(entry.seats)}`) : '';
+    element.innerHTML = entry ? String(safeHtml`${title}: <b>${placeSaid(entry.day, entry.period)}</b>${OVERVIEW_TEXT.and}${OVERVIEW_TEXT.seats(entry.seats)}`) : '';
   };
   extreme($('examPeriodBusiest'), OVERVIEW_TEXT.busiest, busiest);
   // One period with exams is the busiest and the quietest: it is named once.
   extreme($('examPeriodQuietest'), OVERVIEW_TEXT.quietest, quietest && (quietest.day !== busiest.day || quietest.period !== busiest.period) ? quietest : null);
 }
 
-// Takes the board to a day: its head below the sticky toolbar (across the
-// week grids, the board's scroll padding keeps it clear of the period
-// column); focus moves there, and the head shows for a moment where the
-// board now is.
+// Takes the board to a day: focus moves to its head, which shows for a moment
+// where the board now is.
 let _boardDayTargetTimer = null;
-// Brings a day's head to the top of the board's view, below the sticky toolbar
-// or the agenda's strip of days (the agenda shows the day first). Returns the head.
+// Brings a day's head to the top of the board's view, below the agenda's strip of
+// days (the agenda shows the day first). Returns the head.
 function scrollBoardDayIntoView(day) {
   const grid = $('schedGrid');
   selectAgendaDay(day);
@@ -6537,10 +6433,12 @@ function revealBoardDay(day) {
 
 document.addEventListener('click', event => {
   const button = event.target.closest?.('[data-overview-day]');
-  if (button) revealBoardDay(button.dataset.overviewDay);
+  if (!button) return;
+  showExamView('board');
+  revealBoardDay(button.dataset.overviewDay);
 });
 
-/* ── The phone's day agenda (stage 7, docs/EXAM-TIMETABLE-UI.md section 13) ──
+/* ── The phone's day agenda ──
    At 600 px and narrower the board is one exam day at a time: a strip of the
    days (tabs, each with its weekday, its number in the run and a bar a period
    shaded by its seats), then the chosen day's periods, each with its exams.
@@ -6553,24 +6451,24 @@ const AGENDA_DAY_NAMES = IS_AR ? WEEK_DAY_NAMES
   : { Sun: 'Sunday', Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday' };
 const AGENDA_TEXT = IS_AR ? {
   days: 'أيام الاختبارات',
-  day: (name, number) => `${name} · اليوم ${number}`,
+  day: (name, number) => `${name}، اليوم ${number}`,
   week: (number, total) => `الأسبوع ${number} من ${total}`,
   noExams: 'لا اختبارات',
   hit: '، فيه نتيجة للبحث',
 } : {
   days: 'Exam days',
-  day: (name, number) => `${name} · day ${number}`,
+  day: (name, number) => `${name}, day ${number}`,
   week: (number, total) => `Week ${number} of ${total}`,
   noExams: 'No exams',
   hit: ', has a search match',
 };
 
 // The strip of days, then every day's periods, all but the chosen day hidden.
-// A period's cards are the board's own markup (cellChips), appended as it is.
+// A period's cards are the board's own (cellChips).
 function examAgendaMarkup({ dayOrder, periodOrder, grid, coursesByCode, weeks, locks, cellChips, chosen }) {
   const weekOf = new Map((weeks || []).flatMap(({ number, days }) => [...days.values()].map(day => [day, number])));
   const tabs = [];
-  let panels = '';
+  const panels = [];
   dayOrder.forEach((day, index) => {
     const number = index + 1;
     const weekday = WEEK_DAY_LABEL.exec(String(day))?.[2] ?? (WORK_DAYS.includes(day) ? day : null);
@@ -6593,19 +6491,17 @@ function examAgendaMarkup({ dayOrder, periodOrder, grid, coursesByCode, weeks, l
     const dayLocked = locks.days.has(day);
     const entries = periodOrder.flatMap(period => grid[day]?.[period] || []).map(code => coursesByCode.get(code));
     const weekLine = week === undefined ? '' : safeHtml`<span class="et-agenda-week">${AGENDA_TEXT.week(week, weeks.length)}</span>`;
-    panels += String(safeHtml`<section role="tabpanel" id="etAgendaDay${index}" class="et-agenda-day" data-agenda-panel="${day}" aria-labelledby="etAgendaTab${index}"${selected ? '' : ' hidden'}><div class="et-agenda-head${dayLocked ? ' et-locked' : ''}"><div class="et-agenda-title-row"><h3 class="et-agenda-title" data-board-day="${day}" tabindex="-1">${title}</h3>${weekLine}${dayLockMarkup(day, dayLocked)}</div>${weekDayFactsMarkup(entries, dayInvigilatorsMarkup(day))}</div>`);
-    periodOrder.forEach((period, periodIndex) => {
+    const periods = periodOrder.map((period, periodIndex) => {
       const codes = grid[day]?.[period] || [];
       const locked = isCellLocked(day, period, locks);
       const { exams, seats } = loads[periodIndex];
       const facts = !exams ? AGENDA_TEXT.noExams
-        : seats == null ? OVERVIEW_TEXT.exams(exams) : `${OVERVIEW_TEXT.exams(exams)} · ${OVERVIEW_TEXT.seats(seats)}`;
-      panels += String(safeHtml`<section class="et-agenda-period${locked ? ' et-locked' : ''}${codes.length ? '' : ' et-empty'}" data-day="${day}" data-period="${period}" data-board-row="${day}|${period}" data-locked="${locked ? 'true' : 'false'}"><div class="et-agenda-period-head"><h4 class="et-agenda-period-title">${boardPeriodLabel(period)}</h4><span class="et-agenda-period-facts">${facts}</span>${cellLockMarkup(day, period, locked, dayLocked)}</div>`)
-        + (codes.length ? '<div class="et-slot-courses">' + cellChips(codes) + '</div>' : '') + '</section>';
+        : seats == null ? OVERVIEW_TEXT.exams(exams) : `${OVERVIEW_TEXT.exams(exams)}${OVERVIEW_TEXT.and}${OVERVIEW_TEXT.seats(seats)}`;
+      return safeHtml`<section class="et-agenda-period${locked ? ' et-locked' : ''}${codes.length ? '' : ' et-empty'}" data-day="${day}" data-period="${period}" data-board-row="${day}|${period}" data-locked="${locked ? 'true' : 'false'}"><div class="et-agenda-period-head"><h4 class="et-agenda-period-title">${boardPeriodLabel(period)}</h4><span class="et-agenda-period-facts">${facts}</span>${cellLockMarkup(day, period, locked, dayLocked)}</div>${codes.length ? safeHtml`<div class="et-slot-courses">${cellChips(codes)}</div>` : ''}</section>`;
     });
-    panels += '</section>';
+    panels.push(safeHtml`<section role="tabpanel" id="etAgendaDay${index}" class="et-agenda-day" data-agenda-panel="${day}" aria-labelledby="etAgendaTab${index}"${selected ? '' : ' hidden'}><div class="et-agenda-head${dayLocked ? ' et-locked' : ''}"><div class="et-agenda-title-row"><h3 class="et-agenda-title" data-board-day="${day}" tabindex="-1">${title}</h3>${weekLine}${dayLockMarkup(day, dayLocked)}</div>${weekDayFactsMarkup(entries, day, { inWords: true })}</div>${periods}</section>`);
   });
-  return String(safeHtml`<div class="et-agenda-days" role="tablist" aria-label="${AGENDA_TEXT.days}">${tabs}</div>`) + panels;
+  return safeHtml`<div class="et-agenda-days" role="tablist" aria-label="${AGENDA_TEXT.days}">${tabs}</div>${panels}`;
 }
 
 // Brings a day's tab into the strip's view, sideways only: the page stays put.
@@ -6703,7 +6599,7 @@ function renderScheduleGrid(schedule, slots) {
   const agenda = examAgendaMode();
   const active = document.activeElement;
   const focusedCourse = active?.closest?.('.et-course')?.dataset.course;
-  const focusedAction = ['data-exam-pin', 'data-exam-move', 'data-exam-details', 'data-exam-related'].find(name => active?.matches?.(`[${name}]`)) || null;
+  const focusedOpener = Boolean(active?.matches?.('[data-exam-details]'));
   // A lock button is found again by its day and period after the re-render.
   const focusedLock = active?.matches?.('[data-lock-day]') ? [active.dataset.lockDay, active.dataset.lockPeriod || ''] : null;
   // A period's lock sits in every week of the week grids: its week tells them apart.
@@ -6717,37 +6613,21 @@ function renderScheduleGrid(schedule, slots) {
   // An exam the draft has placed elsewhere than the saved run carries a dot.
   const movedCodes = new Set(movedSinceSave().map(entry => entry.course_code));
   const courseChip = code => {
-    const pinned = Boolean(groupPin(code));
     const course = coursesByCode.get(code);
+    const pinned = Boolean(groupPin(code));
     const moved = movedCodes.has(code);
     // In a locked cell nothing moves or pins in or out: the card says so.
     const locked = Boolean(course && course.day !== 'OVERFLOW' && isCellLocked(course.day, course.period, locks));
-    const lockedHint = locked ? LOCK_TEXT.lockedOut(code, course.day, course.period) : '';
-    const fullName = courseDisplayName(course?.course_name);
-    const label = `${code} — ${fullName || code}`;
-    const link = linkByCode.get(code);
-    // A linked card's Pin and Move act on the whole link, and say so.
-    const pinLabel = link
-      ? (pinned ? (IS_AR ? 'إلغاء تثبيت الاختبارات المرتبطة' : 'Unpin linked exams') : (IS_AR ? 'تثبيت الاختبارات المرتبطة' : 'Pin linked exams'))
-      : pinned ? T.pinRemove : (IS_AR ? 'تثبيت' : 'Pin');
-    const moveLabel = link ? (IS_AR ? 'نقل الاختبارات المرتبطة' : 'Move linked exams') : (IS_AR ? 'نقل' : 'Move');
-    const lockHint = IS_AR ? 'ألغِ التثبيت للنقل' : 'Unpin to move';
-    const relatedLabel = IS_AR ? 'عرض الطلاب المشتركين' : 'Show shared students';
-    // Locked, Pin and Move stay reachable and say why they do nothing.
-    const refused = locked ? ` aria-disabled="true" data-locked-hint="${escapeAttr(lockedHint)}"` : '';
-    // The exam the side panel shows: its card is marked, its Details expanded.
-    // Details draws its icon in the stylesheet (page-exam-timetable.css).
+    const partners = (linkByCode.get(code) || []).filter(other => other !== code);
     const inspected = code === _inspectorCode && inspectorIsOpen();
-    // On the day agenda a card keeps Details only, the keyboard's way to the
-    // panel, which holds Pin and Move; nothing drags there.
-    const agendaActions = agenda ? String(safeHtml`<span class="et-schedule-course-actions et-course-card-actions"><button type="button" class="et-details-action" data-exam-details="${code}" aria-controls="examInspector" aria-expanded="${inspected ? 'true' : 'false'}" aria-label="${INSPECTOR_TEXT.details}: ${label}" title="${INSPECTOR_TEXT.details}: ${label}"></button></span>`) : null;
-    return examCourseCardMarkup(course, {
-      classes: `et-course${pinned ? ' et-pinned' : ''}${locked ? ' et-in-locked' : ''}${moved ? ' et-moved' : ''}${inspected ? ' et-inspected' : ''}`, pinned,
-      note: [locked ? LOCK_TEXT.locked : '', moved ? MOVED_SINCE_SAVE_NOTE : ''].filter(Boolean).join(IS_AR ? '، ' : ', '),
-      attributes: `data-course="${escapeAttr(code)}" draggable="${!agenda && !pinned && !locked ? 'true' : 'false'}"${locked ? ' data-locked="true"' : ''}`,
-      actions: agendaActions ?? `<span class="et-schedule-course-actions et-course-card-actions"><button type="button" data-exam-pin="${escapeAttr(code)}" aria-pressed="${pinned}" aria-label="${escapeAttr(`${pinLabel}: ${label}`)}" title="${escapeAttr(locked ? lockedHint : `${pinLabel}: ${label}`)}" ${course?.day === 'OVERFLOW' ? 'disabled' : ''}${refused}>${examCourseIcon('pin')}</button><button type="button" data-exam-move="${escapeAttr(code)}" aria-label="${escapeAttr(`${moveLabel}: ${label}`)}" title="${escapeAttr(locked ? lockedHint : `${pinned ? lockHint : moveLabel}: ${label}`)}" ${pinned && !locked ? 'disabled' : ''}${refused}>${examCourseIcon('move')}</button><button type="button" class="et-details-action" data-exam-details="${escapeAttr(code)}" aria-controls="examInspector" aria-expanded="${inspected ? 'true' : 'false'}" aria-label="${escapeAttr(`${INSPECTOR_TEXT.details}: ${label}`)}" title="${escapeAttr(`${INSPECTOR_TEXT.details}: ${label}`)}"></button></span>`,
-      extra: `<button type="button" class="et-related-action" data-exam-related="${escapeAttr(course?.course_identity || code)}" aria-label="${escapeAttr(`${relatedLabel}: ${label}`)}" title="${escapeAttr(`${relatedLabel}: ${label}`)}">${examCourseIcon('related')}</button>`
-        + (link ? linkLabelMarkup(link.filter(other => other !== code)) : ''),
+    return boardCardMarkup(code, course, {
+      classes: [pinned && 'et-pinned', locked && 'et-in-locked', moved && 'et-moved', inspected && 'et-inspected'].filter(Boolean).join(' '),
+      draggable: !agenda && !pinned && !locked,
+      locked,
+      open: inspected,
+      named: agenda,
+      marks: [pinned && safeHtml`<span class="et-sign et-pin-mark" aria-hidden="true">${uiIcon('pin', 12)}</span>`, linkLabelMarkup(partners)],
+      notes: [pinned && INSPECTOR_TEXT.pinned.toLocaleLowerCase(), locked && LOCK_TEXT.locked.toLocaleLowerCase(), moved && MOVED_SINCE_SAVE_NOTE],
     });
   };
   // Members sharing a cell are drawn together, in one labelled group.
@@ -6759,13 +6639,14 @@ function renderScheduleGrid(schedule, slots) {
       const together = link ? codes.filter(other => link.includes(other)) : [code];
       together.forEach(other => drawn.add(other));
       if (together.length < 2) return courseChip(code);
-      return `<div class="et-link-group" role="group" aria-label="${escapeAttr(linkGroupLabel(together))}" data-link-group="${escapeAttr(together.join('+'))}">${together.map(courseChip).join(' ')}</div>`;
-    }).filter(Boolean).join(' ');
+      return safeHtml`<div class="et-link-group" role="group" aria-label="${linkGroupLabel(together)}" data-link-group="${together.join('+')}">${together.map(courseChip)}</div>`;
+    });
   };
   if (!schedule.length) {
     container.classList.remove('et-agenda');
     container.style.setProperty('--exam-period-count', '1');
-    container.innerHTML = `<p class="text-center text-secondary py-3">${IS_AR ? 'لا توجد بيانات' : 'No data'}</p>`;
+    container.classList.remove('et-board-weeks');
+    container.innerHTML = String(safeHtml`<div class="empty-state"><p class="empty-title">${IS_AR ? 'لا اختبارات في هذا الجدول' : 'No exams in this timetable'}</p></div>`);
     renderPeriodOverview();
     return;
   }
@@ -6807,29 +6688,19 @@ function renderScheduleGrid(schedule, slots) {
 
   // One cell of either layout: the drop target of its day and period.
   const cellMarkup = (day, period, dayLocked) => {
-    const courses = (grid[day] && grid[day][period]) ? grid[day][period] : [];
+    const courses = grid[day]?.[period] || [];
     const locked = isCellLocked(day, period, locks);
-    const lockClass = locked ? ' et-locked' : '';
-    const lockAttributes = locked ? ' data-locked="true"' : '';
-    const lockBar = cellLockMarkup(day, period, locked, dayLocked);
-    if (courses.length === 0) {
-      return `<td class="et-empty${lockClass}" data-day="${escapeAttr(day)}" data-period="${escapeAttr(period)}"${lockAttributes}>${lockBar}—</td>`;
-    }
-    return `<td${locked ? ' class="et-locked"' : ''} data-day="${escapeAttr(day)}" data-period="${escapeAttr(period)}"${lockAttributes}>${lockBar}<div class="et-slot-courses">${cellChips(courses)}</div></td>`;
+    return safeHtml`<td role="cell" class="${courses.length ? '' : 'et-empty'}${locked ? ' et-locked' : ''}" data-day="${day}" data-period="${period}" data-locked="${locked ? 'true' : 'false'}">${cellLockMarkup(day, period, locked, dayLocked)}${courses.length
+      ? safeHtml`<div class="et-slot-courses">${cellChips(courses)}</div>` : safeHtml`<span class="visually-hidden">${AGENDA_TEXT.noExams}</span>`}</td>`;
   };
 
   container.style.setProperty('--exam-period-count', String(Math.max(1, periodOrder.length)));
   const weeks = examBoardWeeks(dayOrder);
   container.classList.toggle('et-board-weeks', !agenda && Boolean(weeks));
   container.classList.toggle('et-agenda', agenda);
-  // Exams the build could not place: one strip after the last week, or the day.
-  const unplacedMarkup = () => {
-    if (!overflowCourses.length) return '';
-    const title = IS_AR ? `لم تُوزَّع (${T.overflow})` : `Not placed (${T.overflow})`;
-    return String(safeHtml`<section class="et-unplaced" aria-labelledby="etUnplacedTitle"><h3 id="etUnplacedTitle" class="et-unplaced-title">${title} <span class="et-unplaced-count">${overflowCourses.length}</span></h3><div class="et-slot-courses">`)
-      + cellChips(overflowCourses) + '</div></section>';
-  };
-  let html = '';
+  // Exams the build could not place: one strip after the board.
+  const unplaced = overflowCourses.length ? safeHtml`<section class="et-unplaced" aria-labelledby="etUnplacedTitle" data-board-row="OVERFLOW"><h3 id="etUnplacedTitle" class="et-unplaced-title" title="${T.overflow}">${IS_AR ? 'لم تُوزَّع' : 'Not placed'} <span class="n et-unplaced-count">${overflowCourses.length}</span></h3><div class="et-slot-courses">${cellChips(overflowCourses)}</div></section>` : '';
+  let board;
   if (agenda) {
     // The day kept while the run stays (Undo, Check, Discard); another run
     // opens on its first day with exams. A card that had the keyboard keeps
@@ -6840,70 +6711,43 @@ function renderScheduleGrid(schedule, slots) {
     const focusedDay = coursesByCode.get(focusedCourse)?.day;
     if (dayOrder.includes(focusedDay)) _agendaDay = focusedDay;
     _agendaRunId = _currentRunId;
-    html = examAgendaMarkup({ dayOrder, periodOrder, grid, coursesByCode, weeks, locks, cellChips, chosen: _agendaDay }) + unplacedMarkup();
+    board = examAgendaMarkup({ dayOrder, periodOrder, grid, coursesByCode, weeks, locks, cellChips, chosen: _agendaDay });
   } else if (weeks) {
     // One table per week: days across, periods down. A weekday the timetable
-    // does not use (before its first day, after its last) takes no drop.
-    // The new markup is safeHtml; a cell's own markup (cellMarkup, the cards)
-    // is appended as it is in the day-rows table.
+    // does not use (before its first day, after its last) takes no drop. The
+    // tables are laid out as grids, so their roles are written out.
     const dayNumbers = new Map(dayOrder.map((day, index) => [day, index + 1]));
-    for (const { number, days } of weeks) {
+    board = weeks.map(({ number, days }) => {
       const weekName = IS_AR ? `الأسبوع ${number}` : `Week ${number}`;
       const caption = IS_AR ? `${weekName}: الأيام في الأعمدة وفترات الاختبار في الصفوف.` : `${weekName}: days are columns and exam periods are rows.`;
       const heads = WORK_DAYS.map(name => {
         const day = days.get(name);
-        if (!day) return safeHtml`<th scope="col" class="et-no-day">${weekDayHeadMarkup(name)}<span class="et-week-day-facts">${IS_AR ? 'ليس يوم اختبار' : 'Not an exam day'}</span></th>`;
+        if (!day) return safeHtml`<th role="columnheader" scope="col" class="et-no-day">${weekDayHeadMarkup(name)}</th>`;
         const dayLocked = locks.days.has(day);
         const entries = periodOrder.flatMap(period => grid[day]?.[period] || []).map(code => coursesByCode.get(code));
-        return safeHtml`<th scope="col" class="${dayLocked ? 'et-locked' : ''}" data-board-day="${day}">${weekDayHeadMarkup(name, dayNumbers.get(day), dayLockMarkup(day, dayLocked))}${weekDayFactsMarkup(entries, dayInvigilatorsMarkup(day))}</th>`;
+        return safeHtml`<th role="columnheader" scope="col" class="${dayLocked ? 'et-locked' : ''}" data-board-day="${day}">${weekDayHeadMarkup(name, { day, number: dayNumbers.get(day), entries, lock: dayLockMarkup(day, dayLocked) })}</th>`;
       });
-      html += String(safeHtml`<table class="et-grid et-week-grid" data-week="${number}"><caption class="visually-hidden">${caption}</caption><thead><tr><th scope="col" class="et-week-corner"><span class="et-week-label">${weekName}</span></th>${heads}</tr></thead><tbody>`);
-      for (const period of periodOrder) {
+      const rows = periodOrder.map(period => {
         const columnLocked = isColumnLocked(period, locks);
-        const rowKey = `W${number}|${period}`;
-        html += String(safeHtml`<tr data-board-row="${rowKey}"><th scope="row" class="${columnLocked ? 'et-locked' : ''}">${boardPeriodLabel(period)}${columnLockMarkup(period, columnLocked, number)}</th>`);
-        for (const name of WORK_DAYS) {
-          const day = days.get(name);
-          html += day ? cellMarkup(day, period, locks.days.has(day)) : '<td class="et-no-day"></td>';
-        }
-        html += '</tr>';
-      }
-      html += '</tbody></table>';
-    }
-    html += unplacedMarkup();
+        return safeHtml`<tr role="row" data-board-row="W${number}|${period}"><th role="rowheader" scope="row" class="${columnLocked ? 'et-locked' : ''}">${boardPeriodLabel(period)}${columnLockMarkup(period, columnLocked, number)}</th>${WORK_DAYS.map(name => (days.has(name)
+          ? cellMarkup(days.get(name), period, locks.days.has(days.get(name))) : safeHtml`<td role="cell" class="et-no-day"></td>`))}</tr>`;
+      });
+      return safeHtml`<table role="table" class="et-grid et-week-grid" data-week="${number}"><caption class="visually-hidden">${caption}</caption><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col" class="et-week-corner"><span class="et-week-name">${weekName}</span></th>${heads}</tr></thead><tbody role="rowgroup">${rows}</tbody></table>`;
+    });
   } else {
-    html = `<table class="et-grid"><caption class="visually-hidden">${IS_AR ? 'جدول الاختبارات: الصفوف للأيام والأعمدة لفترات الاختبار.' : 'Exam timetable: rows are days and columns are exam periods.'}</caption>`;
-
-    // Header: corner + periods
-    html += '<thead><tr>';
-    html += `<th scope="col">${IS_AR ? 'اليوم' : 'Day'}</th>`;
-    for (const p of periodOrder) {
-      const columnLocked = isColumnLocked(p, locks);
-      html += `<th scope="col"${columnLocked ? ' class="et-locked"' : ''}><span class="et-grid-period-label"><bdi dir="ltr">${escapeAttr(p)}</bdi></span>${columnLockMarkup(p, columnLocked)}</th>`;
-    }
-    html += '</tr></thead>';
-
-    // Body: one row per day
-    html += '<tbody>';
-    for (const day of dayOrder) {
+    // A few days, or a saved run's own day names: a row a day, periods across.
+    const heads = periodOrder.map(period => {
+      const columnLocked = isColumnLocked(period, locks);
+      return safeHtml`<th role="columnheader" scope="col" class="${columnLocked ? 'et-locked' : ''}"><span class="et-week-day-head"><span class="et-grid-period-label"><bdi dir="ltr">${period}</bdi></span>${columnLockMarkup(period, columnLocked)}</span></th>`;
+    });
+    const rows = dayOrder.map(day => {
       const dayLocked = locks.days.has(day);
-      html += `<tr${dayLocked ? ' class="et-locked-day"' : ''} data-board-row="${escapeAttr(day)}">`;
-      html += String(safeHtml`<th scope="row" class="${dayLocked ? 'et-locked' : ''}" data-board-day="${day}"><span class="et-grid-day-label"><bdi dir="ltr">${day}</bdi></span>${dayInvigilatorsMarkup(day)}${dayLockMarkup(day, dayLocked)}</th>`);
-      for (const period of periodOrder) html += cellMarkup(day, period, dayLocked);
-      html += '</tr>';
-    }
-
-    // Overflow row (if any)
-    if (overflowCourses.length > 0) {
-      html += `<tr class="et-overflow-row" data-board-row="OVERFLOW">`;
-      html += `<th scope="row" class="et-overflow-label"><span class="et-grid-day-label">${T.overflow}</span></th>`;
-      html += `<td colspan="${periodOrder.length}"><div class="et-slot-courses">${cellChips(overflowCourses)}</div></td>`;
-      html += '</tr>';
-    }
-
-    html += '</tbody></table>';
+      const staff = periodOrder.some(period => grid[day]?.[period]?.length) ? dayInvigilators(day) : null;
+      return safeHtml`<tr role="row" data-board-row="${day}"><th role="rowheader" scope="row" class="${dayLocked ? 'et-locked' : ''}" data-board-day="${day}"><span class="et-grid-day-label"><bdi>${daySaid(day)}</bdi></span>${dayInvigilatorsMarkup(staff)}${dayLockMarkup(day, dayLocked)}</th>${periodOrder.map(period => cellMarkup(day, period, dayLocked))}</tr>`;
+    });
+    board = safeHtml`<table role="table" class="et-grid et-day-grid"><caption class="visually-hidden">${IS_AR ? 'جدول الاختبارات: الصفوف للأيام والأعمدة لفترات الاختبار.' : 'Exam timetable: rows are days and columns are exam periods.'}</caption><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col" class="et-week-corner"><span class="visually-hidden">${IS_AR ? 'اليوم' : 'Day'}</span></th>${heads}</tr></thead><tbody role="rowgroup">${rows}</tbody></table>`;
   }
-  container.innerHTML = html;
+  container.innerHTML = String(safeHtml`${board}${unplaced}`);
   // On the agenda the strip of days stands for the overview.
   renderPeriodOverview(agenda ? {} : { dayOrder, periodOrder, grid, coursesByCode, weeks });
   if (agenda) {
@@ -6912,19 +6756,15 @@ function renderScheduleGrid(schedule, slots) {
     scrollAgendaTabIntoView(container.querySelector('[data-agenda-day][aria-selected="true"]'));
   }
   observeBoardCells();
-  updateExamGridGeometry();
+  observeExamGrid();
   if (_foundExamIdentity) {
     const found = currentExamByIdentity(_foundExamIdentity);
     [...container.querySelectorAll('.et-course')].find(chip => chip.dataset.course === found?.course_code)?.classList.add('et-found-exam');
   }
   container.scrollLeft = scrollLeft;
   if (focusedCourse) {
-    const chip = [...container.querySelectorAll('.et-course')].find(item => item.dataset.course === focusedCourse);
-    // An action the new drawing has not (the agenda has no Pin or Move) hands
-    // the keyboard to the card's Details, or to the card where none is shown.
-    const shown = button => button && getComputedStyle(button).display !== 'none';
-    const action = focusedAction && [focusedAction, 'data-exam-details'].map(name => chip?.querySelector(`[${name}]`)).find(shown);
-    (action || chip)?.focus({ preventScroll: true });
+    const chip = examCardFor(focusedCourse);
+    ((focusedOpener && chip?.querySelector('[data-exam-details]')) || chip)?.focus({ preventScroll: true });
   }
   if (focusedLock) {
     [...container.querySelectorAll('[data-lock-day]')].find(button => button.dataset.lockDay === focusedLock[0]
@@ -6940,7 +6780,7 @@ function renderScheduleGrid(schedule, slots) {
 
 /* ── Schedule Filter ── */
 // Three filter modes (auto-detected from input):
-//   "AI"   → programme plan: highlight all courses in that programme's study plan
+//   "AI"   → a program's plan: highlight all courses of its study plan
 //   "CS*"  → prefix match: highlight courses whose code starts with "CS"
 //   "101"  → substring fallback: highlight courses whose code contains "101"
 // Multiple space-separated terms are OR'd: "CS101 MATH201" highlights both.
@@ -7065,8 +6905,8 @@ function renderPinDayOptions(days) {
   const selectedIdentity = select.selectedOptions[0]?.dataset.identity;
   if (selectedIdentity) select.dataset.dayIdentity = selectedIdentity;
   const retainedIdentity = select.dataset.dayIdentity;
-  const choices = days.map(day => [day, day, examDayIdentity(day)]);
-  pinOptions('examPinDay', choices, T.choosePinDay);
+  const choices = days.map(day => [day, daySaid(day), examDayIdentity(day)]);
+  pinOptions('examPinDay', choices, T.chooseOne);
   if (retainedIdentity) {
     select.value = choices.find(([, , identity]) => identity === retainedIdentity)?.[0] || '';
   }
@@ -7140,7 +6980,7 @@ function createCoursePicker(prefix, onSearch) {
       - Number(compactCode(a.value).startsWith(codeQuery)));
     list.innerHTML = matches.map((option, index) => {
       const course = _courseMetadata[option.value];
-      const plans = course?.programs?.join(' · ') || '';
+      const plans = course?.programs?.join(', ') || '';
       return `<div id="${prefix}CourseOption-${index}" role="option" data-value="${escapeAttr(option.value)}" aria-selected="false" class="et-course-picker-option"><strong dir="ltr">${escapeAttr(option.value)}</strong><span>${escapeAttr(courseDisplayName(course?.course_name) || option.textContent)}</span>${plans ? `<small>${escapeAttr(plans)}</small>` : ''}</div>`;
     }).join('');
     $(`${prefix}CourseEmpty`).hidden = matches.length > 0;
@@ -7250,29 +7090,28 @@ function renderPinEditor() {
   pinOptions('examPinCourse', courses.map(course => [course.course_code, `${course.course_code} — ${courseDisplayName(course.course_name) || course.course_code}`, pinIdentity(course)]), T.choosePinCourse);
   pinCoursePicker.sync();
   renderPinDayOptions(context.days);
-  pinOptions('examPinPeriod', context.periods.map(period => [period, period]), T.choosePinPeriod);
+  pinOptions('examPinPeriod', context.periods.map(period => [period, period]), T.chooseOne);
   $('applyExamPin').disabled = !_coursesLoaded || Boolean(context.error) || !$('examPinCourse').value || !$('examPinDay').value || !$('examPinPeriod').value;
   $('applyExamPin').textContent = groupPin($('examPinCourse').value) ? T.updatePin : T.pinCourse;
-  $('examPinCount').textContent = pins.length ? `(${pins.length})` : '';
   $('clearExamPins').classList.toggle('d-none', !pins.length);
   $('examPinTable').classList.toggle('d-none', !pins.length);
   let invalid = false;
-  $('examPinRows').innerHTML = pins.sort((a, b) => a[1].course_code.localeCompare(b[1].course_code)).map(([identity, pin]) => {
+  $('examPinRows').innerHTML = String(safeHtml`${pins.sort((a, b) => a[1].course_code.localeCompare(b[1].course_code)).map(([identity, pin]) => {
     const problem = pinProblem(pin, context);
     invalid ||= Boolean(problem);
-    return `<tr class="${problem ? 'et-pin-invalid' : ''}" data-pin-identity="${escapeAttr(identity)}">
-      <td><strong>${escapeAttr(pin.course_code)}</strong><small class="et-course-name">${escapeAttr(courseDisplayName(pin.course_name))}</small>${problem ? `<small class="et-pin-problem">${escapeAttr(problem)}</small>` : ''}</td>
-      <td>${escapeAttr(pin.day)}</td><td>${escapeAttr(pin.period)}</td>
-      <td><div class="et-pin-actions"><button type="button" class="btn btn-sm btn-outline-secondary" data-pin-edit="${escapeAttr(identity)}" aria-label="${escapeAttr(`${T.pinEdit}: ${pin.course_code} ${courseDisplayName(pin.course_name)}`)}">${T.pinEdit}</button><button type="button" class="btn btn-sm btn-outline-secondary" data-pin-remove="${escapeAttr(identity)}" aria-label="${escapeAttr(`${T.pinRemove}: ${pin.course_code} ${courseDisplayName(pin.course_name)}`)}">${T.pinRemove}</button></div></td></tr>`;
-  }).join('');
+    const name = courseDisplayName(pin.course_name);
+    const of = `${pin.course_code} ${name}`;
+    return safeHtml`<tr class="${problem ? 'et-pin-invalid' : ''}" data-pin-identity="${identity}"><td><span class="et-held"><bdi class="et-course-code" dir="ltr">${pin.course_code}</bdi><span class="et-course-name">${name}</span></span>${problem ? safeHtml`<small class="et-pin-problem">${problem}</small>` : ''}</td>
+      <td class="et-held-time">${daySaid(pin.day)} <bdi dir="ltr">${pin.period}</bdi></td><td class="et-held-acts"><button type="button" class="btn btn-sm btn-ghost" data-pin-edit="${identity}" aria-label="${T.pinEdit}: ${of}">${T.pinEdit}</button><button type="button" class="btn btn-sm btn-ghost" data-pin-remove="${identity}" aria-label="${T.pinRemove}: ${of}">${T.pinRemove}</button></td></tr>`;
+  })}`);
   const selectedCourse = $('examPinCourse').value;
   const selectedDay = $('examPinDay').value;
   const selectedPeriod = $('examPinPeriod').value;
   const selectionStarted = selectedCourse || selectedDay || selectedPeriod;
   const selectionHint = selectionStarted
     ? (!selectedCourse ? T.choosePinCourse : !selectedDay ? T.choosePinDay : !selectedPeriod ? T.choosePinPeriod : '') : '';
+  // Read aloud only: what is wrong is seen on its own row and field.
   $('examPinNotice').textContent = context.error || (invalid ? T.pinNeedsReview : selectionHint || (pins.length ? T.pinsReady : T.pinsEmpty));
-  $('examPinNotice').className = `small mt-2 mb-0 ${invalid || context.error ? 'text-danger' : 'text-secondary'}`;
   // Pins, days, periods and the selection all shape the linked exams too,
   // and whether each lock can be kept.
   renderLinkEditor();
@@ -7383,7 +7222,7 @@ function moveExamCourse(code, day, period) {
   // Nothing moves into or out of a locked cell (rule 6), before any request.
   const locked = lockMoveProblem(code, day, period);
   if (locked) return refuseLockedEdit(locked);
-  if (groupPin(code)) return inputError(IS_AR ? 'ألغِ تثبيت الاختبار قبل نقله، أو عدّل موعده في المواعيد المثبتة.' : 'Unpin to move, or deliberately change its time in Fixed exam times.');
+  if (groupPin(code)) return inputError(IS_AR ? 'ألغِ تثبيت الاختبار قبل نقله، أو غيّر موعده في «مواعيد ثابتة» من الإعداد.' : 'Unpin to move, or change its time under Fixed times in Setup.');
   if (!_currentResultData.slots.some(slot => slot.day === day && slot.period === period)) return false;
   return runManualCommand(() => members.forEach(item => updateCurrentScheduleMove(item.course_code, day, period)));
 }
@@ -7402,7 +7241,7 @@ function toggleExamPin(code) {
 $('undoExamBtn')?.addEventListener('click', undoManualEdit);
 $('redoExamBtn')?.addEventListener('click', redoManualEdit);
 document.addEventListener('keydown', event => {
-  if (!event.target.closest?.('#etResults') || event.target.closest('input, textarea, select, [contenteditable="true"]')
+  if (!event.target.closest?.('#etResults, #examRunActions') || event.target.closest('input, textarea, select, [contenteditable="true"]')
       || !(event.ctrlKey || event.metaKey) || event.altKey) return;
   const key = event.key.toLowerCase();
   if (key !== 'z' && key !== 'y') return;
@@ -7476,11 +7315,7 @@ $('applyExamPin').addEventListener('click', () => {
 function updatePinBar() {
   const n = Object.keys(_pinnedCourses).length;
   $('pinBar').classList.toggle('d-none', n === 0);
-  $('pinCount').textContent = T.pinCount.replace('{n}', n);
-  // Update build button text
-  $('buildBtn').textContent = n > 0
-    ? T.buildPinned.replace('{n}', n)
-    : (IS_AR ? 'بناء الجدول' : 'Build Timetable');
+  $('pinCount').textContent = T.pinCount(n);
   updateLoadedRunActions();
   renderPinEditor();
   updateLinkBar();
@@ -7542,12 +7377,12 @@ $('schedGrid').addEventListener('drop', event => {
   if (!cell) return;
   moveExamCourse(event.dataTransfer.getData('text/plain'), cell.dataset.day, cell.dataset.period);
 });
-// A click on a card itself opens the side panel for its exam (stage 5), once
+// A click on a card opens the side panel for its exam, once
 // it is clear the click was not the first half of a double-click (which
 // pins): a second click within this wait cancels it. Windows' own double-click
 // time is 500 ms by default, so a slower wait would turn a double-click into
 // an opening; any other use of the board in the meantime cancels it too. The
-// card's Details button opens the panel at once: the keyboard's way in.
+// card's button, the keyboard's way in, opens the panel at once.
 const CARD_CLICK_DELAY = Number.isFinite(window.__examCardClickDelay) ? window.__examCardClickDelay : 500;
 let _cardClickTimer = null;
 function cancelCardClick() {
@@ -7573,18 +7408,7 @@ $('schedGrid').addEventListener('click', event => {
   if (column) { toggleColumnLock(column.dataset.lockColumn); return; }
   const lock = event.target.closest('[data-lock-day]');
   if (lock) { toggleLock(lock.dataset.lockDay, lock.dataset.lockPeriod); return; }
-  const pin = event.target.closest('[data-exam-pin]');
-  if (pin) { toggleExamPin(pin.dataset.examPin); return; }
-  const move = event.target.closest('[data-exam-move]');
-  if (move) {
-    if (_builderBusy) return;
-    // Locked: the button stays reachable, and a press says why it does nothing.
-    if (move.dataset.lockedHint) { refuseLockedEdit(move.dataset.lockedHint); return; }
-    if (groupPin(move.dataset.examMove)) return;
-    openExamMoveDialog(move.dataset.examMove);
-    return;
-  }
-  // Details opens the panel for its exam, or closes it when it shows that exam.
+  // A card's button opens the panel for its exam, or closes it when it shows that exam.
   const details = event.target.closest('[data-exam-details]');
   if (details) {
     if (_builderBusy) return;
@@ -7645,21 +7469,20 @@ function moveChangeMarkup(option) {
     const tone = change < 0 ? 'is-better' : 'is-worse';
     if (level === 'spacing') return safeHtml`<span class="et-move-change ${tone}">${MOVE_TEXT.spacing(change < 0)}</span>`;
     const signed = `${change > 0 ? '+' : '−'}${Math.abs(change)}`;
-    return safeHtml`<span class="et-move-change ${tone}"><bdi dir="ltr">${signed}</bdi> ${MOVE_TEXT.level[level]()}</span>`;
+    return safeHtml`<span class="et-move-change ${tone}">${MOVE_TEXT.level[level]()}&nbsp;<bdi dir="ltr">${signed}</bdi></span>`;
   });
   const clashes = Array.isArray(option.clashes_with) ? option.clashes_with.filter(item => Array.isArray(item?.courses)) : [];
   const sameDay = Array.isArray(option.same_day_with) ? option.same_day_with.map(String) : [];
   const details = [
-    clashes.length ? MOVE_TEXT.clashes(clashes) : '',
-    sameDay.length ? MOVE_TEXT.sameDay(sameDay) : '',
-  ].filter(Boolean).map(text => safeHtml`<span class="et-move-detail">${text}</span>`);
-  const shown = chips.length ? chips : safeHtml`<span class="et-move-change">${MOVE_TEXT.noChange()}</span>`;
-  return safeHtml`<span class="et-move-changes">${shown}</span>${details}`;
+    clashes.length ? safeHtml`<span class="et-move-detail is-clash">${MOVE_TEXT.clashes(clashes)}</span>` : '',
+    sameDay.length ? safeHtml`<span class="et-move-detail">${MOVE_TEXT.sameDay(sameDay)}</span>` : '',
+  ];
+  return safeHtml`${chips.length ? safeHtml`<span class="et-move-changes">${chips}</span>` : ''}${details}`;
 }
 function moveOptionMarkup(option, index) {
   const verdict = ['better', 'same', 'worse'].includes(option.verdict) ? option.verdict : 'worse';
-  const when = `${option.day} · ${option.period}`;
-  return safeHtml`<label class="et-move-option is-${verdict}" data-suggest-day="${option.day}" data-suggest-period="${option.period}"><input type="radio" name="examMoveSuggestion" value="${index}"><span class="et-move-option-body"><span class="et-move-option-head"><bdi dir="ltr" class="et-move-option-when">${when}</bdi><span class="et-move-verdict">${MOVE_TEXT.verdict[verdict]}</span></span>${moveChangeMarkup(option)}</span></label>`;
+  const when = placeSaid(option.day, option.period);
+  return safeHtml`<label class="et-move-option is-${verdict}" data-suggest-day="${option.day}" data-suggest-period="${option.period}"><input type="radio" name="examMoveSuggestion" value="${index}"><span><bdi class="et-move-option-when">${when}</bdi>${moveChangeMarkup(option)}</span><span class="et-move-verdict">${MOVE_TEXT.verdict[verdict]}</span></label>`;
 }
 function resetMoveSuggestions() {
   _moveSuggestSeq++;
@@ -7670,7 +7493,6 @@ function resetMoveSuggestions() {
   $('examMoveWorse').hidden = true;
   $('examMoveWorse').open = false;
   $('examMoveWorseList').innerHTML = '';
-  $('examMoveDialog').classList.remove('et-move-has-options');
 }
 function showMoveSuggestError(message) {
   $('examMoveSuggestStatus').textContent = MOVE_TEXT.failed(message);
@@ -7701,7 +7523,6 @@ function renderMoveSuggestions(code, data) {
   $('examMoveWorse').hidden = !worse.length;
   // Nothing as good: the least harmful times are what there is to choose from.
   $('examMoveWorse').open = Boolean(worse.length) && !keep.length;
-  $('examMoveDialog').classList.toggle('et-move-has-options', options.length > 0);
   syncMoveSuggestion();
 }
 // The day and period chosen below, shown as the option they are, if any.
@@ -7782,8 +7603,8 @@ $('examMoveDialog')?.addEventListener('change', event => {
   showMoveError('');
 });
 
-// `from`: the control that hands the keyboard back when the dialog closes
-// (the side panel's Move…); without it, the card's own Move button.
+// `from`: the control that has the keyboard again when the dialog closes (the side panel's Move…, or a
+// Move in a list of cases); without it, the exam's own button on the board.
 let _moveReturnFocus = null;
 function openExamMoveDialog(code, { from = null } = {}) {
   const entry = _currentResultData?.schedule?.find(item => item.course_code === code);
@@ -7800,17 +7621,12 @@ function openExamMoveDialog(code, { from = null } = {}) {
   _moveReturnFocus = from;
   showMoveError('');
   const members = linkedCodes(code);
-  const help = $('examMoveHelp');
-  help.dataset.defaultText ??= help.textContent;
-  if (members.length > 1) {
-    $('examMoveTitle').textContent = (IS_AR ? 'نقل الاختبارات المرتبطة: ' : 'Move linked exams: ') + members.join(IS_AR ? '، ' : ', ');
-    help.textContent = IS_AR ? 'تُنقل المقررات المرتبطة معاً إلى اليوم والفترة المختارين.' : 'Linked courses move together to the day and period you choose.';
-  } else {
-    $('examMoveTitle').textContent = (IS_AR ? 'نقل الاختبار: ' : 'Move exam: ') + `${entry.course_code} — ${courseDisplayName(entry.course_name) || entry.course_code}`;
-    help.textContent = help.dataset.defaultText;
-  }
-  pinOptions('examMoveDay', uniqueByOrder(_currentResultData.slots.map(slot => slot.day)).map(day => [day, day]), T.choosePinDay);
-  pinOptions('examMovePeriod', uniqueByOrder(_currentResultData.slots.map(slot => slot.period)).map(period => [period, period]), T.choosePinPeriod);
+  $('examMoveTitle').textContent = members.length > 1
+    ? (IS_AR ? 'نقل الاختبارات المرتبطة: ' : 'Move linked exams: ') + members.join(IS_AR ? '، ' : ', ')
+    : (IS_AR ? 'نقل الاختبار: ' : 'Move exam: ') + `${entry.course_code} ${courseDisplayName(entry.course_name) || ''}`.trim();
+  $('examMoveHelp').textContent = `${entry.day === 'OVERFLOW' ? INSPECTOR_TEXT.notPlaced() : MOVE_TEXT.now(placeSaid(entry.day, entry.period))}${members.length > 1 ? `. ${MOVE_TEXT.together()}` : ''}`;
+  pinOptions('examMoveDay', uniqueByOrder(_currentResultData.slots.map(slot => slot.day)).map(day => [day, daySaid(day)]), T.chooseOne);
+  pinOptions('examMovePeriod', uniqueByOrder(_currentResultData.slots.map(slot => slot.period)).map(period => [period, period]), T.chooseOne);
   $('examMoveDay').value = entry.day === 'OVERFLOW' ? '' : entry.day;
   $('examMovePeriod').value = entry.day === 'OVERFLOW' ? '' : entry.period;
   const dialog = $('examMoveDialog');
@@ -7831,7 +7647,7 @@ function closeExamMoveDialog({ reveal = false } = {}) {
   // A move shows the exam's new day on the agenda, whose cards have no Move.
   if (reveal && chip) selectAgendaDayOf(chip);
   const back = _moveReturnFocus?.isConnected && !_moveReturnFocus.closest('[hidden]') ? _moveReturnFocus
-    : chip?.querySelector('[data-exam-move]') || (examAgendaShown() ? chip : null);
+    : chip?.querySelector('[data-exam-details]') || (examAgendaShown() ? chip : null);
   back?.focus({ preventScroll: true });
   if (reveal && chip) revealExamChip(chip);
   _moveCourseCode = null;
@@ -7866,8 +7682,12 @@ $('confirmExamMove')?.addEventListener('click', () => {
 });
 $('cancelExamMove')?.addEventListener('click', closeExamMoveDialog);
 $('examMoveDialog')?.addEventListener('cancel', event => { event.preventDefault(); closeExamMoveDialog(); });
+// The cross of a dialog is the way out that Esc is.
+for (const id of ['examMoveDialog', 'examLinkDialog', 'examAddCoursesDialog', 'examDepartmentDialog']) {
+  $(id)?.querySelector('[data-dialog-close]').addEventListener('click', () => $(id).dispatchEvent(new Event('cancel', { cancelable: true })));
+}
 
-/* ── The exam side panel (stage 5, docs/EXAM-TIMETABLE-UI.md section 11) ──
+/* ── The exam side panel (docs/EXAM-TIMETABLE-UI.md, section 11) ──
    One exam at a time: where it sits and what holds it there; its students,
    seats, rooms and sections; the exams it shares students with; and its
    other times, ranked as the Move dialog ranks them. It only reads the board:
@@ -7882,24 +7702,29 @@ const INSPECTOR_TEXT = {
   term: term => IS_AR ? `الفصل ${term}` : `Term ${term}`,
   notPlaced: () => IS_AR ? `لم يُوزَّع (${T.overflow})` : `Not placed (${T.overflow})`,
   pinned: IS_AR ? 'مثبت' : 'Pinned',
-  locked: IS_AR ? 'في خلية مقفلة' : 'In a locked cell',
+  locked: IS_AR ? 'في فترة مقفلة' : 'In a locked period',
   linked: codes => IS_AR ? `مرتبط مع ${codes.join('، ')}` : `Linked with ${codes.join(', ')}`,
   moved: IS_AR ? 'نُقل منذ آخر حفظ' : 'Moved since the last save',
   notPinnable: IS_AR ? 'اختبار لم يُوزَّع لا يُثبَّت: انقله إلى وقت أولاً.' : 'An exam that is not placed cannot be pinned: move it to a time first.',
   notCalculated: IS_AR ? 'لم يُحسب' : 'Not calculated',
-  gender: (women, men) => IS_AR ? `طالبات ${women} · طلاب ${men}` : `F ${women} · M ${men}`,
+  gender: (women, men) => !men ? (IS_AR ? 'كلهن طالبات' : 'all women') : !women ? (IS_AR ? 'كلهم طلاب' : 'all men')
+    : IS_AR ? `طالبات ${countText(women)}، طلاب ${countText(men)}` : `${countText(women)} women, ${countText(men)} men`,
   buildings: count => IS_AR ? `في ${arabicCount(count, AR_BUILDINGS)}` : `in ${count} building${count === 1 ? '' : 's'}`,
   noRooms: IS_AR ? 'دون قاعات' : 'Rooms not assigned',
-  sectionsRecorded: IS_AR ? 'كلها مسجلة' : 'all recorded',
   sectionsMissing: count => IS_AR ? `${count} غير مسجلة` : `${count} not recorded`,
-  shared: count => IS_AR ? arabicCount(count, AR_EXAMS) : `${count} exam${count === 1 ? '' : 's'}`,
   sameTime: count => IS_AR ? `${count} في الوقت نفسه` : `${count} at the same time`,
   sameDay: count => IS_AR ? `${count} في اليوم نفسه` : `${count} on the same day`,
   noShared: IS_AR ? 'لا يشترك أي اختبار آخر محدد في طلابه.' : 'No other selected exam shares its students.',
   sharedUnavailable: IS_AR ? 'بيانات الطلاب المشتركين غير متاحة. تحقق من التغييرات لتحديثها.' : 'Shared-student data is unavailable. Check changes to refresh it.',
   sharedBlocked: IS_AR ? 'راجع مصدر المقررات وأعد البناء قبل استخدام علاقات الطلاب.' : 'Review the course source and rebuild before using student relationships.',
-  showAll: count => IS_AR ? `عرض الكل (${count})` : `Show all ${count}`,
-  showFewer: IS_AR ? 'عرض أقل' : 'Show fewer',
+  all: count => IS_AR ? `الكل ${count}` : `All ${count}`,
+  showAll: IS_AR ? 'عرض الكل' : 'Show all',
+  fewer: IS_AR ? 'عرض أقل' : 'Fewer',
+  noClash: IS_AR ? 'لا تعارض' : 'No clash',
+  clash: IS_AR ? 'تعارض' : 'Clash',
+  move: IS_AR ? 'نقل' : 'Move',
+  moveTo: (code, when, word) => IS_AR ? `نقل ${isolateLtr(code)} إلى ${isolate(when)}: ${word}` : `Move ${code} to ${when}: ${word}`,
+  free: code => IS_AR ? `متاح لـ ${isolateLtr(code)}` : `Free for ${code}`,
   relation: {
     'same-period': IS_AR ? 'في الوقت نفسه' : 'Same time',
     'same-day': IS_AR ? 'في اليوم نفسه' : 'Same day',
@@ -7908,7 +7733,7 @@ const INSPECTOR_TEXT = {
     unscheduled: IS_AR ? 'لم يُوزَّع' : 'Not placed',
   },
   peer: (code, name, students, when, relation) => IS_AR
-    ? `${isolateLtr(code)} — ${name}: ${arabicCount(students, AR_SHARED_STUDENTS, students.toLocaleString('en-US'))}، ${isolateLtr(when)}${relation ? `، ${relation}` : ''}`
+    ? `${isolateLtr(code)} — ${name}: ${arabicCount(students, AR_SHARED_STUDENTS, students.toLocaleString('en-US'))}، ${isolate(when)}${relation ? `، ${relation}` : ''}`
     : `${code} — ${name}: ${students.toLocaleString('en-US')} shared student${students === 1 ? '' : 's'}, ${when}${relation ? `, ${relation}` : ''}`,
   roomsWithout: IS_AR ? 'بُني هذا الجدول دون قاعات.' : 'This timetable was built without rooms.',
   roomsNone: IS_AR ? 'لم تُخصَّص له قاعة بعد: يُخصِّصها الفحص التالي.' : 'No room yet: the next check assigns one.',
@@ -7928,7 +7753,7 @@ function inspectorIsOpen() {
 function examCardFor(code) {
   return [...$('schedGrid').querySelectorAll('.et-course')].find(item => item.dataset.course === code) || null;
 }
-// The card whose exam the panel shows is marked, and its Details button says so.
+// The card whose exam the panel shows is marked, and its button says so.
 function markInspectedCard() {
   const shown = inspectorIsOpen() ? _inspectorCode : null;
   for (const card of $('schedGrid').querySelectorAll('.et-course')) {
@@ -7936,6 +7761,36 @@ function markInspectedCard() {
     card.classList.toggle('et-inspected', on);
     card.querySelector('[data-exam-details]')?.setAttribute('aria-expanded', String(on));
   }
+  markOpenExam();
+}
+
+// With an exam open the board shows the exams that share its students, and, once
+// its other times are ranked, where it could sit as well as now and with no clash.
+// The words for both stand above the board while something is marked.
+function markOpenExam() {
+  const grid = $('schedGrid');
+  const entry = inspectorIsOpen() ? inspectorEntry() : null;
+  const shared = new Set(entry ? inspectorPeers(entry).peers.map(peer => peer.course.course_code) : []);
+  const ranked = entry ? inspectorRanking(entry.course_code) : null;
+  const free = new Set((ranked ? rankedMoveOptions(entry.course_code, ranked).keep : [])
+    .filter(option => !(option.clashes_with || []).length).map(option => lockCellKey(option.day, option.period)));
+  let cards = 0;
+  for (const card of grid.querySelectorAll('.et-course')) {
+    const on = shared.has(card.dataset.course);
+    card.classList.toggle('is-shared', on);
+    if (on) cards += 1;
+  }
+  let cells = 0;
+  for (const cell of grid.querySelectorAll('[data-day][data-period]')) {
+    const on = free.has(lockCellKey(cell.dataset.day, cell.dataset.period));
+    cell.classList.toggle('is-free', on);
+    if (on) cells += 1;
+  }
+  const key = $('examOpenKey');
+  key.hidden = !cards && !cells;
+  key.querySelector('.is-shared').hidden = !cards;
+  key.querySelector('.is-free').hidden = !cells;
+  if (cells) key.querySelector('.is-free').textContent = INSPECTOR_TEXT.free(entry.course_code);
 }
 
 function openExamInspector(code, { focus = true } = {}) {
@@ -7943,6 +7798,7 @@ function openExamInspector(code, { focus = true } = {}) {
   if (!entry || _builderBusy || !currentExamIsSelected(entry)) return false;
   if (_inspectorCode !== code) {
     _inspectorSharedAll = false;
+    _inspectorTimesAll = false;
     resetInspectorRanking();
   }
   _inspectorCode = code;
@@ -7953,9 +7809,17 @@ function openExamInspector(code, { focus = true } = {}) {
   syncInspectorCover();
   markInspectedCard();
   renderExamInspector();
+  showSharedNumbers();
   if (focus && inspectorIsOpen()) $('examInspectorTitle').focus({ preventScroll: true });
   return inspectorIsOpen();
 }
+
+// Coloured by shared students, the board counts from the open exam.
+function showSharedNumbers() {
+  const entry = inspectorIsOpen() ? inspectorEntry() : null;
+  if (entry && examReview?.getState().mode === 'students') examReview.focusCourse(entry.course_identity || entry.course_code);
+}
+$('examReviewMode')?.addEventListener('change', showSharedNumbers);
 
 // Where the workspace has no room to dock it, the panel lies over the board's
 // end (position: fixed). The page's back-to-top button is fixed above the whole
@@ -7980,14 +7844,11 @@ function closeExamInspector({ restoreFocus = true } = {}) {
   panel.closest('.et-schedule-layout')?.classList.remove('et-has-inspector');
   syncInspectorCover();
   markInspectedCard();
-  // The keyboard goes back to the card's Details button; on a touch screen,
-  // which shows no Details button, to the card; to the board when the card is
-  // gone.
+  // The keyboard goes back to the card; to the board when the card is gone.
   if (!restoreFocus || !hadFocus) return;
   const card = examCardFor(code);
   selectAgendaDayOf(card);
-  const details = card?.querySelector('[data-exam-details]');
-  (details && getComputedStyle(details).display !== 'none' ? details : card || $('schedGrid')).focus({ preventScroll: true });
+  (card?.querySelector('[data-exam-details]') || $('schedGrid')).focus({ preventScroll: true });
 }
 
 // The panel follows the board: called whenever the editor's state is shown.
@@ -8005,10 +7866,11 @@ function renderExamInspector() {
   $('examInspectorName').textContent = name;
   const programs = Array.isArray(entry.programs) ? entry.programs.filter(program => typeof program === 'string' && program) : [];
   const term = /^[1-9][0-9]?$/.test(String(entry.term ?? '')) ? INSPECTOR_TEXT.term(entry.term) : '';
-  $('examInspectorMeta').textContent = [term, programs.join(IS_AR ? '، ' : ', ')].filter(Boolean).join(' · ');
+  $('examInspectorMeta').textContent = [term, ...programs].filter(Boolean).join(IS_AR ? '، ' : ', ');
   $('examInspectorMeta').hidden = !$('examInspectorMeta').textContent;
   const placed = entry.day !== 'OVERFLOW';
-  $('examInspectorWhen').replaceChildren(placed ? Object.assign(document.createElement('bdi'), { dir: 'ltr', textContent: examLocation(entry) }) : INSPECTOR_TEXT.notPlaced());
+  $('examInspectorWhen').replaceChildren(placed ? Object.assign(document.createElement('bdi'), { textContent: examLocation(entry) }) : INSPECTOR_TEXT.notPlaced());
+  $('examInspectorWhen').title = placed ? entry.period : '';
   $('examInspectorWhen').classList.toggle('is-unplaced', !placed);
 
   // What holds it where it is.
@@ -8025,8 +7887,7 @@ function renderExamInspector() {
   $('examInspectorState').replaceChildren(...states.map(([tone, text]) => Object.assign(document.createElement('li'), { className: tone, textContent: text })));
   $('examInspectorState').hidden = !states.length;
 
-  // Move and Pin act as the card's own buttons do. One that cannot act stays
-  // reachable and says why, under the buttons.
+  // Move or Pin that cannot act stays reachable and says why, under the buttons.
   const moveRefusal = place ? LOCK_TEXT.lockedOut(code, place.day, place.period) : pin ? MOVE_TEXT.pinned() : '';
   const pinRefusal = place ? LOCK_TEXT.lockedOut(code, place.day, place.period) : !placed ? INSPECTOR_TEXT.notPinnable : '';
   const note = [...new Set([moveRefusal, pinRefusal].filter(Boolean))].join(' ');
@@ -8052,10 +7913,12 @@ function renderExamInspector() {
   renderInspectorShared(entry);
   renderInspectorRooms(entry);
   syncInspectorRanking(entry);
+  markOpenExam();
 }
 
 function inspectorSpan(className, text, hidden = false) {
-  const span = document.createElement('span');
+  // Two figures of one line each keep their own order in Arabic.
+  const span = document.createElement('bdi');
   if (className) span.className = className;
   span.textContent = text;
   if (hidden) span.setAttribute('aria-hidden', 'true');
@@ -8079,7 +7942,7 @@ function renderInspectorFacts(entry) {
     const women = byGender('F');
     const men = byGender('M');
     // The split only where it accounts for every student.
-    inspectorFact('examInspectorStudents', countText(count), women + men === count && count > 0 ? INSPECTOR_TEXT.gender(countText(women), countText(men)) : '');
+    inspectorFact('examInspectorStudents', countText(count), women + men === count && count > 0 ? INSPECTOR_TEXT.gender(women, men) : '');
   } else {
     inspectorFact('examInspectorStudents', null);
   }
@@ -8087,7 +7950,7 @@ function renderInspectorFacts(entry) {
   const used = rooms.reduce((sum, room) => sum + (Number(room.student_count) || 0), 0);
   const capacity = rooms.reduce((sum, room) => sum + (Number(room.room_capacity) || 0), 0);
   if (rooms.length && capacity > 0) {
-    inspectorFact('examInspectorSeats', `${Math.round((used / capacity) * 100)}%`, INSPECTOR_TEXT.roomSeats(countText(used), countText(capacity)));
+    inspectorFact('examInspectorSeats', INSPECTOR_TEXT.roomSeats(countText(used), countText(capacity)), `${Math.round((used / capacity) * 100)}%`);
   } else {
     inspectorFact('examInspectorSeats', null, _currentResultData?.assign_rooms === false ? INSPECTOR_TEXT.noRooms : '');
   }
@@ -8099,7 +7962,7 @@ function renderInspectorFacts(entry) {
   }
   if (groups.length) {
     const missing = groups.filter(group => group?.mapping_status !== 'mapped').length;
-    inspectorFact('examInspectorSections', countText(groups.length), missing ? INSPECTOR_TEXT.sectionsMissing(countText(missing)) : INSPECTOR_TEXT.sectionsRecorded);
+    inspectorFact('examInspectorSections', countText(groups.length), missing ? INSPECTOR_TEXT.sectionsMissing(countText(missing)) : '');
   } else {
     inspectorFact('examInspectorSections', null);
   }
@@ -8131,33 +7994,38 @@ function inspectorPeerMarkup(peer, most) {
   const relation = ['same-period', 'same-day', 'adjacent-day', 'linked'].includes(peer.relation) ? INSPECTOR_TEXT.relation[peer.relation] : '';
   const share = Math.max(4, Math.round((peer.students / most) * 100));
   const label = INSPECTOR_TEXT.peer(course.course_code, name, peer.students, when, relation);
-  return safeHtml`<li><button type="button" class="et-inspector-peer is-${peer.relation}" data-inspector-peer="${course.course_code}" aria-label="${label}"><span class="et-inspector-peer-head"><bdi dir="ltr" class="et-inspector-peer-code">${course.course_code}</bdi><span class="et-inspector-peer-count">${peer.students.toLocaleString('en-US')}</span></span><span class="et-inspector-peer-name">${name}</span><span class="et-inspector-peer-when"><bdi dir="ltr">${when}</bdi>${relation ? safeHtml`<span class="et-inspector-peer-relation"> · ${relation}</span>` : ''}</span><span class="et-inspector-bar" data-share="${share}" aria-hidden="true"></span></button></li>`;
+  return safeHtml`<li><button type="button" class="et-peer is-${peer.relation}" data-inspector-peer="${course.course_code}" aria-label="${label}" title="${label}"><bdi dir="ltr" class="et-peer-code">${course.course_code}</bdi><span class="et-peer-bar" data-share="${share}" aria-hidden="true"></span><span class="et-peer-count">${peer.students.toLocaleString('en-US')}</span><span class="et-peer-when"><bdi>${when}</bdi>${relation && placed ? safeHtml`${IS_AR ? '، ' : ', '}<span class="et-peer-relation">${relation}</span>` : ''}</span></button></li>`;
 }
 const INSPECTOR_PEERS_SHOWN = 5;
+const INSPECTOR_TIMES_SHOWN = 4;
+// The panel's short lists open whole from a word that says how many there are.
+function inspectorMore(id, total, shown, all, word = INSPECTOR_TEXT.all(total)) {
+  const more = $(id);
+  more.hidden = total <= shown;
+  more.textContent = all ? INSPECTOR_TEXT.fewer : word;
+  more.setAttribute('aria-expanded', String(all));
+}
 function renderInspectorShared(entry) {
   const { status, peers, usable } = inspectorPeers(entry);
   const list = $('examInspectorShared');
-  const more = $('examInspectorSharedMore');
   $('examInspectorSharedBoard').hidden = !peers.length;
+  $('examInspectorSharedCount').textContent = peers.length || '';
+  inspectorMore('examInspectorSharedMore', peers.length, INSPECTOR_PEERS_SHOWN, _inspectorSharedAll, INSPECTOR_TEXT.showAll);
   if (!usable || !peers.length) {
     $('examInspectorSharedStatus').textContent = status || INSPECTOR_TEXT.noShared;
     list.replaceChildren();
     list.hidden = true;
-    more.hidden = true;
     return;
   }
   const clashes = peers.filter(peer => peer.relation === 'same-period').length;
   const sameDay = peers.filter(peer => peer.relation === 'same-day').length;
-  $('examInspectorSharedStatus').textContent = [INSPECTOR_TEXT.shared(peers.length), clashes ? INSPECTOR_TEXT.sameTime(clashes) : '', sameDay ? INSPECTOR_TEXT.sameDay(sameDay) : ''].filter(Boolean).join(' · ');
+  $('examInspectorSharedStatus').textContent = [clashes ? INSPECTOR_TEXT.sameTime(clashes) : '', sameDay ? INSPECTOR_TEXT.sameDay(sameDay) : ''].filter(Boolean).join(IS_AR ? '، ' : ', ');
   const shown = _inspectorSharedAll ? peers : peers.slice(0, INSPECTOR_PEERS_SHOWN);
   const focusedPeer = document.activeElement?.closest?.('#examInspectorShared [data-inspector-peer]')?.dataset.inspectorPeer;
   list.innerHTML = shown.map(peer => inspectorPeerMarkup(peer, peers[0].students)).join('');
-  list.querySelectorAll('.et-inspector-bar').forEach(bar => bar.style.setProperty('--et-share', `${bar.dataset.share}%`));
+  list.querySelectorAll('.et-peer-bar').forEach(bar => bar.style.setProperty('--et-share', `${bar.dataset.share}%`));
   list.hidden = false;
   if (focusedPeer) [...list.querySelectorAll('[data-inspector-peer]')].find(button => button.dataset.inspectorPeer === focusedPeer)?.focus({ preventScroll: true });
-  more.hidden = peers.length <= INSPECTOR_PEERS_SHOWN;
-  more.textContent = _inspectorSharedAll ? INSPECTOR_TEXT.showFewer : INSPECTOR_TEXT.showAll(peers.length);
-  more.setAttribute('aria-expanded', String(_inspectorSharedAll));
 }
 
 function renderInspectorRooms(entry) {
@@ -8196,6 +8064,7 @@ function showInspectorTimes(status, { error = false } = {}) {
   $('examInspectorTimesStatus').textContent = status;
   $('examInspectorTimesStatus').classList.toggle('is-error', error);
   _inspectorOptions = [];
+  $('examInspectorTimesMore').hidden = true;
   $('examInspectorTimes').replaceChildren();
   $('examInspectorTimes').hidden = true;
   $('examInspectorWorseList').replaceChildren();
@@ -8211,6 +8080,8 @@ function inspectorRankRefusal(entry) {
 }
 function syncInspectorRanking(entry) {
   const refusal = inspectorRankRefusal(entry);
+  // Said under the buttons, a reason is not said again where the times would be.
+  $('examInspectorTimesHeading').closest('section').hidden = Boolean(refusal) && refusal === $('examInspectorActionNote').textContent;
   if (refusal) {
     resetInspectorRanking();
     showInspectorTimes(refusal);
@@ -8261,23 +8132,30 @@ async function loadInspectorRanking(code, signature) {
     if (_inspectorRank.controller === controller) _inspectorRank.controller = null;
   }
 }
-function inspectorTimeMarkup(option, index) {
+// A time: what it means for the students in one word, Move, and under them what
+// else would change.
+function inspectorTimeMarkup(code, option, index) {
   const verdict = ['better', 'same', 'worse'].includes(option.verdict) ? option.verdict : 'worse';
-  const when = `${option.day} · ${option.period}`;
-  return safeHtml`<li><button type="button" class="et-inspector-time is-${verdict}" data-inspector-option="${index}"><span class="et-move-option-head"><bdi dir="ltr" class="et-move-option-when">${when}</bdi><span class="et-move-verdict">${MOVE_TEXT.verdict[verdict]}</span></span>${moveChangeMarkup(option)}</button></li>`;
+  const when = placeSaid(option.day, option.period);
+  const clash = (option.clashes_with || []).length > 0;
+  const word = verdict === 'same' && !clash ? INSPECTOR_TEXT.noClash : clash && verdict !== 'better' ? INSPECTOR_TEXT.clash : MOVE_TEXT.verdict[verdict];
+  const changed = MOVE_TEXT.levels.some(level => Number(option.changes?.[level])) || clash || (option.same_day_with || []).length > 0;
+  return safeHtml`<li class="et-time is-${verdict}${clash ? ' is-clash' : ''}"><bdi class="et-time-when" title="${option.period}">${when}</bdi><span class="et-time-word">${word}</span><button type="button" class="btn btn-sm btn-outline-secondary" data-inspector-option="${index}" aria-label="${INSPECTOR_TEXT.moveTo(code, when, word)}">${INSPECTOR_TEXT.move}</button>${changed ? moveChangeMarkup(option) : ''}</li>`;
 }
 function renderInspectorTimes(code, data) {
-  const { options, keep, worse, better } = rankedMoveOptions(code, data);
-  showInspectorTimes(!options.length ? MOVE_TEXT.noOther()
-    : keep.length ? MOVE_TEXT.summary(better, keep.length - better, worse.length) : MOVE_TEXT.noneAsGood());
+  const { options, keep, worse } = rankedMoveOptions(code, data);
+  showInspectorTimes(!options.length ? MOVE_TEXT.noOther() : keep.length ? '' : MOVE_TEXT.noneAsGood());
   _inspectorOptions = options;
-  $('examInspectorTimes').innerHTML = keep.map(option => inspectorTimeMarkup(option, options.indexOf(option))).join('');
+  const row = option => inspectorTimeMarkup(code, option, options.indexOf(option));
+  $('examInspectorTimes').innerHTML = (_inspectorTimesAll ? keep : keep.slice(0, INSPECTOR_TIMES_SHOWN)).map(row).join('');
   $('examInspectorTimes').hidden = !keep.length;
-  $('examInspectorWorseList').innerHTML = worse.map(option => inspectorTimeMarkup(option, options.indexOf(option))).join('');
+  inspectorMore('examInspectorTimesMore', keep.length, INSPECTOR_TIMES_SHOWN, _inspectorTimesAll);
+  $('examInspectorWorseList').innerHTML = worse.map(row).join('');
   $('examInspectorWorseSummary').textContent = MOVE_TEXT.worse(worse.length);
   $('examInspectorWorse').hidden = !worse.length;
   // Nothing as good: the least harmful times are what there is to choose from.
   $('examInspectorWorse').open = Boolean(worse.length) && !keep.length;
+  markOpenExam();
 }
 // The answer the panel holds for this exam on the board as it is now, if any.
 function inspectorRanking(code) {
@@ -8321,6 +8199,10 @@ $('examInspector')?.addEventListener('click', event => {
   else if (button.id === 'examInspectorSharedMore') {
     _inspectorSharedAll = !_inspectorSharedAll;
     renderExamInspector();
+  } else if (button.id === 'examInspectorTimesMore') {
+    _inspectorTimesAll = !_inspectorTimesAll;
+    const ranked = inspectorRanking(code);
+    if (ranked) renderInspectorTimes(code, ranked);
   } else if (button.id === 'examInspectorSharedBoard') {
     const entry = inspectorEntry(code);
     examReview?.focusCourse(entry?.course_identity || code);
@@ -8405,7 +8287,7 @@ const LOCK_REFUSALS = {
   exam_locks_outside_timetable: ['A locked day or period is not in this timetable any more. Unlock it, or add the day and period back.', 'يوم أو فترة مقفلة لم تعد في هذا الجدول. ألغِ القفل، أو أعد إضافة اليوم والفترة.'],
   exam_locks_repeated: ['This day or period is locked twice.', 'هذا اليوم أو هذه الفترة مقفلة مرتين.'],
   exam_locks_source_required: ['A lock keeps a saved timetable as it is. Load the saved timetable, then lock it.', 'يُبقي القفل الجدول المحفوظ كما هو. حمّل الجدول المحفوظ ثم اقفله.'],
-  exam_locks_source_incomplete: ['This saved timetable has no complete rooms for its locked exams. Check changes, then Save Changes, to assign its rooms again. Then lock it.', 'لا تتوفر في هذا الجدول المحفوظ قاعات كاملة للاختبارات المقفلة. افحص التغييرات ثم احفظها لإعادة توزيع قاعاته، ثم اقفله.'],
+  exam_locks_source_incomplete: ['This saved timetable has no complete rooms for its locked exams. Check changes, then Save changes, to assign its rooms again. Then lock it.', 'لا تتوفر في هذا الجدول المحفوظ قاعات كاملة للاختبارات المقفلة. افحص التغييرات ثم احفظها لإعادة توزيع قاعاته، ثم اقفله.'],
   exam_locks_scope_changed: ['The locked days were saved for other programs or sections. Choose the saved programs and sections, or unlock the days.', 'حُفظت الأيام المقفلة لبرامج أو شعب أخرى. اختر البرامج والشعب المحفوظة، أو ألغِ قفل الأيام.'],
   exam_locks_term_changed: ["These locks are of a saved timetable of another term. Take them out of the new timetable's list; the saved timetable keeps its own.", 'هذه الأقفال لجدول محفوظ من فصل آخر. أزلها من قائمة الجدول الجديد؛ يحتفظ الجدول المحفوظ بأقفاله.'],
   exam_locks_course_not_selected: ['An exam of a locked day or period is not selected for this timetable. Select it again, or unlock it.', 'اختبار في يوم أو فترة مقفلة غير محدد لهذا الجدول. أعد تحديده، أو ألغِ القفل.'],
@@ -8529,10 +8411,12 @@ function linkedCodeIndex() {
   return index;
 }
 
+// The mark of a linked exam on its card, with the courses it sits with.
 function linkLabelMarkup(partners) {
   if (!partners.length) return '';
-  const codes = partners.map(code => `<bdi dir="ltr">${escapeAttr(code)}</bdi>`).join(IS_AR ? '، ' : ', ');
-  return `<span class="et-link-label"><span class="et-link-icon" aria-hidden="true">${examCourseIcon('link')}</span><span>${IS_AR ? 'مع' : 'with'} ${codes}</span></span>`;
+  const said = IS_AR ? 'اختبار مرتبط مع' : 'Linked exam, with';
+  const comma = IS_AR ? '، ' : ', ';
+  return safeHtml`<span class="et-sign et-link-label" title="${said} ${partners.join(comma)}">${uiIcon('link', 12)}<span class="visually-hidden">${said} ${partners.map((code, index) => safeHtml`${index ? comma : ''}<bdi dir="ltr">${code}</bdi>`)}</span></span>`;
 }
 
 function linkGroupLabel(codes) {
@@ -8618,7 +8502,7 @@ function recordLinkError(error) {
 
 function reviewLinkedExams() {
   if (_builderBusy) return;
-  if ($('examSetupDetails')) $('examSetupDetails').open = true;
+  showExamView('setup');
   renderLinkEditor();
   const target = $('examLinkRows').querySelector('.et-link-invalid [data-link-remove]');
   if (target) target.focus({ preventScroll: true });
@@ -8679,15 +8563,14 @@ function updateLinkBar() {
 }
 
 function linkPlaceMarkup(entry) {
-  if (!entry) return '—';
-  return entry.day === 'OVERFLOW' ? escapeAttr(T.overflow) : `<bdi dir="ltr">${escapeAttr(`${entry.day} · ${entry.period}`)}</bdi>`;
+  return entry ? safeHtml`<bdi>${examLocation(entry)}</bdi>` : '–';
 }
 
 function linkTimeMarkup(link) {
   const pin = link.members.map(member => pinForCourse(member.course_code)).find(Boolean);
-  if (pin) return `${linkPlaceMarkup(pin)}<small>${LINK_TEXT.fixed}</small>`;
+  if (pin) return safeHtml`${linkPlaceMarkup(pin)} <small>${LINK_TEXT.fixed}</small>`;
   const entry = link.members.map(member => scheduleEntryFor(member.course_code)).find(Boolean);
-  return entry ? linkPlaceMarkup(entry) : `<small>${LINK_TEXT.atBuild}</small>`;
+  return entry ? linkPlaceMarkup(entry) : safeHtml`<small>${LINK_TEXT.atBuild}</small>`;
 }
 
 let _linkRowsMarkup = '';
@@ -8714,12 +8597,12 @@ function renderLinkEditor() {
   $('examLinkCourse').disabled = !_coursesLoaded;
   linkCoursePicker.sync();
 
-  const pendingHtml = _pendingLinkMembers.map(identity => {
+  const pendingHtml = String(safeHtml`${_pendingLinkMembers.map(identity => {
     const course = courseForIdentity(identity);
     const code = course?.course_code || identity;
     const label = `${LINK_TEXT.removePending}: ${code} — ${courseDisplayName(course?.course_name) || code}`;
-    return `<li class="et-link-chip" data-link-pending="${escapeAttr(identity)}"><bdi dir="ltr" class="et-link-code">${escapeAttr(code)}</bdi><span class="et-link-chip-name">${escapeAttr(courseDisplayName(course?.course_name))}</span><button type="button" class="et-link-chip-remove" data-link-pending-remove="${escapeAttr(identity)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}">&times;</button></li>`;
-  }).join('');
+    return safeHtml`<li class="et-link-chip" data-link-pending="${identity}"><bdi dir="ltr" class="et-course-code">${code}</bdi><span class="et-course-name">${courseDisplayName(course?.course_name)}</span><button type="button" class="et-link-chip-remove" data-link-pending-remove="${identity}" aria-label="${label}" title="${label}">${uiIcon('close', 13)}</button></li>`;
+  })}`);
   if (pendingHtml !== _linkPendingMarkup) {
     $('examLinkPending').innerHTML = pendingHtml;
     _linkPendingMarkup = pendingHtml;
@@ -8729,17 +8612,16 @@ function renderLinkEditor() {
   apply.disabled = !_coursesLoaded || _pendingLinkMembers.length < 2;
   apply.textContent = _pendingLinkMembers.length >= 2 ? LINK_TEXT.linkN(_pendingLinkMembers.length) : LINK_TEXT.link;
 
-  $('examLinkCount').textContent = _linkedExams.length ? `(${_linkedExams.length})` : '';
   $('examLinkTable').classList.toggle('d-none', !_linkedExams.length);
   let invalid = false;
-  const rowsHtml = _linkedExams.map((link, index) => {
+  const rowsHtml = String(safeHtml`${_linkedExams.map((link, index) => {
     const refused = _linkError?.index === index ? _linkError : null;
     const problem = refused?.message || linkProblem(link, context);
     invalid ||= Boolean(problem);
     const codes = link.members.map(member => member.course_code).join(IS_AR ? '، ' : ', ');
-    const members = link.members.map((member, position) => `<span class="et-link-member${refused?.member === position ? ' is-invalid' : ''}"><bdi dir="ltr" class="et-link-code">${escapeAttr(member.course_code)}</bdi><small class="et-course-name">${escapeAttr(courseDisplayName(member.course_name))}</small></span>`).join('');
-    return `<tr class="${problem ? 'et-link-invalid' : ''}" data-link-index="${index}"><td><div class="et-link-members">${members}</div>${problem ? `<small class="et-link-problem">${escapeAttr(problem)}</small>` : ''}</td><td class="et-link-time">${linkTimeMarkup(link)}</td><td><button type="button" class="btn btn-sm btn-outline-secondary" data-link-remove="${index}" aria-label="${escapeAttr(`${LINK_TEXT.unlink}: ${codes}`)}">${LINK_TEXT.unlink}</button></td></tr>`;
-  }).join('');
+    return safeHtml`<tr class="${problem ? 'et-link-invalid' : ''}" data-link-index="${index}"><td>${link.members.map((member, position) => safeHtml`<span class="et-held et-link-member${refused?.member === position ? ' is-invalid' : ''}"><bdi dir="ltr" class="et-course-code">${member.course_code}</bdi><span class="et-course-name">${courseDisplayName(member.course_name)}</span></span>`)}${problem ? safeHtml`<small class="et-link-problem">${problem}</small>` : ''}</td>
+      <td class="et-held-time">${linkTimeMarkup(link)}</td><td class="et-held-acts"><button type="button" class="btn btn-sm btn-ghost" data-link-remove="${index}" aria-label="${LINK_TEXT.unlink}: ${codes}">${LINK_TEXT.unlink}</button></td></tr>`;
+  })}`);
   if (rowsHtml !== _linkRowsMarkup) {
     // Rebuilt only when it changed, so a focused Unlink is not dropped.
     const focused = document.activeElement?.closest?.('[data-link-remove]')?.dataset.linkRemove;
@@ -8760,7 +8642,10 @@ function renderLinkEditor() {
   else if (_pendingLinkMembers.length > 1) text = LINK_TEXT.readyToLink(_pendingLinkMembers.length);
   else text = _linkedExams.length ? LINK_TEXT.ready : LINK_TEXT.empty;
   if ($('examLinkNotice').textContent !== text) $('examLinkNotice').textContent = text;
-  $('examLinkNotice').className = `small mt-2 mb-0 ${error ? 'text-danger' : 'text-secondary'}`;
+  // Seen where no row says it: the refusal of a press, or what a link still needs.
+  const seen = error ? Boolean(_linkNotice?.error) || !invalid : _pendingLinkMembers.length === 1;
+  $('examLinkNotice').classList.toggle('is-problem', error);
+  $('examLinkNotice').classList.toggle('visually-hidden', !seen);
 }
 
 // How the chosen courses come to share one time. On a board they may sit
@@ -8827,21 +8712,21 @@ function finishLink(identities, place) {
 function openLinkDialog(identities, plan) {
   _linkDialog = { identities, options: plan.options };
   const codes = identities.map(identity => courseForIdentity(identity)?.course_code || identity);
-  const list = items => items.map(code => `<bdi dir="ltr">${escapeAttr(code)}</bdi>`).join(IS_AR ? '، ' : ', ');
-  $('examLinkDialogHelp').innerHTML = plan.pinned
+  const inList = items => items.map((code, index) => safeHtml`${index ? (IS_AR ? '، ' : ', ') : ''}<bdi dir="ltr">${code}</bdi>`);
+  $('examLinkDialogHelp').innerHTML = String(plan.pinned
     ? (IS_AR
-      ? `${list(plan.pinned)} مثبّت، لذا تأخذ الاختبارات المرتبطة موعده وتُنقل البقية إليه.`
-      : `${list(plan.pinned)} ${plan.pinned.length === 1 ? 'is' : 'are'} pinned, so the linked exams take that time and the others move to it.`)
-    : (IS_AR
+      ? safeHtml`${inList(plan.pinned)} مثبّت، لذا تأخذ الاختبارات المرتبطة موعده وتُنقل البقية إليه.`
+      : safeHtml`${inList(plan.pinned)} ${plan.pinned.length === 1 ? 'is' : 'are'} pinned, so the linked exams take that time and the others move to it.`)
+    : safeHtml`${IS_AR
       ? 'تُعقد هذه المقررات الآن في مواعيد مختلفة. اختر الموعد الذي ستشترك فيه، فتُنقل البقية إليه. يمكنك التراجع عن ذلك.'
-      : 'These courses sit at different times now. Choose the time they will share; the others move to it. Undo reverses it.');
-  $('examLinkDialogMembers').innerHTML = codes.map(code => `<li><bdi dir="ltr" class="et-link-code">${escapeAttr(code)}</bdi><span>${linkPlaceMarkup(scheduleEntryFor(code))}</span></li>`).join('');
-  $('examLinkOptions').innerHTML = plan.options.map((option, index) => {
-    const where = option.codes.length
-      ? (IS_AR ? `الموعد الحالي لـ${list(option.codes)}` : `where ${list(option.codes)} ${option.codes.length === 1 ? 'sits' : 'sit'} now`)
-      : '';
-    return `<label class="et-link-option"><input type="radio" name="examLinkOption" value="${index}"${index === plan.preferred ? ' checked' : ''}><span><bdi dir="ltr">${escapeAttr(`${option.day} · ${option.period}`)}</bdi>${where ? `<small>${where}</small>` : ''}</span></label>`;
-  }).join('');
+      : 'These courses sit at different times now. Choose the time they will share; the others move to it. Undo reverses it.'}`);
+  // Where a course sits now is said at that time; the others are named over the times.
+  const elsewhere = codes.filter(code => !plan.options.some(option => option.codes.includes(code)));
+  $('examLinkDialogMembers').innerHTML = String(safeHtml`${elsewhere.map(code => safeHtml`<li><bdi dir="ltr" class="et-course-code">${code}</bdi> <span>${linkPlaceMarkup(scheduleEntryFor(code))}</span></li>`)}`);
+  $('examLinkDialogMembers').hidden = !elsewhere.length;
+  $('examLinkOptions').innerHTML = String(safeHtml`${plan.options.map((option, index) => safeHtml`<label><input type="radio" name="examLinkOption" value="${index}"${index === plan.preferred ? ' checked' : ''}><span><bdi>${placeSaid(option.day, option.period)}</bdi>${!option.codes.length ? ''
+    : IS_AR ? safeHtml`<small>الموعد الحالي لـ${inList(option.codes)}</small>`
+      : safeHtml`<small>where ${inList(option.codes)} ${option.codes.length === 1 ? 'sits' : 'sit'} now</small>`}</span></label>`)}`);
   const dialog = $('examLinkDialog');
   if (dialog.showModal) dialog.showModal();
   else dialog.setAttribute('open', '');
@@ -8970,10 +8855,10 @@ const AR_LOCK_ISSUES = { one: 'مشكلة واحدة', two: 'مشكلتان', fe
 const AR_STUDENTS_SIT = { one: 'طالب واحد يؤدي', two: 'طالبان يؤديان', few: '{n} طلاب يؤدون', many: '{n} طالباً يؤدون', other: '{n} طالب يؤدون' };
 const AR_STUDENT_COUNT = { one: 'طالب واحد', two: 'طالبان', few: '{n} طلاب', many: '{n} طالباً', other: '{n} طالب' };
 
-// A day and period as text: left to right inside Arabic.
+// A day, or a day and a time, inside a sentence.
 function lockWhereText(day, period) {
-  const text = period ? `${day} ${period}` : String(day);
-  return IS_AR ? isolateLtr(text) : text;
+  const text = placeSaid(day, period);
+  return IS_AR ? isolate(text) : text;
 }
 function lockCode(code) { return IS_AR ? isolateLtr(String(code)) : String(code); }
 function lockCodes(codes) { return (codes || []).map(lockCode).join(IS_AR ? '، ' : ', '); }
@@ -8981,50 +8866,50 @@ function lockPlural(count, one, many) { return `${count} ${count === 1 ? one : m
 
 const LOCK_TEXT = {
   locked: IS_AR ? 'مقفل' : 'Locked',
-  lockDayName: day => (IS_AR ? `قفل اليوم ${lockWhereText(day)}` : `Lock day ${day}`),
-  lockPeriodName: (day, period) => (IS_AR ? `قفل الفترة ${lockWhereText(day, period)}` : `Lock period ${day} ${period}`),
+  lockDayName: day => (IS_AR ? `قفل اليوم: ${lockWhereText(day)}` : `Lock the day: ${lockWhereText(day)}`),
+  lockPeriodName: (day, period) => (IS_AR ? `قفل الفترة: ${lockWhereText(day, period)}` : `Lock the period: ${lockWhereText(day, period)}`),
   lockColumnName: period => (IS_AR ? `قفل الفترة ${lockWhereText(period)} في كل الأيام` : `Lock period ${period} on every day`),
   unlockColumnHint: period => (IS_AR ? `${lockWhereText(period)} مقفلة في كل الأيام. انقر لإلغاء قفلها في كل الأيام.` : `${period} is locked on every day. Press to unlock it on every day.`),
   columnLocked: period => (IS_AR ? `${lockWhereText(period)} مقفلة في كل الأيام` : `${period} is locked on every day`),
-  unlockDayHint: day => (IS_AR ? `${lockWhereText(day)} مقفل. انقر لإلغاء قفله.` : `${day} is locked. Press to unlock it.`),
-  unlockPeriodHint: (day, period) => (IS_AR ? `${lockWhereText(day, period)} مقفلة. انقر لإلغاء قفلها.` : `${day} ${period} is locked. Press to unlock it.`),
+  unlockDayHint: day => (IS_AR ? `${lockWhereText(day)} مقفل. انقر لإلغاء قفله.` : `${lockWhereText(day)} is locked. Press to unlock it.`),
+  unlockPeriodHint: (day, period) => (IS_AR ? `${lockWhereText(day, period)} مقفلة. انقر لإلغاء قفلها.` : `${lockWhereText(day, period)} is locked. Press to unlock it.`),
   unlockPeriodOfDayHint: (day, period) => (IS_AR
     ? `${lockWhereText(day, period)} مقفلة مع يومها. انقر لإلغاء قفل هذه الفترة وحدها؛ تبقى بقية فترات ${lockWhereText(day)} مقفلة.`
-    : `${day} ${period} is locked with its day. Press to unlock this period only; the rest of ${day} stays locked.`),
-  dayLocked: day => (IS_AR ? `${lockWhereText(day)} مقفل` : `${day} is locked`),
-  lockedIn: (day, period) => (IS_AR ? `${lockWhereText(day, period)} مقفلة — ألغِ قفلها أولاً.` : `${day} ${period} is locked — unlock it first.`),
+    : `${lockWhereText(day, period)} is locked with its day. Press to unlock this period only; the rest of ${lockWhereText(day)} stays locked.`),
+  dayLocked: day => (IS_AR ? `${lockWhereText(day)} مقفل` : `${lockWhereText(day)} is locked`),
+  lockedIn: (day, period) => (IS_AR ? `${lockWhereText(day, period)} مقفلة. ألغِ قفلها أولاً.` : `${lockWhereText(day, period)} is locked. Unlock it first.`),
   lockedOut: (code, day, period) => (IS_AR
-    ? `${lockCode(code)} في ${lockWhereText(day, period)} المقفلة — ألغِ قفلها أولاً.`
-    : `${code} is in locked ${day} ${period} — unlock it first.`),
+    ? `${lockCode(code)} في فترة مقفلة (${lockWhereText(day, period)}). ألغِ قفلها أولاً.`
+    : `${code} is in a locked period (${lockWhereText(day, period)}). Unlock it first.`),
   unsaved: (day, period) => (IS_AR
     ? `احفظ تغييراتك أولاً: في ${lockWhereText(day, period)} تغييرات لم تُحفظ بعد. احفظ الجدول ثم اقفلها.`
-    : `Save your changes first: ${day} ${period} has changes that are not saved yet. Save the timetable, then lock it.`),
+    : `Save your changes first: ${lockWhereText(day, period)} has changes that are not saved yet. Save the timetable, then lock it.`),
   noRooms: IS_AR
     ? 'حُفظ هذا الجدول دون قاعات، والقفل يُبقي القاعات المحفوظة. ستُوزَّع القاعات عند «فحص التغييرات» ثم «حفظ التغييرات»؛ اقفل بعد ذلك.'
-    : 'This timetable was saved without rooms, and a lock keeps the saved rooms. Rooms will be assigned when you Check changes, then Save Changes; lock it after that.',
+    : 'This timetable was saved without rooms, and a lock keeps the saved rooms. Rooms will be assigned when you Check changes, then Save changes; lock it after that.',
   roomsPending: IS_AR
     ? 'ستُوزَّع القاعات عند «فحص التغييرات» ثم «حفظ التغييرات»، ثم يمكنك قفل الأيام والفترات.'
-    : 'Rooms will be assigned when you Check changes, then Save Changes. Lock days and periods after that.',
+    : 'Rooms will be assigned when you Check changes, then Save changes. Lock days and periods after that.',
   unsavedChanges: count => (IS_AR
-    ? `${arabicCount(count, AR_LOCK_CHANGES)} — انقر «فحص التغييرات» ثم «حفظ التغييرات».`
-    : `${lockPlural(count, 'lock change', 'lock changes')} not saved — Check changes, then Save Changes.`),
+    ? `${arabicCount(count, AR_LOCK_CHANGES)}. انقر «فحص التغييرات» ثم «حفظ التغييرات».`
+    : `${lockPlural(count, 'lock change', 'lock changes')} not saved. Check changes, then Save changes.`),
   saveLocksFirst: action => (IS_AR
     ? `تغييرات الأقفال لم تُحفظ بعد. انقر «فحص التغييرات» ثم «حفظ التغييرات»، ثم استخدم «${action}».`
-    : `Lock changes are not saved yet. Check changes, then Save Changes, then use ${action}.`),
+    : `Lock changes are not saved yet. Check changes, then Save changes, then use ${action}.`),
   reviewBeforeSave: IS_AR
     ? 'افحص تغييرات الأقفال قبل الحفظ: انقر «فحص التغييرات» ثم «حفظ التغييرات».'
-    : 'Review the lock changes before saving: Check changes, then Save Changes.',
+    : 'Review the lock changes before saving: Check changes, then Save changes.',
   reviewLabel: IS_AR ? 'تغييرات الأقفال تحتاج فحصاً' : 'Lock changes need a Check',
   reviewBanner: IS_AR
     ? 'تغيّر ما يُبقيه الحفظ. انقر «فحص التغييرات» لمراجعة الفترات المقفلة، ثم «حفظ التغييرات».'
-    : 'Locks change what Save keeps. Click Check changes to review the locked cells, then Save Changes.',
+    : 'Locks change what Save keeps. Click Check changes to review the locked periods, then Save changes.',
   comparisonPaused: IS_AR ? 'المقارنة متوقفة: تغيّرت الأقفال' : 'Comparison paused: locks changed',
   outside: (day, period) => (IS_AR
     ? `${lockWhereText(day, period)} لم يعد ضمن إعدادات الجدول. ألغِ القفل، أو أعد الإعدادات.`
-    : `${period ? `${day} ${period}` : day} is not in the timetable settings any more. Unlock it, or change the settings back.`),
+    : `${lockWhereText(day, period)} is not in the timetable settings any more. Unlock it, or change the settings back.`),
   notSelected: (code, day, period) => (IS_AR
-    ? `${lockCode(code)} في ${lockWhereText(day, period)} المقفلة غير محدد لهذا الجدول. أعد تحديده، أو ألغِ القفل.`
-    : `${code} in locked ${day} ${period} is not selected for this timetable. Select it again, or unlock it.`),
+    ? `${lockCode(code)}، في فترة مقفلة (${lockWhereText(day, period)})، غير محدد لهذا الجدول. أعد تحديده، أو ألغِ القفل.`
+    : `${code}, in a locked period (${lockWhereText(day, period)}), is not selected for this timetable. Select it again, or unlock it.`),
   wholeDay: IS_AR ? 'اليوم كاملاً' : 'whole day',
   introLoaded: IS_AR
     ? 'لا يدخل أي اختبار إلى يوم أو فترة مقفلة ولا يخرج منها، وتبقى قاعاتها ومراقبوها كما حُفظت. يعمل البناء والتحسين والإصلاح حولها.'
@@ -9036,47 +8921,46 @@ const LOCK_TEXT = {
     ? `يحتفظ «${isolate(label)}» بأقفاله: الجدول الجديد للفصل ${isolateLtr(term)}.`
     : `“${label}” keeps its locks: the new timetable is of term ${term}.`),
   unlock: IS_AR ? 'إلغاء القفل' : 'Unlock',
-  unlockName: (day, period) => (IS_AR ? `إلغاء قفل ${lockWhereText(day, period)}` : `Unlock ${period ? `${day} ${period}` : day}`),
-  exams: count => (IS_AR ? arabicCount(count, AR_EXAMS) : lockPlural(count, 'exam', 'exams')),
+  unlockName: (day, period) => (IS_AR ? `إلغاء قفل ${lockWhereText(day, period)}` : `Unlock ${lockWhereText(day, period)}`),
+  exams: count => (IS_AR ? arabicCount(count, AR_DAY_EXAMS) : lockPlural(count, 'exam', 'exams')),
   needsReview: IS_AR ? 'راجع الأقفال المعلّمة قبل المتابعة.' : 'Resolve the highlighted locks before continuing.',
   buildKeeps: (cells, exams) => (IS_AR
     ? `يُبقي البناء ${arabicCount(cells, AR_LOCKED_CELLS_KEPT)} (تضم ${arabicCount(exams, AR_EXAMS)}) ويعيد بناء كل ما عداها حولها.`
-    : `Build keeps ${lockPlural(cells, 'locked cell', 'locked cells')} (${lockPlural(exams, 'exam', 'exams')}) and rebuilds everything else around them.`),
-  buildTitle: IS_AR ? 'البناء حول الفترات المقفلة؟' : 'Build around the locked cells?',
+    : `Build keeps ${lockPlural(cells, 'locked period', 'locked periods')} (${lockPlural(exams, 'exam', 'exams')}) and rebuilds everything else around them.`),
+  buildTitle: IS_AR ? 'البناء حول الفترات المقفلة؟' : 'Build around the locked periods?',
   buildHow: IS_AR
-    ? 'لتسمح للبناء بتغيير فترة مقفلة، ألغِ قفلها أولاً في «الأيام والفترات المقفلة».'
-    : 'To let Build change a locked cell, unlock it first under Locked days and periods.',
+    ? 'لتسمح للبناء بتغيير فترة مقفلة، ألغِ قفلها أولاً في «المقفل».'
+    : 'To let Build change a locked period, unlock it first under Locked.',
   buildConfirm: IS_AR ? 'بناء' : 'Build',
   cancel: IS_AR ? 'إلغاء' : 'Cancel',
   barCount: (cells, exams) => (IS_AR
-    ? `${arabicCount(cells, AR_LOCKED_CELLS)} · ${arabicCount(exams, AR_EXAMS)}`
-    : `${lockPlural(cells, 'locked cell', 'locked cells')} · ${lockPlural(exams, 'exam', 'exams')}`),
+    ? `${arabicCount(cells, AR_LOCKED_CELLS)}، ${arabicCount(exams, AR_DAY_EXAMS)}`
+    : `${lockPlural(cells, 'locked period', 'locked periods')}, ${lockPlural(exams, 'exam', 'exams')}`),
   barIssues: count => (IS_AR
     ? (count ? `${arabicCount(count, AR_LOCK_ISSUES)} في الفترات المقفلة` : 'لا مشكلات في الفترات المقفلة')
-    : (count ? `${lockPlural(count, 'issue', 'issues')} in locked cells` : 'No issues in locked cells')),
-  barUnchecked: IS_AR ? 'افحص التغييرات لمعرفة حال الفترات المقفلة.' : 'Check changes to report on the locked cells.',
+    : (count ? `${lockPlural(count, 'issue', 'issues')} in locked periods` : 'No issues in locked periods')),
+  barUnchecked: IS_AR ? 'افحص التغييرات لمعرفة حال الفترات المقفلة.' : 'Check changes to report on the locked periods.',
   lastChecked: IS_AR ? 'آخر تحقق: ' : 'Last checked: ',
-  drillTitle: IS_AR ? 'الفترات المقفلة' : 'Locked cells',
-  drillNote: IS_AR ? 'مقفل — لم يُنقل؛ ألغِ القفل للإصلاح.' : 'Locked — not moved; unlock to fix.',
+  drillTitle: IS_AR ? 'الفترات المقفلة' : 'Locked periods',
+  drillNote: IS_AR ? 'الاختبار المقفل لا يُنقل. ألغِ القفل للإصلاح.' : 'Locked exams are not moved. Unlock to fix.',
   capacityNote: IS_AR
     ? 'المقاعد المحفوظة تتجاوز سعة الاختبار الحالية: وُزِّعت قاعات هذا الجدول قبل أن تعتمد القاعات سعة الاختبار. تبقى كما حُفظت ما دامت مقفلة.'
     : "Saved seats exceed today's exam capacity: this timetable was roomed before rooms used their exam capacity. They stay as saved while locked.",
-  drillEmpty: IS_AR ? 'لا مشكلات في الفترات المقفلة.' : 'No issues in the locked cells.',
+  drillEmpty: IS_AR ? 'لا مشكلات في الفترات المقفلة.' : 'No issues in the locked periods.',
   drillHead: IS_AR ? ['المشكلة', 'الموعد', 'التفاصيل'] : ['Issue', 'Time', 'Details'],
-  rowLock: IS_AR ? 'مقفل — لم يُنقل؛ ألغِ القفل للإصلاح' : 'Locked — not moved; unlock to fix',
+  rowLock: IS_AR ? 'مقفل، فلم يُنقل. ألغِ القفل للإصلاح.' : 'Locked, so not moved. Unlock to fix.',
   fixKept: count => (IS_AR
-    ? `بقيت الاختبارات في الفترات المقفلة في مواضعها (${arabicCount(count, AR_EXAMS)}).`
-    : `${lockPlural(count, 'exam', 'exams')} in locked cells ${count === 1 ? 'was' : 'were'} not moved.`),
+    ? `بقيت الاختبارات في الفترات المقفلة في مواضعها (${arabicCount(count, AR_DAY_EXAMS)}).`
+    : `${lockPlural(count, 'exam', 'exams')} in locked periods ${count === 1 ? 'was' : 'were'} not moved.`),
   fixLockedRemain: count => (IS_AR
-    ? `${arabicCount(count, AR_REMAINING)} بين اختبارات مقفلة فقط: مقفلة — لم تُنقل؛ ألغِ القفل لإصلاحها.`
-    : `${lockPlural(count, 'rule break is', 'rule breaks are')} among locked exams only: locked — not moved; unlock to fix.`),
+    ? `${arabicCount(count, AR_REMAINING)} بين اختبارات مقفلة فقط، ولم تُنقل. ألغِ القفل لإصلاحها.`
+    : `${lockPlural(count, 'rule break is', 'rule breaks are')} among locked exams only, which were not moved. Unlock to fix.`),
   linkLocked: (code, day, period) => (IS_AR
-    ? `${lockCode(code)} في ${lockWhereText(day, period)} المقفلة، فلا يُنقل أي مقرر إليها أو منها لربطه. ألغِ القفل أولاً.`
-    : `${code} is in locked ${day} ${period}: no course can move into or out of it to link. Unlock it first.`),
+    ? `${lockCode(code)} في فترة مقفلة (${lockWhereText(day, period)})، فلا يُنقل أي مقرر إليها أو منها لربطه. ألغِ القفل أولاً.`
+    : `${code} is in a locked period (${lockWhereText(day, period)}): no course can move into or out of it to link. Unlock it first.`),
   changesGroup: IS_AR ? 'الأيام والفترات المقفلة' : 'Locked days and periods',
-  changeCount: count => (IS_AR ? ` · ${count} تغيير قفل` : ` · ${lockPlural(count, 'lock change', 'lock changes')}`),
   lockedState: locked => (locked ? (IS_AR ? 'مقفل' : 'Locked') : (IS_AR ? 'غير مقفل' : 'Not locked')),
-  summary: count => (IS_AR ? ` · ${count} مقفل` : ` · ${count} locked`),
+  summary: count => (IS_AR ? `، ${count} مقفل` : `, ${count} locked`),
 };
 
 // Each kind the server reports inside a locked cell: its name and its sentence.
@@ -9152,9 +9036,9 @@ const LOCK_ISSUE = {
 };
 
 function lockIcon(locked) {
-  // The design system's icon: a closed or an open padlock.
-  const shackle = locked ? 'M8 10V7a4 4 0 0 1 8 0v3' : 'M8 10V7a4 4 0 0 1 7.6-1.8';
-  return safeHtml`<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="${shackle}"/></svg></span>`;
+  // The shared icon is a closed padlock; this is the same one, open.
+  return locked ? uiIcon('lock', 14)
+    : safeHtml`<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.6-2"/></svg>`;
 }
 
 function lockCellKey(day, period) { return JSON.stringify([String(day), String(period)]); }
@@ -9305,8 +9189,7 @@ function refuseLockedEdit(message) {
     const active = document.activeElement;
     if (active !== $('examLockRefusalClose')) _refusalReturnFocus = active && $('etResults').contains(active) ? active : null;
   }
-  $('etStatus').textContent = message;
-  $('etStatus').className = 'alert alert-warning mt-2 py-2 mb-0';
+  setupSays(message, 'warning');
   return null;
 }
 
@@ -9438,14 +9321,14 @@ function dayLockMarkup(day, locked) {
 
 function cellLockMarkup(day, period, locked, dayLocked) {
   if (!CAN_EDIT_EXAM_TIMETABLE && !locked) return '';
-  const badge = locked ? safeHtml`<span class="et-lock-badge">${lockIcon(true)}<span>${LOCK_TEXT.locked}</span></span>` : '';
-  let button = '';
+  const said = locked ? safeHtml`<span class="et-lock-badge visually-hidden">${LOCK_TEXT.locked}</span>` : '';
+  let control = safeHtml`<span class="et-lock-mark" aria-hidden="true">${lockIcon(true)}</span>`;
   if (CAN_EDIT_EXAM_TIMETABLE) {
     const name = LOCK_TEXT.lockPeriodName(day, period);
     const hint = !locked ? name : dayLocked ? LOCK_TEXT.unlockPeriodOfDayHint(day, period) : LOCK_TEXT.unlockPeriodHint(day, period);
-    button = safeHtml`<button type="button" class="et-lock-toggle et-lock-period" data-lock-day="${day}" data-lock-period="${period}" aria-pressed="${locked ? 'true' : 'false'}" aria-label="${name}" title="${hint}">${lockIcon(locked)}</button>`;
+    control = safeHtml`<button type="button" class="et-lock-toggle et-lock-period" data-lock-day="${day}" data-lock-period="${period}" aria-pressed="${locked ? 'true' : 'false'}" aria-label="${name}" title="${hint}">${lockIcon(locked)}</button>`;
   }
-  return safeHtml`<div class="et-cell-lockbar">${badge}${button}</div>`;
+  return safeHtml`<span class="et-cell-lockbar">${said}${control}</span>`;
 }
 
 // A period's control in its header: locks it on every day. The week grids
@@ -9484,12 +9367,13 @@ function renderLockBar() {
   const issues = unchecked ? LOCK_TEXT.barUnchecked
     : `${hasCurrentEvaluation() ? '' : LOCK_TEXT.lastChecked}${LOCK_TEXT.barIssues(Number(report.issue_count) || (report.issues || []).length)}`;
   if ($('lockBarIssues').textContent !== issues) $('lockBarIssues').textContent = issues;
+  $('lockBarIssues').hidden = !unchecked && !(Number(report.issue_count) || (report.issues || []).length);
   const review = $('lockBarReview');
   review.hidden = !report;
   review.disabled = _builderBusy;
 }
 
-// The builder's list of locks: on a loaded board, and - after Load Courses -
+// The builder's list of locks: on a loaded board, and - after Load courses -
 // what a Build keeps, each with the reason it cannot be kept, if any.
 function lockListProblem(item) {
   if (_currentResultData) return '';
@@ -9524,21 +9408,15 @@ function renderLockEditor() {
   if (!editor) return;
   editor.classList.toggle('d-none', !_examLocks.length);
   if (!_examLocks.length && !_lockRowsMarkup) return;
-  $('examLockCount').textContent = _examLocks.length ? `(${_examLocks.length})` : '';
-  $('examLockTable').classList.toggle('d-none', !_examLocks.length);
   const intro = _currentResultData ? LOCK_TEXT.introLoaded : _lockSource ? LOCK_TEXT.introBuild(_lockSource.run?.label || '') : '';
   if ($('examLockIntro').textContent !== intro) $('examLockIntro').textContent = intro;
   let invalid = false;
   const rows = _examLocks.map(item => {
     const problem = lockListProblem(item);
     invalid ||= Boolean(problem);
-    const where = item.period
-      ? `<bdi dir="ltr">${escapeAttr(`${item.day} · ${item.period}`)}</bdi>`
-      : `<bdi dir="ltr">${escapeAttr(item.day)}</bdi> <small>${escapeAttr(LOCK_TEXT.wholeDay)}</small>`;
-    const unlock = CAN_EDIT_EXAM_TIMETABLE
-      ? `<button type="button" class="btn btn-sm btn-outline-secondary" data-lock-remove="${escapeAttr(lockItemKey(item))}" aria-label="${escapeAttr(LOCK_TEXT.unlockName(item.day, item.period))}">${escapeAttr(LOCK_TEXT.unlock)}</button>`
-      : '';
-    return `<tr class="${problem ? 'et-lock-invalid' : ''}" data-lock-item="${escapeAttr(lockItemKey(item))}"><td><span class="et-lock-where">${lockIcon(true)}${where}</span>${problem ? `<small class="et-lock-problem">${escapeAttr(problem)}</small>` : ''}</td><td>${escapeAttr(LOCK_TEXT.exams(lockItemExamCount(item)))}</td><td>${unlock}</td></tr>`;
+    const name = LOCK_TEXT.unlockName(item.day, item.period);
+    return String(safeHtml`<li class="${problem ? 'et-lock-invalid' : ''}" data-lock-item="${lockItemKey(item)}"><span class="et-lock-chip">${lockIcon(true)}<bdi>${item.period ? placeSaid(item.day, item.period) : daySaid(item.day)}</bdi>${item.period ? '' : safeHtml` <span>${LOCK_TEXT.wholeDay}</span>`}<small>${LOCK_TEXT.exams(lockItemExamCount(item))}</small>${CAN_EDIT_EXAM_TIMETABLE
+      ? safeHtml`<button type="button" class="et-lock-chip-remove" data-lock-remove="${lockItemKey(item)}" aria-label="${name}" title="${name}">${uiIcon('close', 13)}</button>` : ''}</span>${problem ? safeHtml`<small class="et-lock-problem">${problem}</small>` : ''}</li>`);
   }).join('');
   if (rows !== _lockRowsMarkup) {
     // Rebuilt only when it changed, so a focused Unlock is not dropped.
@@ -9554,7 +9432,6 @@ function renderLockEditor() {
     text = LOCK_TEXT.buildKeeps(facts.cells, facts.exams);
   }
   if ($('examLockNotice').textContent !== text) $('examLockNotice').textContent = text;
-  $('examLockNotice').className = `small mt-2 mb-0 ${invalid ? 'text-danger' : 'text-secondary'}`;
 }
 
 // A Build's locks: the cells it keeps in this header and the saved exams in them.
@@ -9589,7 +9466,7 @@ function validatedBuildLocks(header, scope) {
   const problem = buildLocksProblem(scope);
   if (problem) {
     renderLockEditor();
-    if ($('examSetupDetails')) $('examSetupDetails').open = true;
+    showExamView('setup');
     return refuseLockedEdit(problem);
   }
   const facts = buildLockFacts(header);
@@ -9609,7 +9486,7 @@ function lockIssueRows(issues) {
 function rowLockMark(row, codes = []) {
   const all = Array.isArray(codes) ? codes.map(code => (typeof code === 'string' ? code : code?.course_code || code?.code)).filter(Boolean) : [];
   const locked = row?.locked === true || (_drillLockedCodes.size > 0 && all.length > 0 && all.every(code => _drillLockedCodes.has(code)));
-  return locked ? `<span class="et-row-lock" role="img" aria-label="${escapeAttr(LOCK_TEXT.rowLock)}" title="${escapeAttr(LOCK_TEXT.rowLock)}">${lockIcon(true)}</span>` : '';
+  return locked ? safeHtml`<span class="et-row-lock" role="img" aria-label="${LOCK_TEXT.rowLock}" title="${LOCK_TEXT.rowLock}">${lockIcon(true)}</span>` : '';
 }
 
 $('examLockRows')?.addEventListener('click', event => {
@@ -9636,21 +9513,13 @@ function renderConflictMatrix(conflicts, courses) {
   const emptyEl = $('etMatrixEmpty');
   const viewportEl = $('etMatrixViewport');
 
-  // Reset toggle state
-  $('conflictMatrix').classList.add('d-none');
-  $('toggleMatrix').textContent = T.show;
-  $('toggleMatrix').setAttribute('aria-expanded', 'false');
-
-  if (!conflicts.length || courses.length < 2) {
-    container.innerHTML = '';
-    if (emptyEl) emptyEl.classList.add('visible');
-    if (viewportEl) viewportEl.style.display = 'none';
+  const any = conflicts.length > 0 && courses.length > 1;
+  emptyEl.hidden = any;
+  viewportEl.hidden = !any;
+  if (!any) {
+    container.replaceChildren();
     return;
   }
-
-  // Has data: hide empty, show viewport
-  if (emptyEl) emptyEl.classList.remove('visible');
-  if (viewportEl) viewportEl.style.display = '';
 
   // Build adjacency map from edge list
   const adj = new Map(courses.map(code => [code, new Map()]));
@@ -9688,7 +9557,7 @@ function renderConflictMatrix(conflicts, courses) {
     for (let j = 0; j < courses.length; j++) {
       const colCourse = courses[j];
       if (i === j) {
-        html += '<td class="cm-diag">\u00b7</td>';
+        html += '<td class="cm-diag"></td>';
       } else {
         const n = adj.get(rowCourse)?.get(colCourse) ?? 0;
         const cls = cmClass(n);
@@ -9702,16 +9571,6 @@ function renderConflictMatrix(conflicts, courses) {
     html += '</tr>';
   }
   html += '</tbody></table>';
-
-  // Legend
-  html += '<div class="et-legend">';
-  html += `<span><span class="et-legend-box" style="background:transparent"></span> 0</span>`;
-  html += `<span><span class="et-legend-box" style="background:hsl(45 90% 88%)"></span> 1-2</span>`;
-  html += `<span><span class="et-legend-box" style="background:hsl(33 90% 78%)"></span> 3-5</span>`;
-  html += `<span><span class="et-legend-box" style="background:hsl(15 85% 68%)"></span> 6-10</span>`;
-  html += `<span><span class="et-legend-box" style="background:hsl(0 80% 55%)"></span> 11+</span>`;
-  html += '</div>';
-
   container.innerHTML = html;
 
   // ── Crosshair hover (column highlight via JS, row via CSS tr:hover) ──
@@ -9752,6 +9611,7 @@ function renderConflictMatrix(conflicts, courses) {
       }
       if (courseCode) {
         if ($('matrixPanel').classList.contains('matrix-fullscreen')) $('matrixFullscreen').click();
+        showExamView('board');
         const filter = $('schedFilter');
         filter.value = courseCode;
         filter.dispatchEvent(new Event('input'));
@@ -9769,25 +9629,9 @@ function renderConflictMatrix(conflicts, courses) {
   }
 }
 
-/* ── Toggle conflict matrix ── */
-$('toggleMatrix').addEventListener('click', () => {
-  const el = $('conflictMatrix');
-  const show = el.classList.contains('d-none');
-  el.classList.toggle('d-none', !show);
-  $('toggleMatrix').textContent = show ? T.hide : T.show;
-  $('toggleMatrix').setAttribute('aria-expanded', String(show));
-});
-
 /* ── History ── */
 let _historyPage = 1;
 let _historyRequest = 0;
-
-function fmtDate(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const pad = n => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 async function loadHistory(page) {
   const requestedPage = page === undefined ? _historyPage : Math.max(1, Number(page) || 1);
@@ -9809,36 +9653,30 @@ async function loadHistory(page) {
     _savedRunsTotal = data.total ?? runs.length;
     $('examSavedCount').textContent = shownCount(_savedRunsTotal);
     $('examSavedCount').hidden = !_savedRunsTotal;
-    updateRosterTab();
+    updateViewLinks();
     const kept = captureHistoryFocus();
 
     if (!runs.length) {
-      $('historyList').innerHTML = `<small class="text-secondary">${T.noHistory}</small>`;
+      $('historyList').innerHTML = `<p class="et-history-none">${T.noHistory}</p>`;
       $('historyPagination').classList.add('d-none');
       restoreHistoryFocus(kept);
       return;
     }
 
-    $('historyList').innerHTML = runs.map(r => {
-      // Last saved: Save changes rewrites a timetable in place.
-      const dt = fmtDate(r.saved_at || r.created_at);
+    $('historyList').innerHTML = String(safeHtml`${runs.map(r => {
       // The server says it per timetable once roles decide; before that, the page does.
       const canCopy = r.can_edit !== false;
       const canDelete = r.can_delete ?? CAN_DELETE_EXAM_TIMETABLE;
-      const viewOnly = IS_AR ? 'عرض فقط' : 'View only';
-      const term = r.exam_term ? ` · ${IS_AR ? `الفصل ${isolateLtr(r.exam_term)}` : `Term ${r.exam_term}`}` : '';
-      return `<div class="et-history-item${String(r.id) === String(_currentRunId) ? ' active' : ''}" data-id="${escapeAttr(r.id)}">
-        <button type="button" class="et-run-info" aria-label="${escapeAttr(`${IS_AR ? 'تحميل الجدول' : 'Load run'}: ${r.label}${term}`)}">
-          <strong>${escapeAttr(r.label)}</strong> <small class="text-secondary">${escapeAttr(dt + term)}${canCopy ? '' : ` · ${escapeAttr(viewOnly)}`}</small>
-        </button>
-        ${canCopy ? `<button type="button" class="et-copy-btn" data-id="${escapeAttr(r.id)}" data-label="${escapeAttr(r.label)}" title="${IS_AR ? 'إنشاء نسخة من الجدول المحفوظ' : 'Copy saved timetable'}" aria-label="${escapeAttr(`${IS_AR ? 'نسخ الجدول' : 'Copy run'}: ${r.label}`)}" aria-haspopup="dialog">
-          <svg aria-hidden="true" focusable="false" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
-        </button>` : ''}
-        ${canDelete ? `<button type="button" class="et-del-btn" data-id="${escapeAttr(r.id)}" data-label="${escapeAttr(r.label)}" title="${IS_AR ? 'حذف' : 'Delete'}" aria-label="${escapeAttr(`${IS_AR ? 'حذف الجدول' : 'Delete run'}: ${r.label}`)}">
-          <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-        </button>` : ''}
-      </div>`;
-    }).join('');
+      const between = IS_AR ? '، ' : ', ';
+      const term = r.exam_term ? (IS_AR ? `الفصل ${isolateLtr(r.exam_term)}` : `Term ${r.exam_term}`) : '';
+      const beside = [term, canCopy ? '' : (IS_AR ? 'عرض فقط' : 'View only')].filter(Boolean).map(fact => `${between}${fact}`).join('');
+      const open = `${IS_AR ? 'تحميل الجدول' : 'Load run'}: ${[r.label, term].filter(Boolean).join(between)}`;
+      const copy = `${IS_AR ? 'نسخ الجدول' : 'Copy run'}: ${r.label}`;
+      const remove = `${IS_AR ? 'حذف الجدول' : 'Delete run'}: ${r.label}`;
+      return safeHtml`<div class="et-history-item${String(r.id) === String(_currentRunId) ? ' active' : ''}" data-id="${r.id}"><button type="button" class="et-run-info" aria-label="${open}"><strong><bdi>${r.label}</bdi></strong><small><time datetime="${r.saved_at}">${r.saved_said}</time>${beside}</small></button>${canCopy
+        ? safeHtml`<button type="button" class="btn btn-icon btn-ghost et-copy-btn" data-id="${r.id}" data-label="${r.label}" title="${copy}" aria-label="${copy}" aria-haspopup="dialog">${uiIcon('copy', 16)}</button>` : ''}${canDelete
+        ? safeHtml`<button type="button" class="btn btn-icon btn-ghost et-del-btn" data-id="${r.id}" data-label="${r.label}" title="${remove}" aria-label="${remove}">${uiIcon('trash', 16)}</button>` : ''}</div>`;
+    })}`);
 
     // Click on run info → load run
     $('historyList').querySelectorAll('.et-run-info').forEach(el => {
@@ -9916,17 +9754,16 @@ function restoreHistoryFocus(kept) {
 }
 
 function renderHistoryPagination(pages) {
-  const wrap = $('historyPages');
-  let html = `<button type="button" class="pg-btn" data-history-page="${_historyPage-1}" data-history-nav="prev" aria-label="${IS_AR ? 'الصفحة السابقة' : 'Previous page'}" ${_historyPage<=1?'disabled':''}>‹</button>`;
+  const turn = (way, page, off, label) => safeHtml`<button type="button" class="pg-btn" data-history-page="${page}" data-history-nav="${way}" aria-label="${label}"${off ? ' disabled' : ''}>${uiIcon(way === 'prev' ? 'chevron-back' : 'chevron-forward', 15)}</button>`;
+  const numbers = [];
   for (let i = 1; i <= pages; i++) {
     if (pages > 7 && i > 2 && i < pages - 1 && Math.abs(i - _historyPage) > 1) {
-      if (i === 3 || i === pages - 2) html += '<span class="et-pagination-ellipsis">…</span>';
+      if (i === 3 || i === pages - 2) numbers.push(safeHtml`<span class="et-pagination-ellipsis">…</span>`);
       continue;
     }
-    html += `<button type="button" class="pg-btn ${i===_historyPage?'active':''}" data-history-page="${i}" aria-label="${IS_AR ? 'صفحة' : 'Page'} ${i}"${i === _historyPage ? ' aria-current="page"' : ''}>${i}</button>`;
+    numbers.push(safeHtml`<button type="button" class="pg-btn${i === _historyPage ? ' active' : ''}" data-history-page="${i}" aria-label="${IS_AR ? 'صفحة' : 'Page'} ${i}" aria-current="${i === _historyPage ? 'page' : 'false'}">${i}</button>`);
   }
-  html += `<button type="button" class="pg-btn" data-history-page="${_historyPage+1}" data-history-nav="next" aria-label="${IS_AR ? 'الصفحة التالية' : 'Next page'}" ${_historyPage>=pages?'disabled':''}>›</button>`;
-  wrap.innerHTML = html;
+  $('historyPages').innerHTML = String(safeHtml`${turn('prev', _historyPage - 1, _historyPage <= 1, IS_AR ? 'الصفحة السابقة' : 'Previous page')}${numbers}${turn('next', _historyPage + 1, _historyPage >= pages, IS_AR ? 'الصفحة التالية' : 'Next page')}`);
 }
 
 $('historyPages').addEventListener('click', event => {
@@ -9963,8 +9800,7 @@ async function deleteRun(runId, label) {
     // We hide (not clear innerHTML) so the DOM elements remain for the next build.
     if (String(_currentRunId) === String(runId)) {
       enterFreshBuildMode();
-      $('etStatus').textContent = T.ready;
-      $('etStatus').className = 'alert alert-info mt-2 py-2 mb-0';
+      setupSays('');
       const exportBtn = $('exportXlsx');
       if (exportBtn) { exportBtn.classList.add('d-none'); exportBtn.removeAttribute('href'); }
     }
@@ -10034,8 +9870,7 @@ async function copyRun(runId, label, trigger) {
     if (!contextIsCurrent()) throw new Error(changedMessage);
     if (!await confirmDiscardDraft({ waitForClose: true })) return;
     if (!contextIsCurrent()) throw new Error(changedMessage);
-    $('etStatus').textContent = IS_AR ? 'جارٍ نسخ الجدول المحفوظ...' : 'Copying saved timetable...';
-    $('etStatus').className = 'alert alert-info mt-2 py-2 mb-0';
+    setupSays(IS_AR ? 'جارٍ نسخ الجدول المحفوظ...' : 'Copying saved timetable...');
     const res = await fetch(`/ops/exam-timetable/${encodeURIComponent(runId)}/copy/`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() || CSRF },
       body: JSON.stringify({ label: name.trim() }),
@@ -10058,13 +9893,11 @@ async function copyRun(runId, label, trigger) {
       navigateToResult = true;
       settleJobPanel();
     }
-    $('etStatus').textContent = message;
-    $('etStatus').className = 'alert alert-success mt-2 py-2 mb-0';
+    setupSays(message, 'done');
     notify.success(message);
     await loadHistory(1);
   } catch (error) {
-    $('etStatus').textContent = T.error + ': ' + showExamRequestError(error, 'copy');
-    $('etStatus').className = 'alert alert-danger mt-2 py-2 mb-0';
+    setupSays(T.error + ': ' + showExamRequestError(error, 'copy'), 'critical');
   } finally {
     setBuilderBusy(false);
     if (navigateToResult) {
@@ -10093,8 +9926,7 @@ async function loadRun(runId, { addReport = false, optimiseReport = false } = {}
   if (!await confirmDiscardDraft() || _builderBusy) return undefined;
   cancelDraftChecks();
   setBuilderBusy(true);
-  $('etStatus').textContent = T.loadingRun;
-  $('etStatus').className = 'alert alert-info mt-2 py-2 mb-0';
+  setupSays(T.loadingRun);
 
   let navigateToResult = false;
   let outcome = 'failed';
@@ -10120,8 +9952,7 @@ async function loadRun(runId, { addReport = false, optimiseReport = false } = {}
     updatePinBar();
     if (addReport && data.add_courses) showAddCoursesReport(data.add_courses);
     if (optimiseReport && data.optimisation) showOptimisationReport(data.optimisation);
-    $('etStatus').textContent = T.done;
-    $('etStatus').className = 'alert alert-success mt-2 py-2 mb-0';
+    setupSays(T.done, 'done');
 
     // Highlight active
     $('historyList').querySelectorAll('.et-history-item').forEach(el => {
@@ -10137,8 +9968,7 @@ async function loadRun(runId, { addReport = false, optimiseReport = false } = {}
       jobRunGone(runId, { announce: false });
       loadHistory();
     }
-    $('etStatus').textContent = T.error + ': ' + showExamRequestError(err, 'load');
-    $('etStatus').className = 'alert alert-danger mt-2 py-2 mb-0';
+    setupSays(T.error + ': ' + showExamRequestError(err, 'load'), 'critical');
   } finally {
     setBuilderBusy(false);
     if (navigateToResult) {
@@ -10150,15 +9980,19 @@ async function loadRun(runId, { addReport = false, optimiseReport = false } = {}
 }
 
 // Show in timetable (Student lists): ?run=<id>[&focus=<course>] loads that
-// saved run and finds the exam. The address is then cleaned, so a reload
-// starts fresh; it never carries more than a run and a course.
+// saved run and finds the exam; its tabs, ?run=<id>&view=matrix (or setup), open
+// that view of it. The address is then cleaned, so a reload starts fresh; it
+// never carries more than a run, a view and a course.
 async function openRunFromAddress() {
   const params = new URLSearchParams(window.location.search);
   const run = params.get('run');
   if (!run || !/^[0-9]{1,18}$/.test(run)) return;
   const focus = params.get('focus');
+  const view = params.get('view');
   try { window.history.replaceState(window.history.state, '', window.location.pathname); } catch (_) { /* a sandboxed frame */ }
-  if (await loadRun(run) !== 'loaded' || !focus) return;
+  if (await loadRun(run) !== 'loaded') return;
+  if (view === 'matrix' || view === 'setup') showExamView(view);
+  if (!focus) return;
   const entry = _currentResultData?.schedule?.find(item => item.course_code === focus);
   if (entry) findExamInTimetable(entry.course_identity || entry.course_code);
 }
@@ -10244,10 +10078,6 @@ $('exportXlsx')?.addEventListener('click', function(event) {
       panel.classList.add('matrix-fullscreen');
       panel.setAttribute('role', 'dialog');
       panel.setAttribute('aria-modal', 'true');
-      panel.setAttribute('aria-labelledby', 'examMatrixHeading');
-      $('conflictMatrix').classList.remove('d-none');
-      $('toggleMatrix').textContent = T.hide;
-      $('toggleMatrix').setAttribute('aria-expanded', 'true');
       document.body.style.overflow = 'hidden';
       document.addEventListener('keydown', onKeyDown);
       btn.focus({ preventScroll: true });
@@ -10255,7 +10085,6 @@ $('exportXlsx')?.addEventListener('click', function(event) {
       panel.classList.remove('matrix-fullscreen');
       panel.removeAttribute('role');
       panel.removeAttribute('aria-modal');
-      panel.removeAttribute('aria-labelledby');
       background.forEach(({ element, inert }) => { element.inert = inert; });
       background = [];
       pageExposedAgain();
@@ -10267,7 +10096,6 @@ $('exportXlsx')?.addEventListener('click', function(event) {
       }
       if (originalFocus?.isConnected) originalFocus.focus({ preventScroll: true });
     }
-    btn.innerHTML = entering ? '&#x2716;' : '&#x26F6;';
     btn.title = entering ? (IS_AR ? 'إنهاء ملء الشاشة' : 'Exit fullscreen') : (IS_AR ? 'ملء الشاشة' : 'Fullscreen');
     btn.setAttribute('aria-label', btn.title);
     btn.setAttribute('aria-expanded', String(entering));
@@ -10301,11 +10129,6 @@ function examWorkspaceViewport(grid) {
   const bounds = documentScroller ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect();
   let top = Math.max(0, bounds.top);
   const bottom = Math.min(window.innerHeight, bounds.bottom);
-  const toolbar = $('examEditToolbar');
-  if (toolbar?.classList.contains('et-toolbar-sticky')) {
-    const toolbarRect = toolbar.getBoundingClientRect();
-    if (toolbarRect.top < bottom && toolbarRect.bottom > top) top = toolbarRect.bottom;
-  }
   // The agenda's strip of days sticks at the top: what lies under it is hidden.
   const strip = grid.querySelector?.('.et-agenda-days');
   if (strip) {
@@ -10376,42 +10199,36 @@ function restoreExamWorkspaceAnchor(anchor) {
 }
 
 function focusExamEditor() {
-  const heading = $('examEditHeading');
-  if (!heading || _builderBusy) return;
-  heading.setAttribute('tabindex', '-1');
-  ($('examScheduleWorkspace') || $('etResults')).scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });
-  heading.focus({ preventScroll: true });
+  if (_builderBusy) return;
+  showExamView('board');
+  examPage.scrollTop = 0;
+  focusExamView();
 }
 
 function updateExamGridGeometry() {
   const grid = $('schedGrid');
-  const width = grid?.querySelector('tbody th[scope="row"]')?.getBoundingClientRect().width;
-  if (width > 0) grid.style.setProperty('--exam-grid-row-header-width', `${Math.ceil(width)}px`);
-  // The agenda's strip sticks over its day: the keyboard's scroll stops below it.
+  // The agenda's strip of days stays over its day: the keyboard's scroll stops below it.
   const strip = grid?.querySelector('.et-agenda-days');
   if (strip) grid.style.setProperty('--et-agenda-strip-block', `${Math.ceil(strip.getBoundingClientRect().height)}px`);
-  const toolbar = $('examEditToolbar');
-  if (grid && toolbar) {
-    const { scroller } = examWorkspaceViewport(grid);
-    const height = toolbar.getBoundingClientRect().height;
-    const pagePadding = parseFloat(getComputedStyle(scroller).paddingTop) || 0;
-    toolbar.style.setProperty('--exam-toolbar-top', `${-pagePadding}px`);
-    // The docked side panel sticks below the window's top edge by the same rule.
-    $('examScheduleWorkspace')?.style.setProperty('--exam-page-pad', `${pagePadding}px`);
-    // Expanded help, zoom, and small screens must not leave a tall panel
-    // covering the main working area.
-    const sticky = window.innerWidth >= 768
-      && height > 0 && height <= Math.min(160, scroller.clientHeight / 4);
-    toolbar.classList.toggle('et-toolbar-sticky', sticky);
-    // What the keyboard brings into view on the board stops below the stuck
-    // toolbar, not under it, as the agenda's does below its strip.
-    grid.style.setProperty('--exam-toolbar-block', sticky ? `${Math.ceil(height)}px` : '0px');
-  }
+  // What the days hold stands beside their names where every head has the room for it,
+  // and under them, in all the heads together, where one has not.
+  const cut = line => line.scrollHeight > line.clientHeight + 1 || line.scrollWidth > line.clientWidth + 1;
+  grid?.classList.remove('et-heads-under');
+  grid?.classList.toggle('et-heads-under', [...grid.querySelectorAll('.et-week-day-head > .et-week-day-line')].some(cut));
+  // The keyboard's scroll stops below the days of a week, however high they are.
+  const heads = [...grid?.querySelectorAll('.et-week-grid > thead') ?? []].map(head => Math.ceil(head.getBoundingClientRect().height));
+  if (heads.length) examPage.style.setProperty('--et-heads-block', `${Math.max(...heads)}px`);
   syncInspectorCover();
 }
-if (typeof ResizeObserver !== 'undefined' && $('schedGrid')) {
-  const gridObserver = new ResizeObserver(updateExamGridGeometry);
-  gridObserver.observe($('schedGrid'));
-  if ($('examEditToolbar')) gridObserver.observe($('examEditToolbar'));
+// In the next frame: what it does to the heads may change the height it was called for.
+const _examGridSizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => requestAnimationFrame(updateExamGridGeometry));
+function observeExamGrid() {
+  const grid = $('schedGrid');
+  _examGridSizes?.disconnect();
+  for (const part of [grid, grid?.querySelector('.et-agenda-days')]) if (part) _examGridSizes?.observe(part, { box: 'border-box' });
+  updateExamGridGeometry();
 }
+observeExamGrid();
 window.addEventListener('resize', updateExamGridGeometry);
+// Letters have their own width once their font is there.
+document.fonts?.addEventListener('loadingdone', () => { fitHealthStrip(); updateExamGridGeometry(); });

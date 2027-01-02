@@ -386,9 +386,9 @@ def active_advisor_ids() -> QuerySet[UserScope]:
 
 def advisors_with_accounts() -> dict[str, tuple[str, bool]]:
     """Each advisor id an active advisor account holds: the name on the account, '' when it has
-    none, and whether anybody has ever signed in with one."""
+    none, and whether anybody has ever signed in with one. Of two accounts the older gives the name."""
     found: dict[str, tuple[str, bool]] = {}
-    for scope in _advisor_scopes().select_related("user"):
+    for scope in _advisor_scopes().select_related("user").order_by("user_id"):
         advisor, user = bare_text(scope.advisor_id), scope.user
         name, before = found.get(advisor, ("", False))
         found[advisor] = (name or user.get_full_name(), before or user.last_login is not None)

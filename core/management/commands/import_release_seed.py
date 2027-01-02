@@ -51,6 +51,7 @@ from core.models import (
     StudentTermSection,
     TermSection,
 )
+from core.services.timetable_delta import read_at
 from core.services.timetable_meeting_shape import PROGRAMME_NOT_SET, PROGRAMME_STANDARD, SHAPES
 
 FORMAT_VERSION = 1
@@ -807,6 +808,25 @@ def _refuse_to_erase_services(using: str) -> None:
             raise _fail(f"the target database holds {what}")
 
 
+def _refuse_older_readings(using: str, records: Sequence[dict[str, Any]]) -> None:
+    """The target reads students from the portal too (/ops/portal-helper/): what is newer there
+    could not be brought back."""
+    seed = {
+        record["pk"]: read_at(record["fields"]["portal_read_at"])
+        for record in records
+        if record["model"] == "core.student"
+    }
+    later = sum(
+        read_at(when) > seed.get(student_id, "")
+        for student_id, when in Student.objects.using(using).values_list("pk", "portal_read_at")
+    )
+    if later:
+        raise _fail(
+            f"the target database holds {later} student(s) read from the portal later than in "
+            "the seed"
+        )
+
+
 def _flush_target_database(using: str) -> None:
     connection = connections[using]
     # Academic settings belong to the target installation and survive curriculum imports.
@@ -1452,6 +1472,7 @@ class Command(BaseCommand):
                         allow_rehearsal=allow_postgres_rehearsal,
                     )
                     _refuse_to_erase_services(using)
+                    _refuse_older_readings(using, fixture_records)
                     _flush_target_database(using)
                     postgres_insert_statements = _load_verified_fixture(using, fixture_records)
                     _validate_loaded_database(

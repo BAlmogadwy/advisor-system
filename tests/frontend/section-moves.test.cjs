@@ -4,7 +4,7 @@
  * run unmodified. The server's answers, where things stand on the screen and what a browser
  * does with a link are played here, so nothing waits on a clock.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -98,22 +98,28 @@ function held() {
   return { promise, release };
 }
 
-/* Each week on the page is drawn from its own classes, in place of the lines. */
+/* Each week on the page is drawn from its own classes. */
 function drawn(page) {
   const weeks = page.all('#mvRoot [data-week]');
   assert.ok(weeks.length, 'a week to look at');
   for (const host of weeks) {
     const classes = JSON.parse(page.document.getElementById(host.dataset.week).textContent);
     assert.equal(host.hidden, false);
-    assert.equal(page.document.getElementById(`${host.dataset.week}Lines`).hidden, true);
     assert.equal(host.querySelectorAll('.wk-b').length, classes.length);
   }
   return weeks.map((host) => host.dataset.week);
 }
 
+/* The day that is open in the words under a week, and the button that is pressed. */
+function opened(page, part) {
+  const both = page.$(`${part} .wk-both`);
+  const on = (selector) => [...both.querySelectorAll(selector)].map((node) => node.dataset.day);
+  return [both.dataset.view, on('.wk-day[data-on]'), on('.wk-day-b[aria-pressed=true]')];
+}
+
 // ── as the page arrives ──────────────────────────────────────────────────
 
-test('the weeks are drawn in place of the lines, and nothing is asked for', async (t) => {
+test('the weeks are drawn, and nothing is asked for', async (t) => {
   const page = await open(t);
   assert.deepEqual(drawn(page), ['mvNow', 'mvAfter']);
   assert.ok(page.$('#mvCard .wk-grid--mini'));
@@ -129,13 +135,33 @@ test('the weeks are drawn in place of the lines, and nothing is asked for', asyn
   assert.deepEqual([page.asked.length, page.left, page.said()], [0, 0, '']);
 });
 
-test('a week with no time on file stays the lines it is', async (t) => {
+test('a week with no time on file is not drawn, and the other one is', async (t) => {
   const page = await open(t, '', { scripts: [] });
   page.$('#mvAfter').textContent = '[]';
   page.window.eval(SCRIPTS.map(([, source]) => source).join('\n'));
   assert.equal(page.$('[data-week=mvAfter]').hidden, true);
-  assert.equal(page.$('#mvAfterLines').hidden, false);
-  assert.equal(page.$('[data-week=mvNow]').hidden, false, 'and the other one is drawn');
+  assert.equal(page.$('[data-week=mvNow]').hidden, false);
+});
+
+test('of the days in words the first that changes is open, and another by its button', async (t) => {
+  const page = await open(t);
+  const [first] = page.all('#mvCard .wk-day-b[data-changed]');
+  const last = page.all('#mvCard .wk-day-b[data-changed]').pop();
+  assert.ok(first && last !== first, 'more than one day changes');
+  assert.deepEqual(opened(page, '#mvCard'), ['day', [first.dataset.day], [first.dataset.day]]);
+  await page.press(last.querySelector('small'));
+  assert.deepEqual(opened(page, '#mvCard'), ['day', [last.dataset.day], [last.dataset.day]]);
+  await page.press(page.$('#mvCard .wk-day-all'));
+  assert.deepEqual(opened(page, '#mvCard'), ['all', [], ['all']]);
+  assert.equal(page.asked.length, 0);
+  // The next student has the days of their own week.
+  await page.press(page.student(2));
+  const { day } = page.$('#mvCard .wk-day-b[data-changed]').dataset;
+  assert.deepEqual(opened(page, '#mvCard'), ['day', [day], [day]]);
+  // Of one week it is the first day with a class.
+  const ways = await open(t, `?limit=2&need=${R.needs.any}`);
+  const held = ways.all('#mvWays .wk-day').find((part) => part.querySelector('.wk-dc')).dataset.day;
+  assert.deepEqual(opened(ways, '#mvWays'), ['day', [held], [held]]);
 });
 
 test('without the script that draws weeks every link is an ordinary one', async (t) => {
@@ -184,19 +210,19 @@ test('a row is pressed like the name in it, but not its number, nor while words 
   const page = await open(t);
   const row = () => page.student(2).closest('tr');
   const chosen = clean(page.student(2).textContent);
-  await page.press(row().querySelector('small bdi'));
+  await page.press(row().querySelector('.mv-id bdi'));
   const selection = page.window.getSelection();
-  selection.selectAllChildren(row().querySelector('td'));
-  await page.press(row().querySelector('td'));
+  selection.selectAllChildren(row().querySelector('.mv-what'));
+  await page.press(row().querySelector('.mv-what'));
   selection.removeAllRanges();
   await page.press(page.$('.mv-list thead th'));
   assert.equal(page.asked.length, 0);
-  await page.press(row().querySelector('td'));
+  await page.press(row().querySelector('.mv-what'));
   assert.equal(page.asked.length, 1);
   assert.equal(page.text('#mvCardTitle'), chosen);
   // The row itself cannot hold the focus, and its link does.
   const beside = await open(t, '', { beside: true });
-  await beside.press(beside.student(2).closest('tr').querySelector('td'));
+  await beside.press(beside.student(2).closest('tr').querySelector('.mv-what'));
   assert.equal(beside.focused(), beside.student(2).id);
 });
 
@@ -204,17 +230,17 @@ test('with a finger the number is pressed like the rest of the row', async (t) =
   const page = await open(t);
   const press = new page.window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
   Object.defineProperty(press, 'pointerType', { value: 'touch' });
-  page.student(2).closest('tr').querySelector('small bdi').dispatchEvent(press);
+  page.student(2).closest('tr').querySelector('.mv-id bdi').dispatchEvent(press);
   await settle();
   assert.equal(page.asked.length, 1);
 });
 
 test('a group is said with its number, and the focus stays on its tab', async (t) => {
   const page = await open(t);
-  await page.press(page.$('#mvGroup-lose .ttfs-count bdi'));
-  assert.equal(page.$('.mv-list table').dataset.group, 'lose');
+  await page.press(page.$('#mvGroup-lose .ux-tab-count bdi'));
+  assert.equal(page.$('.mv-list').dataset.group, 'lose');
   assert.deepEqual([page.focused(), page.said()], ['mvGroup-lose', page.text('#mvGroup-lose')]);
-  assert.match(page.said(), /\S \d+$/);
+  assert.match(page.said(), /\S ?\d+$/);
   await page.press(page.$('#mvGroup-cannot'));
   assert.equal(page.said(), page.text('#mvGroup-cannot'));
 });
@@ -232,7 +258,7 @@ test('another way for the student brings the eye to the student, and the ways to
   await page.press(page.$('.mv-else a'));
   assert.deepEqual([page.focused(), page.scrolled], ['mvCardTitle', ['mvCardTitle']]);
   const asks = await open(t, `?limit=9&need=${R.needs.fits}`);
-  await asks.press(asks.$('#mvSay a'));
+  await asks.press(asks.$('#mvSay > a'));
   assert.deepEqual([asks.focused(), asks.scrolled], ['mvWaysTitle', ['mvWaysTitle']]);
   assert.deepEqual(drawn(asks), ['mvWeek']);
   const ways = await open(t, `?limit=2&need=${R.needs.any}`);
@@ -276,7 +302,7 @@ test('another tab, another window and another page are the browser’s own', asy
     assert.equal(page.asked.length, 0);
   }
   const page = await open(t);
-  for (const link of ['.mv-secs li:nth-of-type(2) a', '#mvCardTitle a', '.ttr-back a']) {
+  for (const link of ['.mv-secs li:nth-of-type(2) a', '#mvCardTitle a', '#mvBack']) {
     assert.equal(await page.press(page.$(link)), true, link);
   }
   assert.equal(page.asked.length, 0);
@@ -319,6 +345,21 @@ test('a field that is changed counts at once, with what else is on the page', as
   assert.equal(to.asked.length, 1);
 });
 
+test('the limit stands in the bar of the page, and what is wrong with it is said there too', async (t) => {
+  const page = await open(t);
+  const before = page.$('#mvLimit');
+  assert.equal(page.$('#mvRoot').contains(before), false);
+  await page.typed('#mvLimit', 'abc');
+  const field = page.$('#mvLimit');
+  assert.notEqual(field, before, 'the field of the new answer');
+  assert.deepEqual([field.getAttribute('aria-invalid'), field.value, page.focused()], ['true', 'abc', 'mvLimit']);
+  assert.equal(page.$('#mvLimitHint').dataset.tone, 'critical');
+  assert.equal(page.all('#mvTop noscript').length, 0);
+  // And it is still listened to.
+  await page.typed('#mvLimit', '9');
+  assert.deepEqual([page.$('#mvLimit').hasAttribute('aria-invalid'), page.here()], [false, `${R.section}?limit=9`]);
+});
+
 test('what is typed while the answer is on its way is not lost', async (t) => {
   const answer = held();
   const page = await open(t, '', { answer: () => answer.promise });
@@ -347,7 +388,7 @@ test('who needs a place is looked for afresh, and the answer is said', async (t)
   wrong.$('#mvForm').requestSubmit();
   await settle();
   assert.equal(wrong.asked[0].url, `${R.section}?need=x`);
-  assert.equal(wrong.said(), wrong.text('#mvNeedHint'));
+  assert.equal(wrong.said(), wrong.text('#mvNeedError'));
   await wrong.press(wrong.$('#mvNeedClear'));
   assert.deepEqual([wrong.here(), wrong.focused(), wrong.$('#mvNeedField').value], [R.section, 'mvNeedField', '']);
 });
@@ -368,10 +409,10 @@ test('the answer to an older press is left aside', async (t) => {
   const page = await open(t, '', { answer: async (_url, n) => (n === 1 ? first.promise : null) });
   await page.press(page.student(2));
   await page.press(page.$('#mvGroup-lose'));
-  assert.equal(page.$('.mv-list table').dataset.group, 'lose');
+  assert.equal(page.$('.mv-list').dataset.group, 'lose');
   first.release();
   await settle();
-  assert.equal(page.$('.mv-list table').dataset.group, 'lose');
+  assert.equal(page.$('.mv-list').dataset.group, 'lose');
   assert.match(page.here(), /group=lose/);
   // Nor does it take the page away when it was no answer at all.
   const lost = held();
@@ -410,10 +451,10 @@ test('back is the page as it was, and at the place where it was left', async (t)
   scroller.scrollTop = 20;
   await page.travel(() => page.window.history.back());
   assert.deepEqual([page.here(), page.asked.length], [R.section, 2]);
-  assert.equal(page.$('.mv-list table').dataset.group, 'gain');
+  assert.equal(page.$('.mv-list').dataset.group, 'gain');
   assert.deepEqual([scroller.scrollTop, page.said()], [340, page.text('#mvGroup-gain')]);
   await page.travel(() => page.window.history.forward());
-  assert.equal(page.$('.mv-list table').dataset.group, 'lose');
+  assert.equal(page.$('.mv-list').dataset.group, 'lose');
   assert.equal(page.window.history.length, length + 1, 'going back and forward adds nothing');
 });
 

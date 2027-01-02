@@ -1,0 +1,8 @@
+{% comment %}
+  A term in one frame: which one of the year, and the year. Takes term_id and year_id; with `form`
+  the two are fields of that form. The page's term is in them to begin with.
+{% endcomment %}<span class="fb-search db-term"><select id="{{ term_id }}"{% if form %} name="semester" form="{{ form }}"{% endif %} aria-label="{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}">
+  <option value="1"{% if semester == "1" %} selected{% endif %}>{% if LANGUAGE_CODE == 'ar' %}الفصل 1{% else %}Term 1{% endif %}</option>
+  <option value="2"{% if semester == "2" %} selected{% endif %}>{% if LANGUAGE_CODE == 'ar' %}الفصل 2{% else %}Term 2{% endif %}</option>
+  {% if not main_only %}<option value="3"{% if semester == "3" %} selected{% endif %}>{% if LANGUAGE_CODE == 'ar' %}الفصل 3{% else %}Term 3{% endif %}</option>{% endif %}
+</select><input id="{{ year_id }}"{% if form %} name="year" form="{{ form }}"{% endif %} type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" value="{{ year }}" aria-label="{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}" required></span>

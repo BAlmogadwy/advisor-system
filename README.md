@@ -124,8 +124,8 @@ timetables. Entry: `/student/`
 ### 7. Timetable requests
 A student sends a timetable from the planner to their advisor, who registers it in the
 university portal and answers each change. This site registers nothing itself. Student:
-`/student/timetable-requests/`; staff: `/ops/timetable-requests/`, by student or course by
-course. `/ops/timetable-demand/` adds the open requests up for whoever is in charge of
+`/student/requests/`, with everything else they asked for; staff: `/ops/timetable-requests/`, by
+student or course by course. `/ops/timetable-demand/` adds the open requests up for whoever is in charge of
 programmes: a department's courses, sections and advisors, or the whole college. Its main
 numbers open their first page. Switched on with `TIMETABLE_REQUESTS_ENABLED` and
 `TIMETABLE_REQUESTS_ACCEPTING`.
@@ -172,6 +172,13 @@ press (`/ops/training/`), and the head decides on exceptions. The signed PDF is 
 whoever receives it checks it at `/check/`. Switched on with `EXTENSIONS_ENABLED`; how is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md), "Services of the departments". What the next service can
 use is in `core/services/extensions/`.
+
+### 12. Students from the portal
+`manage.py scrape_students` reads study plans and timetables on a computer where somebody is signed
+in to the university portal, and two files bring them to the live site. *Read from the portal*
+(`/ops/portal-helper/`) reads them on the live site itself, through a small helper in that person's
+own Chrome. Switched on with `PORTAL_HELPER_USERS`; how is in
+[RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md), "Reading the students on the live site".
 
 ## Key endpoints
 
@@ -229,6 +236,9 @@ The tiered objective is **on by default**. The legacy path stays reachable with
 `TIMETABLE_TIERED_OBJECTIVE_ENABLED=false`, and the suite still asserts flag-off
 **byte-parity** — that path must be identical to pre-feature.
 
+A page test in `tests/frontend/` takes its `assert` from `./page-assert.cjs`: for the `deepEqual`
+of Node two different buttons of a page are the same.
+
 GitHub runs the tests that a pull request needs, and the whole suite every night and
 before a release: "Tests on GitHub" in [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md).
 
@@ -252,9 +262,10 @@ minutes, and a message when something is wrong ("Backups and messages" in the ru
 
 ## Design system
 
-Glassmorphic + neumorphic cards on a Deep Navy dark theme. CSS variables in
-[static/css/global.css](static/css/global.css). All pages standardised on
-the `advisor-block` card pattern. RTL-aware (Arabic + English).
+Every page is built from one set of parts, in English and Arabic, light and dark: a white working
+surface, thin lines in place of cards, and one green for the main action and what is chosen. Read
+[docs/DESIGN-GUIDE.md](docs/DESIGN-GUIDE.md) before you make or change a page. The parts and the
+names of the colours are in [static/css/global.css](static/css/global.css).
 
 **A student's week is drawn in one place.** `static/js/plan-week.js` draws it and
 `static/css/plan-week.css` says what it looks like, on every page that shows one and in the
@@ -269,6 +280,8 @@ workspace and the exam timetable are something else and have their own.
   `manage.py portal_login`; the saved session is reused and is gitignored.
 - `.portal_session.json` is a live credential — never copy it to a server. If it
   leaks, sign out of the portal to invalidate it.
+- The Chrome helper (`core/chrome_helper/`) works in the browser of the person who signed in. It sees
+  no password, asks the portal for two pages only and answers no site but this one.
 - The opt-in unattended path (`PORTAL_UNATTENDED_LOGIN`) fails closed when
   Microsoft requires MFA, CAPTCHA, device approval, or any interactive step.
 - Rotate any leaked credentials immediately

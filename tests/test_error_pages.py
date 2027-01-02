@@ -12,8 +12,8 @@ This file holds that copy to the original, scope for scope (light, Deep Navy,
 Arabic, the touch sizes): a token global.css changes fails here until the pages
 follow. It holds the two pages to one stylesheet and one set of scripts, and it
 checks what they were restyled for:
-- the look is the system's: the paper ground and white card, the masthead's
-  serif headline, Inter, the type scale, the control ladder in the primary pair;
+- the look is the system's: the card of the sign-in page (core/gate.html) on the
+  quiet ground, Inter and Noto Naskh Arabic, the type scale, the control ladder;
 - every text colour they paint clears 4.5:1, light and dark;
 - the saved theme is applied the way base.html's anti-flash script applies it;
 - the language is the one the app would render (the advisor_language cookie,
@@ -41,7 +41,14 @@ PAGES = ("404.html", "500.html")
 #: The selectors a design token is themed under, in global.css and on the pages.
 LIGHT = ((), ":root")
 DARK = ((), 'html[data-theme="dark"]')
-THEMED = (":root", 'html[data-theme="dark"]', 'html[data-theme="light"]', 'html[dir="rtl"]')
+#: The Arabic type scale.
+NASKH = 'html[dir="rtl"]'
+THEMED = (
+    ":root",
+    'html[data-theme="dark"]',
+    'html[data-theme="light"]',
+    NASKH,
+)
 
 
 def _source(name: str) -> str:
@@ -108,11 +115,9 @@ def _used(css: str) -> set[str]:
 def test_the_token_reader_sees_global_css() -> None:
     # A reader that found nothing would make every comparison below vacuous.
     found = _global_tokens()
-    assert {"--bg", "--card", "--font-serif", "--control-h", "--btn-primary-bg"} <= set(
-        found[LIGHT]
-    )
+    assert {"--bg", "--card", "--font-body", "--control-h", "--btn-primary-bg"} <= set(found[LIGHT])
     assert {"--bg", "--card", "--text-brand", "--btn-primary-bg"} <= set(found[DARK])
-    assert "--control-lh" in found[((), 'html[dir="rtl"]')]
+    assert {"--control-lh", "--text-md"} <= set(found[((), NASKH)])
     assert "--control-h" in found[(("@media (max-width: 768px), (pointer: coarse)",), ":root")]
 
 
@@ -151,26 +156,19 @@ def test_the_two_pages_share_one_stylesheet_and_their_scripts() -> None:
 
 # ── The look is the system's ──────────────────────────────────────────────────
 
-#: The rules the brief names: the paper ground and the white card, the
-#: masthead's serif headline at its one weight, Inter, the type scale, and the
-#: default tier of the control ladder in the primary pair.
+#: The quiet ground and the white card with its hairline, one title, Inter, the
+#: type scale, and the default tier of the control ladder in the primary pair.
+#: (Until 2027-01-01 the card stood on paper, raised, under a serif headline.)
 SYSTEM = {
-    "html": {"font-family": "var(--font-body)", "font-size": "var(--text-md)"},
-    "body": {"background": "var(--bg)"},
+    "html": {"font-family": "var(--font-body)", "font-size": "var(--text-root)"},
+    "body": {"background": "var(--surface)", "font-size": "var(--text-body)"},
     ".ep-card": {
         "background": "var(--card)",
         "border": "1px solid var(--line)",
         "border-radius": "var(--radius-lg)",
-        "box-shadow": "var(--shadow-card)",
     },
-    ".ep-kicker": {"font-size": "var(--text-xs)"},
-    ".ep-title": {
-        "font-family": "var(--font-serif)",
-        "font-weight": "400",
-        "font-size": "var(--text-display)",
-    },
-    ".ep-desc": {"font-size": "var(--text-base)"},
-    ".ep-btn": {
+    ".ep-title": {"font-weight": "600", "font-size": "var(--text-md)"},
+    ".ep-btn, .ep-lang": {
         "min-height": "var(--control-h)",
         "padding": "var(--space-2) var(--control-px)",
         "border-radius": "var(--control-radius)",
@@ -216,27 +214,25 @@ def test_outside_the_token_blocks_every_colour_is_a_token() -> None:
 
 # ── Contrast ─────────────────────────────────────────────────────────────────
 
-#: Every text colour the pages paint, on what it sits on: the card, unless it is
-#: a button's own fill or a mark's tint. The marks' glyphs are drawn, not set
-#: (3:1 would do); they are held to 4.5:1 with the text anyway.
+INKS = ("var(--t0)", "var(--t1)", "var(--t2)", "var(--t4)")
+
+#: Every text colour the pages paint, on what it sits on: the card, the ground
+#: round it, or a button's own fill. In the dark the card and the ground change
+#: places, so each colour is held on both.
 TEXT_ON = [
-    ("var(--t0)", "var(--card)"),  # the headline
-    ("var(--t2)", "var(--card)"),  # the body's own colour
-    ("var(--t3)", "var(--card)"),  # the description
-    ("var(--text-brand)", "var(--card)"),  # the 404 kicker, the language switch
-    ("var(--sev-critical)", "var(--card)"),  # the 500 kicker
+    *((ink, ground) for ink in INKS for ground in ("var(--card)", "var(--surface)")),
+    ("var(--t2)", "var(--surface-2)"),  # the language switch under the pointer
+    ("var(--t0)", "var(--surface-2)"),
+    ("var(--brand-mark-ink)", "var(--brand-mark)"),
     ("var(--btn-primary-ink)", "var(--btn-primary-bg)"),
     ("var(--btn-primary-ink)", "var(--btn-primary-hover)"),
     ("var(--btn-neutral-text)", "var(--btn-neutral-bg)"),
-    ("var(--text-brand)", "color-mix(in srgb,var(--teal) 10%,var(--btn-neutral-bg))"),
-    ("var(--text-brand)", "color-mix(in srgb,var(--teal) 10%,var(--card))"),  # the 404 mark
-    ("var(--sev-critical)", "var(--sev-critical-bg)"),  # the 500 mark
+    ("var(--btn-neutral-text)", "var(--surface-2)"),
 ]
 
 
 def _colour(tokens: dict[str, str], expr: str) -> tuple[float, float, float, float]:
-    """An sRGB colour with alpha, from a token, a hex, rgb()/rgba(), or a
-    color-mix() in srgb (premultiplied, as CSS Color 5 mixes)."""
+    """An sRGB colour with alpha, from a token, a hex or rgb()/rgba()."""
     expr = _norm(expr)
     if var := re.fullmatch(r"var\((--[\w-]+)\)", expr):
         return _colour(tokens, tokens[var.group(1)])
@@ -246,14 +242,6 @@ def _colour(tokens: dict[str, str], expr: str) -> tuple[float, float, float, flo
     if rgb := re.fullmatch(r"rgba?\(([^)]*)\)", expr):
         parts = [float(p) for p in rgb.group(1).split(",")]
         return (parts[0], parts[1], parts[2], parts[3] if len(parts) > 3 else 1.0)
-    if mix := re.fullmatch(r"color-mix\(in srgb,(var\([\w-]+\)) (\d+)%,(var\([\w-]+\))\)", expr):
-        first, second = _colour(tokens, mix.group(1)), _colour(tokens, mix.group(3))
-        p = int(mix.group(2)) / 100
-        alpha = first[3] * p + second[3] * (1 - p)
-        rgb3 = [
-            (first[i] * first[3] * p + second[i] * second[3] * (1 - p)) / alpha for i in range(3)
-        ]
-        return (rgb3[0], rgb3[1], rgb3[2], alpha)
     raise AssertionError(f"no colour reader for {expr!r}")
 
 

@@ -1,70 +1,50 @@
 {% extends "core/base.html" %}
-{% load static i18n %}{% get_current_language as LANGUAGE_CODE %}
+{% load static i18n icons terms %}{% get_current_language as LANGUAGE_CODE %}
 
-{% block title %}{% if LANGUAGE_CODE == 'ar' %}خريطة متطلبات الخطة الدراسية{% else %}Plan and prerequisite map{% endif %}{% endblock %}
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}خريطة الخطة{% else %}Plan map{% endif %}{% endblock %}
+{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}مقررات خطتي ومتطلباتها{% else %}What can I take?{% endif %}{% endblock %}
+{% block page_chips %}<span class="ph-chip">{% term_name academic_year term %}</span>{% endblock %}
+{% block page_header_right %}{% if report %}
+  {% if plan_map %}<div class="page-find" role="search"><label class="fb-search cl-find">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}البحث عن مقرر{% else %}Find a course{% endif %}</span><input type="search" id="mapFind" placeholder="{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}" autocomplete="off" spellcheck="false"></label></div>{% endif %}
+  {% include "core/partials/view_switch.html" with open="map" %}
+{% endif %}{% endblock %}
+{% block content_fill %}{% if plan_map %} data-fill="viewport"{% endif %}{% endblock %}
 
-{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}خريطة متطلبات الخطة الدراسية{% else %}Plan and prerequisite map{% endif %}{% endblock %}
-
-{% block page_chips %}
-  <span class="ph-chip ph-chip-page">{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}University ID{% endif %}: {{ student_id }}</span>
-  {% if student and student.program %}<span class="ph-chip ph-chip-context student-program-chip">{{ student.program }}</span>{% endif %}
-  <span class="ph-chip ph-chip-context student-term-chip">{{ academic_year }} — {% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Term{% endif %} {{ term }}</span>
-{% endblock %}
-
-{% block page_intro %}
-  <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}تتبّع علاقات المتطلبات السابقة بين مقررات خطتك. هذه الخريطة للشرح الأكاديمي فقط، ولا تعرض الشُعب المطروحة أو المقاعد المتوفرة.{% else %}Trace prerequisite relationships across your plan. This academic map does not show sections or seats.{% endif %}</p>
-{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-courses.css' %}?v=1">{% endblock %}
 
 {% block content %}
-<div class="student-map-toolbar mb-3">
-  <a class="btn btn-outline-secondary" href="{% url 'student_courses' %}"><span aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}→{% else %}←{% endif %}</span> {% if LANGUAGE_CODE == 'ar' %}العودة إلى المقررات{% else %}Back to course guidance{% endif %}</a>
-  {% if report %}
-    <div class="student-map-counts" aria-label="{% if LANGUAGE_CODE == 'ar' %}ملخص حالة المقررات{% else %}Course status summary{% endif %}">
-      <span><i class="student-map-dot is-passed" aria-hidden="true"></i>{% if LANGUAGE_CODE == 'ar' %}المقررات المجتازة: {{ report.counts.passed }}{% else %}{{ report.counts.passed }} passed{% endif %}</span>
-      {% if report.counts.studying %}<span><i class="student-map-dot is-studying" aria-hidden="true"></i>{% if LANGUAGE_CODE == 'ar' %}المقررات قيد الدراسة: {{ report.counts.studying }}{% else %}{{ report.counts.studying }} in progress{% endif %}</span>{% endif %}
-      <span><i class="student-map-dot is-open" aria-hidden="true"></i>{% if LANGUAGE_CODE == 'ar' %}مقررات مستوفية المتطلبات: {{ report.counts.open }}{% else %}{{ report.counts.open }} open{% endif %}</span>
-      <span><i class="student-map-dot is-locked" aria-hidden="true"></i>{% if LANGUAGE_CODE == 'ar' %}مقررات غير مستوفية المتطلبات: {{ report.counts.locked }}{% else %}{{ report.counts.locked }} blocked{% endif %}</span>
+{% if plan_map %}
+<div class="tab-line map-bar">
+  <div class="map-said" aria-live="polite">
+    <p class="map-hint" id="mapHint">{% if LANGUAGE_CODE == 'ar' %}اختر مقررًا لترى ما يلزمه وما يؤدي إليه.{% else %}Choose a course to see what it needs and leads to.{% endif %}</p>
+    <p class="map-chosen" id="mapChosen" hidden>
+      <a class="row-code" id="mapCode" href="{% url 'student_course_detail_page' 'CODE' %}"><bdi dir="ltr"></bdi></a>
+      <span class="map-name" id="mapName" dir="auto"></span>
+      <span class="map-facts"><span id="mapNeeds">{% if LANGUAGE_CODE == 'ar' %}يلزمه{% else %}Needs{% endif %} <bdi dir="ltr"></bdi><span id="mapHours"></span></span> <span id="mapLeads"></span></span>
+      <button type="button" class="btn btn-sm btn-link map-clear" id="mapClear">{% icon "close" 15 %}<span>{% if LANGUAGE_CODE == 'ar' %}مسح{% else %}Clear{% endif %}</span></button>
+    </p>
+  </div>
+  <div class="tab-line-end">
+    {% include "core/partials/plan_legend.html" with counts=plan_map.counts %}
+    {% info "mapAbout" %}{% if LANGUAGE_CODE == 'ar' %}تُبيّن الخريطة مقررات خطتك ومتطلباتها السابقة، ولا تعرض الشُعب المطروحة أو المقاعد المتوفرة. ويُعامل المقرر الذي تدرسه الآن على أنه سيُجتاز.{% else %}The map has the courses of your plan and their prerequisites. It does not show sections or seats. A course you are taking now counts as one you will pass.{% endif %}{% endinfo %}
+    <div class="ux-seg map-mode" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}طريقة الرسم{% else %}Layout{% endif %}">
+      <button type="button" class="ux-seg-item" id="scPgTerm" aria-pressed="true">{% if LANGUAGE_CODE == 'ar' %}حسب الفصل{% else %}By term{% endif %}</button>
+      <button type="button" class="ux-seg-item" id="scPgChain" aria-pressed="false">{% if LANGUAGE_CODE == 'ar' %}حسب التسلسل{% else %}By chain{% endif %}</button>
     </div>
-  {% endif %}
+  </div>
 </div>
-
-{% if report and report.graph and report.graph.items %}
-<section class="card student-plan-map-card p-3" aria-labelledby="student-plan-map-title">
-  <div class="student-plan-map-intro">
-    <div>
-      <h2 class="student-section-title mb-1" id="student-plan-map-title">{% if LANGUAGE_CODE == 'ar' %}{{ report.program }} — خريطة المتطلبات{% else %}{{ report.program }} — prerequisite map{% endif %}</h2>
-      <p class="small text-secondary mb-0">{% if LANGUAGE_CODE == 'ar' %}يمثل كل مربع مقررًا، ويتجه السهم من المتطلب السابق إلى المقرر الذي يعتمد عليه. على الشاشات الكبيرة، ضع المؤشر فوق المقرر لإبراز تسلسل متطلباته. يُقرأ الرسم من اليسار إلى اليمين.{% else %}Each box is a course and each arrow means “is a prerequisite for”. On a larger screen, hover over a course to highlight its chain.{% endif %}</p>
-    </div>
+<div class="work app-fill">
+  <div class="work-main map-pane" id="scGraph" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}خريطة الخطة{% else %}Plan map{% endif %}">
+    <noscript>{% if LANGUAGE_CODE == 'ar' %}تحتاج الخريطة إلى JavaScript.{% else %}The map needs JavaScript.{% endif %} <a href="{% url 'student_courses' %}">{% if LANGUAGE_CODE == 'ar' %}القائمة{% else %}List{% endif %}</a></noscript>
   </div>
-
-  <div id="scGraphWrap" data-auto-render="true">
-    <div class="cpanel mt-3">
-      <div class="cp-h">
-        <span class="cp-t">{% if LANGUAGE_CODE == 'ar' %}الخطة الدراسية الكاملة{% else %}Full plan{% endif %}</span>
-        <div class="pg-modes" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}نمط العرض{% else %}Layout mode{% endif %}">
-          <button type="button" id="scPgTerm" class="pg-mode is-on" aria-pressed="true">{% if LANGUAGE_CODE == 'ar' %}حسب المستوى{% else %}By term{% endif %}</button>
-          <button type="button" id="scPgChain" class="pg-mode" aria-pressed="false">{% if LANGUAGE_CODE == 'ar' %}حسب تسلسل المتطلبات{% else %}By chain{% endif %}</button>
-        </div>
-      </div>
-      <div class="cp-b overflow-x student-plan-map-host" id="scGraph" dir="ltr" role="img"
-           aria-label="{% if LANGUAGE_CODE == 'ar' %}خريطة متطلبات برنامجك: المقررات المجتازة {{ report.counts.passed }}، المقررات قيد الدراسة {{ report.counts.studying }}، المقررات المستوفية للمتطلبات {{ report.counts.open }}، المقررات غير المستوفية للمتطلبات {{ report.counts.locked }}{% else %}Prerequisite map of your programme: {{ report.counts.passed }} passed, {{ report.counts.studying }} studying, {{ report.counts.open }} open, {{ report.counts.locked }} blocked{% endif %}">
-      </div>
-    </div>
-    <p class="small text-secondary mb-0 mt-2 student-map-device-note">{% if LANGUAGE_CODE == 'ar' %}على الهاتف، تُعرض الخريطة تلقائيًا في قائمة مرتبة حسب المستوى لتسهيل قراءتها.{% else %}On a phone, the same map becomes a term-by-term list for easier reading.{% endif %}</p>
-  </div>
-</section>
+</div>
+{% elif report %}
+<div class="empty-state">{% icon "grid" 28 "es-icon" %}<p class="es-title">{% if LANGUAGE_CODE == 'ar' %}لا توجد متطلبات سابقة مسجّلة في خطتك{% else %}Your plan has no prerequisites on record{% endif %}</p></div>
 {% else %}
-<div class="card p-3">
-  <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}تعذّر إعداد خريطة متطلبات خطتك حاليًا. حاول مرة أخرى لاحقًا، أو تواصل مع مرشدك الأكاديمي.{% else %}We could not build your plan map right now. Please try again later or contact your academic advisor.{% endif %}</p>
-</div>
+<div class="empty-state">{% icon "alert" 28 "es-icon" %}<p class="es-title">{% if LANGUAGE_CODE == 'ar' %}تعذّر إعداد خريطة خطتك الآن{% else %}We could not build your plan map right now{% endif %}</p><p class="es-desc">{% if LANGUAGE_CODE == 'ar' %}حاول مرة أخرى لاحقًا، أو تواصل مع مرشدك الأكاديمي.{% else %}Try again later, or contact your academic advisor.{% endif %}</p></div>
 {% endif %}
 {% endblock %}
 
-{% block extra_js %}
-{% if report and report.graph and report.graph.items %}
-  {{ report.graph|json_script:"scGraphData" }}
-  <script>window.__STUDENT_GRAPH__ = JSON.parse(document.getElementById('scGraphData').textContent);</script>
-  <script src="{% static 'js/prereq-graph.js' %}?v=9"></script>
-  <script src="{% static 'js/page-student-graph.js' %}?v=6"></script>
-{% endif %}
-{% endblock %}
+{% block extra_js %}{% if plan_map %}{{ plan_map.drawn|json_script:"scGraphData" }}
+<script src="{% static 'js/prereq-graph.js' %}?v=11"></script>
+<script src="{% static 'js/page-student-graph.js' %}?v=7"></script>{% endif %}{% endblock %}

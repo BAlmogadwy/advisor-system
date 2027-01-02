@@ -23,6 +23,7 @@
  *
  * A class is {code, name, section, room, day, start, end, online, hue, kind, key}.
  *   hue    1 to 10, the colour of its course; without one it is grey
+ *   name   shown where a class has the height and the width for it, like its room
  *   room   where a page gives it, it is shown
  *   key    tells its course from another of the same code; without one, the code does
  *   kind   what the timetable does to its course: "new", "chg" (another section than the student
@@ -75,7 +76,7 @@
     clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
   };
 
-  /* The sign of each kind. Two have a word as well, where a day has room for one. */
+  /* The sign of each kind: in the class, and with its words in the key. */
   const SIGN = { new: 'plus', chg: 'swap', same: 'check', own: 'lock' };
 
   const TEXT = {
@@ -83,7 +84,6 @@
       short: { SUN: 'Sun', MON: 'Mon', TUE: 'Tue', WED: 'Wed', THU: 'Thu', FRI: 'Fri', SAT: 'Sat' },
       long: { SUN: 'Sunday', MON: 'Monday', TUE: 'Tuesday', WED: 'Wednesday', THU: 'Thursday', FRI: 'Friday', SAT: 'Saturday' },
       comma: ', ',
-      mark: { new: 'New', chg: 'Changed' },
       said: { new: 'new', chg: 'another section', same: 'registered section', own: 'registered' },
       online: 'Online',
       section: 'section',
@@ -92,14 +92,12 @@
       free: 'Free',
       onlineOnly: 'Online only',
       ends: 'ends',
-      classes: (n) => `${n} class${n === 1 ? '' : 'es'}`,
       list: 'Classes by day',
     },
     ar: {
       short: { SUN: 'الأحد', MON: 'الاثنين', TUE: 'الثلاثاء', WED: 'الأربعاء', THU: 'الخميس', FRI: 'الجمعة', SAT: 'السبت' },
       long: { SUN: 'الأحد', MON: 'الاثنين', TUE: 'الثلاثاء', WED: 'الأربعاء', THU: 'الخميس', FRI: 'الجمعة', SAT: 'السبت' },
       comma: '، ',
-      mark: { new: 'جديد', chg: 'تغيّر' },
       said: { new: 'جديد', chg: 'تغيّرت شعبته', same: 'الشعبة المسجّلة', own: 'مسجّل' },
       online: 'عن بُعد',
       section: 'شعبة',
@@ -108,7 +106,6 @@
       free: 'فارغ',
       onlineOnly: 'عن بُعد فقط',
       ends: 'تنتهي',
-      classes: (n) => ({ 1: 'محاضرة', 2: 'محاضرتان' }[n] || (n <= 10 ? `${n} محاضرات` : `${n} محاضرة`)),
       list: 'المحاضرات حسب اليوم',
     },
   };
@@ -142,6 +139,11 @@
   }
   const ltr = (text) => isolate(String(text));
 
+  /* A course code in its two parts, its letters and its number. */
+  const parts = (code) => /^(\D+)(\d.*)$/.exec(String(code))?.slice(1) || [String(code)];
+  /* The code of a class: where that has half a day, the number may go under the letters. */
+  const inParts = (code) => isolate(parts(code).flatMap((part, i) => (i ? [el('wbr'), part] : [part])));
+
   /* A part that shows what something else says. */
   function silent(node) {
     node.setAttribute('aria-hidden', 'true');
@@ -154,21 +156,16 @@
     return node;
   }
 
-  function mark(kind, words, size) {
+  function mark(kind, size) {
     if (kind === 'alt') return silent(el('i', 'wk-dash'));
-    if (!SIGN[kind]) return null;
-    return [
-      words.mark[kind] ? el('span', 'wk-mk', words.mark[kind]) : null,
-      icon(SIGN[kind], size, kind === 'own' ? 2.2 : 2.6),
-    ];
+    return SIGN[kind] ? icon(SIGN[kind], size, kind === 'own' ? 2 : 2.2) : null;
   }
 
-  /* What the marks of these classes mean, in the order the words are given. A kind that none of
+  /* What the signs of these classes mean, in the order the words are given. A kind that none of
      them has is left out. */
   function key(said, language, classes) {
-    const words = textFor(language);
     return Object.entries(said).filter(([kind]) => classes.some((item) => item.kind === kind))
-      .map(([kind, text]) => el('span', '', mark(kind, words, 13), text));
+      .map(([kind, text]) => el('span', '', mark(kind, 13), text));
   }
 
   function minutes(clock) {
@@ -193,6 +190,9 @@
 
   const range = (item) => `${item.start}–${item.end}`;
 
+  /* Days and their hour: one piece of the words for a class time. */
+  const time = (days, hour, more) => el('span', 'wk-nb', days, days && hour ? ' ' : null, hour ? ltr(hour) : null, more);
+
   /* Classes at the same hour on different days are said once. */
   function when(meetings, language) {
     const words = textFor(language);
@@ -206,7 +206,7 @@
     const parts = [];
     for (const { item, days } of groups.values()) {
       if (parts.length) parts.push(' · ');
-      parts.push(el('span', 'wk-nb', `${days.join(words.comma)} `, ltr(range(item)), item.online ? ` (${words.online})` : null));
+      parts.push(time(days.join(words.comma), range(item), item.online ? ` (${words.online})` : null));
     }
     return parts;
   }
@@ -254,6 +254,15 @@
     return classes;
   }
 
+  /* A dashed one stands behind the classes of its day. It is drawn where the longest part of it is
+     in sight, so that what it says is never half covered, and says nothing where none of it is. */
+  function inSight(item, held) {
+    const free = held.reduce((parts, { from, to }) => parts.flatMap((part) => [
+      { ...part, to: Math.min(part.to, from) }, { ...part, from: Math.max(part.from, to) },
+    ].filter((rest) => rest.to > rest.from)), [item]);
+    return free.reduce((most, part) => (part.to - part.from > most.to - most.from ? part : most), free[0] || { ...item, behind: true });
+  }
+
   function at(node, column, row, rowEnd) {
     if (column) node.style.gridColumn = String(column);
     node.style.gridRow = rowEnd ? `${row} / ${rowEnd}` : String(row);
@@ -268,7 +277,7 @@
       item.online ? words.online : null,
       item.room && !item.online ? [`${words.room} `, el('bdi', '', item.room)] : null,
       item.kind ? words.said[item.kind] : null,
-      item.lanes > 1 ? words.overlap : null,
+      item.lanes > 1 || item.met ? words.overlap : null,
     ];
     return [
       `${words.long[item.day]} `, ltr(range(item)), ': ', ltr(item.code), item.name ? ` ${item.name}` : null,
@@ -277,24 +286,34 @@
   }
   const plain = (nodes) => el('span', '', nodes).textContent;
 
+  // Arabic letters want a higher line, on an English page too.
+  function named(name) {
+    const node = el('bdi', 'wk-nm', name);
+    if (/[\u0600-\u06FF]/.test(name)) node.lang = 'ar';
+    return node;
+  }
+
   function block(item, words, press) {
     const alt = item.kind === 'alt';
     const action = press && !alt ? press(item) : null;
     const box = el(action ? 'button' : 'div', `wk-b${item.online ? ' wk-b--on' : ''}`,
-      el('span', 'wk-b1', el('span', 'wk-cd', ltr(item.code)), alt ? null : mark(item.kind, words, 12)),
-      el('span', 'wk-b2', ltr(item.section || '—'), item.room && !item.online ? el('bdi', 'wk-rm', item.room) : null),
-      // One left-to-right run in two parts: a phone may break it, or leave the second part out.
+      el('span', 'wk-b1', el('span', 'wk-cd', inParts(item.code)), alt ? null : mark(item.kind, 12)),
+      el('span', 'wk-b2', el('span', 'wk-sc', ltr(item.section || '—')), item.room && !item.online ? el('bdi', 'wk-rm', item.room) : null),
+      item.name ? named(item.name) : null,
+      // One left-to-right run in two parts: a narrow day may break it, or leave the second part out.
       el('span', 'wk-b3', isolate(el('span', '', `${item.start}–`), el('span', '', item.end))));
     box.dataset.code = item.key || item.code;
     if (item.kind) box.dataset.kind = item.kind;
     if (item.hue) box.dataset.hue = String(item.hue);
-    // Under an hour and a quarter there is no room for three lines.
+    if (item.behind) box.dataset.behind = 'true';
+    // Under an hour and a quarter a small week has only just the room for two lines.
     if (!item.online && item.to - item.from < 75) box.dataset.short = 'true';
     if (item.lanes > 1) {
       box.style.setProperty('--wk-lane', String(item.lane));
       box.style.setProperty('--wk-lanes', String(item.lanes));
-      if (!alt) box.dataset.clash = 'true';
+      box.dataset.half = 'true';
     }
+    if (!alt && (item.lanes > 1 || item.met)) box.dataset.clash = 'true';
     if (!press) {
       box.title = plain(sentence(item, words));
     } else if (alt) {
@@ -313,7 +332,7 @@
   }
 
   /* What the classes stand on: the days, the hours and their lines, and, but for a small week,
-     what each day comes to. */
+     when each day ends. */
   function paper({ days, from, until, rows, row, campus, online }, words, small) {
     const sheet = silent(el('div', 'wk-paper'));
     days.forEach((day, i) => {
@@ -322,7 +341,7 @@
       sheet.append(line, at(el('div', 'wk-dh', words.short[day]), i + 2, 1));
     });
     for (let mins = from; mins <= until; mins += 60) {
-      sheet.append(at(el('div', 'wk-hl'), null, row(mins)));
+      sheet.append(at(el('div', `wk-hl${mins === from ? ' wk-hl--on' : ''}`), null, row(mins)));
       if (mins < until) sheet.append(at(el('div', 'wk-tm', ltr(`${String(mins / 60).padStart(2, '0')}:00`)), null, row(mins)));
     }
     if (online.length) {
@@ -334,10 +353,23 @@
       const there = campus.filter(held);
       const last = there.reduce((latest, item) => (latest && latest.to >= item.to ? latest : item), null);
       sheet.append(at(el('div', 'wk-df',
-        el('b', '', last ? words.classes(there.length) : (online.some(held) ? words.onlineOnly : words.free)),
-        last ? el('span', '', `${words.ends} `, ltr(last.end)) : null), i + 2, rows + 3));
+        last ? [`${words.ends} `, ltr(last.end)] : (online.some(held) ? words.onlineOnly : words.free)), i + 2, rows + 3));
     });
     return sheet;
+  }
+
+  /* How wide the letters of a code are beside those of Inter, which the style is made for: 1, or
+     more where the reader's own font is a wider one. */
+  let wide = 0;
+  function wideness() {
+    if (!wide) {
+      const probe = el('span', '', 'MATH204');
+      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font-weight:600;font-size:100px;font-size-adjust:none';
+      document.body.append(probe);
+      wide = Math.max(1, probe.offsetWidth / 495);
+      probe.remove();
+    }
+    return wide;
   }
 
   function render(host, classes, options) {
@@ -359,17 +391,32 @@
       paper({ days, from, until, rows, row, campus, online }, words, size === 'mini'));
     week.style.setProperty('--wk-days', String(days.length));
     week.style.setProperty('--wk-rows', String(rows));
+    // Online classes are drawn apart from the others, and one at the hour of another clashes too.
+    for (const one of online.filter((item) => item.kind !== 'alt')) {
+      for (const other of all) {
+        if (other.code !== one.code && other.kind !== 'alt' && other.day === one.day && other.from < one.to && one.from < other.to) one.met = other.met = true;
+      }
+    }
+    // The letters of the longest code: what the type size of them all is made for.
+    week.style.setProperty('--wk-n', String(Math.max(5, ...all.map((item) => String(item.code).length)) * wideness()));
+    week.style.setProperty('--wk-p', String(Math.max(3, ...all.flatMap((item) => parts(item.code).map((part) => part.length))) * wideness()));
     days.forEach((day, i) => {
       const there = campus.filter((item) => item.day === day);
       // The dashed ones come first: a class that shares their time stands in front of them.
       const dashed = inLanes(there.filter((item) => item.kind === 'alt'));
       const held = inLanes(there.filter((item) => item.kind !== 'alt'));
-      for (const item of [...dashed, ...held]) {
+      for (const item of [...dashed.map((one) => inSight(one, held)), ...held]) {
         week.append(at(block(item, words, press), i + 2, Math.floor(row(item.from)), Math.ceil(row(item.to))));
       }
       const evening = online.filter((item) => item.day === day);
       if (evening.length) week.append(at(el('div', 'wk-onc', evening.map((item) => block(item, words, press))), i + 2, rows + 2));
     });
+
+    const names = [...week.querySelectorAll('.wk-nm')];
+    if (names.length && typeof partLongWords === 'function' && typeof ResizeObserver === 'function') {
+      // A word too long for its class is parted where a reader would part it, at every width.
+      new ResizeObserver(() => partLongWords(names)).observe(week);
+    }
 
     // The frame, whose width decides the layout: the page's own where its key stands in it too.
     if (!host.closest('.wk')) host.classList.add('wk');
@@ -414,6 +461,22 @@
     }
   }
 
-  global.PlanWeek = { WEEKDAYS, DAYS, el, icon, ltr, swatch, key, when, clashes, opens, saysEnds, render, draw, text: textFor };
+  /* The days of a week in words (partials/week_days.html): on a phone one at a time, today first,
+     or the whole week. */
+  function byDay(both) {
+    const buttons = [...both.querySelectorAll('.wk-day-b')];
+    if (!buttons.length || !both.querySelector('.wk-grid')) return;
+    const open = (day) => {
+      both.dataset.view = day === 'all' ? 'all' : 'day';
+      for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.day === day));
+      for (const part of both.querySelectorAll('.wk-day')) part.toggleAttribute('data-on', part.dataset.day === day);
+    };
+    for (const button of buttons) button.addEventListener('click', () => open(button.dataset.day));
+    const today = DAYS[new Date().getDay()];
+    open(buttons.some((button) => button.dataset.day === today) ? today : buttons[0].dataset.day);
+  }
+
+  global.PlanWeek = { WEEKDAYS, DAYS, el, icon, ltr, swatch, key, time, when, clashes, opens, saysEnds, render, draw, text: textFor };
   draw(document);
+  document.querySelectorAll('.wk-both').forEach(byDay);
 })(typeof window !== 'undefined' ? window : this);

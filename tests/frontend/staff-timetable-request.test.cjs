@@ -5,7 +5,7 @@
  * Time, the clock of a press, the connection and what a browser does with a submitted form are
  * played here, so nothing waits and nothing depends on how fast the machine is.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -85,9 +85,10 @@ async function open(t, { html = R.pages.open, answer, clipboard = 'works', secur
     window, document,
     $: (id) => document.getElementById(id),
     text: (id) => clean(document.getElementById(id).textContent),
-    job: (code) => [...document.querySelectorAll('.ttr-job')].find((item) => item.querySelector('.plb-cd').textContent === code),
+    job: (code) => document.querySelector(`.rq-job[data-code="${code}"]`),
     id: (code) => page.job(code).dataset.id,
     radio: (code, value) => page.job(code).querySelector(`input[value="${value}"]`),
+    label: (code, value) => page.radio(code, value).closest('label'),
     reason: (code) => page.job(code).querySelector('select'),
     marked: () => Object.fromEntries(CHANGES.map((code) => {
       const on = page.job(code).querySelector('input:checked');
@@ -159,7 +160,7 @@ test('the page counts, offers no Save of its own and sends nothing by being open
   assert.equal(page.text('ttrCount'), filled(R.words.some, { n: 0, all: 3 }));
   assert.equal(page.button('finish').getAttribute('aria-disabled'), 'true');
   assert.equal(page.button('finish').disabled, false, 'a disabled button could not be pressed to find what is missing');
-  assert.equal(page.document.querySelectorAll('.ttr-ans label[title]').length, 0);
+  assert.equal(page.document.querySelectorAll('.rq-ans label[title]').length, 0);
   assert.deepEqual([page.requests.length, page.posts.length], [0, 0]);
 });
 
@@ -372,7 +373,7 @@ test('the space bar chooses a mark, takes a chosen one off, and held down does i
   const page = await open(t);
   const done = page.radio('SP211', 'DONE');
   const sent = () => page.requests.at(-1).body[`answer-${page.id('SP211')}`];
-  const label = page.document.querySelector(`label[for="${done.id}"]`);
+  const label = page.label('SP211', 'DONE');
   await page.space(done);
   assert.deepEqual([done.checked, sent(), label.title], [true, 'DONE', R.words.clear_mark]);
   await page.space(done);
@@ -396,19 +397,17 @@ test('the space bar chooses a mark, takes a chosen one off, and held down does i
 test('a mark that was stored when the page arrived can be taken off, and says so', async (t) => {
   const page = await open(t, { html: R.pages.marked });
   assert.deepEqual(page.marked(), { SP211: 'DONE', SP212: 'NOT_POSSIBLE', SP202: '' });
-  const label = (code, value) => page.document.querySelector(`label[for="${page.radio(code, value).id}"]`);
-  assert.equal(label('SP211', 'DONE').title, R.words.clear_mark);
-  assert.equal(label('SP211', 'NOT_POSSIBLE').hasAttribute('title'), false);
+  assert.equal(page.label('SP211', 'DONE').title, R.words.clear_mark);
+  assert.equal(page.label('SP211', 'NOT_POSSIBLE').hasAttribute('title'), false);
   await page.mouse(page.radio('SP211', 'DONE'));
   assert.equal(page.marked().SP211, '');
-  assert.equal(label('SP211', 'DONE').hasAttribute('title'), false);
+  assert.equal(page.label('SP211', 'DONE').hasAttribute('title'), false);
   assert.equal(page.requests[0].body[`answer-${page.id('SP211')}`], '');
 });
 
 test('the label of a mark is what a mouse presses, and it works through the label', async (t) => {
   const page = await open(t);
-  const label = page.document.querySelector(`label[for="${page.radio('SP211', 'NOT_POSSIBLE').id}"]`);
-  label.dispatchEvent(new page.window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+  page.label('SP211', 'NOT_POSSIBLE').dispatchEvent(new page.window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
   await settle();
   assert.equal(page.marked().SP211, 'NOT_POSSIBLE');
   assert.equal(page.requests.length, 1);
@@ -601,14 +600,14 @@ for (const side of ['open', 'finished', 'student']) {
   test(`the drawn week stands in place of the lines (${side})`, async (t) => {
     const page = await open(t, { html: R.pages[side] });
     const classes = JSON.parse(page.$('ttrWeek').textContent);
+    // The place a course leaves is drawn and is no class.
+    const held = classes.filter((one) => one.kind !== 'alt');
     const week = page.document.querySelector('[data-week="ttrWeek"]');
-    assert.ok(classes.length >= 6, 'a week to draw');
+    assert.ok(held.length >= 6, 'a week to draw');
     assert.equal(week.hidden, false);
     assert.equal(page.$('ttrWeekLines').hidden, true);
     assert.equal(week.querySelectorAll('.wk-b').length, classes.length);
-    assert.equal(week.querySelectorAll('.sr-only li').length, classes.length);
-    assert.equal(week.querySelectorAll('.wk-df').length, 0, 'no foot under the days');
-    assert.ok(week.querySelector('.wk-grid--mini'));
+    assert.equal(week.querySelectorAll('.sr-only li').length, held.length);
     assert.equal(week.querySelector('.sr-only').getAttribute('aria-label'), AR ? 'المحاضرات حسب اليوم' : 'Classes by day');
     if (AR) {
       const rest = week.querySelector('.wk-grid').cloneNode(true);
@@ -617,6 +616,106 @@ for (const side of ['open', 'finished', 'student']) {
     }
   });
 }
+
+test('the three weeks to compare are all drawn, and begin at one hour', async (t) => {
+  const page = await open(t);
+  const weeks = [...page.document.querySelectorAll('.rq-week')];
+  assert.deepEqual(weeks.map((week) => week.dataset.of), ['before', 'asked', 'answers']);
+  const first = weeks.map((week) => clean(week.querySelector('.wk-tm').textContent));
+  assert.equal(new Set(first).size, 1, first.join());
+  assert.equal(page.document.querySelector('input[name=week]:checked').value, 'answers', 'it opens with what the answers come to');
+});
+
+// ── what follows from an answer ──────────────────────────────────────────
+
+test('after each save the checks, the words for the student and the week are those of the answers', async (t) => {
+  const page = await open(t, { answer: () => R.replies.complete });
+  assert.equal(page.$('ttrRead').hidden, true, 'nothing to read before every change has its answer');
+  await page.mouse(page.radio('SP211', 'DONE'));
+  await page.mouse(page.radio('SP212', 'DONE'));
+  await page.mouse(page.radio('SP202', 'DONE'));
+  const drawn = new JSDOM(R.replies.complete.body.parts).window.document;
+  const part = (id) => drawn.querySelector(`[data-into="${id}"]`);
+  for (const id of ['ttrFound', 'ttrRead']) assert.equal(page.text(id), clean(part(id).textContent), id);
+  assert.ok(page.text('ttrRead').length > 20);
+  assert.equal(page.$('ttrRead').hidden, false);
+  assert.equal(page.text('ttrCount'), R.words.all);
+  const week = page.$('ttrWeekOf-answers').querySelector('[data-week]');
+  const classes = JSON.parse(part('ttrWeekOf-answers').querySelector('script').textContent);
+  assert.equal(week.querySelectorAll('.wk-b').length, classes.length, 'the week that came is drawn, not left as lines');
+  for (const id of ['ttrFound', 'ttrRead', 'ttrWeekOf-answers']) assert.equal(page.$(id).getAttribute('aria-busy'), 'false', id);
+});
+
+test('what does not follow from the answers any more is not shown as if it did', async (t) => {
+  const reply = held();
+  const page = await open(t, { html: R.pages.marked, answer: () => reply.promise });
+  await page.mouse(page.radio('SP202', 'DONE'));
+  assert.equal(page.$('ttrFound').getAttribute('aria-busy'), 'true', 'the answer to this one is on its way');
+  reply.release('lost');
+  await settle();
+  assert.equal(page.$('ttrRead').hidden, true, 'these are not the words that would be sent');
+  assert.equal(page.text('ttrCount'), '');
+  assert.equal(page.$('ttrFound').getAttribute('aria-busy'), 'false');
+});
+
+test('only the last of two answers in a row draws what follows from them', async (t) => {
+  const replies = [held(), held()];
+  const page = await open(t, { answer: (request, n) => replies[n - 1].promise });
+  const before = page.$('ttrFound').innerHTML;
+  await page.mouse(page.radio('SP211', 'DONE'));
+  await page.mouse(page.radio('SP212', 'DONE'));
+  replies[0].release(null);
+  await settle();
+  assert.equal(page.$('ttrFound').innerHTML, before, 'already of the past');
+  assert.equal(page.$('ttrFound').getAttribute('aria-busy'), 'true');
+  replies[1].release(null);
+  await settle();
+  assert.equal(page.$('ttrFound').getAttribute('aria-busy'), 'false');
+});
+
+test('where two classes meet, a button refuses one of them and asks why', async (t) => {
+  const page = await open(t, { html: R.pages.clash });
+  const box = page.document.querySelector('#ttrFound [role=alert]');
+  const ways = [...box.querySelectorAll('button[data-refuse]')];
+  assert.ok(ways.length >= 1);
+  assert.equal(page.document.querySelectorAll('.wk-b[data-clash="true"]').length % 2, 0);
+  assert.ok(page.document.querySelector('#ttrWeekOf-answers .wk-b[data-clash="true"]'), 'and the week shows it');
+  const [way] = ways;
+  const job = [...page.document.querySelectorAll('.rq-job')].find((one) => one.dataset.id === way.dataset.refuse);
+  way.click();
+  await settle();
+  assert.equal(job.querySelector('input:checked').value, 'NOT_POSSIBLE');
+  assert.equal(page.document.activeElement, job.querySelector('select'));
+  assert.deepEqual(page.requests.map(({ body }) => body[`answer-${way.dataset.refuse}`]), ['NOT_POSSIBLE']);
+  assert.equal(page.posts.length, 0, 'it is an answer like any other, not a press of the form');
+});
+
+test('the panel to hand it over has the keyboard, closes with Escape and keeps what was written', async (t) => {
+  const page = await open(t);
+  const panel = page.$('ttrHandOver');
+  const outside = () => page.document.body.dispatchEvent(new page.window.Event('pointerdown', { bubbles: true }));
+  const toggle = async (on) => { panel.open = on; await settle(); panel.dispatchEvent(new page.window.Event('toggle')); await settle(); };
+  assert.equal(panel.open, false);
+  await toggle(true);
+  assert.equal(page.document.activeElement, page.$('ttrNote'));
+  page.$('ttrNote').dispatchEvent(new page.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(panel.open, false);
+  assert.equal(page.document.activeElement, panel.querySelector('summary'));
+  await toggle(true);
+  outside();
+  assert.equal(panel.open, false, 'a press anywhere else closes it');
+  await toggle(true);
+  page.$('ttrNote').value = 'Please open a seat.';
+  outside();
+  assert.equal(panel.open, true, 'but not over words that were written');
+});
+
+test('whoever comes back to the page starts at what the press came to', async (t) => {
+  const page = await open(t, { html: R.pages.refused });
+  assert.equal(page.document.activeElement, page.$('ttfErrors'));
+  const quiet = await open(t);
+  assert.equal(quiet.document.activeElement, quiet.document.body);
+});
 
 test('with no time on file for anything, the week stays as lines', async (t) => {
   const page = await open(t, { html: R.pages.untimed });

@@ -1,8 +1,0 @@
-{# One line of the home page about something that waits for the student: `entry`, and `place`, the word in its ids. #}
-<section class="ttf-banner mb-3" id="student-home-{{ place }}-banner" aria-labelledby="student-{{ place }}-banner-title" data-kind="{{ entry.kind }}">
-  <h2 class="ttf-banner-title" id="student-{{ place }}-banner-title">{{ entry.title }}</h2>
-  <p class="mb-2" dir="auto">{{ entry.body }}</p>
-  <div class="student-page-actions ttf-actions">
-    <a class="btn {% if quiet %} btn-outline-secondary {% else %} btn-primary {% endif %}" href="{{ entry.url }}">{{ entry.link }}</a>
-  </div>
-</section>

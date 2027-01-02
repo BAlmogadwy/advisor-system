@@ -1,6 +1,6 @@
 /* Split workspace: a locked section keeps its time but its room can change
  * from the selection panel without an override; the server's refusal is shown. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -132,7 +132,7 @@ test('bulk clean rooms reloads every board a shared class was roomed on', async 
   assert.equal(reloads(), before + 1);
 });
 
-for (const [remaining, note] of [[0, null], [2, '2 more room action(s) can be handled in another batch.']]) {
+for (const [remaining, note] of [[0, null], [2, '2 more classes can be given a room in another batch.']]) {
   test(`the bulk room dialog counts remaining classes from the server (${remaining})`, async t => {
     const slot = { day: 'SUN', start: '09:00', end: '10:15' };
     const assignment = { placement_id: 10, board_id: 2, board_label: 'Board', label: 'AI10-S1', ...slot, slot, old_room: 'UNASSIGNED', room: { room_code: 'R100' }, new_room: 'R100' };

@@ -1,0 +1,12 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% comment %}What is not there, or not open now, for a student: a request that is not theirs or none at all, feedback that is not being taken, a timetable that could not be read, or a whole kind that is switched off. Takes `gone`: title, message, list (the name of the list of requests, where there is one) and home.{% endcomment %}
+{% block title %}{{ gone.title }}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-my-requests.css' %}?v=1">{% endblock %}
+{% block page_heading %}{{ gone.title }}{% endblock %}
+{% block content %}
+<section class="asks-gone" aria-label="{{ gone.title }}">
+  <p id="asksGone">{{ gone.message }}</p>
+  <p>{% if gone.list %}<a class="btn btn-primary" href="{% url 'student_requests' %}">{{ gone.list }}</a> {% endif %}<a class="btn btn-outline-secondary" href="{% url 'student_home' %}">{{ gone.home }}</a></p>
+</section>
+{% endblock %}

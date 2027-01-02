@@ -10,6 +10,7 @@ import re
 from datetime import date
 
 import pytest
+from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from PIL import Image
@@ -158,6 +159,28 @@ def test_it_cannot_be_on_while_something_is_missing():
     assert "Something is still missing." in kit.words(head.get(SERVICES), "extNotice")
 
 
+def test_each_department_says_what_is_left_and_how_many_wait():
+    kit.ready()
+    kit.student()
+    kit.send()
+    kit.send(**kit.named())
+    page = kit.client(dean()).get(SERVICES)
+    mine, other = kit.words(page, "training-aids"), kit.words(page, "training-cs")
+    assert "Ready" in mine and "Waiting requests: 2" in mine
+    assert "4 things left" in other and "Waiting requests" not in other
+    # An answer takes it off the number, whoever gave it.
+    case = ServiceRequest.objects.order_by("pk").first()
+    service.approve(
+        kit.actor(User.objects.get(username="head")),
+        case.reference,
+        case.version,
+        looked_up=False,
+        site=kit.SITE,
+    )
+    page = kit.client(User.objects.get(username="dean")).get(SERVICES)
+    assert "Waiting requests: 1" in kit.words(page, "training-aids")
+
+
 def test_an_older_page_switches_nothing():
     head = kit.client(kit.ready())
     switch = reverse("extension_switch", args=["training", "aids"])
@@ -199,7 +222,7 @@ def test_a_vice_dean_switches_and_changes_nothing_else():
     services = client.get(SERVICES)
     page = services.content.decode()
     # Every department of the college stands there, each with its own state.
-    assert len(re.findall(r'<li id="training-\w+"', page)) == 5
+    assert len(re.findall(r'<tr role="row" id="training-\w+"', page)) == 5
     assert SETTINGS + '"' not in page and f"{SETTINGS}#" not in page
     assert client.get(SETTINGS).status_code == 403
     before = row().setup

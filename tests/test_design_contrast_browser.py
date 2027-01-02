@@ -14,18 +14,18 @@ each of its stops, the worst counting):
 - the skip link passes (it was 4.11:1 light, 3.04:1 dark, on every page);
 - every control drawn in the primary pair still passes with :hover and with
   :active forced (the sign-in button's hover was 3.04:1, the graph's Sync 1:1),
-  and so do the confirm dialog's primary and the student adviser's avatar;
+  and so does the confirm dialog's primary;
 - no text is painted in the `--teal` fill any more (split view's own sheet too,
   since style check S3);
 - the sidebar's text never goes under 11px, at 1440, 1100 and in the phone
   drawer at 400 (it was 8.9, 7.4 and 6.5px);
-- the workspace's "Draft" pill (4.17:1), its filter placeholder (2.02:1) and
-  its English heading (3.63:1) pass, and the pill lies flat in the toolbar;
+- the workspace's "Draft", its filter placeholder and its English heading pass,
+  and the state is a dot and its word, with no box round it;
 - split view's brand text is no lower than it was (its English heading reads
   the shared rule), and split follows the theme: its colour scheme is the
   theme's, light or dark;
 - a light theme tells the browser it is light, even when the OS is dark;
-- in forced colours the skip link and the pills keep a visible box.
+- in forced colours the skip link keeps a visible box, and a state its dot.
 
 In a wide font (Verdana, DejaVu Sans), as CI's fonts render. Nothing leaves
 the machine (tests/browser_isolation.py); the pages are only read.
@@ -143,33 +143,29 @@ const label = el => (el.id ? '#' + el.id : el.tagName.toLowerCase())
 NAMED = ", ".join(
     (
         "#plbFetch",
-        ".um-create-btn",
-        ".um-act-btn.um-act-save",
-        ".pf-submit-primary",
-        ".audit-view-btn.active",
+        "#umNew > span",
+        "#pfSavePassword",
+        ".audit-view > [aria-current]",
         ".pg-btn.active",
-        ".ap-grad-tab.is-active",
         ".dlg-footer .btn-confirm.primary",
         ".tw-english-heading",
         "#twValidationBadge",
         ".avatar",
-        ".neu-btn-text",
-        ".va-avatar",
-        ".tg-btn-primary",
+        ".gate-go",
+        "#tgSync > span",
     )
 )
 #: What each page must have measured among the named controls (so a page that
-#: stops drawing one cannot pass by measuring nothing). The sidebar's initials
-#: sit on a gradient of the primary pair, measured at both of its stops.
+#: stops drawing one cannot pass by measuring nothing).
 MEASURED = {
-    "workspace": ("#twValidationBadge", "tw-english-heading", "div.avatar"),
-    # The board's other controls stay hidden until a student is loaded: only Fetch
-    # is drawn on first load.
+    "workspace": ("#twValidationBadge", "tw-english-heading", "span.avatar"),
+    # The board's other controls stay hidden until a student is loaded: only the key in the
+    # field for the number is drawn on first load.
     "planner": ("#plbFetch",),
-    "user-management": ("um-create-btn",),
-    "graph": ("#tgSync",),
-    "login": ("neu-btn-text",),
-    "student-login": ("neu-btn-text",),
+    "user-management": ("New user",),
+    "graph": ("Sync Neo4j",),
+    "login": ("gate-go",),
+    "student-login": ("gate-go",),
 }
 AUDIT = (
     "() => {"
@@ -338,7 +334,9 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
         self.assertEqual(seen["failed"], [])
         self.assertGreater(seen["checked"], 0, "nothing in a C1 token was measured")
         for part in MEASURED.get(name, ()):
-            self.assertTrue(any(part in line for line in seen["named"]), f"{part} not measured")
+            self.assertTrue(
+                any(part in line for line in seen["named"]), f"{part} not measured: {seen['named']}"
+            )
         self.assertEqual(seen["teal"], [])
         self._assert_primaries_keep_the_pair_in_every_state(name, page)
         return seen
@@ -444,7 +442,7 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
                     self._audit(name, page)
                 for state in (None, "hover", "active"):
                     with self.subTest(page=name, theme=theme, state=state):
-                        ratio = self._forced(page, "#loginBtn", state)
+                        ratio = self._forced(page, ".gate-go", state)
                         self.assertIsNotNone(ratio, "the sign-in button's text is not shown")
                         self.assertGreaterEqual(ratio, 4.5)
 
@@ -466,7 +464,7 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
         + MEASURE
         + r"""
   const low = []; let seen = 0;
-  for (const el of document.querySelectorAll('main *, dialog[open] *, .login-card *')) {
+  for (const el of document.querySelectorAll('main *, dialog[open] *')) {
     if (!ownText(el) || !shown(el) || el.closest('script, style, svg, :disabled')) continue;
     const ratio = contrastOf(el); if (ratio === null) continue;
     seen++; if (ratio < 4.5) low.push(`${label(el)} ${ratio}:1`);
@@ -496,7 +494,7 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
                         page.wait_for_selector("#ppAccountDialog[open]")
                         states.append(page.evaluate(self.EVERY_TEXT))
                         page.keyboard.press("Escape")
-                        page.check("[data-role=exam_committee] .pp-switch")
+                        page.check("[data-role=exam_committee] [data-part=on]")
                         committee = page.locator("[data-role=exam_committee]")
                         committee.locator("select:has([value=college])").select_option("college")
                         page.click("#ppReview")
@@ -514,22 +512,6 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
                 with self.subTest(page=name, theme=theme):
                     page = self._open(name, theme)
                     self._audit(name, page)
-                    if name != "student-advisor":
-                        continue
-                    # The adviser's avatar on the conversation (re-painted by
-                    # `.sa-main .va-avatar`: white on --brand to --teal, 4.11:1).
-                    ratio = page.evaluate(
-                        "() => {"
-                        + MEASURE
-                        + r"""
-  const avatar = document.createElement('div');
-  avatar.className = 'va-avatar';
-  avatar.textContent = 'AI';
-  document.querySelector('.sa-main').append(avatar);
-  return contrastOf(avatar);
-}"""
-                    )
-                    self.assertGreaterEqual(ratio, 4.5, "the adviser's avatar")
 
     # ── the sidebar ─────────────────────────────────────────────────────────
 
@@ -571,8 +553,8 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
   const heading = document.querySelector('.tw-english-heading');
   return {
     pill: contrastOf(pill), pillText: pill.textContent.trim(),
-    pillShadow: getComputedStyle(pill).boxShadow, pillGloss: getComputedStyle(pill, '::before').content,
-    inToolbar: !!pill.closest('.ux-toolbar'),
+    pillBox: [getComputedStyle(pill).boxShadow, getComputedStyle(pill).backgroundImage],
+    besideName: !!pill.closest('.page-header-chips'),
     placeholder: contrastOf(search, '::placeholder'), hasPlaceholder: !!search.placeholder,
     heading: contrastOf(heading),
   };
@@ -585,10 +567,10 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
                 page = self._open("workspace", theme, width=width, height=900)
                 seen = page.evaluate(self.TOOLBAR)
                 self.assertEqual(seen["pillText"], "Draft")
-                self.assertTrue(seen["inToolbar"])
+                self.assertTrue(seen["besideName"])
                 self.assertGreaterEqual(seen["pill"], 4.5, "the Draft pill (4.17:1 before)")
-                self.assertEqual(seen["pillShadow"], "none", "a toolbar pill is flat")
-                self.assertEqual(seen["pillGloss"], "none", "a toolbar pill has no gloss")
+                # A plain tag beside the name: no shadow, no picture behind it.
+                self.assertEqual(seen["pillBox"], ["none", "none"])
                 self.assertTrue(seen["hasPlaceholder"])
                 self.assertGreaterEqual(seen["placeholder"], 4.5, "the filter placeholder (2.02:1)")
                 self.assertGreaterEqual(seen["heading"], 4.5, "the English heading (3.63:1)")
@@ -687,16 +669,18 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
   const box = el => { const s = getComputedStyle(el), r = el.getBoundingClientRect();
     return {width: parseFloat(s.borderTopWidth), style: s.borderTopStyle, border: s.borderTopColor,
             back: s.backgroundColor, ink: s.color, top: r.top, focused: document.activeElement === el}; };
-  return {skip: box(document.querySelector('.skip-link')), pill: box(document.getElementById('twValidationBadge'))};
+  const state = document.getElementById('twValidationBadge'), skip = box(document.querySelector('.skip-link')), tag = box(state);
+  state.className = 'pill-status pill-g';   // a published timetable's
+  return {skip, tag, dot: {...box(state), ...(s => ({width: parseFloat(s.borderTopWidth), style: s.borderTopStyle, border: s.borderTopColor}))(getComputedStyle(state, '::before'))}};
 }"""
 
-    def test_forced_colours_keep_the_skip_link_and_the_pills_a_visible_box(self) -> None:
+    def test_forced_colours_keep_the_skip_links_box_a_tags_and_a_states_dot(self) -> None:
         page = self._open("workspace", "light", forced=True)
         page.keyboard.press("Tab")
         seen = page.evaluate(self.BOXES)
         self.assertTrue(seen["skip"]["focused"])
         self.assertGreaterEqual(seen["skip"]["top"], 0, "the focused skip link is on screen")
-        for name in ("skip", "pill"):
+        for name in ("skip", "tag", "dot"):
             box = seen[name]
             with self.subTest(element=name):
                 self.assertGreaterEqual(box["width"], 1)

@@ -1367,11 +1367,12 @@ def test_staff_planner_ui_uses_clear_positive_control_names() -> None:
 
     assert 'id="plbProgOnly"' in template
     assert 'id="plbFullIn" type="checkbox"' in template
-    assert "This programme" in template
+    assert "This program{% endif %}" in template
+    assert "Any program (compare only){% endif %}" in template
     assert "Use full sections" in template
     assert "program_sections_only: state.rules.programOnly," in script
     assert "allow_full_sections: state.rules.allowFull," in script
-    assert "mustTake: IS_AR ? 'إلزامي' : 'Must-take'" in script
+    assert "required: IS_AR ? 'إلزامي' : 'Required'" in script
     assert "item.pinned_sections = entries" in script
     assert "hard_constraint_failures" in script
     assert "strictSections" not in script

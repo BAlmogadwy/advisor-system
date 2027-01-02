@@ -15,6 +15,7 @@ from openpyxl import load_workbook
 
 from core import exam_views
 from core.models import AuditLog, ExamTimetableRun
+from core.services import days_said
 from core.services.exam_department_export import export_department_workbooks
 from core.services.exam_run_schema import EXAM_RUN_SCHEMA_VERSION, load_normalised_run
 from tests.test_exam_department_export import _records, make_department_data
@@ -73,6 +74,7 @@ def test_copy_creates_an_independent_history_row_preserving_raw_snapshot(copy_ad
     assert copied.pk != copy_source.pk
     assert copied.label == body["label"] == "Working copy"
     assert copied.created_at > source_created
+    assert body["saved_said"] == days_said.moment(copied.saved_at, "en")
     assert body["created_at"] == copied.created_at.isoformat()
     assert copied.result_json == source_text
     for key, value in source_snapshot.items():

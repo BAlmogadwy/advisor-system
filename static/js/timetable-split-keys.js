@@ -83,7 +83,7 @@ window.TimetableSplitKeys = (() => {
     function dress(idx) {
       const pane = page.pane(idx);
       if (!pane) return;
-      const about = pane.querySelector('.pane-status > span:nth-child(2)')?.textContent;
+      const { about } = pane.dataset;
       const role = (selector, name) => pane.querySelectorAll(`.block-grid ${selector}`).forEach(node => node.setAttribute('role', name));
       // A day's or a period's name; in block mode it is a button (syncBlockHeads), inside its heading then.
       const heading = (selector, name) => pane.querySelectorAll(`.block-grid ${selector}`).forEach(head => {
@@ -122,13 +122,12 @@ window.TimetableSplitKeys = (() => {
         keys.add(key);
         cell.setAttribute('aria-label', nameOf(cell));
       });
-      // Pressed by a click only until now: the labs' heading, and a tab that is no button.
-      pane.querySelectorAll('[data-action="toggle-lab"], span.gtab[data-group]').forEach(head => {
-        const labs = head.closest('.lab-block')?.querySelector('.block-grid');
+      // Pressed by a click only until now: the labs' heading.
+      pane.querySelectorAll('[data-action="toggle-lab"]').forEach(head => {
+        const labs = head.closest('.lab-block').querySelector('.block-grid');
         head.setAttribute('role', 'button');
         head.tabIndex = 0;
-        if (labs) head.setAttribute('aria-expanded', String(labs.checkVisibility ? labs.checkVisibility() : !labs.closest('.collapsed')));
-        else head.setAttribute('aria-pressed', String(head.classList.contains('on')));
+        head.setAttribute('aria-expanded', String(labs.checkVisibility ? labs.checkVisibility() : !labs.closest('.collapsed')));
       });
       mark();
       giveControlBack(pane, idx);
@@ -140,8 +139,9 @@ window.TimetableSplitKeys = (() => {
        button): its like gets it. A class or a time is found by its stop. */
     function giveControlBack(pane, idx) {
       if (last?.pane !== pane || last.node.isConnected || last.node.closest('.block-grid') || document.activeElement !== document.body) return;
-      const { action } = last.node.dataset;
-      const like = last.node.classList.contains('gtab') ? pane.querySelector('.gtab.on') : action && pane.querySelector(`[data-action="${action}"]`);
+      const { action, role } = last.node.dataset;
+      const like = last.node.classList.contains('gtab') ? pane.querySelector('.gtab.on')
+        : action ? pane.querySelector(`[data-action="${action}"]`) : role && pane.querySelector(`[data-role="${role}"]`);
       if (like) like.focus({ preventScroll: true });
       else page.focusPane(idx);
     }
@@ -275,14 +275,14 @@ window.TimetableSplitKeys = (() => {
       if (cell && carried) aim(cell);
     });
     document.addEventListener('keydown', event => {
-      const head = event.target.closest?.('.tws-pane [data-action="toggle-lab"], .tws-pane span.gtab[data-group]');
+      const head = event.target.closest?.('.tws-pane [data-action="toggle-lab"]');
       if (!head || event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return;
       event.preventDefault();
       head.click();
     });
     // What opens, hides or renames cells without a redraw.
     document.addEventListener('click', event => {
-      if (event.target.closest?.('[data-action="toggle-lab"], #twsLabToggle, #twsBlockMode')) navs.forEach((_nav, pane) => dress(Number(pane.dataset.idx)));
+      if (event.target.closest?.('[data-action="toggle-lab"], #twsLabToggle, #twsBlockMode, #twsBlockStop')) navs.forEach((_nav, pane) => dress(Number(pane.dataset.idx)));
     });
 
     /* What the page's keys (L, Delete) mean once a key brought the keyboard to a

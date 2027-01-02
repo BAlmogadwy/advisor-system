@@ -1,1551 +1,1054 @@
-/* ═══════════════════════════════════════════════════════════════
-   Instructor Management — Client-side logic
-   ═══════════════════════════════════════════════════════════════ */
+/* Instructors (core/templates/core/instructor_management.html). Three lists: who teaches the courses
+   of one program to its men or to its women; the people who teach; and what each of them has been
+   given. One of these people can stand open beside any of the lists (#imSide).
 
-// ── STATE ──
-let allInstructors = [];
-let isEditMode = false;
+   Who teaches a course is saved the moment it is chosen, one save after another (ca.enqueue): each
+   list of instructors is built from what the server held after the save before it. The times a
+   person can teach at are edited by instructor-time-rules.js; "is it the same person?" is asked by
+   name-question.js. */
+'use strict';
 
 const IS_AR = document.documentElement.lang === 'ar';
+const say = (en, ar) => (IS_AR ? ar : en);
+const $ = id => document.getElementById(id);
 
 const T = {
-  // ── Loading & errors ──
-  loading:              IS_AR ? 'جارٍ التحميل…' : 'Loading…',
-  failedLoadInstructors: IS_AR ? 'تعذّر تحميل هيئة التدريس' : 'Failed to load instructors',
-  failedLoadSections:   IS_AR ? 'تعذّر تحميل الشعب' : 'Failed to load sections',
-  failedLoadCourses:    IS_AR ? 'تعذّر تحميل المقررات' : 'Failed to load courses',
-  failedLoadReport:     IS_AR ? 'تعذّر تحميل التقرير' : 'Failed to load report',
-  networkError:         IS_AR ? 'خطأ في الاتصال' : 'Network error',
-
-  // ── Success messages ──
-  instructorSaved:      IS_AR ? 'تم حفظ بيانات عضو هيئة التدريس' : 'Instructor saved successfully',
-  assignmentUpdated:    IS_AR ? 'تم تحديث التوزيع' : 'Assignment updated',
-  bulkAssignCompleted:  IS_AR ? 'تم تطبيق التوزيع المجمع' : 'Bulk assignment completed',
-
-  // ── Empty states ──
-  noInstructors:        IS_AR ? 'لا يوجد أعضاء هيئة تدريس' : 'No instructors found',
-  noSections:           IS_AR ? 'لا توجد شعب في هذا السيناريو' : 'No sections in this scenario',
-  noCourses:            IS_AR ? 'لا توجد مقررات لهذا البرنامج' : 'No courses for this program',
-  noReportData:         IS_AR ? 'لا توجد بيانات للتقرير' : 'No report data available',
-  selectProgram:        IS_AR ? 'اختر برنامج وشعبة' : 'Select a program and section',
-  noMatch:              IS_AR ? 'لا توجد مقررات مطابقة للبحث' : 'No courses match your search',
-  startTyping:          IS_AR ? 'ابدأ بكتابة اسم المدرس…' : 'Start typing instructor name…',
-
-  // ── Status labels ──
-  active:               IS_AR ? 'نشط' : 'Active',
-  inactive:             IS_AR ? 'غير نشط' : 'Inactive',
-  published:            IS_AR ? 'منشور' : 'Published',
-
-  // ── Load status ──
-  under:                IS_AR ? 'أقل من المطلوب' : 'Under',
-  at:                   IS_AR ? 'في الحد المطلوب' : 'At Capacity',
-  over:                 IS_AR ? 'فوق الحد المسموح' : 'Overloaded',
-  na:                   IS_AR ? 'لا حد أسبوعي' : 'No weekly limit',
-
-  // ── Actions ──
-  edit:                 IS_AR ? 'تعديل' : 'Edit',
-  activate:             IS_AR ? 'تفعيل' : 'Activate',
-  deactivate:           IS_AR ? 'تعطيل' : 'Deactivate',
-  times:                IS_AR ? 'الأوقات' : 'Times',
-  teachingTimes:        IS_AR ? 'أوقات التدريس' : 'Teaching times',
-  assign:               IS_AR ? 'توزيع' : 'Assign',
-  unassign:             IS_AR ? 'إلغاء التوزيع' : 'Unassign',
-  bulkAssign:           IS_AR ? 'توزيع مجمع' : 'Bulk Assign',
-
-  // ── Form validation ──
-  nameRequired:         IS_AR ? 'الاسم مطلوب' : 'Name is required',
-  selectInstructor:     IS_AR ? 'يرجى اختيار عضو هيئة تدريس' : 'Please select an instructor',
-  selectSections:       IS_AR ? 'يرجى اختيار الشعب' : 'Please select sections',
-  selectCourses:        IS_AR ? 'يرجى اختيار المقررات' : 'Please select courses',
-  alreadyNamed:         IS_AR ? 'هذا المدرس مضاف إلى هذه المقررات من قبل' : 'This instructor already teaches these courses',
-
-  // ── Confirmation ──
-  confirmDeactivate:    IS_AR ? 'هل تريد تعطيل هذا العضو؟' : 'Deactivate this instructor?',
-  confirmUnassign:      IS_AR ? 'هل تريد إلغاء هذا التوزيع؟' : 'Remove this assignment?',
-
-  // ── Scenario notices ──
-  scenarioPublished:    IS_AR ? 'هذا السيناريو منشور - لا يمكن تعديل التوزيعات' : 'This scenario is published - assignments cannot be modified',
-  selectScenario:       IS_AR ? 'يرجى اختيار سيناريو' : 'Please select a scenario',
-
-  // ── Course assignment labels ──
-  addAssign:            IS_AR ? '+ توزيع' : '+ Assign',
-  assignTo:             (code) => IS_AR ? `إسناد مدرس إلى \u2066${code}\u2069` : `Assign an instructor to ${code}`,
-  elective:             IS_AR ? 'اختياري' : 'Elective',
-  offeredThisTerm:      IS_AR ? 'مطروح هذا الفصل' : 'Offered this term',
-  notOfferedThisTerm:   IS_AR ? 'في الدليل — غير مطروح هذا الفصل' : 'In catalogue — not offered this term',
-  electiveSlot:         IS_AR ? 'خانة اختياري' : 'Elective slot',
-  slotHint:             IS_AR ? 'لا يوجد مقرر مرتبط بهذه الخانة هذا الفصل — اربط مقرراً أولاً' : 'No course is mapped to this elective slot this term — map one first',
-  maxSections:          IS_AR ? 'الحد الأعلى للشعب' : 'Max sections',
-  maxDefault:           IS_AR ? 'افتراضي' : 'Default',
-  addInstructor:        IS_AR ? '+ إضافة عضو هيئة تدريس' : '+ Add instructor',
-  removeInstructor:     IS_AR ? 'إزالة' : 'Remove',
-  removeAll:            IS_AR ? 'إزالة الكل' : 'Remove all',
-  hoursInvalid:         IS_AR ? 'الحد الأسبوعي: أدخل عددًا صحيحًا من 1 إلى 40، أو اتركه فارغًا' : 'Weekly limit: enter a whole number from 1 to 40, or leave it blank',
-  limitInvalid:         IS_AR ? 'أدخل عددًا صحيحًا من 1 إلى 99، أو اتركه فارغًا' : 'Enter a whole number from 1 to 99, or leave it blank',
-  legacy:               IS_AR ? 'قديم' : 'Legacy',
-  orphanHint:           IS_AR ? 'مُسند إلى رمز لم يعد يُجدول — يمكن إزالته' : 'Assigned to a code that is no longer scheduled — you can clear it',
-
-  // ── Report labels ──
-  instructor:           IS_AR ? 'عضو هيئة التدريس' : 'Instructor',
-  department:           IS_AR ? 'القسم' : 'Department',
-  sections:             IS_AR ? 'الشعب' : 'Sections',
-  courses:              IS_AR ? 'المقررات' : 'Courses',
-  creditHours:          IS_AR ? 'الساعات المعتمدة' : 'Credit Hours',
-  contactHours:         IS_AR ? 'ساعات الاتصال' : 'Contact Hours',
-  teachingDays:         IS_AR ? 'أيام التدريس' : 'Teaching Days',
-  clashes:              IS_AR ? 'التعارضات' : 'Clashes',
-  loadStatus:           IS_AR ? 'حالة العبء' : 'Load Status',
-  totalRow:             IS_AR ? 'الإجمالي' : 'Total',
-  programs:             IS_AR ? 'البرامج' : 'Programmes',
-  distinctCourses:      IS_AR ? 'مقررات مختلفة' : 'Distinct',
-  withLoad:             IS_AR ? 'لهم عبء' : 'With a load',
-  coursesAssigned:      IS_AR ? 'مقررات مُسندة' : 'Courses assigned',
-  overLimit:            IS_AR ? 'فوق الحد' : 'Over the limit',
-  noLimit:              IS_AR ? 'بلا حد أسبوعي' : 'No weekly limit',
-  summary:              IS_AR ? 'ملخص الأعباء' : 'Load summary',
-  confirmDeactivateBody: (name) => IS_AR
-    ? `لن يظهر ${name} في البحث عند الإسناد، وتبقى إسناداته الحالية. يمكن تفعيله لاحقاً.`
-    : `${name} will no longer appear when assigning courses; existing assignments stay. You can activate them again later.`,
-  deactivateConfirm:    IS_AR ? 'تعطيل' : 'Deactivate',
-  instructorActivated:  IS_AR ? 'تم تفعيل عضو هيئة التدريس' : 'Instructor activated',
-  instructorDeactivated: IS_AR ? 'تم تعطيل عضو هيئة التدريس' : 'Instructor deactivated',
-  editTitle:            IS_AR ? 'تعديل عضو هيئة تدريس' : 'Edit instructor',
-  severalMatch:         (n) => IS_AR
-    ? `يطابق النص ${n} من أعضاء هيئة التدريس؛ اكتب الاسم كاملاً.`
-    : `${n} instructors match; type the full name.`,
-  addTitle:             IS_AR ? 'إضافة عضو هيئة تدريس' : 'Add instructor',
-  term:                 (n) => (n === null || n === undefined || n === '') ? '—' : (IS_AR ? `ف${n}` : `T${n}`),
-
-  // ── Time labels ──
-  sunday:               IS_AR ? 'الأحد' : 'Sun',
-  monday:               IS_AR ? 'الإثنين' : 'Mon',
-  tuesday:              IS_AR ? 'الثلاثاء' : 'Tue',
-  wednesday:            IS_AR ? 'الأربعاء' : 'Wed',
-  thursday:             IS_AR ? 'الخميس' : 'Thu',
-
-  // ── Counts ──
-  nInstructors:      (n) => IS_AR
-    ? pluralAr(n, { zero: 'لا أعضاء نشطون', one: 'عضو نشط واحد', two: 'عضوان نشطان', few: '{n} أعضاء نشطين', many: '{n} عضواً نشطاً', other: '{n} عضو نشط' })
-    : `${n} active ${n === 1 ? 'instructor' : 'instructors'}`,
-  nSections:         (n) => IS_AR ? `${n} شعبة` : `${n} sections`,
-  nSelected:         (n) => IS_AR ? `${n} محدد` : `${n} selected`,
-  nAssigned:         (n) => IS_AR ? `تم توزيع ${n}` : `${n} assigned`,
-  nSkipped:          (n) => IS_AR ? `تم تخطي ${n}` : `${n} skipped`,
+  loading: say('Loading…', 'جارٍ التحميل…'),
+  saved: say('Saved', 'تم الحفظ'),
+  noAnswer: say('The server did not answer. Check the connection and try again.', 'لم يستجب الخادم. تحقق من الاتصال وحاول مرة أخرى.'),
+  noMatch: say('No instructor matches', 'لا مدرس مطابق'),
+  rosterFailed: say('The roster could not be loaded', 'تعذّر تحميل قائمة هيئة التدريس'),
+  coursesFailed: say('The courses could not be loaded', 'تعذّر تحميل المقررات'),
+  loadFailed: say('The teaching load could not be read', 'تعذّر تحميل العبء التدريسي'),
+  limit: say('Weekly limit', 'الحد الأسبوعي'),
+  times: say('Teaching times', 'أوقات التدريس'),
+  inactive: say('Inactive', 'غير نشط'),
+  sides: { M: say('men', 'طلاب'), F: say('women', 'طالبات') },
+  limitOf: say('Max sections', 'حد الشعب'),
+  addOne: say('Add an instructor', 'إضافة مدرس'),
+  remove: say('Remove', 'إزالة'),
 };
+const DASH = '—';
 
-// ── CSRF Token helper ──
-/* What the person's roles allow here; the server checks every save again. A teacher
-   shared with another department is shown, and changed only by a role for all of
-   their programmes. */
-const IM_ACCESS = JSON.parse(document.getElementById('imAccess')?.textContent || '{}');
-const imMayAssign = () => IM_ACCESS.can_assign !== false;
-const imMayChange = instructor => IM_ACCESS.can_edit !== false && instructor.can_manage !== false;
-// The sides whose teachers they show: of this programme, or of all while none is chosen.
-const imSides = program => ['M', 'F'].filter(side => !IM_ACCESS.sides
-  || (program ? [IM_ACCESS.sides[program] || []] : Object.values(IM_ACCESS.sides)).some(sides => sides.includes(side)));
+/* What the person's roles allow here; the server checks every save again. Somebody of another
+   department is shown, and changed only there. */
+const IM_ACCESS = JSON.parse($('imAccess')?.textContent || '{}');
+const IM_MAY_ASSIGN = IM_ACCESS.can_assign !== false;
+const imMayChange = person => IM_ACCESS.can_edit !== false && person.can_manage !== false;
 
-function getCsrfToken() {
-  return djCsrfToken || document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
+/* A value as people read it: imports have stored the words "None" and "null" where there was none. */
+function imField(value) {
+  const text = String(value ?? '').trim();
+  return /^(none|null)$/i.test(text) ? '' : text;
+}
+/* The name in the other language, where it is another name (many are stored twice, the same). */
+function imOtherName(person) {
+  const other = imField(person.full_name_ar);
+  return other === String(person.full_name || '').trim() ? '' : other;
 }
 
-// ── Notification helper ──
-// notify is already available from notify.js loaded in base.html
+/* The answer of the server, or an Error in its own words; `question` is "is it the same person?". */
+async function imApi(url, body) {
+  let response = null, data = null;
+  try {
+    response = await fetch(url, body === undefined ? {} : {
+      method: 'POST', headers: csrfHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body),
+    });
+    data = await response.json().catch(() => null);
+  } catch (error) {
+    console.error(error);
+  }
+  if (response?.ok && data?.ok) return data;
+  const refusal = new Error(data?.error?.message || T.noAnswer);
+  refusal.question = data?.error?.details?.question;
+  refusal.code = data?.error?.code;
+  throw refusal;
+}
 
-// ── DOM helpers ──
-const $ = id => document.getElementById(id);
-const $$ = selector => document.querySelectorAll(selector);
+/* What stands in the place of a list: that it is being read, that it could not be (and a way to try
+   again), or that it has nothing to show. Without words the list itself is there. */
+function imInPlace(pane, words, state = '') {
+  const place = $(pane).querySelector('.empty-state'), title = place.querySelector('.empty-title');
+  place.hidden = !words;
+  place.dataset.state = state;
+  title.innerHTML = state === 'reading' ? safeHtml`<span class="ux-loading">${words}</span>` : safeHtml`${words}`;
+  place.querySelector('[data-im-again]').hidden = state !== 'failed';
+  $(pane).querySelector('.table-wrap').hidden = Boolean(words);
+}
 
-// ── Tab Management ──
-let currentTab = 'assignments';
+/* Nothing has the keyboard: what had it was drawn again, or is gone. */
+const imKeyboardFree = () => !document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected;
+/* Without room for a panel beside the list, the panel stands in the list's place. */
+const imNarrow = () => Boolean(window.matchMedia?.('(max-width: 1024px)').matches);
+
+// ── The three lists ───────────────────────────────────────────
+const IM_PANES = { assignments: 'imTabAssignments', roster: 'imTabRoster', report: 'imTabReport' };
+let imTab = 'assignments';
 
 function imSwitchTab(tab) {
-  // Close the assign popover if it's open — it's a body-level element, so
-  // switching tabs would otherwise leave it floating over the new tab.
-  if (typeof ca !== 'undefined' && ca.hideAssignPopover) ca.hideAssignPopover();
-
-  // The global tabs (ux-tabs): `.active` marks the tab; UXControls keeps
-  // aria-selected, the roving tabindex and the arrow keys.
-  $$('.im-tabs [data-im-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.imTab === tab));
-  $$('.im-pane').forEach(pane => { pane.hidden = pane.id !== `imTab${tab.charAt(0).toUpperCase() + tab.slice(1)}`; });
-
-  currentTab = tab;
-
-  // The roster is read once (the page's count needs it) and again on Refresh
-  // or after a change; the report is read each time it is shown.
-  if (tab === 'roster') {
-    if (imRosterLoaded) imFilterInstructors(); else imLoadInstructors();
-  } else if (tab === 'report') {
-    imLoadReport();
-  }
+  ca.closePicker();
+  imCloseSide({ focus: false });
+  imTab = tab;
+  for (const button of document.querySelectorAll('#imTabs [data-im-tab]')) button.classList.toggle('active', button.dataset.imTab === tab);
+  for (const [name, pane] of Object.entries(IM_PANES)) $(pane).hidden = name !== tab;
+  for (const part of document.querySelectorAll('[data-im-for]')) part.hidden = !part.dataset.imFor.split(' ').includes(tab);
+  if (tab === 'roster') imDrawRoster();
+  // The load adds up what the other list changes: it is read each time it is looked at.
+  if (tab === 'report') { imDrawLoad(); imReadLoad(); }
 }
 
-// ── API Calls ──
+/* The roster and the load share one search: a name, an address, a number or a department. */
+const imSearched = () => foldSearch($('imInstructorSearch').value);
+const imMatches = (person, words) => !words
+  || [person.full_name, person.full_name_ar, person.email, person.department, person.employee_no].some(text => foldSearch(imField(text)).includes(words));
 
-async function imApiCall(endpoint, options = {}) {
+/* The name opens the person beside the list; so does a press anywhere on the row. */
+function imNameCell(id, person) {
+  const other = imOtherName(person);
+  return safeHtml`<td role="cell" class="mc-primary im-c-name"><button type="button" class="im-name" data-im-open="${id}" aria-controls="imSide" aria-expanded="${String(id === imSide.id)}"><bdi>${person.full_name}</bdi></button>${other && safeHtml`<bdi class="im-name-other">${other}</bdi>`}${person.is_active === false && safeHtml`<span class="pill-status pill-muted">${T.inactive}</span>`}</td>`;
+}
+
+/* Several departments are stored as one word, AI,DS,CS. */
+const imDept = person => imField(person.department).split(/\s*,\s*/).join(', ');
+const imDeptCell = person => safeHtml`<td role="cell" class="im-c-dept" data-none="${String(!imDept(person))}">${imDept(person) ? safeHtml`<bdi>${imDept(person)}</bdi>` : DASH}</td>`;
+
+/* A limit as a bar: how much of it is taken. */
+const imBar = (taken, limit) => safeHtml`<svg class="bar-of" data-tone="${taken >= limit ? 'warning' : ''}" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="${Math.min(100, Math.round((100 * taken) / limit))}" height="10"></rect></svg>`;
+
+// ── The roster ────────────────────────────────────────────────
+let imPeople = [];          // everyone, active or not
+let imRoster = 'reading';   // then 'ready' or 'failed'
+
+/* `focus`: what gets the keyboard once the list is drawn again, if nothing has it by then. */
+async function imReadRoster({ focus = null } = {}) {
+  if (imRoster !== 'ready') { imRoster = 'reading'; imDrawRoster(); }
   try {
-    const response = await fetch(endpoint, {
-      headers: {
-        'Content-Type': 'application/json',
-        'X-CSRFToken': getCsrfToken(),
-        ...options.headers
-      },
-      ...options
-    });
-
-    if (!response.ok) {
-      // The server's own words when it gives them ("already exists"), else
-      // the status.
-      let body = null;
-      try { body = await response.json(); } catch (_) { body = null; }
-      const refusal = new Error(body?.error?.message || `HTTP ${response.status}`);
-      refusal.question = body?.error?.details?.question;
-      refusal.code = body?.error?.code;
-      throw refusal;
-    }
-
-    return await response.json();
+    imPeople = (await imApi('/ops/instructors/list/?include_inactive=1')).instructors || [];
+    imRoster = 'ready';
   } catch (error) {
-    console.error('API call failed:', error);
-    throw error;
+    // The list that is already there stays.
+    if (imRoster === 'ready') notify.error(`${T.rosterFailed}. ${error.message}`); else imRoster = 'failed';
   }
+  imDrawRoster();
+  imDrawSide();
+  if (focus && imKeyboardFree()) focus()?.focus();
 }
 
-// ── Load Instructors ──
-let imRosterLoaded = false;
+function imRosterRow(person) {
+  const times = window.InstructorTimeRules.pill(person.time_rules);
+  return safeHtml`<tr role="row" data-im-person="${person.id}" class="${person.id === imSide.id ? 'selected' : ''}">
+    ${imNameCell(person.id, person)}
+    ${imDeptCell(person)}
+    <td role="cell" class="num im-c-limit" data-label="${T.limit}" data-none="${String(!person.max_weekly_hours)}">${person.max_weekly_hours || DASH}</td>
+    <td role="cell" class="im-c-times">${imMayChange(person)
+      ? safeHtml`<button type="button" class="im-times" data-im-rules="${person.id}" aria-haspopup="dialog"><span class="visually-hidden">${T.times} — ${person.full_name}. </span>${times}</button>` : times}</td>
+  </tr>`;
+}
 
-async function imLoadInstructors(options = {}) {
-  // `focus`: a selector for the control that should have the keyboard once the
-  // table is drawn again (the one it had was in the old rows). An event
-  // (Refresh) carries none.
-  const focus = typeof options?.focus === 'string' ? options.focus : '';
+function imDrawRoster() {
+  const inactive = imPeople.filter(person => !person.is_active).length, words = imSearched();
+  const people = imPeople.filter(person => (person.is_active || $('imIncludeInactive').checked) && imMatches(person, words));
+  $('imInstructorCount').textContent = imRoster === 'ready' ? imPeople.length - inactive : '';
+  $('imInactiveCount').textContent = inactive;
+  $('imIncludeInactive').closest('label').hidden = !inactive;
+  $('imInstructorTable').tBodies[0].innerHTML = safeHtml`${people.map(imRosterRow)}`;
+  if (imRoster === 'reading') imInPlace('imTabRoster', T.loading, 'reading');
+  else if (imRoster === 'failed') imInPlace('imTabRoster', T.rosterFailed, 'failed');
+  else if (people.length) imInPlace('imTabRoster', '');
+  else if (words) imInPlace('imTabRoster', T.noMatch);
+  else imInPlace('imTabRoster', imPeople.length ? say('No active instructor', 'لا مدرس نشط') : say('No instructors yet', 'لا يوجد مدرسون بعد'));
+}
+
+/* Who an id is: somebody of the roster; else as the load or a course names them, and then nothing of
+   them can be changed here. */
+function imPersonOf(id) {
+  const own = imPeople.find(person => person.id === id);
+  if (own) return own;
+  const named = imLoad?.rows.find(row => row.instructor_id === id) || ca.courses.flatMap(ca.teachersOf).find(teacher => teacher.id === id);
+  return named && { ...named, id, can_manage: false };
+}
+
+// ── The load ──────────────────────────────────────────────────
+let imLoad = null;          // as last read: {rows, totals}
+let imLoadState = '';       // 'reading', 'ready' or 'failed'
+let imChanges = 0;          // what was saved on this page so far; the load is of one of these moments
+let imLoadOf = -1;
+
+async function imReadLoad() {
+  const of = imChanges;
+  if (!imLoad) { imLoadState = 'reading'; imDrawLoad(); imDrawSide(); }
   try {
-    // Every instructor, active or not: "Show inactive" and the search filter
-    // here, so neither needs another request.
-    const data = await imApiCall('/ops/instructors/list/?include_inactive=1');
-
-    if (data.ok) {
-      allInstructors = data.instructors;
-      imRosterLoaded = true;
-      imFilterInstructors();
-      const lost = !document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected;
-      if (focus && lost) document.querySelector(focus)?.focus();
-      $('imInstructorCount').textContent = T.nInstructors(allInstructors.filter(i => i.is_active).length);
-    } else {
-      throw new Error(data.error?.message || 'Failed to load instructors');
-    }
+    const { rows = [], totals } = await imApi('/ops/instructors/load-report/');
+    const number = value => Number(value) || 0;
+    rows.sort((a, b) => number(b.total_credit_hours) - number(a.total_credit_hours) || number(b.course_count) - number(a.course_count)
+      || String(a.full_name).localeCompare(String(b.full_name), say('en', 'ar')));
+    imLoad = { rows, totals: totals || {} };
+    imLoadOf = of;
+    imLoadState = 'ready';
   } catch (error) {
-    notify.error(T.failedLoadInstructors + ': ' + error.message);
-    imRenderInstructorTable([]); // Empty table
+    if (imLoad) notify.error(`${T.loadFailed}. ${error.message}`); else imLoadState = 'failed';
   }
+  imDrawLoad();
+  imDrawSide();
 }
 
-function imRenderInstructorTable(instructors = null) {
-  const tbody = $('imInstructorTable').getElementsByTagName('tbody')[0];
-  const data = instructors || allInstructors;
+function imLoadRow(row) {
+  const limit = Number(row.max_weekly_hours) || 0, hours = Number(row.total_credit_hours) || 0;
+  const word = { over: say('Over the limit', 'فوق الحد'), at: say('At the limit', 'عند الحد') }[row.load_status];
+  const different = row.distinct_courses !== row.course_count && say(`${row.distinct_courses} different`, `المختلفة: ${row.distinct_courses}`);
+  return safeHtml`<tr role="row" data-im-person="${row.instructor_id}" class="${row.instructor_id === imSide.id ? 'selected' : ''}">
+    ${imNameCell(row.instructor_id, row)}
+    ${imDeptCell(row)}
+    <td role="cell" class="im-c-programs" data-label="${say('Programs', 'البرامج')}">${row.programs?.length ? row.programs.map((code, i) => safeHtml`${i ? say(', ', '، ') : ''}<bdi>${code}</bdi>`) : DASH}</td>
+    <td role="cell" class="num im-c-courses" data-label="${say('Courses', 'المقررات')}">${row.course_count}${different && safeHtml` <small>· ${different}</small>`}</td>
+    <td role="cell" class="num im-c-hours" data-label="${say('Hours', 'الساعات')}">${hours}</td>
+    <td role="cell" class="im-c-of" data-label="${T.limit}">${limit
+      ? safeHtml`<div class="im-of">${imBar(hours, limit)}<span class="im-of-n">${limit}</span>${word && safeHtml`<span class="pill-status ${row.load_status === 'over' ? 'pill-a' : ''}">${word}</span>`}</div>`
+      : safeHtml`<span class="quiet">${say('None', 'بلا حد')}</span>`}</td>
+  </tr>`;
+}
 
-  if (data.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" class="empty-note">${T.noInstructors}</td></tr>`;
+function imDrawLoad() {
+  const rows = imLoad?.rows || [], words = imSearched();
+  const shown = rows.filter(row => imMatches(row, words));
+  const having = status => rows.filter(row => row.load_status === status).length;
+  $('imFigPeople').textContent = rows.filter(row => row.course_count > 0).length;
+  $('imFigCourses').textContent = imLoad?.totals.course_count ?? DASH;
+  $('imFigHours').textContent = imLoad?.totals.total_credit_hours ?? DASH;
+  $('imFigOver').textContent = having('over');
+  $('imFigOverBox').dataset.tone = having('over') ? 'warning' : '';
+  $('imFigNone').textContent = having('na');
+  $('imReportFigures').hidden = !rows.length;
+  $('imLoadTable').tBodies[0].innerHTML = safeHtml`${shown.map(imLoadRow)}`;
+  if (imLoadState === 'reading') imInPlace('imTabReport', T.loading, 'reading');
+  else if (imLoadState === 'failed') imInPlace('imTabReport', T.loadFailed, 'failed');
+  else if (shown.length) imInPlace('imTabReport', '');
+  else imInPlace('imTabReport', rows.length ? T.noMatch : say('Nobody has a course yet', 'لم يُسند مقرر إلى أحد بعد'));
+}
+
+/* A save that the load adds up in another way. */
+function imChanged() {
+  imChanges += 1;
+  if (imTab === 'report' || imSide.id) imReadLoad();
+}
+
+// ── One of them, beside the list ──────────────────────────────
+/* `back`: the control that gets the keyboard back; `code`: the course it was opened from; `week`: the
+   periods that the person's rules leave, once the server has said them. */
+const imSide = { id: 0, back: null, code: '', week: null };
+
+function imOpenSide(id, { back, code = '', keyboard = false }) {
+  if (!imPersonOf(id)) return;
+  Object.assign(imSide, { id, back, code, week: null });
+  imDrawSide();
+  imMarkOpen();
+  $('imSide').scrollTop = 0;
+  // The panel takes its width from the list, whose rows may move.
+  document.querySelector('.im-work tbody tr.selected')?.scrollIntoView?.({ block: 'nearest' });
+  imReadWeek();
+  if (imLoadOf !== imChanges) imReadLoad();
+  if (imNarrow()) $('imSide').scrollIntoView({ block: 'start' });
+  if (keyboard || imNarrow()) $('imSideName').focus({ preventScroll: true });
+}
+
+function imCloseSide({ focus = true } = {}) {
+  if (!imSide.id) return;
+  const { back } = imSide;
+  Object.assign(imSide, { id: 0, back: null, code: '', week: null });
+  imDrawSide();
+  imMarkOpen();
+  if (focus) back?.()?.focus();
+}
+
+/* The row it belongs to, in the list that is shown. */
+/* On a narrow window a person stands in the place of the list: who searches wants the list. */
+function imShowList() {
+  if (imNarrow()) imCloseSide({ focus: false });
+}
+
+function imMarkOpen() {
+  for (const row of document.querySelectorAll('.im-work tbody tr')) {
+    row.classList.toggle('selected', Boolean(imSide.id) && (row.dataset.imPerson === String(imSide.id) || (Boolean(imSide.code) && row.dataset.course === imSide.code)));
+  }
+  for (const name of document.querySelectorAll('.im-work [data-im-open]')) name.setAttribute('aria-expanded', String(name.dataset.imOpen === String(imSide.id)));
+}
+
+function imDrawSide() {
+  const person = imSide.id ? imPersonOf(imSide.id) : null;
+  $('imSide').hidden = !person;
+  if (!person) return;
+  const own = imPeople.includes(person), other = imOtherName(person);
+  $('imSideName').innerHTML = safeHtml`<bdi>${person.full_name}</bdi>`;
+  $('imSideOther').textContent = other;
+  $('imSideOther').hidden = !other;
+  $('imSideDept').innerHTML = safeHtml`<bdi>${imDept(person)}</bdi>`;
+  $('imSideDept').hidden = !imDept(person);
+  $('imSideInactive').hidden = person.is_active !== false;
+  $('imSideEdit').hidden = !(own && imMayChange(person));
+  const facts = [[say('Email', 'البريد الإلكتروني'), imField(person.email)], [say('Employee number', 'رقم الموظف'), imField(person.employee_no)]]
+    .filter(([, value]) => value);
+  $('imSideFacts').innerHTML = safeHtml`${facts.map(([name, value]) => safeHtml`<div><dt>${name}</dt><dd><bdi dir="ltr">${value}</bdi></dd></div>`)}`;
+  $('imSideFacts').hidden = !facts.length;
+  imDrawSideLoad(person);
+  $('imSideTimes').hidden = !(own && person.time_rules);
+  if (own && person.time_rules) {
+    const held = person.time_rules.count > 0;
+    $('imSideRules').hidden = !imMayChange(person);
+    $('imSideWeek').innerHTML = held
+      ? safeHtml`<p class="im-side-pill">${window.InstructorTimeRules.pill(person.time_rules)}</p>${imSide.week}`
+      : safeHtml`<p class="quiet">${say('Any time', 'أي وقت')}</p>`;
+  }
+  $('imSideFoot').hidden = !(own && imMayChange(person));
+  $('imSideActive').textContent = person.is_active ? say('Deactivate', 'تعطيل') : say('Activate', 'تفعيل');
+}
+
+/* The credit hours of what they have been given, and the courses these come from. */
+function imDrawSideLoad(person) {
+  const place = $('imSideLoad');
+  if (!imLoad) {
+    $('imSideSum').textContent = '';
+    place.innerHTML = imLoadState === 'failed'
+      ? safeHtml`<p class="quiet">${T.loadFailed}</p>` : safeHtml`<p class="quiet"><span class="ux-loading">${T.loading}</span></p>`;
     return;
   }
-
-  // safeHtml escapes every value; the teaching-times pill comes from
-  // instructor-time-rules.js, driven by the list's own `time_rules`.
-  const dash = safeHtml`<span class="im-none" aria-label="—">—</span>`;
-  const rules = window.InstructorTimeRules;
-  tbody.innerHTML = data.map(instructor => {
-    const id = Number(instructor.id);
-    const name = instructor.full_name;
-    const other = imOtherName(instructor);
-    const department = imField(instructor.department);
-    const email = imField(instructor.email);
-    const employee = imField(instructor.employee_no);
-    const action = instructor.is_active ? T.deactivate : T.activate;
-    return String(safeHtml`<tr>
-      <td>
-        <div class="im-instructor-name">
-          <strong>${name}</strong>
-          ${other ? safeHtml`<span class="im-name-other">${other}</span>` : ''}
-        </div>
-      </td>
-      <td>${department || dash}</td>
-      <td>${email ? safeHtml`<bdi dir="ltr">${email}</bdi>` : dash}</td>
-      <td>${employee ? safeHtml`<bdi dir="ltr">${employee}</bdi>` : dash}</td>
-      <td class="text-center">${instructor.max_weekly_hours || dash}</td>
-      <td>${rules ? rules.pill(instructor.time_rules) : dash}</td>
-      <td><span class="pill-status ${instructor.is_active ? 'pill-g' : 'pill-muted'}">${instructor.is_active ? T.active : T.inactive}</span></td>
-      <td>
-        ${imMayChange(instructor) ? safeHtml`<div class="im-row-actions">
-          <button type="button" class="btn btn-sm btn-neutral" data-im-edit="${id}" aria-label="${T.edit} — ${name}">${T.edit}</button>
-          <button type="button" class="btn btn-sm btn-neutral" data-im-rules="${id}" aria-label="${T.teachingTimes} — ${name}">${T.times}</button>
-          <button type="button" class="btn btn-sm btn-neutral" data-im-active="${id}" data-im-to="${instructor.is_active ? '0' : '1'}"
-                  aria-label="${action} — ${name}">${action}</button>
-        </div>` : dash}
-      </td>
-    </tr>`);
-  }).join('');
+  const row = imLoad.rows.find(one => one.instructor_id === person.id);
+  const hours = Number(row?.total_credit_hours) || 0, limit = Number(person.max_weekly_hours) || 0;
+  $('imSideSum').textContent = limit ? say(`${hours} of ${limit}`, `${hours} من ${limit}`) : hours;
+  const courses = row?.courses || [];
+  place.innerHTML = safeHtml`${limit > 0 && imBar(hours, limit)}${courses.length
+    ? safeHtml`<ul class="im-side-courses">${courses.map(one => safeHtml`<li><bdi class="cr-id" dir="ltr">${one.course_code}</bdi><span><bdi>${one.program}</bdi>${say(', ', '، ')}${T.sides[one.section] || one.section}</span><span class="num">${one.credit_hours ?? DASH}</span></li>`)}</ul>`
+    : safeHtml`<p class="quiet">${say('No courses', 'لا مقررات')}</p>`}`;
 }
 
-/* Teaching times: the rules editor (instructor-time-rules.js), opened from
-   the row. A save redraws the roster (the row's pill) before the dialog
-   closes, so the keyboard goes back to the new Times button. */
-function imOpenTimeRules(instructorId) {
-  const instructor = allInstructors.find(i => i.id === instructorId);
-  if (!instructor || !window.InstructorTimeRules) return;
-  window.InstructorTimeRules.open(instructor, {
-    returnFocus: () => document.querySelector(`[data-im-rules="${Number(instructorId)}"]`),
-    dayNames: [T.sunday, T.monday, T.tuesday, T.wednesday, T.thursday],
-    onSaved: (id, timeRules) => {
-      const row = allInstructors.find(i => i.id === id);
+/* The word beside it says enough if this does not come. */
+async function imReadWeek() {
+  const { id } = imSide, person = imPeople.find(one => one.id === id);
+  if (!person?.time_rules?.count || person.can_manage === false) return;
+  try {
+    const { rules, grid } = await imApi(`/ops/instructors/time-rules/?${new URLSearchParams({ instructor_id: id })}`);
+    if (imSide.id !== id) return;
+    imSide.week = window.InstructorTimeRules.week(rules, grid.lecture);
+    imDrawSide();
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+function imOpenTimeRules(id, back) {
+  const person = imPeople.find(one => one.id === id);
+  if (!person) return;
+  window.InstructorTimeRules.open(person, {
+    returnFocus: back,
+    onSaved: (saved, timeRules) => {
+      const row = imPeople.find(one => one.id === saved);
       if (row) row.time_rules = timeRules;
-      imFilterInstructors();
+      imDrawRoster();
+      imDrawSide();
+      if (imSide.id === saved) imReadWeek();
     },
   });
 }
 
-/* The second name under a roster name: the Arabic one, shown only when it
-   says something the first does not (imports often store one name twice). */
-function imOtherName(instructor) {
-  const other = imField(instructor.full_name_ar);
-  return other && other.trim() !== String(instructor.full_name || '').trim() ? other : '';
-}
-
-function imFilterInstructors() {
-  const search = $('imInstructorSearch').value.toLowerCase().trim();
-  const includeInactive = $('imIncludeInactive').checked;
-
-  let filtered = allInstructors;
-
-  if (!includeInactive) {
-    filtered = filtered.filter(i => i.is_active);
+/* Nobody is given a course after that, and what they have stays: so it is asked first. */
+async function imSetActive(person) {
+  const off = person.is_active;
+  if (off) {
+    const sure = await dlg.confirm({
+      title: say('Deactivate this instructor?', 'تعطيل هذا المدرس؟'),
+      body: String(safeHtml`<p>${say(
+        safeHtml`<bdi>${person.full_name}</bdi> will no longer appear when courses are assigned. Courses already assigned stay. You can activate them again later.`,
+        safeHtml`لن يظهر اسم <bdi>${person.full_name}</bdi> عند تكليف المدرسين، وتبقى التكليفات الحالية. يمكن التفعيل لاحقًا.`)}</p>`),
+      kind: 'warning',
+      confirmText: say('Deactivate', 'تعطيل'),
+    });
+    if (!sure) return;
   }
-
-  if (search) {
-    filtered = filtered.filter(i =>
-      i.full_name.toLowerCase().includes(search) ||
-      (i.full_name_ar && i.full_name_ar.includes(search)) ||
-      (i.email && i.email.toLowerCase().includes(search)) ||
-      (i.department && i.department.toLowerCase().includes(search)) ||
-      (i.employee_no && i.employee_no.toLowerCase().includes(search))
-    );
-  }
-
-  imRenderInstructorTable(filtered);
-}
-
-// ── Instructor CRUD ──
-
-function imCreateInstructor() {
-  isEditMode = false;
-  $('imInstructorModalLabel').textContent = T.addTitle;
-  imClearInstructorForm();
-  // The "seed from advisor" picker is only meaningful when creating.
-  const seed = $('imAdvisorSeedGroup');
-  if (seed) seed.hidden = false;
-  imLoadAdvisors();
-  imShowInstructorModal(() => $('imCreateInstructor'));
-}
-
-// ── Advisor seed typeahead (custom dropdown — replaces the native datalist,
-// which rendered an unstyleable list that overflowed the modal) ──
-let imAdvisors = [];
-let imAdvisorActiveIdx = -1;
-
-async function imLoadAdvisors() {
   try {
-    const data = await imApiCall('/ops/instructors/advisors/');
-    if (data && data.ok) imAdvisors = data.advisors || [];
-  } catch (e) { /* advisor seeding is optional — fail silent */ }
-  // The picker may already be open on the empty list it had before.
-  const picker = $('imAdvisorPicker');
-  if (picker && document.activeElement === picker) imRenderAdvisorResults(picker.value);
-}
-
-function imRenderAdvisorResults(query) {
-  const panel = $('imAdvisorResults');
-  if (!panel) return;
-  const raw = (query || '').trim();
-  const q = raw.toLowerCase();
-  const matches = imAdvisors.filter(a =>
-    imField(a.full_name) &&  // skip junk advisors with no usable name ("null"/empty)
-    (!q ||
-      a.full_name.toLowerCase().includes(q) ||
-      (a.email && a.email.toLowerCase().includes(q)) ||
-      (a.full_name_ar && a.full_name_ar.includes(raw)))
-  ).slice(0, 50);
-
-  imAdvisorActiveIdx = -1;
-  if (matches.length === 0) {
-    panel.innerHTML = '<div class="im-ac-empty">' +
-      (IS_AR ? 'لا يوجد مرشد مطابق' : 'No advisor matches') + '</div>';
-  } else {
-    panel.innerHTML = matches.map(a => {
-      const idx = imAdvisors.indexOf(a);
-      const sub = imField(a.department) || imField(a.email) || '';
-      const badge = a.already_instructor
-        ? `<span class="im-ac-badge">${IS_AR ? 'مُضاف' : 'added'}</span>` : '';
-      return `<div class="im-ac-opt" role="option" data-idx="${idx}" onclick="imPickAdvisor(${idx})">
-        <div class="im-ac-main"><strong>${escapeHtml(a.full_name)}</strong>${badge}</div>
-        ${sub ? `<div class="im-ac-sub">${escapeHtml(sub)}</div>` : ''}
-      </div>`;
-    }).join('');
+    await imApi('/ops/instructors/set-active/', { id: person.id, is_active: !off });
+    notify.success(off ? say('Instructor deactivated', 'تم تعطيل المدرس') : say('Instructor activated', 'تم تفعيل المدرس'));
+    imReadRoster({ focus: () => (imSide.id === person.id ? $('imSideActive') : null) });
+  } catch (error) {
+    notify.error(error.message);
   }
-  panel.style.display = 'block';
-  $('imAdvisorPicker').setAttribute('aria-expanded', 'true');
 }
 
-function imHideAdvisorResults() {
-  const panel = $('imAdvisorResults');
-  if (panel) panel.style.display = 'none';
-  const inp = $('imAdvisorPicker');
-  if (inp) inp.setAttribute('aria-expanded', 'false');
-  imAdvisorActiveIdx = -1;
-}
+// ── One person's record ───────────────────────────────────────
+const IM_FIELDS = {
+  imInstructorName: 'full_name', imInstructorNameAr: 'full_name_ar', imInstructorEmail: 'email',
+  imInstructorEmployeeNo: 'employee_no', imInstructorDepartment: 'department', imInstructorMaxHours: 'max_weekly_hours',
+};
+let imAdvisors = [];
+let imNamesAsked = null;
+/* "Is it the same person?", asked inside the form. */
+const imNames = () => (imNamesAsked ||= window.NameQuestion.forInput($('imInstructorName'), $('imNameQuestion')));
 
-function imMoveAdvisor(delta, opts) {
-  if (!opts.length) return;
-  let i = imAdvisorActiveIdx + delta;
-  if (i < 0) i = opts.length - 1;
-  if (i >= opts.length) i = 0;
-  imAdvisorActiveIdx = i;
-  opts.forEach((o, idx) => o.classList.toggle('is-active', idx === i));
-  opts[i].scrollIntoView({ block: 'nearest' });
-}
-
-function imPickAdvisor(idx) {
-  const a = imAdvisors[idx];
-  if (!a) return;
-  $('imInstructorName').value = a.full_name || '';
-  imNames().clear();
-  if (imField(a.email)) $('imInstructorEmail').value = a.email;
-  if (imField(a.department)) $('imInstructorDepartment').value = a.department;
-  if (imField(a.full_name_ar)) $('imInstructorNameAr').value = a.full_name_ar;
-  $('imAdvisorPicker').value = a.full_name || '';
-  imHideAdvisorResults();
-  $('imInstructorName').focus();
-}
-
-function imEditInstructor(instructorId) {
-  const instructor = allInstructors.find(i => i.id === instructorId);
-  if (!instructor) return;
-
-  isEditMode = true;
-  $('imInstructorModalLabel').textContent = T.editTitle;
-  imSayInForm('');
-  imNames().clear();
-  const seed = $('imAdvisorSeedGroup');
-  if (seed) seed.hidden = true;
-
-  $('imInstructorId').value = instructor.id;
-  $('imInstructorName').value = instructor.full_name;
-  $('imInstructorNameAr').value = imField(instructor.full_name_ar);
-  $('imInstructorEmail').value = imField(instructor.email);
-  $('imInstructorEmployeeNo').value = imField(instructor.employee_no);
-  $('imInstructorDepartment').value = imField(instructor.department);
-  $('imInstructorMaxHours').value = instructor.max_weekly_hours || '';
-  $('imInstructorMaxHours').removeAttribute('aria-invalid');
-  $('imInstructorActive').checked = instructor.is_active;
-
-  // At close focus returns to this row's Edit; after a save the table is
-  // drawn again and imLoadInstructors puts it on the new Edit.
-  imShowInstructorModal(() => document.querySelector(`[data-im-edit="${Number(instructorId)}"]`) || $('imCreateInstructor'));
-}
-
-function imClearInstructorForm() {
-  $('imInstructorId').value = '';
-  if ($('imAdvisorPicker')) $('imAdvisorPicker').value = '';
-  imHideAdvisorResults();
-  $('imInstructorName').value = '';
-  $('imInstructorNameAr').value = '';
-  $('imInstructorEmail').value = '';
-  $('imInstructorEmployeeNo').value = '';
-  $('imInstructorDepartment').value = '';
-  $('imInstructorMaxHours').value = '';
-  $('imInstructorMaxHours').removeAttribute('aria-invalid');
-  $('imInstructorActive').checked = true;
+/* The form of a person, or an empty one: only a new one can begin as an advisor. */
+function imOpenForm(person, back) {
+  $('imInstructorModalLabel').textContent = person ? say('Edit instructor', 'تعديل بيانات المدرس') : say('Add instructor', 'إضافة مدرس');
+  $('imInstructorId').value = person ? person.id : '';
+  for (const [field, name] of Object.entries(IM_FIELDS)) {
+    $(field).value = person ? imField(person[name]) : '';
+    $(field).removeAttribute('aria-invalid');
+  }
+  $('imInstructorActive').checked = person ? person.is_active : true;
+  $('imAdvisorPicker').value = '';
+  $('imAdvisorSeedGroup').hidden = Boolean(person);
   imNames().clear();
   imSayInForm('');
-}
-
-function imShowInstructorModal(returnFocus) {
-  const dialog = $('imInstructorDialog');
-  window.UXControls.dialog.open(dialog, {
-    initialFocus: () => (isEditMode ? $('imInstructorName') : $('imAdvisorPicker')),
-    returnFocus,
+  if (!person) imReadAdvisors();
+  window.UXControls.dialog.open($('imInstructorDialog'), {
+    initialFocus: () => $(person ? 'imInstructorName' : 'imAdvisorPicker'),
+    returnFocus: back,
   });
 }
 
-function imHideInstructorModal() {
-  window.UXControls.dialog.close($('imInstructorDialog'));
+/* The form's own line: what is said behind an open window is never seen. */
+function imSayInForm(words) {
+  $('imInstructorError').textContent = words;
+  $('imInstructorError').hidden = !words;
 }
 
-/* The form's own message line: a toast behind a modal dialog is never seen. */
-function imSayInForm(text) {
-  const line = $('imInstructorError');
-  if (!line) return;
-  line.textContent = text;
-  line.hidden = !text;
-}
-
-/* "Is it the same person?", asked inside the form. */
-let imNameQuestion = null;
-function imNames() {
-  imNameQuestion ||= window.NameQuestion.forInput($('imInstructorName'), $('imNameQuestion'));
-  return imNameQuestion;
-}
-
-async function imSaveInstructor() {
-  const name = $('imInstructorName').value.trim();
-  if (!name) {
-    imSayInForm(T.nameRequired);
-    $('imInstructorName').setAttribute('aria-invalid', 'true');
-    $('imInstructorName').focus();
-    return;
-  }
-  $('imInstructorName').removeAttribute('aria-invalid');
-  // The browser gives '' for letters in a number field: a mistake, not "no limit".
-  const hours = $('imInstructorMaxHours');
-  const typedHours = hours.value.trim();
-  if (hours.validity?.badInput || (typedHours && !(/^\d+$/.test(typedHours) && typedHours >= 1 && typedHours <= 40))) {
-    imSayInForm(T.hoursInvalid);
-    hours.setAttribute('aria-invalid', 'true');
-    hours.focus();
-    return;
-  }
-  hours.removeAttribute('aria-invalid');
-  imSayInForm('');
-
-  const payload = {
-    full_name: name,
-    full_name_ar: $('imInstructorNameAr').value.trim() || null,
-    email: $('imInstructorEmail').value.trim() || null,
-    employee_no: $('imInstructorEmployeeNo').value.trim() || null,
-    department: $('imInstructorDepartment').value.trim() || null,
-    max_weekly_hours: typedHours ? Number(typedHours) : null,
-    is_active: $('imInstructorActive').checked,
-    person: imNames().answer(),
-  };
-
-  if (isEditMode) {
-    payload.id = parseInt($('imInstructorId').value);
-  }
-
+async function imReadAdvisors() {
   try {
-    const endpoint = isEditMode ? '/ops/instructors/update/' : '/ops/instructors/create/';
-    const data = await imApiCall(endpoint, {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
+    imAdvisors = (await imApi('/ops/instructors/advisors/')).advisors || [];
+  } catch (error) {
+    console.error(error);   // a name can be typed just as well
+  }
+  // The list may be open already, with what was known before.
+  if (!$('imAdvisorResults').hidden) $('imAdvisorPicker').dispatchEvent(new Event('input'));
+}
 
-    if (data.ok) {
-      imHideInstructorModal();
-      notify.success(T.instructorSaved);
-      imLoadInstructors({ focus: isEditMode ? `[data-im-edit="${Number(payload.id)}"]` : '#imCreateInstructor' });
-    } else {
-      throw new Error(data.error?.message || 'Failed to save instructor');
+wireSearchPicker($('imAdvisorPicker'), $('imAdvisorResults'), {
+  find: typed => {
+    const words = foldSearch(typed);
+    return imAdvisors.filter(one => imField(one.full_name) && (!words || [one.full_name, one.full_name_ar, one.email].some(text => foldSearch(text).includes(words)))).slice(0, 50);
+  },
+  render: one => safeHtml`<div class="im-ac-main"><strong>${one.full_name}</strong>${one.already_instructor && safeHtml`<span class="im-ac-badge">${say('added', 'مُضاف')}</span>`}</div><div class="im-ac-sub">${imField(one.department) || imField(one.email)}</div>`,
+  pick: one => {
+    $('imInstructorName').value = one.full_name;
+    for (const [field, name] of [['imInstructorEmail', 'email'], ['imInstructorDepartment', 'department'], ['imInstructorNameAr', 'full_name_ar']]) {
+      if (imField(one[name])) $(field).value = one[name];
     }
+    imNames().clear();
+    // The list leaves the keyboard in its own field; the form goes on with the name.
+    setTimeout(() => $('imInstructorName').focus());
+  },
+  current: () => '',
+  isCurrent: () => false,
+  empty: say('No advisor matches', 'لا يوجد مرشد مطابق'),
+});
+
+async function imSaveForm() {
+  const refuse = (field, words) => {
+    imSayInForm(words);
+    field.setAttribute('aria-invalid', 'true');
+    field.focus();
+  };
+  const name = $('imInstructorName'), hours = $('imInstructorMaxHours'), typed = hours.value.trim();
+  name.removeAttribute('aria-invalid');
+  hours.removeAttribute('aria-invalid');
+  if (!name.value.trim()) return refuse(name, say('Name is required', 'الاسم مطلوب'));
+  // A browser gives '' for letters in a number field: a mistake, and not "no limit".
+  if (hours.validity?.badInput || (typed && !(/^\d+$/.test(typed) && typed >= 1 && typed <= 40))) {
+    return refuse(hours, say('Weekly limit: enter a whole number from 1 to 40, or leave it blank', 'الحد الأسبوعي: أدخل عددًا صحيحًا من 1 إلى 40، أو اتركه فارغًا'));
+  }
+  imSayInForm('');
+  const id = Number($('imInstructorId').value), record = {};
+  for (const [field, part] of Object.entries(IM_FIELDS)) record[part] = $(field).value.trim() || null;
+  record.max_weekly_hours = typed ? Number(typed) : null;
+  record.is_active = $('imInstructorActive').checked;
+  record.person = imNames().answer();
+  if (id) record.id = id;
+  try {
+    await imApi(id ? '/ops/instructors/update/' : '/ops/instructors/create/', record);
+    window.UXControls.dialog.close($('imInstructorDialog'));
+    notify.success(T.saved);
+    await imReadRoster();
+    imChanged();
+    // The courses name their instructors.
+    if (id) ca.enqueue(() => ca.loadCourses({ quiet: true }));
   } catch (error) {
     imSayInForm(error.message);
     if (error.question) imNames().ask(error.question);
   }
 }
 
-async function imToggleInstructorActive(instructorId, isActive) {
-  if (!isActive) {
-    const who = allInstructors.find(i => i.id === instructorId);
-    const ok = await dlg.confirm({
-      title: T.confirmDeactivate,
-      body: `<p>${escapeHtml(T.confirmDeactivateBody(who ? who.full_name : ''))}</p>`,
-      kind: 'warning',
-      confirmText: T.deactivateConfirm,
-    });
-    if (!ok) return;
-  }
-  try {
-    const data = await imApiCall('/ops/instructors/set-active/', {
-      method: 'POST',
-      body: JSON.stringify({ id: instructorId, is_active: isActive })
-    });
-
-    if (data.ok) {
-      notify.success(isActive ? T.instructorActivated : T.instructorDeactivated);
-      imLoadInstructors({ focus: `[data-im-active="${Number(instructorId)}"]` });
-    } else {
-      throw new Error(data.error?.message || 'Failed to update instructor');
-    }
-  } catch (error) {
-    notify.error(error.message);
-  }
-}
-
-// ── Load Report (scenario-independent: per-instructor over course assignments) ──
-async function imLoadReport() {
-  $('imReportContent').innerHTML = `<div class="im-assignment-notice"><span>${T.loading || 'Loading…'}</span></div>`;
-  try {
-    const data = await imApiCall('/ops/instructors/load-report/');
-    if (data.ok) {
-      imRenderReport(data);
-    } else {
-      throw new Error(data.error?.message || 'Failed to load report');
-    }
-  } catch (error) {
-    notify.error(T.failedLoadReport + ': ' + error.message);
-    $('imReportContent').innerHTML = `
-      <div class="im-assignment-notice">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="8"/></svg>
-        <span>${T.noReportData}</span>
-      </div>`;
-  }
-}
-
-function imRenderReport(data) {
-  if (!data.rows || data.rows.length === 0) {
-    $('imReportContent').innerHTML = `
-      <div class="im-assignment-notice">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="8"/></svg>
-        <span>${T.noReportData}</span>
-      </div>`;
-    return;
-  }
-
-  const rows = [...data.rows].sort((a, b) => (Number(b.total_credit_hours) || 0) - (Number(a.total_credit_hours) || 0)
-    || (Number(b.course_count) || 0) - (Number(a.course_count) || 0)
-    || String(a.full_name || '').localeCompare(String(b.full_name || ''), IS_AR ? 'ar' : 'en'));
-  const count = status => rows.filter(row => row.load_status === status).length;
-  const over = count('over');
-  const stat = (label, value, tone = '') => `<div class="ux-stat"${tone ? ` data-tone="${tone}"` : ''}><dt>${label}</dt><dd>${value}</dd></div>`;
-  let html = `<section class="ux-stat-strip im-report-summary" aria-label="${T.summary}"><div class="ux-stat-group"><dl>`
-    + stat(T.withLoad, rows.filter(row => Number(row.course_count) > 0).length)
-    + stat(T.coursesAssigned, data.totals ? data.totals.course_count : '—')
-    + stat(T.creditHours, data.totals ? data.totals.total_credit_hours : '—')
-    + stat(T.overLimit, over, over ? 'warning' : 'ok')
-    + stat(T.noLimit, count('na'))
-    + '</dl></div></section>';
-  html += '<div class="table-wrap">';
-  html += `<table class="tbl-card im-table im-report-table" id="imReportTable" aria-label="${escapeHtml(T.loadStatus)}">`;
-  html += '<thead><tr>';
-  html += `
-    <th scope="col">${T.instructor}</th>
-    <th scope="col">${T.department}</th>
-    <th scope="col">${T.programs}</th>
-    <th scope="col" class="text-center">${T.courses}</th>
-    <th scope="col" class="text-center">${T.distinctCourses}</th>
-    <th scope="col" class="text-center">${T.creditHours}</th>
-    <th scope="col">${T.loadStatus}</th>
-  `;
-  html += '</tr></thead><tbody>';
-
-  rows.forEach(row => {
-    const loadStatusClass = { under: 'pill-b', at: 'pill-g', over: 'pill-a' }[row.load_status] || 'pill-muted';
-
-    const other = imOtherName(row);
-    const dash = '<span class="im-none" aria-label="—">—</span>';
-    // No weekly limit set: there is nothing to measure the load against, so
-    // it is said in plain words, not as a status badge.
-    const status = row.load_status === 'na'
-      ? `<span class="im-none">${T.na}</span>`
-      : `<span class="pill-status ${loadStatusClass}">${T[row.load_status] || escapeHtml(row.load_status)}</span>`;
-    html += `<tr>
-      <td>
-        <div class="im-instructor-name">
-          <strong>${escapeHtml(row.full_name)}</strong>
-          ${other ? `<span class="im-name-other">${escapeHtml(other)}</span>` : ''}
-        </div>
-      </td>
-      <td>${imField(row.department) ? escapeHtml(imField(row.department)) : dash}</td>
-      <td>${(row.programs || []).map(p => `<span class="cr-id">${escapeHtml(p)}</span>`).join(' ') || dash}</td>
-      <td class="text-center">${row.course_count}</td>
-      <td class="text-center">${row.distinct_courses}</td>
-      <td class="text-center">${row.total_credit_hours}</td>
-      <td>${status}</td>
-    </tr>`;
-  });
-
-  // Add totals row
-  if (data.totals) {
-    html += `<tr class="im-report-totals">
-      <td><strong>${T.totalRow}</strong></td>
-      <td></td>
-      <td></td>
-      <td class="text-center"><strong>${data.totals.course_count}</strong></td>
-      <td></td>
-      <td class="text-center"><strong>${data.totals.total_credit_hours}</strong></td>
-      <td></td>
-    </tr>`;
-  }
-
-  html += '</tbody></table></div>';
-
-  $('imReportContent').innerHTML = html;
-  imCards('imReportTable', { title: [0] });
-}
-
-// ── Utility Functions ──
-
-/* On a phone each row of a table is a card (wireMobileCards). Its cells say what they are by
-   the heading of their column; those of the `title`, and the `plain` ones, need no heading. */
-function imCards(id, { title, plain = [], hide, action }) {
-  const heads = [...$(id).tHead.rows[0].cells].map(th => th.querySelector('abbr')?.title || th.textContent.trim());
-  wireMobileCards(id, {
-    labels: heads.map((words, at) => ([...title, ...plain, action].includes(at) ? '' : words)),
-    primaryCols: title, hideCols: hide, actionCol: action,
-  });
-}
-
-/* A course name as people write it. The registrar stores names in capitals
-   ("INTRODUCTION TO CHEMISTRY"); such a name is shown in title case, with
-   short joining words in lower case and Roman numerals and known acronyms
-   kept. A name that already has lower case is shown as stored. */
-const IM_KEEP_UPPER = new Set(['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X',
-  'AI', 'IT', 'IS', 'CS', 'DS', 'UI', 'UX', 'IOT', 'API', 'SQL', 'OS', 'ML', 'NLP', 'HCI', 'GIS', 'ERP', 'ICT', 'OOP', 'CAD', 'PC', 'GPU', 'CPU', 'VR', 'AR']);
-const IM_LOWER = new Set(['A', 'AN', 'AND', 'AS', 'AT', 'BY', 'FOR', 'FROM', 'IN', 'OF', 'ON', 'OR', 'THE', 'TO', 'WITH']);
-function imCourseName(name) {
-  const text = String(name ?? '').trim();
-  if (!text || /[a-z]/.test(text) || !/[A-Z]/.test(text)) return text;
-  let first = true;
-  return text.replace(/[A-Z][A-Z'’]*/g, word => {
-    const out = IM_KEEP_UPPER.has(word) ? word
-      : (!first && IM_LOWER.has(word)) ? word.toLowerCase()
-      : word.charAt(0) + word.slice(1).toLowerCase();
-    first = false;
-    return out;
-  });
-}
-
-/* Text for HTML, safe in text AND in a quoted attribute: names and codes
-   from the server go into aria-label and data-* as well as cells. */
-function escapeHtml(text) {
-  if (text === null || text === undefined) return '';
-  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
-// Normalise placeholder-ish values to a blank string. Messy imports/seeds can
-// store the literal strings "None"/"null", which would otherwise render as text
-// in the roster/report instead of an em-dash.
-function imField(value) {
-  if (value === null || value === undefined) return '';
-  const s = String(value).trim();
-  const low = s.toLowerCase();
-  return s === '' || low === 'none' || low === 'null' ? '' : s;
-}
-
-// ── Event Handlers ──
-if ($('imAdvisorPicker')) {
-  const _picker = $('imAdvisorPicker');
-  _picker.addEventListener('input', function () { imRenderAdvisorResults(this.value); });
-  _picker.addEventListener('focus', function () { imRenderAdvisorResults(this.value); });
-  _picker.addEventListener('keydown', function (e) {
-    const opts = $$('#imAdvisorResults .im-ac-opt');
-    if (e.key === 'Escape') { imHideAdvisorResults(); }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); imMoveAdvisor(1, opts); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); imMoveAdvisor(-1, opts); }
-    else if (e.key === 'Enter') {
-      e.preventDefault();
-      const t = opts[imAdvisorActiveIdx] || opts[0];
-      if (t) t.click();
-    }
-  });
-  // Close on click outside the seed group.
-  document.addEventListener('click', function (e) {
-    if (!e.target.closest('#imAdvisorSeedGroup')) imHideAdvisorResults();
-  });
-}
-
-// ============================================================
-// COURSE ASSIGNMENT MODULE (ca namespace)
-// ============================================================
-
+// ── Who teaches the courses ───────────────────────────────────
 const ca = {
-  // ── State ──
-  courses: [],
-  selectedCourses: new Set(),
-  currentProgram: '',
-  currentSection: 'M',
-  popoverVisible: false,
-  activePopoverCourse: null,
-  popoverTrigger: null,   // element to restore focus to on close
-  activeOptIndex: -1,     // keyboard-highlighted result index
-  searchSeq: 0,           // request token: drop stale typeahead responses
-  pendingFocus: null,     // {code, selector} to focus after the next render
-  queue: Promise.resolve(), // saves of the table run one at a time, in order
-  stale: false,             // a refresh after a save failed: reload before the next save
+  program: $('caProgram').value, side: '',
+  courses: [], state: 'reading',     // then 'ready' or 'failed'
+  ticked: new Set(),
+  kept: new Set(),                   // given an instructor while only the courses without one are shown
+  picker: null, people: [], marked: -1, asked: 0,
+  typing: 0,
+  reads: 0,
+  queue: Promise.resolve(),
+  stale: false,                      // the refresh after a save failed: reload before the next save
+  pendingFocus: null,                // {code, selector, from}: what gets the keyboard after a save
 
-  // Run `task` after every earlier one has finished (a failure never breaks the chain).
+  /* Runs `task` after every one before it; one that fails never stops the next. */
   enqueue(task) {
     const run = this.queue.then(task);
     this.queue = run.catch(() => {});
     return run;
   },
 
-  // ── Main loader ──
-  // quiet: refresh in place after a save: no "Loading…" row, the table stays as it is.
+  rows: () => [...$('caTable').tBodies[0].rows],
+  courseOf(code) { return this.courses.find(course => course.course_code === code); },
+  /* The instructors of a course; the first one is its primary. */
+  teachersOf: course => [course?.instructor, ...(course?.co_instructors || [])].filter(Boolean),
+  /* An elective slot without a course, or a code that no timetable has any more: nobody is given to
+     it, and who was can be removed. */
+  closed: course => Boolean(course.is_placeholder || course.is_orphan),
+  wantsOne(course) { return !this.closed(course) && !this.teachersOf(course).length; },
+
+  // ── read and drawn ──
+  showList(program, side) {
+    if (program === this.program && side === this.side) return;
+    Object.assign(this, { program, side });
+    // Ticks belong to the list they were set in.
+    this.ticked.clear();
+    this.kept.clear();
+    this.closePicker();
+    imCloseSide({ focus: false });
+    this.loadCourses();
+  },
+
+  /* `quiet`: after a save, the list stays as it is until the new one is there. */
   async loadCourses({ quiet = false } = {}) {
-    const program = $('caProgram').value.trim();
-    this.markSection(program);
-    const section = this.currentSection;
-
-    if (program !== this.currentProgram) {
-      // Ticked courses belong to the programme they were ticked in.
-      this.selectedCourses.clear();
-      this.updateBulkBar();
+    const read = ++this.reads, { program, side } = this;
+    if (!quiet) {
+      Object.assign(this, { courses: [], state: program ? 'reading' : 'ready', stale: false });
+      this.renderTable();
+      if (!program) return;   // no program is in this person's hands
     }
-    this.currentProgram = program;
-    if (!program) {
-      this.renderEmptyTable();
-      return;
-    }
-    const tbody = $('caTable').querySelector('tbody');
-    if (!quiet) tbody.innerHTML = '<tr><td colspan="7" class="empty-note">' + T.loading + '</td></tr>';
-    // The user moved to another programme or section while this was loading.
-    const moved = () => program !== this.currentProgram || section !== this.currentSection;
-
     try {
-      const params = new URLSearchParams({ program, section });
-      const data = await imApiCall(`/ops/instructors/course-assignments/?${params}`);
-      if (moved()) return;
-
-      if (data.ok) {
-        this.courses = data.courses || [];
-        this.stale = false;
-        this.renderTable();
-        this.updateStatusPills();
-      } else {
-        throw new Error(data.error?.message || T.failedLoadCourses);
-      }
+      const data = await imApi(`/ops/instructors/course-assignments/?${new URLSearchParams({ program, section: side })}`);
+      if (read !== this.reads) return;   // another list was asked for since
+      Object.assign(this, { courses: data.courses || [], state: 'ready', stale: false });
+      this.renderTable();
+      imDrawSide();
     } catch (error) {
-      if (moved()) return;
-      notify.error(T.failedLoadCourses + ': ' + error.message);
+      if (read !== this.reads) return;
       if (quiet) {
-        // The table on screen may lack the save that asked for this refresh.
+        // The list on screen may lack the save that asked for this.
+        notify.error(`${T.coursesFailed}. ${error.message}`);
         this.stale = true;
-        this.renderTable();
       } else {
-        this.renderEmptyTable();
+        this.state = 'failed';
       }
+      this.renderTable();
     }
   },
 
-  // ── Section toggle ──
-  // A radio group: the chosen side is the group's tab stop. One that the roles do not show
-  // cannot be chosen, and the other one is then.
-  markSection(program) {
-    const sides = imSides(program);
-    if (!sides.includes(this.currentSection)) this.currentSection = sides[0];
-    $$('#caSection [data-sec]').forEach(btn => {
-      const isActive = btn.dataset.sec === this.currentSection;
-      btn.setAttribute('aria-checked', String(isActive));
-      btn.tabIndex = isActive ? 0 : -1;
-      btn.disabled = !sides.includes(btn.dataset.sec);
-    });
-  },
-
-  setSection(section) {
-    this.currentSection = section;
-    this.markSection(this.currentProgram);
-    this.selectedCourses.clear();
-    this.updateBulkBar();
-
-    if (this.currentProgram) {
-      this.loadCourses();
-    }
-  },
-
-  // ── Table rendering ──
-  // discardTyped {code, selector}: that control shows what is stored, not what was typed.
+  /* `discardTyped` {code, selector}: that field shows what is stored, not what was typed in it. */
   renderTable({ discardTyped = null } = {}) {
-    if (!this.currentProgram) {
-      this.renderEmptyTable();
-      return;
-    }
-    const tbody = $('caTable').querySelector('tbody');
-    const kept = this.captureFocus(tbody, discardTyped);
-
-    if (this.courses.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="7" class="empty-note">' + T.noCourses + '</td></tr>';
-      return;
-    }
-
-    tbody.innerHTML = this.courses.map((course, idx) => {
-      const checked = this.selectedCourses.has(course.course_code) ? 'checked' : '';
-      // A kept placeholder (unmapped elective slot) or an orphan (a code no longer
-      // scheduled) can never fan onto a section, so new assignment to it is
-      // disabled — assigning there would recreate the very orphan this fix
-      // removes. Existing assignments stay clearable via the chip's × button.
-      const unschedulable = course.is_placeholder || course.is_orphan;
-      const mayAssign = imMayAssign();
-      const unschedulableHint = course.is_placeholder ? T.slotHint : T.orphanHint;
-      let assignmentCell;
-      // Codes travel in data attributes (escaped), never inside inline script.
-      const code = escapeHtml(course.course_code);
-      const teachers = this.teachersOf(course);
-      if (!mayAssign) {
-        assignmentCell = teachers.length
-          ? String(safeHtml`<div class="ca-teachers">${teachers.map(t => safeHtml`<div class="ca-teacher"><span class="ca-teacher-name">${t.full_name}</span></div>`)}</div>`)
-          : '<span class="im-none" aria-label="—">—</span>';
-      } else if (teachers.length) {
-        // Every linked teacher with an optional limit; one teacher's × clears the
-        // course, with several it removes only that teacher.
-        const single = teachers.length === 1;
-        const raw = course.course_code;
-        const rows = teachers.map(t => {
-          const id = Number(t.id);
-          const limit = Number.isInteger(t.max_sections) ? t.max_sections : '';
-          const removeLabel = `${single ? T.unassign : T.removeInstructor} ${t.full_name} — ${raw}`;
-          const removeButton = single
-            ? safeHtml`<button type="button" class="ca-teacher-x" data-ca-clear="${raw}" aria-label="${removeLabel}">×</button>`
-            : safeHtml`<button type="button" class="ca-teacher-x" data-ca-remove="${id}" data-ca-code="${raw}" aria-label="${removeLabel}">×</button>`;
-          return safeHtml`<div class="ca-teacher">
-             <span class="ca-teacher-name">${t.full_name}</span>
-             <label class="ca-limit"><span class="ca-limit-label">${T.maxSections}</span>
-               <input type="number" class="ca-limit-input" min="1" max="99" step="1" inputmode="numeric"
-                      placeholder="${T.maxDefault}" value="${limit}" data-ca-limit="${id}" data-ca-code="${raw}"
-                      aria-describedby="caLimitsHelp" aria-label="${T.maxSections} — ${t.full_name} — ${raw}"></label>
-             ${removeButton}
-           </div>`;
-        });
-        const add = unschedulable ? '' : safeHtml`<button type="button" class="ca-assign-add" data-ca-assign="${raw}"
-                   aria-haspopup="dialog" aria-label="${T.addInstructor.replace(/^\+\s*/, '')} — ${raw}">${T.addInstructor}</button>`;
-        const all = single ? '' : safeHtml`<button type="button" class="ca-assign-add" data-ca-clear="${raw}"
-                   aria-label="${T.removeAll} — ${raw}">${T.removeAll}</button>`;
-        assignmentCell = safeHtml`<div class="ca-teachers">${rows}<div class="ca-teachers-actions">${add}${all}</div></div>`.toString();
-      } else if (unschedulable) {
-        assignmentCell = `<button type="button" class="ca-assign-add" disabled aria-disabled="true"
-                   title="${escapeHtml(unschedulableHint)}" aria-label="${escapeHtml(unschedulableHint)}">${T.addAssign}</button>`;
-      } else {
-        assignmentCell = `<button type="button" class="ca-assign-add" data-ca-assign="${code}"
-                   aria-haspopup="dialog" aria-label="${T.assign} — ${code}">${T.addAssign}</button>`;
-      }
-
-      // Course-code badge: real elective (offered/not-offered), an unmapped
-      // elective slot, or a legacy orphaned assignment. The distinction is also
-      // exposed as visually-hidden text so it isn't colour/tooltip-only (a11y).
-      let tag = '';
-      if (course.is_elective) {
-        const lbl = course.offered_this_term ? T.offeredThisTerm : T.notOfferedThisTerm;
-        tag = `<span class="ca-elective-tag${course.offered_this_term ? ' is-offered' : ''}" title="${escapeHtml(lbl)}">${T.elective}<span class="sr-only"> — ${escapeHtml(lbl)}</span></span>`;
-      } else if (course.is_placeholder) {
-        tag = `<span class="ca-elective-tag" title="${escapeHtml(T.slotHint)}">${T.electiveSlot}<span class="sr-only"> — ${escapeHtml(T.slotHint)}</span></span>`;
-      } else if (course.is_orphan) {
-        tag = `<span class="ca-elective-tag ca-tag-warn" title="${escapeHtml(T.orphanHint)}">${T.legacy}<span class="sr-only"> — ${escapeHtml(T.orphanHint)}</span></span>`;
-      }
-
-      const cr = (course.credit_hours === null || course.credit_hours === undefined) ? '—' : course.credit_hours;
-
-      // Un-schedulable rows can't be assigned, so they can't be bulk-selected either.
-      const cbDisabled = unschedulable || !mayAssign ? 'disabled aria-disabled="true"' : '';
-
-      return `<tr data-course="${code}">
-        <td><label class="im-tick"><input type="checkbox" ${checked} ${cbDisabled} data-ca-course="${code}" aria-label="${code}"></label></td>
-        <td class="im-col-num">${idx + 1}</td>
-        <td><bdi class="cr-id">${code}</bdi>${tag}</td>
-        <td>${escapeHtml(imCourseName(course.course_name))}</td>
-        <td class="text-center">${T.term(course.programme_term)}</td>
-        <td class="text-center">${cr}</td>
-        <td class="ca-assign-cell">${assignmentCell}</td>
-      </tr>`;
-    }).join('');
-    if (this.restoreFocus(kept)) this.pendingFocus = null;
-    else this.applyPendingFocus();
-  },
-
-  // The control of the table that has the keyboard, so a re-render can give it back
-  // with the text typed in it and not yet saved.
-  captureFocus(tbody, discardTyped) {
-    const el = document.activeElement;
-    if (!el || !tbody.contains(el)) return null;
-    const row = el.closest('tr[data-course]');
-    if (!row) return null;
-    let selector = null;
-    for (const attr of ['data-ca-limit', 'data-ca-remove']) {
-      if (el.hasAttribute(attr)) selector = `[${attr}="${el.getAttribute(attr)}"]`;
-    }
-    for (const attr of ['data-ca-assign', 'data-ca-clear', 'data-ca-course']) {
-      if (!selector && el.hasAttribute(attr)) selector = `[${attr}]`;
-    }
-    if (!selector) return null;
-    const code = row.dataset.course;
-    // Only text the user typed and has not saved: an untouched box takes the
-    // refreshed value.
-    const keepText = el.hasAttribute('data-ca-limit') && el.value !== el.defaultValue
-      && !(discardTyped && discardTyped.code === code && discardTyped.selector === selector);
-    return {
-      code, selector,
-      text: keepText ? el.value : null,
-      from: keepText ? el.selectionStart : null,
-      to: keepText ? el.selectionEnd : null,
-    };
-  },
-
-  restoreFocus(kept) {
-    if (!kept) return false;
-    const row = [...$$('#caTable tbody tr[data-course]')].find(r => r.dataset.course === kept.code);
-    const el = row && row.querySelector(kept.selector);
-    if (!el) return false;
-    if (kept.text !== null) el.value = kept.text;
-    el.focus();
-    if (kept.text !== null && kept.from !== null && el.setSelectionRange) {
-      try { el.setSelectionRange(kept.from, kept.to); } catch (error) { /* a number box has no selection */ }
-    }
-    return true;
-  },
-
-  // A re-render replaces the row; give the keyboard back to where it was, but only
-  // when nothing else has it (a control of the table keeps its own focus, above).
-  applyPendingFocus() {
+    const body = $('caTable').tBodies[0], held = this.captureFocus(body, discardTyped);
+    body.innerHTML = safeHtml`${this.courses.map(course => this.rowHtml(course))}`;
+    $('caCount').textContent = this.state === 'ready' ? this.courses.length : '';
+    $('caNobodyCount').textContent = this.state === 'ready' ? this.courses.filter(course => this.wantsOne(course)).length : '';
+    this.filterCourses();
     const want = this.pendingFocus;
     this.pendingFocus = null;
-    if (!want) return;
-    const active = document.activeElement;
-    if (active && active !== document.body) return;
-    const row = [...$$('#caTable tbody tr[data-course]')].find(r => r.dataset.course === want.code);
-    const el = row && row.querySelector(want.selector);
-    if (el && el.focus) el.focus();
+    // The keyboard goes on to what was just chosen, unless the reader has taken it elsewhere.
+    const goesOn = held ? held.selector !== want?.selector && held.selector === want?.from && held.code === want?.code : this.keyboardFree();
+    if (want && goesOn) (this.controlOf(want.code, want.selector) || document.querySelector('#imTabs .active')).focus();
+    else if (held) this.restoreFocus(held);
+  },
+  /* The line of the ticked courses is gone with the last tick, and what had the keyboard in it. */
+  keyboardFree() {
+    return imKeyboardFree() || (!this.ticked.size && Boolean($('caPicked')?.contains(document.activeElement)));
   },
 
-  // Everyone linked to a course: the primary first, then the others.
-  teachersOf(course) {
-    return [course.instructor, ...(course.co_instructors || [])].filter(Boolean);
+  rowHtml(course) {
+    const code = course.course_code;
+    const kind = course.is_orphan ? say('No longer scheduled', 'لم يعد يُجدول')
+      : course.is_placeholder ? say('Elective slot', 'خانة اختيارية')
+        : course.is_elective ? (course.offered_this_term ? say('Elective', 'اختياري') : say('Elective, not this term', 'اختياري، غير مطروح هذا الفصل')) : '';
+    const names = { term: say('Plan term', 'فصل الخطة'), hours: say('Hours', 'الساعات') };
+    // Under the name where the list has no room for their columns.
+    const facts = [[names.term, course.programme_term], [names.hours, course.credit_hours]].filter(([, value]) => value != null);
+    return safeHtml`<tr role="row" data-course="${code}" class="${imSide.code === code ? 'selected' : ''}">
+      ${IM_MAY_ASSIGN && this.tickHtml(course)}
+      <td role="cell" class="ca-c-code"><bdi class="cr-id" dir="ltr">${code}</bdi></td>
+      <td role="cell" class="ca-c-name"><bdi>${courseDisplayName(course.course_name)}</bdi>${kind && safeHtml` <span class="ca-kind">${kind}</span>`}${facts.length > 0 && safeHtml`<small class="ca-facts">${facts.map(([name, value]) => safeHtml`<span>${name}: ${value}</span>`)}</small>`}</td>
+      <td role="cell" class="num ca-c-term">${course.programme_term ?? DASH}</td>
+      <td role="cell" class="num ca-c-hours">${course.credit_hours ?? DASH}</td>
+      <td role="cell" class="ca-c-who">${this.teachersHtml(course)}</td>
+    </tr>`;
   },
 
-  teacherPayload(teachers) {
-    return teachers.map(t => ({ id: t.id, max_sections: Number.isInteger(t.max_sections) ? t.max_sections : null }));
+  tickHtml(course) {
+    const code = course.course_code, off = this.closed(course);
+    return safeHtml`<td role="cell" class="pick"><label class="tick"><input type="checkbox" name="pick" data-ca-course="${code}" autocomplete="off"><span>${off ? say(`${code}, cannot be assigned`, `${code}، لا يمكن تكليف مدرس به`) : code}</span></label></td>`;
   },
 
-  renderEmptyTable() {
-    this.courses = [];
-    const tbody = $('caTable').querySelector('tbody');
-    tbody.innerHTML = '<tr><td colspan="7" class="empty-note">' + T.selectProgram + '</td></tr>';
-    this.updateStatusPills(0, 0);
+  teachersHtml(course) {
+    const code = course.course_code, teachers = this.teachersOf(course);
+    if (!IM_MAY_ASSIGN) {
+      return teachers.length ? safeHtml`<div class="ca-teachers">${teachers.map(one => safeHtml`<div class="ca-teacher"><button type="button" class="im-name" data-im-open="${one.id}" aria-controls="imSide" aria-expanded="false"><bdi>${one.full_name}</bdi></button></div>`)}</div>` : DASH;
+    }
+    if (this.closed(course)) {
+      if (!teachers.length) return safeHtml`<span class="quiet">${say('Map a course to this slot first', 'اربط مقررًا بهذه الخانة أولًا')}</span>`;
+      return safeHtml`<div class="ca-teachers"><div class="ca-gone"><span>${teachers.map((one, i) => safeHtml`${i ? say(', ', '، ') : ''}<bdi>${one.full_name}</bdi>`)}</span><button type="button" class="btn btn-sm btn-ghost" data-ca-clear="${code}">${T.remove}<span class="visually-hidden"> — ${code}</span></button></div></div>`;
+    }
+    if (!teachers.length) {
+      return safeHtml`<div class="ca-teacher"><button type="button" class="ca-teacher-name ca-nobody" data-ca-assign="${code}" aria-haspopup="dialog"><span>${say('Nobody yet', 'لا أحد بعد')}</span><span class="visually-hidden"> — ${code}. ${T.addOne}</span>${uiIcon('chevron-down', 14)}</button></div>`;
+    }
+    return safeHtml`<div class="ca-teachers">${teachers.map((one, i) => safeHtml`<div class="ca-teacher">
+        <button type="button" class="ca-teacher-name" data-ca-who="${one.id}" data-ca-code="${code}" aria-haspopup="dialog"><bdi>${one.full_name}</bdi>${uiIcon('chevron-down', 14)}</button>
+        <label class="ca-limit"><span>${T.limitOf}</span><input type="number" class="form-control form-control-sm ca-limit-input" min="1" max="99" step="1" inputmode="numeric" autocomplete="off" placeholder="${say('Default', 'افتراضي')}"
+          value="${Number.isInteger(one.max_sections) ? one.max_sections : ''}" data-ca-limit="${one.id}" data-ca-code="${code}" aria-describedby="caLimitsHelp" aria-label="${T.limitOf} — ${one.full_name} — ${code}"></label>
+        ${i === 0 && safeHtml`<button type="button" class="btn-circle" data-ca-assign="${code}" aria-haspopup="dialog" title="${T.addOne}">${uiIcon('plus', 16)}<span class="visually-hidden">${T.addOne} — ${code}</span></button>`}
+      </div>`)}</div>`;
   },
 
-  // ── Course filtering ──
+  /* Which rows are shown: of the words typed, and of the courses that still want somebody. */
   filterCourses() {
-    const query = $('caSearch').value.toLowerCase().trim();
-    let visible = 0;
-    $$('#caTable tbody tr[data-course]').forEach(row => {
-      const courseCode = row.dataset.course;
-      const course = this.courses.find(c => c.course_code === courseCode);
-      if (!course) return;
-
-      const matches = !query ||
-        course.course_code.toLowerCase().includes(query) ||
-        String(course.course_name || '').toLowerCase().includes(query) ||
-        this.teachersOf(course).some(t => String(t.full_name || '').toLowerCase().includes(query));
-
-      row.style.display = matches ? '' : 'none';
-      if (matches) visible++;
-    });
-
-    // Distinguish "search found nothing" from "no courses loaded"
-    const existing = $('caNoMatch');
-    if (visible === 0 && this.courses.length > 0) {
-      if (!existing) {
-        $('caTable').querySelector('tbody').insertAdjacentHTML(
-          'beforeend',
-          `<tr id="caNoMatch"><td colspan="7" class="empty-note">${T.noMatch}</td></tr>`
-        );
-      }
-    } else if (existing) {
-      existing.remove();
+    const words = foldSearch($('caSearch').value), onlyNobody = $('caOnlyNobody').checked;
+    let shown = 0;
+    for (const row of this.rows()) {
+      const course = this.courseOf(row.dataset.course);
+      const named = [course.course_code, course.course_name, ...this.teachersOf(course).flatMap(one => [one.full_name, one.full_name_ar])];
+      const here = (!onlyNobody || this.wantsOne(course) || this.kept.has(course.course_code)) && (!words || named.some(text => foldSearch(text).includes(words)));
+      row.hidden = !here;
+      shown += here;
     }
+    if (this.state === 'reading') imInPlace('imTabAssignments', T.loading, 'reading');
+    else if (this.state === 'failed') imInPlace('imTabAssignments', T.coursesFailed, 'failed');
+    else if (shown) imInPlace('imTabAssignments', '');
+    else if (!this.courses.length) imInPlace('imTabAssignments', this.program ? say('This program has no courses', 'لا مقررات لهذا البرنامج') : say('No program is open to you', 'لا يوجد برنامج متاح لك'));
+    else imInPlace('imTabAssignments', words ? say('No course matches', 'لا مقرر مطابق') : say('Every course has an instructor', 'لكل مقرر مدرس'));
+    this.drawTicks();
   },
 
-  // ── Selection management ──
-  toggleCourse(courseCode, checkbox) {
-    if (checkbox.checked) {
-      this.selectedCourses.add(courseCode);
-    } else {
-      this.selectedCourses.delete(courseCode);
+  // ── the ticks ──
+  drawTicks() {
+    if (!IM_MAY_ASSIGN) return;
+    const boxes = this.rows().map(row => [row, row.querySelector('input[name="pick"]')]);
+    for (const [row, box] of boxes) {
+      box.disabled = this.closed(this.courseOf(row.dataset.course));
+      box.checked = this.ticked.has(row.dataset.course);
     }
-    this.updateBulkBar(checkbox);
+    const shown = boxes.filter(([row, box]) => !row.hidden && !box.disabled).map(([, box]) => box);
+    const all = $('caSelectAll'), ticked = shown.filter(box => box.checked).length;
+    all.checked = ticked > 0 && ticked === shown.length;
+    all.indeterminate = ticked > 0 && ticked < shown.length;
+    all.disabled = !shown.length;
+    $('caPickedCount').textContent = this.ticked.size;
   },
-
-  toggleAllCourses(checkbox) {
-    const visibleCheckboxes = $$('#caTable tbody tr[data-course]:not([style*="display: none"]) input[type="checkbox"]:not([disabled])');
-    visibleCheckboxes.forEach(cb => {
-      cb.checked = checkbox.checked;
-      const courseCode = cb.closest('tr').dataset.course;
-      if (checkbox.checked) {
-        this.selectedCourses.add(courseCode);
-      } else {
-        this.selectedCourses.delete(courseCode);
-      }
-    });
-    this.updateBulkBar(checkbox);
+  tick(code, on) {
+    if (on) this.ticked.add(code); else this.ticked.delete(code);
+    this.drawTicks();
   },
-
-  // ── Bulk assignment bar ──
-  // It comes and goes above the courses. The box that was `ticked` stays where it is on the
-  // screen, as far as the page can be scrolled (Safari does not see to that by itself).
-  updateBulkBar(ticked = null) {
-    const count = this.selectedCourses.size;
-    const bar = $('caBulkbar');
-    const page = ticked?.closest('main');
-    const top = () => ticked.closest('label').getBoundingClientRect().top;
-    const before = page && top();
-
-    bar.classList.toggle('d-none', !count);
-    if (count) $('caBulkCount').textContent = count;
-    if (!page) return;
-    page.scrollTop += top() - before;
-    // On a phone the bar stays at the top of the screen: a box that is under it comes out.
-    page.scrollTop -= Math.max(0, bar.getBoundingClientRect().bottom - top());
-  },
-
-  // ── Status pills ──
-  updateStatusPills(assignedCount = null, unassignedCount = null) {
-    if (assignedCount === null) {
-      assignedCount = this.courses.filter(c => c.instructor).length;
-      unassignedCount = this.courses.filter(c => !c.instructor).length;
+  /* Of the rows that are shown. */
+  tickAll(on) {
+    for (const row of this.rows()) {
+      if (row.hidden || this.closed(this.courseOf(row.dataset.course))) continue;
+      if (on) this.ticked.add(row.dataset.course); else this.ticked.delete(row.dataset.course);
     }
-
-    const assignedPill = $('caAssigned');
-    const unassignedPill = $('caUnassigned');
-
-    if (assignedPill) {
-      assignedPill.querySelector('.ca-pill-count').textContent = assignedCount;
-    }
-    if (unassignedPill) {
-      unassignedPill.querySelector('.ca-pill-count').textContent = unassignedCount;
-    }
+    this.drawTicks();
   },
 
-  // ── Assignment popover ──
-  showAssignPopover(courseCode, event, opener = null) {
-    event.stopPropagation();
-    this.hideAssignPopover();
-
-    this.activePopoverCourse = courseCode;
-    this.popoverTrigger = opener || event.currentTarget || event.target;
-    this.activeOptIndex = -1;
-    const popover = $('caPop');
-    const searchInput = $('caPopSearch');
-    const trigger = this.popoverTrigger;
-    $('caPopFor').textContent = T.assignTo(courseCode);
-
-    // `position: fixed` only resolves against the viewport when no ancestor is
-    // transformed. The page wrapper (.content-wrap) carries a transform, which
-    // would otherwise re-anchor the popover to the wrapper and throw it
-    // off-screen. Hoisting to <body> once makes fixed positioning correct.
-    if (popover.parentElement !== document.body) document.body.appendChild(popover);
-
-    const gap = 6;
-    const margin = 8;
-    const isRTL = document.documentElement.dir === 'rtl';
-    const rect = trigger.getBoundingClientRect();
-
-    popover.style.display = 'flex';
-
-    // Horizontal: the trigger's leading edge (the right one in RTL), on the screen.
-    const pw = popover.offsetWidth;
-    const left = isRTL ? rect.right - pw : rect.left;
-    popover.style.left = Math.max(margin, Math.min(left, window.innerWidth - pw - margin)) + 'px';
-
-    // Vertical: under the trigger, or over it where a whole list (250px) has no room
-    // below and more above. It is held by the edge beside the trigger: the names come
-    // later, and it grows away from it, as far as there is room.
-    const above = rect.top - gap - margin;
-    const below = window.innerHeight - rect.bottom - gap - margin;
-    const over = below < 250 && above > below;
-    popover.style.top = over ? 'auto' : rect.bottom + gap + 'px';
-    popover.style.bottom = over ? window.innerHeight - rect.top + gap + 'px' : 'auto';
-    popover.style.maxHeight = (over ? above : below) + 'px';
-    popover.setAttribute('aria-hidden', 'false');
-    if (trigger.setAttribute) trigger.setAttribute('aria-expanded', 'true');
-
-    this.popoverVisible = true;
-
-    // Focus search
-    setTimeout(() => searchInput.focus(), 50);
-
-    // Load initial results
-    this.searchInstructors('');
+  // ── the keyboard, when the rows are drawn again ──
+  controlOf(code, selector) {
+    return this.rows().find(row => row.dataset.course === code)?.querySelector(selector) || null;
   },
 
-  hideAssignPopover() {
-    if (!this.popoverVisible) return;
+  /* What has the keyboard, and what is typed in it and not saved yet. */
+  captureFocus(body, discardTyped) {
+    const at = document.activeElement, row = body.contains(at) && at.closest('tr[data-course]');
+    if (!row) return null;
+    const of = ['data-ca-limit', 'data-ca-who'].find(name => at.hasAttribute(name));
+    const plain = ['data-ca-assign', 'data-ca-clear', 'data-ca-course', 'data-im-open'].find(name => at.hasAttribute(name));
+    if (!of && !plain) return null;
+    const selector = of ? `[${of}="${Number(at.getAttribute(of))}"]` : `[${plain}]`, code = row.dataset.course;
+    // A field that nobody typed in takes the new value.
+    const typed = of === 'data-ca-limit' && at.value !== at.defaultValue && !(discardTyped?.code === code && discardTyped.selector === selector);
+    return { code, selector, text: typed ? at.value : null };
+  },
 
-    const popover = $('caPop');
-    popover.style.display = 'none';
-    popover.setAttribute('aria-hidden', 'true');
-    $('caPopSearch').removeAttribute('aria-activedescendant');
+  restoreFocus({ code, selector, text }) {
+    const control = this.controlOf(code, selector);
+    if (!control) return;
+    if (text !== null) control.value = text;
+    control.focus();
+  },
 
-    const active = document.activeElement;
-    const keyboardFree = !active || active === document.body || popover.contains(active);
-    this.popoverVisible = false;
-    this.activePopoverCourse = null;
-    this.activeOptIndex = -1;
+  // ── the search for an instructor ──
+  /* A press on what opened it puts it away again. */
+  pressed(control, how, of) {
+    if (this.picker && this.trigger() === control) this.closePicker(); else this.openPicker(how, of);
+  },
 
-    // Clear search
+  /* `how`: 'add' one more, 'replace' the one called `old`, or 'bulk', for all that are ticked. */
+  openPicker(how, { code = '', old = 0 } = {}) {
+    this.closePicker({ focus: false });
+    this.picker = { how, code, old, selector: old ? `[data-ca-who="${old}"]` : '[data-ca-assign]' };
+    const pop = $('caPop'), course = this.courseOf(code);
+    // Over the page, not inside a list that scrolls in its own box.
+    if (pop.parentElement !== document.body) document.body.append(pop);
+    const isle = safeHtml`<bdi dir="ltr">${code}</bdi>`;
+    const now = this.teachersOf(course).find(one => one.id === old);
+    $('caPopTitle').innerHTML = how === 'bulk'
+      ? safeHtml`${say(this.ticked.size === 1 ? 'Add an instructor to 1 course' : `Add an instructor to ${this.ticked.size} courses`, `إضافة مدرس إلى المقررات المحددة: ${this.ticked.size}`)}`
+      : how === 'replace' ? safeHtml`${isle}${say(', instead of ', '، بدلًا من ')}<bdi>${now?.full_name}</bdi>`
+        : this.teachersOf(course).length ? safeHtml`${isle}${say(': one more instructor', ': مدرس إضافي')}` : safeHtml`${isle}${say(': instructor', ': المدرس')}`;
+    $('caPopFoot').hidden = how !== 'replace';
+    $('caPopRemoveAll').hidden = this.teachersOf(course).length < 2;
     $('caPopSearch').value = '';
-
-    // Return focus to the trigger if it still exists (it won't after a
-    // re-render following a successful assign — guarded to avoid throwing).
-    const trigger = this.popoverTrigger;
-    if (trigger) {
-      if (trigger.setAttribute) trigger.setAttribute('aria-expanded', 'false');
-      if (keyboardFree && document.contains(trigger) && trigger.focus) trigger.focus();
-    }
-    this.popoverTrigger = null;
+    pop.hidden = false;
+    this.search('');
+    this.placePicker();
+    this.trigger()?.setAttribute('aria-expanded', 'true');
+    $('caPopSearch').focus({ preventScroll: true });
+  },
+  trigger() {
+    return this.picker.how === 'bulk' ? $('caBulkAssign') : this.controlOf(this.picker.code, this.picker.selector);
   },
 
-  // ── Keyboard navigation within the results list ──
-  moveActiveOpt(delta) {
-    const opts = $$('#caPopResults .ca-pop-opt');
-    if (!opts.length) return;
-    let i = this.activeOptIndex + delta;
-    if (i < 0) i = opts.length - 1;
-    if (i >= opts.length) i = 0;
-    this.activeOptIndex = i;
-    opts.forEach((o, idx) => o.classList.toggle('is-active', idx === i));
-    opts[i].scrollIntoView({ block: 'nearest' });
-    $('caPopSearch').setAttribute('aria-activedescendant', opts[i].id);
+  /* Under what opened it, or over it where that has more room: never on top of it, so its list is
+     lower in a low window. Where a finger types, the style sheet puts it at the top, clear of the
+     keyboard. */
+  placePicker() {
+    const pop = $('caPop'), at = this.trigger()?.getBoundingClientRect(), edge = 8, gap = 6;
+    if (!at) return;
+    this.picker.stood = at;
+    const { clientWidth: width, clientHeight: height } = document.documentElement;
+    const start = document.documentElement.dir === 'rtl' ? width - at.right : at.left;
+    const x = Math.max(edge, Math.min(start, width - pop.offsetWidth - edge));
+    const under = height - edge - at.bottom - gap, over = at.top - gap - edge;
+    pop.style.setProperty('--ca-room', `${Math.round(Math.max(under, over))}px`);
+    const own = pop.offsetHeight, below = own <= under || under >= over;
+    const y = Math.max(edge, Math.min(below ? at.bottom + gap : at.top - gap - own, height - own - edge));
+    pop.style.setProperty('--ca-x', `${Math.round(x)}px`);
+    pop.style.setProperty('--ca-y', `${Math.round(y)}px`);
   },
 
-  // ── Instructor search ──
-  async searchInstructors(query) {
-    const resultsDiv = $('caPopResults');
-    this.activeOptIndex = -1;
-    $('caPopSearch').removeAttribute('aria-activedescendant');
+  /* A list says one picture late that it was scrolled, also before the press that opened the search:
+     what counts is whether the row has left the place it had then. */
+  hasMoved() {
+    const at = this.trigger()?.getBoundingClientRect(), { stood } = this.picker;
+    return !at || !stood || Math.abs(at.top - stood.top) > 1 || Math.abs(at.left - stood.left) > 1;
+  },
 
-    if (!query.trim()) {
-      resultsDiv.innerHTML = '<div class="ca-pop-hint">' + T.startTyping + '</div>';
+  closePicker({ focus = true } = {}) {
+    if (!this.picker) return;
+    const pop = $('caPop'), trigger = this.trigger(), had = pop.contains(document.activeElement) || imKeyboardFree();
+    clearTimeout(this.typing);
+    this.asked += 1;   // an answer on its way is for nobody
+    this.picker = null;
+    pop.hidden = true;
+    trigger?.setAttribute('aria-expanded', 'false');
+    if (focus && had) trigger?.focus({ preventScroll: true });
+  },
+
+  /* Without words, the active ones of the roster. With some, the server looks: also among the people
+     of other departments, for a course can be taught by any of them. */
+  async search(typed) {
+    const words = typed.trim(), asked = ++this.asked;
+    if (!words) {
+      this.showPeople(imPeople.filter(person => person.is_active), say('Type a name', 'اكتب الاسم'));
       return;
     }
-
-    const seq = ++this.searchSeq;   // request token
-    resultsDiv.innerHTML = '<div class="ca-pop-loading">' + T.loading + '</div>';
-
+    $('caPopSaid').innerHTML = safeHtml`<span class="ux-loading">${T.loading}</span>`;
     try {
-      const params = new URLSearchParams({ q: query.trim(), picker: '1' });
-      const data = await imApiCall(`/ops/instructors/list/?${params}`);
-
-      if (seq !== this.searchSeq) return;   // a newer search superseded this one
-      if (data.ok) {
-        this.renderInstructorResults(data.instructors || []);
-      }
+      const { instructors = [] } = await imApi(`/ops/instructors/list/?${new URLSearchParams({ q: words, picker: '1' })}`);
+      if (asked === this.asked) this.showPeople(instructors, T.noMatch);
     } catch (error) {
-      if (seq !== this.searchSeq) return;
-      resultsDiv.innerHTML = '<div class="ca-pop-error">' + T.networkError + '</div>';
+      if (asked === this.asked) this.showPeople([], error.message);
     }
   },
 
-  renderInstructorResults(instructors) {
-    const resultsDiv = $('caPopResults');
-    this.activeOptIndex = -1;
-
-    if (instructors.length === 0) {
-      resultsDiv.innerHTML = '<div class="ca-pop-hint">' + T.noInstructors + '</div>';
-      return;
-    }
-
-    resultsDiv.innerHTML = instructors.map((inst, idx) =>
-      `<div class="ca-pop-opt" id="caPopOpt${idx}" role="option" aria-selected="false"
-            data-id="${Number(inst.id)}">
-         <strong>${escapeHtml(inst.full_name)}</strong>
-         ${imField(inst.department) ? `<div class="ca-pop-dept">${escapeHtml(imField(inst.department))}</div>` : ''}
-       </div>`
-    ).join('');
+  showPeople(people, none) {
+    const codes = this.picker.how === 'bulk' ? [...this.ticked] : [this.picker.code];
+    const has = codes.length > 1 ? say('Has these courses', 'لديه هذه المقررات') : say('Has this course', 'لديه هذا المقرر');
+    const lists = codes.map(code => this.teachersOf(this.courseOf(code)).map(one => one.id));
+    $('caPopSaid').textContent = people.length ? '' : none;
+    $('caPopResults').innerHTML = safeHtml`${people.map((person, i) => {
+      const here = lists.every(ids => ids.includes(person.id));
+      return safeHtml`<div class="ca-pop-opt" role="option" id="caPopOpt${i}" data-id="${person.id}" aria-selected="false" aria-disabled="${String(here)}"><bdi>${person.full_name}</bdi><span>${here ? has : imDept(person)}</span></div>`;
+    })}`;
+    $('caPopResults').scrollTop = 0;
+    this.mark(null);
   },
 
-  // ── Assignment actions ──
-  // The picker ADDS a teacher: the others stay, with their limits.
-  async assignInstructor(instructorId) {
-    const code = this.activePopoverCourse;
-    if (!code) return;
-    await this.saveTeachers(code, list => {
-      if (list.some(t => t.id === instructorId)) return null;   // already linked: nothing to add
-      return [...list, { id: instructorId, max_sections: null }];
-    }, '[data-ca-assign]', { closePopover: true });
+  options: () => [...document.querySelectorAll('#caPopResults .ca-pop-opt[aria-disabled="false"]')],
+  mark(option) {
+    for (const one of document.querySelectorAll('#caPopResults .ca-pop-opt')) one.setAttribute('aria-selected', String(one === option));
+    if (option) $('caPopSearch').setAttribute('aria-activedescendant', option.id);
+    else $('caPopSearch').removeAttribute('aria-activedescendant');
+    option?.scrollIntoView?.({ block: 'nearest' });
   },
 
-  // Save the teachers of some courses of the table ([course, its teachers]), all of them or
-  // none. `seen` says which list was changed here: the server refuses the save when somebody
-  // else has saved another one meanwhile.
-  postLists(lists) {
-    return imApiCall('/ops/instructors/course-assignments/set/', {
-      method: 'POST',
-      body: JSON.stringify({
-        section: this.currentSection,
-        lists: lists.map(([course, instructors]) => ({
-          program: this.currentProgram, course_code: course.course_code, seen: course.version, instructors,
-        })),
-      }),
-    });
-  },
-
-  // Change a course's whole teacher list (order kept: the first is the primary).
-  // `build` gets the list as it stands WHEN THIS RUNS (after every earlier save and
-  // its refresh) and returns the list to post, or null for no change.
-  saveTeachers(code, build, focusSelector, { closePopover = false } = {}) {
-    const program = this.currentProgram;
-    const section = this.currentSection;
-    return this.enqueue(async () => {
-      const stored = { discardTyped: focusSelector ? { code, selector: focusSelector } : null };
-      if (program !== this.currentProgram || section !== this.currentSection) {
-        if (closePopover) this.hideAssignPopover();
-        return;
-      }
-      // Never build a list from a table that failed to refresh: it may lack an
-      // earlier save, and posting it would undo that save.
-      if (this.stale) {
-        await this.loadCourses({ quiet: true });   // reports its own failure
-        if (this.stale) {
-          if (closePopover) this.hideAssignPopover();
-          this.renderTable(stored);
-          return;
-        }
-      }
-      try {
-        const course = this.courses.find(c => c.course_code === code);
-        const list = course ? build(this.teacherPayload(this.teachersOf(course))) : null;
-        if (!list) {
-          if (closePopover) this.hideAssignPopover();
-          return;
-        }
-        await this.postLists([[course, list]]);
-        notify.success(T.assignmentUpdated);
-        if (closePopover) this.hideAssignPopover();
-        this.pendingFocus = focusSelector ? { code, selector: focusSelector } : null;
-        await this.loadCourses({ quiet: true }); // refresh in place, before the next save
-      } catch (error) {
-        notify.error(error.message);
-        // put back what the server still holds
-        this.renderTable(stored);
-        if (error.code === 'STALE') await this.loadCourses({ quiet: true });
-      }
-    });
-  },
-
-  async saveLimit(code, instructorId, input) {
-    const raw = input.value.trim();
-    const selector = `[data-ca-limit="${instructorId}"]`;
-    // A number box reports '' for text it cannot read ("2e", "-"). That is a
-    // typing mistake, never a request to clear the saved limit.
-    const unreadable = !!(input.validity && input.validity.badInput);
-    let limit = null;
-    if (unreadable || raw !== '') {
-      limit = !unreadable && /^\d+$/.test(raw) ? Number(raw) : NaN;
-      if (!(limit >= 1 && limit <= 99)) {
-        notify.error(T.limitInvalid);
-        this.renderTable({ discardTyped: { code, selector } });
-        return;
-      }
-    }
-    await this.saveTeachers(code, list => {
-      const current = list.find(t => t.id === instructorId);
-      if (!current || current.max_sections === limit) return null;
-      return list.map(t => (t.id === instructorId ? { ...t, max_sections: limit } : t));
-    }, selector);
-  },
-
-  async removeTeacher(code, instructorId) {
-    await this.saveTeachers(code, list => list.filter(t => t.id !== instructorId), '[data-ca-assign]');
-  },
-
-  async clearAssignment(courseCode, event) {
-    event.stopPropagation();
-    await this.saveTeachers(courseCode, list => (list.length ? [] : null), '[data-ca-assign]');
-  },
-
-  // ── Bulk assignment ──
-  async executeBulkAssign() {
-    if (this.selectedCourses.size === 0) {
-      notify.error(T.selectCourses);
-      return;
-    }
-
-    const typeahead = $('caBulkTypeahead');
-    const query = typeahead.value.trim();
-
-    if (!query) {
-      notify.error(T.selectInstructor);
-      return;
-    }
-
-    // The instructor the user named: an exact name, else the only active
-    // instructor whose name contains the text. Several matches assign nothing.
-    try {
-      if (!imRosterLoaded) await imLoadInstructors();
-      const wanted = query.toLowerCase();
-      const active = allInstructors.filter(i => i.is_active);
-      const named = i => [i.full_name, imField(i.full_name_ar)].filter(Boolean).map(n => n.toLowerCase());
-      const exact = active.filter(i => named(i).includes(wanted));
-      const partial = active.filter(i => named(i).some(n => n.includes(wanted)));
-      const matches = exact.length ? exact : partial;
-      if (matches.length !== 1) {
-        notify.warning(matches.length ? T.severalMatch(matches.length) : T.selectInstructor);
-        return;
-      }
-
-      const { id } = matches[0];
-      const program = this.currentProgram;
-      const section = this.currentSection;
-      await this.enqueue(async () => {
-        // Its turn, after every earlier save: from the lists as they are by now.
-        if (this.stale) await this.loadCourses({ quiet: true });
-        if (this.stale || program !== this.currentProgram || section !== this.currentSection) return;
-        // Who teaches one of the courses already stays there.
-        const lists = this.courses
-          .filter(course => this.selectedCourses.has(course.course_code))
-          .map(course => [course, this.teacherPayload(this.teachersOf(course))])
-          .filter(([, teachers]) => !teachers.some(t => t.id === id))
-          .map(([course, teachers]) => [course, [...teachers, { id, max_sections: null }]]);
-        if (lists.length) {
-          await this.postLists(lists);
-          notify.success(T.bulkAssignCompleted + ': ' + T.nAssigned(lists.length));
-        } else {
-          notify.warning(T.alreadyNamed);
-        }
-        this.selectedCourses.clear();
-        this.updateBulkBar();
-        typeahead.value = '';
-        await this.loadCourses({ quiet: true });
-      });
-    } catch (error) {
-      notify.error(error.message);
-      if (error.code === 'STALE') await this.enqueue(() => this.loadCourses({ quiet: true }));
-    }
-  }
-};
-
-// ── Event handlers for search/keyboard ──
-let caSearchTimeout;
-if ($('caPopSearch')) {
-  $('caPopSearch').addEventListener('input', function() {
-    clearTimeout(caSearchTimeout);
-    caSearchTimeout = setTimeout(() => {
-      ca.searchInstructors(this.value);
-    }, 300);
-  });
-}
-
-// Hide popover on outside click
-document.addEventListener('click', function(event) {
-  if (ca.popoverVisible && !$('caPop').contains(event.target)) {
-    ca.hideAssignPopover();
-  }
-});
-
-// The popover is position:fixed, so it detaches from its row on scroll —
-// close it instead of letting it float disconnected. Capture phase catches
-// scrolls inside any container, its own list among them: that one may be scrolled.
-// On a phone it stands at the top, beside no row (global.css), and the keyboard
-// that opens for it can move the page.
-window.addEventListener('scroll', function(event) {
-  if (!ca.popoverVisible || $('caPop').contains(event.target)) return;
-  if (window.matchMedia?.('(max-width: 768px)').matches) return;
-  ca.hideAssignPopover();
-}, true);
-
-// How much of the screen the keyboard leaves: on a phone the popover ends there. What is
-// enlarged with two fingers shows less of the page, on as much of the screen.
-window.visualViewport?.addEventListener('resize', function() {
-  const { height, scale } = window.visualViewport;
-  $('caPop').style.setProperty('--seen', height * scale + 'px');
-});
-
-// Keyboard navigation for popover: Arrow keys highlight, Enter selects the
-// highlighted result (or the first if none), Escape closes. ArrowDown no
-// longer assigns immediately — that was an accidental irreversible action.
-if ($('caPopSearch')) {
-  $('caPopSearch').addEventListener('keydown', function(event) {
-    const opts = $$('#caPopResults .ca-pop-opt');
-    if (event.key === 'Escape') {
+  keyInPicker(event) {
+    const options = this.options(), marked = options.findIndex(one => one.getAttribute('aria-selected') === 'true');
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (step && options.length) {
       event.preventDefault();
-      ca.hideAssignPopover();
-    } else if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      ca.moveActiveOpt(1);
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      ca.moveActiveOpt(-1);
+      this.mark(options[marked === -1 ? (step === 1 ? 0 : options.length - 1) : (marked + step + options.length) % options.length]);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      const target = opts[ca.activeOptIndex] || opts[0];
-      if (target) target.click();
+      // The one that is marked, or the only one there is: never the first of several.
+      const chosen = options[marked] || (options.length === 1 && options[0]);
+      if (chosen) this.choose(Number(chosen.dataset.id));
     }
+  },
+
+  choose(id) {
+    const { how, code, old, selector } = this.picker;
+    if (how === 'bulk') return this.assignTicked(id);
+    this.closePicker();
+    return this.saveTeachers(code, list => {
+      if (list.some(one => one.id === id)) return null;   // chosen already: nothing to add
+      if (how === 'add') return [...list, { id, max_sections: null }];
+      // The line keeps its limit, as it stands on the screen.
+      return list.some(one => one.id === old) ? list.map(one => (one.id === old ? { ...one, id } : one)) : null;
+    }, { selector: `[data-ca-who="${id}"]`, from: selector });
+  },
+
+  // ── saved as it is chosen ──
+  /* The instructors of a course, as a save takes them. */
+  listOf(course) {
+    return this.teachersOf(course).map(one => ({ id: one.id, max_sections: Number.isInteger(one.max_sections) ? one.max_sections : null }));
+  },
+  /* Saves the instructors of some courses ([course, its list]), all of them or none. `seen` says which
+     list was changed here: nothing is saved when somebody else has saved another one meanwhile. */
+  postLists(lists) {
+    return imApi('/ops/instructors/course-assignments/set/', {
+      section: this.side,
+      lists: lists.map(([course, instructors]) => ({ program: this.program, course_code: course.course_code, seen: course.version, instructors })),
+    });
+  },
+
+  /* Changes the whole list of a course's instructors (its order stays: the first is the primary).
+     `build` gets the list as it stands WHEN THIS RUNS, after every earlier save and its refresh, and
+     returns the one to save, or null for no change. An empty one is the course without anybody. */
+  saveTeachers(code, build, { selector, from = selector }) {
+    const { program, side } = this, stored = { discardTyped: { code, selector } };
+    return this.enqueue(async () => {
+      if (program !== this.program || side !== this.side) return;
+      // Never from a list that failed to refresh: it may lack an earlier save, and saving it would
+      // undo that save.
+      if (this.stale) {
+        await this.loadCourses({ quiet: true });   // says itself that it failed
+        if (this.stale) { this.renderTable(stored); return; }
+      }
+      const course = this.courseOf(code);
+      const list = course && build(this.listOf(course));
+      if (!list) return;
+      try {
+        await this.postLists([[course, list]]);
+      } catch (error) {
+        notify.error(error.message);
+        this.renderTable(stored);   // what the server still holds
+        if (error.code === 'STALE') await this.loadCourses({ quiet: true });   // the list of somebody else
+        return;
+      }
+      notify.success(T.saved);
+      this.kept.add(code);
+      this.pendingFocus = { code, selector, from };
+      imChanged();
+      await this.loadCourses({ quiet: true });   // before the next save
+    });
+  },
+
+  saveLimit(field) {
+    const { caCode: code } = field.dataset, id = Number(field.dataset.caLimit), typed = field.value.trim();
+    const selector = `[data-ca-limit="${id}"]`;
+    // A number field gives '' for what it cannot read ("2e", "-"): a mistake, and never "no limit".
+    const unread = Boolean(field.validity?.badInput), limit = typed ? Number(typed) : null;
+    if (unread || (typed && !(/^\d+$/.test(typed) && limit >= 1 && limit <= 99))) {
+      notify.error(say('Max sections: enter a whole number from 1 to 99, or leave it blank', 'حد الشعب: أدخل عددًا صحيحًا من 1 إلى 99، أو اتركه فارغًا'));
+      this.renderTable({ discardTyped: { code, selector } });
+      return null;
+    }
+    return this.saveTeachers(code, list => {
+      const now = list.find(one => one.id === id);
+      return !now || now.max_sections === limit ? null : list.map(one => (one.id === id ? { ...one, max_sections: limit } : one));
+    }, { selector });
+  },
+
+  removeTeacher(code, id) {
+    return this.saveTeachers(code, list => (list.some(one => one.id === id) ? list.filter(one => one.id !== id) : null),
+      { selector: '[data-ca-who], [data-ca-assign]', from: `[data-ca-who="${id}"]` });
+  },
+  /* `from`: what was pressed for it in the row. */
+  removeAll(code, from) {
+    return this.saveTeachers(code, list => (list.length ? [] : null), { selector: '[data-ca-assign]', from });
+  },
+
+  /* One more instructor for all that are ticked, in one save. Who teaches them already stays. */
+  assignTicked(id) {
+    const { program, side } = this, codes = [...this.ticked];
+    this.closePicker();
+    return this.enqueue(async () => {
+      // From the lists as they are by now, as any other save.
+      if (this.stale) await this.loadCourses({ quiet: true });
+      if (this.stale || program !== this.program || side !== this.side) return;
+      const lists = this.courses.filter(course => codes.includes(course.course_code)).map(course => [course, this.listOf(course)])
+        .filter(([, list]) => !list.some(one => one.id === id)).map(([course, list]) => [course, [...list, { id, max_sections: null }]]);
+      try {
+        if (lists.length) await this.postLists(lists);
+      } catch (error) {
+        notify.error(error.message);
+        if (error.code === 'STALE') await this.loadCourses({ quiet: true });
+        return;
+      }
+      if (lists.length) notify.success(say(`Added to ${lists.length} course${lists.length === 1 ? '' : 's'}`, `أُضيف إلى المقررات: ${lists.length}`));
+      else notify.warning(say('Has these courses already', 'لديه هذه المقررات من قبل'));
+      // What was done is seen in their rows; they are not ticked any more.
+      for (const code of codes) { this.ticked.delete(code); this.kept.add(code); }
+      this.pendingFocus = { code: codes[0], selector: `[data-ca-who="${id}"]`, from: '' };
+      if (lists.length) imChanged();
+      await this.loadCourses({ quiet: true });
+    });
+  },
+};
+
+// ── What is pressed and typed ─────────────────────────────────
+for (const button of document.querySelectorAll('#imTabs [data-im-tab]')) button.addEventListener('click', () => imSwitchTab(button.dataset.imTab));
+for (const button of document.querySelectorAll('[data-im-again]')) {
+  button.addEventListener('click', () => {
+    if (button.dataset.imAgain === 'assignments') ca.loadCourses();
+    else if (button.dataset.imAgain === 'roster') imReadRoster();
+    else imReadLoad();
   });
 }
 
-// ── Initialization ──
-function imWire() {
-  if (IM_ACCESS.can_edit === false) document.getElementById('imCreateInstructor').hidden = true;
-  if (!imMayAssign()) document.getElementById('caSelectAll').closest('label').hidden = true;
-  imCards('caTable', { title: [2, 3], plain: imMayAssign() ? [0, 6] : [0], hide: [1] });
-  imCards('imInstructorTable', { title: [0], action: 7 });
-  ca.markSection('');
-  $$('.im-tabs [data-im-tab]').forEach(btn => btn.addEventListener('click', () => imSwitchTab(btn.dataset.imTab)));
+/* The side that is chosen. One whose instructors the roles do not show in this program cannot be:
+   the other one is then. */
+function caSideChosen() {
+  const seen = IM_ACCESS.sides?.[$('caProgram').value] || ['M', 'F'];
+  const sides = [...document.querySelectorAll('input[name="caSection"]')];
+  for (const one of sides) one.disabled = !seen.includes(one.value);
+  const open = sides.filter(one => !one.disabled);
+  if (open.length && !open.some(one => one.checked)) open[0].checked = true;
+  return sides.find(one => one.checked).value;
+}
+$('caProgram').addEventListener('change', () => ca.showList($('caProgram').value, caSideChosen()));
+$('caSection').addEventListener('change', () => ca.showList($('caProgram').value, caSideChosen()));
+$('caSearch').addEventListener('input', () => { imShowList(); ca.kept.clear(); ca.filterCourses(); });
+$('caOnlyNobody').addEventListener('change', () => { ca.kept.clear(); ca.filterCourses(); });
 
-  // Assignments
-  $('caProgram').addEventListener('change', () => ca.loadCourses());
-  $('caSearch').addEventListener('input', () => ca.filterCourses());
-  $('caSelectAll').addEventListener('change', event => ca.toggleAllCourses(event.target));
-  $('caBulkAssign').addEventListener('click', () => ca.executeBulkAssign());
-  const seg = $('caSection');
-  seg.addEventListener('click', event => {
-    const btn = event.target.closest('[data-sec]');
-    if (btn) ca.setSection(btn.dataset.sec);
-  });
-  seg.addEventListener('keydown', event => {
-    // A radio group's arrows choose (mirrored in Arabic).
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
-    event.preventDefault();
-    const items = [...seg.querySelectorAll('[data-sec]:not(:disabled)')];
-    if (items.length < 2) return;
-    const at = items.findIndex(btn => btn.getAttribute('aria-checked') === 'true');
-    const rtl = getComputedStyle(seg).direction === 'rtl';
-    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1
-      : ((event.key === 'ArrowRight') !== rtl ? 1 : -1);
-    const next = items[(at + step + items.length) % items.length];
-    ca.setSection(next.dataset.sec);
-    next.focus();
-  });
-  // A picked result: the option carries the instructor's id as data.
-  $('caPopResults').addEventListener('click', event => {
-    const opt = event.target.closest('.ca-pop-opt');
-    if (opt) ca.assignInstructor(Number(opt.dataset.id));
-  });
-  const table = $('caTable');
-  table.addEventListener('click', event => {
-    const clear = event.target.closest('[data-ca-clear]');
-    if (clear) { ca.clearAssignment(clear.dataset.caClear, event); return; }
-    const remove = event.target.closest('[data-ca-remove]');
-    if (remove) { ca.removeTeacher(remove.dataset.caCode, Number(remove.dataset.caRemove)); return; }
-    const assign = event.target.closest('[data-ca-assign]');
-    if (assign && !assign.disabled) ca.showAssignPopover(assign.dataset.caAssign, event, assign);
-  });
-  table.addEventListener('change', event => {
-    const limit = event.target.closest('[data-ca-limit]');
-    if (limit) { ca.saveLimit(limit.dataset.caCode, Number(limit.dataset.caLimit), limit); return; }
-    const box = event.target.closest('[data-ca-course]');
-    if (box) ca.toggleCourse(box.dataset.caCourse, box);
-  });
+$('imInstructorSearch').addEventListener('input', () => { imShowList(); if (imTab === 'roster') imDrawRoster(); else imDrawLoad(); });
+$('imIncludeInactive').addEventListener('change', imDrawRoster);
+$('imRefresh').addEventListener('click', () => imReadRoster());
+$('imCreateInstructor')?.addEventListener('click', () => imOpenForm(null, () => $('imCreateInstructor')));
 
-  // Roster
-  $('imInstructorSearch').addEventListener('input', imFilterInstructors);
-  $('imIncludeInactive').addEventListener('change', imFilterInstructors);
-  $('imRefresh').addEventListener('click', imLoadInstructors);
-  $('imCreateInstructor').addEventListener('click', imCreateInstructor);
-  $('imInstructorTable').addEventListener('click', event => {
-    const edit = event.target.closest('[data-im-edit]');
-    if (edit) { imEditInstructor(Number(edit.dataset.imEdit)); return; }
-    const times = event.target.closest('[data-im-rules]');
-    if (times) { imOpenTimeRules(Number(times.dataset.imRules)); return; }
-    const toggle = event.target.closest('[data-im-active]');
-    if (toggle) imToggleInstructorActive(Number(toggle.dataset.imActive), toggle.dataset.imTo === '1');
-  });
-
-  // The dialog: Save submits (Enter in a field too); a way out closes it.
-  $('imInstructorForm').addEventListener('submit', event => {
-    event.preventDefault();
-    imSaveInstructor();
+/* A row opens its person; what stands in the row does its own work. */
+for (const table of [$('imInstructorTable'), $('imLoadTable'), $('caTable')]) {
+  table.tBodies[0].addEventListener('click', event => {
+    const rules = event.target.closest('[data-im-rules]');
+    if (rules) {
+      const id = Number(rules.dataset.imRules);
+      imOpenTimeRules(id, () => document.querySelector(`[data-im-rules="${id}"]`));
+      return;
+    }
+    const name = event.target.closest('[data-im-open]');
+    if (!name && (event.target.closest('button, input, label') || String(window.getSelection?.() || ''))) return;
+    const row = event.target.closest('tr'), id = Number(name ? name.dataset.imOpen : row?.dataset.imPerson);
+    if (!id) return;
+    const { course } = row.dataset;
+    const back = () => [...document.querySelectorAll(`#${table.id} [data-im-open="${id}"]`)].find(one => !course || one.closest('tr').dataset.course === course);
+    // A press that no pointer made: the name was opened from the keyboard.
+    imOpenSide(id, { back, code: course, keyboard: Boolean(name) && event.detail === 0 });
   });
 }
 
-document.addEventListener('DOMContentLoaded', function() {
-  imWire();
-  imSwitchTab('assignments');
-  // The page's count of active instructors, whichever tab is open.
-  imLoadInstructors();
+$('imSideClose').addEventListener('click', () => imCloseSide());
+$('imSideBack').addEventListener('click', () => imCloseSide());
+$('imSide').addEventListener('keydown', event => { if (event.key === 'Escape' && !event.defaultPrevented) imCloseSide(); });
+$('imSideEdit').addEventListener('click', () => imOpenForm(imPersonOf(imSide.id), () => $('imSideEdit')));
+$('imSideRules').addEventListener('click', () => imOpenTimeRules(imSide.id, () => $('imSideRules')));
+$('imSideActive').addEventListener('click', () => imSetActive(imPersonOf(imSide.id)));
+
+// The form of a person is sent by its button, or by Enter in a field.
+$('imInstructorForm').addEventListener('submit', event => {
+  event.preventDefault();
+  imSaveForm();
 });
+
+if (IM_MAY_ASSIGN) {
+  const body = $('caTable').tBodies[0];
+  body.addEventListener('click', event => {
+    const control = event.target.closest('[data-ca-who], [data-ca-assign], [data-ca-clear]');
+    if (!control) return;
+    const { caWho, caAssign, caClear, caCode } = control.dataset;
+    if (caClear) ca.removeAll(caClear, '[data-ca-clear]');
+    else if (caWho) ca.pressed(control, 'replace', { code: caCode, old: Number(caWho) });
+    else ca.pressed(control, 'add', { code: caAssign });
+  });
+  body.addEventListener('change', event => {
+    if (event.target.matches('[data-ca-limit]')) ca.saveLimit(event.target);
+    else if (event.target.matches('[data-ca-course]')) ca.tick(event.target.dataset.caCourse, event.target.checked);
+  });
+  $('caSelectAll').addEventListener('change', event => ca.tickAll(event.target.checked));
+  $('caBulkAssign').addEventListener('click', event => ca.pressed(event.currentTarget, 'bulk'));
+
+  const pop = $('caPop'), search = $('caPopSearch');
+  search.addEventListener('input', () => {
+    clearTimeout(ca.typing);
+    ca.typing = setTimeout(() => ca.search(search.value), search.value.trim() ? 300 : 0);
+  });
+  search.addEventListener('keydown', event => ca.keyInPicker(event));
+  // A press on the list leaves the keyboard in the field.
+  $('caPopResults').addEventListener('mousedown', event => event.preventDefault());
+  $('caPopResults').addEventListener('click', event => {
+    const option = event.target.closest('.ca-pop-opt[aria-disabled="false"]');
+    if (option) ca.choose(Number(option.dataset.id));
+  });
+  $('caPopClose').addEventListener('click', () => ca.closePicker());
+  $('caPopRemove').addEventListener('click', () => {
+    const { code, old } = ca.picker;
+    ca.closePicker();
+    ca.removeTeacher(code, old);
+  });
+  $('caPopRemoveAll').addEventListener('click', () => {
+    const { code, selector } = ca.picker;
+    ca.closePicker();
+    ca.removeAll(code, selector);
+  });
+  $('caPopDetails').addEventListener('click', () => {
+    const { code, old, selector } = ca.picker;
+    ca.closePicker({ focus: false });
+    imOpenSide(old, { back: () => ca.controlOf(code, selector), code, keyboard: true });
+  });
+  pop.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    ca.closePicker();
+  });
+  // It goes with the keyboard, a press elsewhere, and the row it stands beside.
+  const elsewhere = to => ca.picker && to && !pop.contains(to) && !ca.trigger()?.contains(to);
+  pop.addEventListener('focusout', event => { if (elsewhere(event.relatedTarget)) ca.closePicker({ focus: false }); });
+  document.addEventListener('pointerdown', event => { if (elsewhere(event.target)) ca.closePicker({ focus: false }); });
+  // Where a finger types, it stands beside no row, and the keyboard that opens for it can move the page.
+  const atTheTop = () => Boolean(window.matchMedia?.('(max-width: 768px), (pointer: coarse)').matches);
+  window.addEventListener('scroll', () => { if (ca.picker && !atTheTop() && ca.hasMoved()) ca.closePicker(); }, true);
+  let width = window.innerWidth;
+  window.addEventListener('resize', () => {
+    // The keyboard of a phone changes the height alone.
+    if (ca.picker && window.innerWidth !== width) ca.closePicker();
+    width = window.innerWidth;
+  });
+  /* How much of the screen that keyboard leaves. Two fingers that enlarge the page leave as much as before. */
+  window.visualViewport?.addEventListener('resize', () => {
+    const { height, scale } = window.visualViewport;
+    pop.style.setProperty('--seen', `${Math.round(height * scale)}px`);
+  });
+}
+
+/* "/" goes to the search of the list that is shown. */
+document.addEventListener('keydown', event => {
+  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+  if (event.target.closest('input, textarea, select, [contenteditable], dialog, .ca-pop')) return;
+  event.preventDefault();
+  const field = imTab === 'assignments' ? $('caSearch') : $('imInstructorSearch');
+  field.focus();
+  field.select();
+});
+
+ca.side = caSideChosen();
+ca.loadCourses();
+imReadRoster();

@@ -4,27 +4,19 @@
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}لوحة تحكم المرشد{% else %}Advisor Dashboard{% endif %}{% endblock %}
 
 {% block extra_css %}
-{% include "core/partials/dashboard/_css.html" %}
-<link rel="stylesheet" href="{% static 'css/name-question.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'css/page-dashboard.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'css/name-question.css' %}?v=2">
 {% endblock %}
 
 {% block page_h1_attrs %}id="currentModule" class="page-header-module"{% endblock %}
-{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}مركز القيادة{% else %}Dashboard Command Center{% endif %}{% endblock %}
+{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}لوحة المعلومات{% else %}Dashboard{% endif %}{% endblock %}
 {% block page_chips %}
+          <span class="db-acts" data-for="plan" hidden><label class="fb-search pq-program"><select id="planProgram" aria-label="{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}">
+            {% for code, name in named_programs %}<option value="{{ code }}">{{ code }}{% if name %}{% if LANGUAGE_CODE == 'ar' %}، {% else %}, {% endif %}{{ name }}{% endif %}</option>{% endfor %}
+          </select></label></span>
           {% if role != "SUPER_ADMIN" %}<span class="ph-chip ph-chip-scope" title="{{ role_scope_hint }}">{{ role_scope_hint }}</span>{% endif %}
-          {% if scope_departments %}<span class="ph-chip ph-chip-dept">{{ scope_departments|join:", " }}</span>{% endif %}
-          <span class="ph-chip ph-chip-context d-none" id="phContextChip"></span>
 {% endblock %}
-
-{% block page_intro %}
-      {% comment %}
-        Overview -- the panel that opens by default -- carries no subtitle: the
-        page heading already names it. The box still has to be in the DOM, because
-        `activatePanel` fills it from PANEL_SUBS when another panel opens, so it
-        renders empty and global.css collapses a blank intro away.
-      {% endcomment %}
-      <div class="panel-sub" id="pageIntroSub"></div>
-{% endblock %}
+{% block page_header_right %}{% include "core/partials/dashboard/_bar.html" %}{% endblock %}
 
 {% block content %}
     {% include "core/partials/dashboard/_panel_overview.html" %}
@@ -44,5 +36,4 @@
 
 {% block extra_js %}
 {% include "core/partials/dashboard/_js_main.html" %}
-{% include "core/partials/dashboard/_js_i18n.html" %}
 {% endblock %}

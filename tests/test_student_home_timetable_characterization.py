@@ -220,10 +220,21 @@ def _name(code: str, language: str) -> str:
     return AR_SA101 if (language == "ar" and code == "SA101") else stored
 
 
+def _shown(code: str, language: str) -> str:
+    """The same in the week, where a name that is stored in capitals is written as words."""
+    readable = {
+        "SA101": "Intro to Programming",
+        "SB201": "Data Structures",
+        "SC201": "Discrete Mathematics",
+        "SD301": "Software Project",
+    }[code]
+    return AR_SA101 if (language == "ar" and code == "SA101") else readable
+
+
 def _sa101_meetings(language):
     return [
-        ("SA101", _name("SA101", language), "M1", "SUN", "09:00", "10:15", "A1", "Staff"),
-        ("SA101", _name("SA101", language), "M1", "TUE", "09:00", "10:15", "A1", "Staff"),
+        ("SA101", _shown("SA101", language), "M1", "SUN", "09:00", "10:15", "A1", "Staff"),
+        ("SA101", _shown("SA101", language), "M1", "TUE", "09:00", "10:15", "A1", "Staff"),
     ]
 
 
@@ -249,7 +260,7 @@ def test_expected_only(world, monkeypatch, language):
                     _sa101_meetings(language)[0],
                     (
                         "SB201",
-                        _name("SB201", language),
+                        _shown("SB201", language),
                         "M1",
                         "MON",
                         "11:00",
@@ -298,7 +309,7 @@ def test_registered_only(world, monkeypatch, language):
                     _sa101_meetings(language)[1],
                     (
                         "SC201",
-                        _name("SC201", language),
+                        _shown("SC201", language),
                         "M1",
                         "WED",
                         "13:00",
@@ -341,7 +352,7 @@ def test_both_snapshots_with_differences(world, monkeypatch, language):
 
     sb201 = (
         "SB201",
-        _name("SB201", language),
+        _shown("SB201", language),
         "M1",
         "MON",
         "11:00",
@@ -360,7 +371,7 @@ def test_both_snapshots_with_differences(world, monkeypatch, language):
                     sb201,
                     (
                         "SC201",
-                        _name("SC201", language),
+                        _shown("SC201", language),
                         "M1",
                         "WED",
                         "13:00",
@@ -416,7 +427,7 @@ def test_a_staff_working_mapping_masks_the_imported_plan(world, monkeypatch, lan
             "meetings": [
                 (
                     "SB201",
-                    _name("SB201", language),
+                    _shown("SB201", language),
                     "M1",
                     "MON",
                     "11:00",
@@ -490,7 +501,7 @@ def test_a_student_with_no_recorded_cohort_sees_both_cohorts_but_not_the_other_b
             "meetings": [
                 (
                     "SA101",
-                    _name("SA101", language),
+                    _shown("SA101", language),
                     "F1",
                     "SUN",
                     "08:00",
@@ -536,7 +547,7 @@ def test_while_the_next_term_is_planned_the_running_one_stays_on_the_page(
                 "meetings": [
                     (
                         "SB201",
-                        _name("SB201", language),
+                        _shown("SB201", language),
                         "M1",
                         "MON",
                         "11:00",

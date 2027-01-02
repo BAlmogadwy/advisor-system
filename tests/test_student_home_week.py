@@ -1,8 +1,8 @@
-"""The timetables on a student's home page: the week of each, and its courses beside it.
+"""The timetables on a student's home page: the week of each, its days, and its courses.
 
 static/js/plan-week.js draws the week from what the page gives it (tests/test_plan_week_browser.py
-measures the drawing). The courses beside it say the same in words, so nothing is lost to a reader
-without the script or without the picture.
+measures the drawing). The days say the same in words: a phone shows one at a time, and nothing is
+lost to a reader without the script.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from bs4 import BeautifulSoup
 from django.urls import reverse
 
 from core.models import TermSection, TermSectionMeeting
+from core.services.readable_names import course_name
 from core.services.student_home_week import HUES, home_week
 from tests import student_planner_support as sp
 
@@ -108,7 +109,7 @@ def test_two_courses_of_one_code_are_two_courses():
             _row("A", "TUE", "09:00", "10:15", course_name="ANOTHER"),
         ]
     )
-    assert [c["name"] for c in view["courses"]] == ["ONE", "ANOTHER"]
+    assert [c["name"] for c in view["courses"]] == ["One", "Another"]
     assert view["course_count"] == "2 courses"
 
 
@@ -132,6 +133,41 @@ def test_the_days_and_the_count_are_in_the_language_of_the_page():
     assert view["course_count"] == "3 مقررات"
     # The drawing reads the day's code and says it itself.
     assert {c["day"] for c in view["week"]["classes"]} == {"SUN"}
+
+
+@pytest.mark.parametrize(
+    ("language", "names", "said"),
+    [
+        (
+            "en",
+            ["Sun", "Mon", "Tue", "Wed", "Thu"],
+            ["3 classes", "2 classes", "1 class", "Free", "Free"],
+        ),
+        (
+            ARABIC,
+            ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس"],
+            ["3 محاضرات", "محاضرتان", "محاضرة", "فارغ", "فارغ"],
+        ),
+    ],
+)
+def test_each_working_day_says_how_many_classes_it_has(language, names, said):
+    rows = [
+        _row(code, "SUN", f"{hour}:00", f"{hour}:50")
+        for code, hour in (("A", "12"), ("B", "09"), ("C", "10"))
+    ]
+    rows += [_row("A", "MON", "09:00", "10:15"), _row("B", "MON", "11:00", "12:15")]
+    rows += [_row("A", "TUE", "09:00", "10:15")]
+    days = _week(rows, language=language)["days"]
+    assert [day["short"] for day in days] == names
+    assert [f"{day['number']} {day['word']}".strip() for day in days] == said
+    # A day has its classes in the order of their hours.
+    assert [item["code"] for item in days[0]["classes"]] == ["B", "C", "A"]
+
+
+def test_a_class_on_another_day_has_its_day_too():
+    days = _week([_row("A", "SAT", "09:00", "10:15"), _row("B", "SUN", "09:00", "10:15")])["days"]
+    assert [day["day"] for day in days] == ["SUN", "MON", "TUE", "WED", "THU", "SAT"]
+    assert [item["code"] for item in days[-1]["classes"]] == ["A"]
 
 
 # ── the page ─────────────────────────────────────────────────────────────
@@ -167,40 +203,40 @@ def test_the_page_gives_the_drawing_each_class_and_says_it_in_words_too(world):
         ("SP202", "WED", "09:00", "10:15", False),
         ("SP203", "THU", "19:00", "20:40", True),
     ]
-    assert _words(page.select_one(".wk-list h3")) == "Your courses and rooms 3 courses"
     # The university names the sections in Arabic; a page in English has the names of the plan.
-    name = {code: english for code, (english, *_rest) in sp.COURSES.items()}
-    assert [_words(item) for item in page.select(".wk-list li")] == [
-        f"SP201 M1 {name['SP201']} TEACHER NAME"
-        " Sunday 09:00–10:15 ROOM-77 Tuesday 09:00–10:15 ROOM-77",
-        f"SP202 M1 {name['SP202']} TEACHER NAME"
-        " Monday 09:00–10:15 ROOM-77 Wednesday 09:00–10:15 ROOM-77",
+    name = {code: course_name(english) for code, (english, *_rest) in sp.COURSES.items()}
+    assert [_words(day) for day in page.select(".wk-day")] == [
+        f"Sunday 09:00 10:15 SP201 M1 {name['SP201']} ROOM-77",
+        f"Monday 09:00 10:15 SP202 M1 {name['SP202']} ROOM-77",
+        f"Tuesday 09:00 10:15 SP201 M1 {name['SP201']} ROOM-77",
+        f"Wednesday 09:00 10:15 SP202 M1 {name['SP202']} ROOM-77",
         # Online is said in place of the room, whatever the portal wrote as one.
-        f"SP203 M1 {name['SP203']} TEACHER NAME Thursday 19:00–20:40 Online",
+        f"Thursday 19:00 20:40 SP203 M1 {name['SP203']} Online",
+    ]
+    assert [_words(item) for item in page.select(".hm-courses li")] == [
+        f"{code} M1 {name[code]} TEACHER NAME" for code in ("SP201", "SP202", "SP203")
     ]
     # The colour beside a course is the one it has in the week.
     hues = {c["code"]: str(c["hue"]) for c in classes}
-    assert [i["data-hue"] for i in page.select(".wk-list .wk-sw")] == list(hues.values())
+    assert [i["data-hue"] for i in page.select(".hm-courses .wk-sw")] == list(hues.values())
 
 
 def test_in_arabic_the_words_are_arabic_and_codes_and_times_keep_their_order(world):
     page = _page(ARABIC)
     assert page.html["dir"] == "rtl"
-    assert _words(page.select_one(".wk-list h3")) == "مقرراتك وقاعاتها 3 مقررات"
-    evening = page.select(".wk-list li")[-1]
-    assert _words(evening) == ("SP203 M1 مهارات الاتصال TEACHER NAME الخميس 19:00–20:40 عن بُعد")
-    assert [bdi.string for bdi in evening.select("bdi[dir=ltr]")] == ["SP203 M1", "19:00–20:40"]
+    assert _words(page.select_one(".hm-courses h2")) == "مقرراتك المسجّلة"
+    evening = page.select(".wk-day")[-1]
+    assert _words(evening) == "الخميس 19:00 20:40 SP203 M1 مهارات الاتصال عن بُعد"
+    assert [bdi.string for bdi in evening.select("bdi[dir=ltr]")] == ["SP203", "M1"]
+    assert evening.select_one(".wk-dt")["dir"] == "ltr"
 
 
 def test_a_section_two_teachers_share_names_both(world):
     TermSectionMeeting.objects.filter(term_section=world.sections["SP201", "M1"], day="TUE").update(
         instructor="ANOTHER"
     )
-    first = _page().select_one(".wk-list li")
-    assert [bdi.string for bdi in first.select("bdi:not([dir])")][1:3] == [
-        "TEACHER NAME",
-        "ANOTHER",
-    ]
+    first = _page().select_one(".hm-courses li")
+    assert [_words(teacher) for teacher in first.select("small")] == ["TEACHER NAME", "ANOTHER"]
 
 
 def test_a_class_without_a_room_or_a_teacher_has_none_invented(world):
@@ -208,17 +244,18 @@ def test_a_class_without_a_room_or_a_teacher_has_none_invented(world):
         room="", instructor=""
     )
     TermSection.objects.filter(course_key="SP201").update(course_name="")
-    first = _page().select_one(".wk-list li")
-    assert _words(first) == "SP201 M1 Sunday 09:00–10:15 — Tuesday 09:00–10:15 —"
-    assert not first.select("bdi:empty")
+    page = _page()
+    assert _words(page.select_one(".wk-day")) == "Sunday 09:00 10:15 SP201 M1 —"
+    assert _words(page.select_one(".hm-courses li")) == "SP201 M1"
+    assert not page.select(".hm bdi:empty")
 
 
 def test_a_timetable_with_no_time_on_file_has_no_empty_week(world):
     TermSectionMeeting.objects.all().delete()
     page = _page()
-    assert not page.select("[data-week], .wk-list")
-    assert [_words(li) for li in page.select(".student-home-unscheduled li")] == [
-        "SP201 — M1",
-        "SP202 — M1",
-        "SP203 — M1",
+    assert not page.select("[data-week], .wk-days, .hm-courses")
+    assert [_words(li) for li in page.select(".hm-untimed li")] == [
+        "SP201 M1",
+        "SP202 M1",
+        "SP203 M1",
     ]

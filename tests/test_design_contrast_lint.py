@@ -1,14 +1,13 @@
 """The stylesheets never paint text in a colour that fails, and never shrink the
 sidebar under the type floor (stage 3, C1; docs/stage3/C1.md).
 
-`--teal` (#0A8E6E, also known as `--brand` and `--success`) and `--amber` /
-`--warning` are fills, not text colours: as text on a light card teal is
-4.11:1 and amber 3.2:1, and white text on a teal fill is 4.11:1 (light) and
-3.04:1 (dark). `global.css` defines the passing pair for each job
-(`--text-brand`, `--btn-primary-bg` / `--btn-primary-ink`, the `--sev-*`
-inks), so a stylesheet that reaches for a fill as text again fails here, by
-file, selector and line. `--t5` is the same kind of token: a stroke under
-`--t4` (2.2:1 as text), so text takes `--t4`.
+`--teal` (also known as `--brand` and `--success`) and `--amber` / `--warning`
+are fills and marks, not text colours: amber is 2.4:1 as text on a light card,
+and white on the dark theme's green is 2.2:1. `global.css` defines the passing
+pair for each job (`--text-brand`, `--btn-primary-bg` / `--btn-primary-ink`, the
+`--sev-*` inks), so a stylesheet that reaches for a fill as text again fails
+here, by file, selector and line. `--t5` is the same kind of token: a stroke
+under `--t4` (1.9:1 as text), so text takes `--t4`.
 
 Every stylesheet is held to the same rules. (`timetable-workspace-split.css` was
 left out until style check S3 gave split view the light and dark theme, with its
@@ -33,14 +32,11 @@ BRAND_FILL = re.compile(
 )
 #: A white ink: the literal, or the primary pair's ink (white in light).
 WHITE = re.compile(r"^(?:#fff|#ffffff|white|var\(--btn-primary-ink\))(?![\w-])", re.I)
-#: A fill token used as text: the teal family and its aliases (--brand and
-#: --success are #0A8E6E too: 4.11:1 on white; --teal-bright 3.06:1; --teal-pale
-#: 1.9:1), and amber/warning (3.2:1 and 4.13:1 on the page). With or without a
-#: fallback. (--brand-dark is --text-brand's value in both themes, and passes.)
-#: And --t5, the tone under --t4: 2.2:1 on a light card, 2.4:1 on a dark one;
-#: it is for disabled and decorative strokes, never for text.
-#: Also the literal values those tokens had or have, where a dark rule copied one
-#: in (#7a7e92 was --t4 dark: 3.99-4.39:1).
+#: A fill token used as text: the green family and its aliases, and amber/warning.
+#: With or without a fallback. (--brand-dark is --text-brand's value in both
+#: themes, and passes.) And --t5, the tone under --t4, which is for strokes that
+#: only decorate, never for text. Also the literal values those tokens once had,
+#: where a dark rule copied one in.
 FILL_AS_TEXT = re.compile(
     r"var\(--(?:teal|teal-bright|teal-pale|teal-deep|brand|success|amber|warning|t5)\s*[,)]"
     r"|^#(?:0a8e6e|0ca87e|d97706|9a6a08|a8a8be|505468|7a7e92)\b",
@@ -276,13 +272,13 @@ def test_the_skip_link_is_the_primary_pair_and_keeps_a_box_in_forced_colours() -
 
 SIDEBAR_SIZES = {
     ".logo-sub": "var(--text-2xs)",
-    ".nav-lbl": "var(--text-2xs)",
     ".nav-badge": "var(--text-2xs)",
     ".avatar": "var(--text-2xs)",
     ".u-rl": "var(--text-2xs)",
     ".u-nm": "var(--text-xs)",
-    ".nav-a": "var(--text-sm)",
-    ".sidebar .form-select": "var(--text-xs)",
+    ".nav-find-btn": "var(--text-xs)",
+    ".nav-lbl, .nav-a": "var(--text-sm)",
+    ".acct-i": "var(--text-sm)",
 }
 
 
@@ -294,9 +290,8 @@ def test_the_sidebar_text_sizes_are_type_tokens() -> None:
 
 
 def test_no_breakpoint_shrinks_the_sidebar_text() -> None:
-    # The ≤1200px and ≤992px blocks shrank them again (0.48rem, 0.46rem …):
-    # they keep their compact geometry, never a smaller size.
-    shrinkable = set(SIDEBAR_SIZES) | {".s-lang select"}
+    # A narrower window narrows the menu; its words keep their size.
+    shrinkable = {part.strip() for selector in SIDEBAR_SIZES for part in selector.split(",")}
     found = []
     for media, selector, body, line in _global_rules():
         if not media:
@@ -328,34 +323,27 @@ def test_every_placeholder_in_the_design_system_reads_t4() -> None:
     assert found == [], "\n".join(found)
 
 
-def test_status_pills_take_severity_inks_and_lie_flat_in_a_toolbar() -> None:
-    for pill, sev in (("g", "ok"), ("r", "critical"), ("a", "warning"), ("b", "info")):
-        assert _rule(f".pill-{pill}")["--pill-ink"] == f"var(--sev-{sev})"
-    shared = _rule(".pill-g, .pill-r, .pill-a, .pill-b")
-    assert shared["color"] == "var(--pill-ink)"
-    assert re.fullmatch(
-        r"color-mix\(in srgb, var\(--pill-ink\) \d+%, var\(--card\)\)", shared["background"]
-    ), shared
-    flat = _rule('.ux-toolbar .pill-status, html[data-theme="dark"] .ux-toolbar .pill-status')
-    assert flat["box-shadow"] == "none !important"
-    assert _rule(".ux-toolbar .pill-status::before")["content"] == "none"
+def test_a_state_is_a_dot_and_a_word() -> None:
+    """A state is a dot beside its word (2027-01-01), with no tint and no frame: the word is in
+    the text's own ink, and in red only where the state blocks somebody."""
+    for pill, dot in (("g", "ok"), ("r", "critical"), ("a", "warning"), ("b", "info")):
+        rule = _rule(f".pill-{pill}")
+        assert rule.pop("--state") == f"var(--dot-{dot})"
+        assert rule == ({"color": "var(--sev-critical)"} if pill == "r" else {}), rule
+    pill = _rule(".pill-status")
+    assert pill["color"] == "var(--t1)"
+    assert not {"background", "border", "box-shadow"} & set(pill), pill
+    # Its dot is a border, which forced colours keep.
+    assert "solid var(--state" in _rule(".pill-status::before")["border"]
 
 
 # ── Inline styles in templates and scripts ──────────────────────────────────
-# C1 changes stylesheets; an inline style is a page's own. White on a brand fill
-# must not come back anywhere (section planning's "Save" was the last, 4.11:1).
-# Text in a fill colour is left in six script lines for D6 (docs/stage3/C1.md,
-# "What C1 deliberately left"), and may only fall (the planner's importance chip
-# left the list in slice 4: it is data-tone="high|mid|low" in global.css):
-#   page-timetable-workspace.js: the instructor outcome's heading, the classic
-#   Optimise result (unresolved count, zero scores, its chip), Reserve Pressure.
+# An inline style is a page's own, in a template or written by a script. White on a
+# brand fill must not come back anywhere, nor text in a fill colour: the last six
+# lines of it went with the new look (2027-01-01). Every template and script is read,
+# the 404 and 500 pages too (their tokens: tests/test_error_pages.py).
 
 ROOT = CSS_DIR.parents[1]
-#: Split (stage 4). The 404 and 500 pages are scanned like any
-#: template: they no longer carry a palette of their own, but global.css's tokens
-#: (tests/test_error_pages.py).
-INLINE_EXCLUDED = ("split",)
-INLINE_FILL_AS_TEXT_CAP = 6
 INLINE_FILL_AS_TEXT = re.compile(
     r"(?<![\w-])color:\s*var\(--(?:teal|teal-bright|teal-pale|teal-deep|brand|success|amber"
     r"|warning|t5)\s*[,)]",
@@ -375,7 +363,7 @@ def _inline_sources() -> list[pathlib.Path]:
         *(ROOT / "telegram_gateway" / "templates").rglob("*.html"),
         *(ROOT / "static" / "js").glob("*.js"),
     ]
-    return sorted(p for p in found if not any(x in p.name for x in INLINE_EXCLUDED))
+    return sorted(found)
 
 
 def _inline_lines(pattern: re.Pattern[str], also: re.Pattern[str] | None = None) -> list[str]:
@@ -391,16 +379,16 @@ def test_the_inline_scan_reads_the_templates_and_scripts() -> None:
     names = {p.name for p in _inline_sources()}
     assert {"base.html", "section_planning.html", "page-timetable-workspace.js"} <= names
     assert {"404.html", "500.html"} <= names
-    assert "timetable_workspace_split.html" not in names
+    assert {"timetable_workspace_split.html", "page-timetable-workspace-split.js"} <= names
 
 
 def test_no_inline_style_puts_white_text_on_a_brand_fill() -> None:
     assert _inline_lines(INLINE_BRAND_FILL, INLINE_WHITE) == []
 
 
-def test_inline_text_in_a_fill_colour_only_falls() -> None:
+def test_no_inline_style_paints_text_in_a_fill_colour() -> None:
     found = _inline_lines(INLINE_FILL_AS_TEXT)
-    assert len(found) <= INLINE_FILL_AS_TEXT_CAP, (
-        "a new inline style paints text in a fill colour: use --text-brand or a --sev-* ink\n"
+    assert not found, (
+        "an inline style paints text in a fill colour: use --text-brand or a --sev-* ink\n"
         + "\n".join(found)
     )

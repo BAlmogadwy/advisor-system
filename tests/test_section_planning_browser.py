@@ -1,15 +1,14 @@
 """Section Planning laid out in Chromium, in English and in Arabic.
 
-The jsdom suite (tests/frontend/section-planning.test.cjs) covers what the
-page script does; this covers what only a browser can: whether a value fits
-its field, what a phone shows, what a keyboard does with the Section radios,
-computed letter spacing and colours. The page is the real view; Generate is
-answered with a fixed plan for one section (the planner itself is tested in
-tests/test_section_planning_sizing.py), so every run lays out the same rows.
-Each check runs at 390, 1024 and 1440px (a table scrolled sideways at 800px,
-where its 11 columns no longer fit), and the fit checks in the design's font
-and in a wide one (Verdana, DejaVu Sans), as a CI machine without the
-design's fonts renders them. Nothing leaves the machine
+The jsdom suite (tests/frontend/section-planning.test.cjs) covers what the page script does; this
+covers what only a browser can. Nothing is cut, runs off the page or scrolls sideways at any width, in
+fonts as wide as CI's too; every text can be read in light and dark; a finger can hit every control of
+a phone; the keyboard runs the two sides, the tabs and the plan; and a limit typed in the plan is
+reviewed and saved.
+
+The page is the real view. Generate is answered with a fixed plan for one side (the planner itself is
+tested in tests/test_section_planning_sizing.py), so every run lays out the same rows; the limits and
+the weekly meetings are the real ones of a made-up study plan. Nothing leaves the machine
 (tests/browser_isolation.py).
 """
 
@@ -18,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Iterator
 
 # Playwright's synchronous API runs through a greenlet; fixture creation is
 # synchronous ORM work while Django serves the page on its own thread.
@@ -30,19 +30,35 @@ from django.contrib.auth.models import Group
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import Client
 
+from core.models import ProgrammeRequirement
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, ensure_role_groups
 from tests.info_sign_support import ask_the_sign
-from tests.test_exam_rosters_browser import WIDE_FONT
+from tests.live_server_idle import live_server_paused
+from tests.section_limits_support import limits_on_file, save_limit
+from tests.test_design_contrast_browser import MEASURE
+from tests.test_student_planner_browser import SETTLED, WIDE_FONTS
+from tests.test_timetable_request_browser import LAYOUT, SMALL_TARGETS, STILL, UNREADABLE
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 expect = playwright_api.expect
 sync_playwright = playwright_api.sync_playwright
 
-WIDTHS = (390, 1024, 1440)
+WIDTHS = (1440, 1100, 820, 769, 390, 360, 320)
+PHONES = (390, 360, 320)
 GENERATE = "**/ops/section-planning/generate/"
-#: The weekly-meetings list (with its ?program= query) and its save.
-MEET_LIST = re.compile(r".*/ops/section-planning/meeting-patterns/\?.*")
-MEET_SAVE = "**/ops/section-planning/meeting-patterns/save/"
+STRIP = "scrolls sideways: div#spTabs"
+# A finger swipes the strip of tabs: the buttons over its ends are for a pointer (.ux-overflow).
+SMALL = (
+    """(part) => {
+  const cues = [...document.querySelectorAll('.ux-overflow-btn')];
+  cues.forEach((cue) => { cue.style.visibility = 'hidden'; });
+  const found = ("""
+    + SMALL_TARGETS
+    + """)(part);
+  cues.forEach((cue) => { cue.style.visibility = ''; });
+  return found;
+}"""
+)
 
 
 def _row(
@@ -76,18 +92,11 @@ def _row(
     }
 
 
-# One section's plan (the women's): long names, an elective under its slot,
-# a slot whose chosen course cannot be used (the longest status), a project,
-# an external course, and each fill band.
+# One side's plan (the women's): long names and the longest word a catalogue has, an elective under
+# its slot, a slot whose chosen course cannot be used (the longest of what a row can be), a project,
+# a course that two departments open, one without a name, and each kind of fill.
 PLAN = [
-    _row(
-        "AI221",
-        "ARTIFICIAL INTELLIGENCE PROGRAMMING",
-        students=4,
-        sections=1,
-        cap=25,
-        fill=16,
-    ),
+    _row("AI221", "ARTIFICIAL INTELLIGENCE PROGRAMMING", students=4, sections=1, cap=25, fill=16),
     _row(
         "AI463",
         "INFORMATION RETRIEVAL AND WEB SEARCH ENGINES",
@@ -118,7 +127,19 @@ PLAN = [
         fill=83,
         no_course="invalid_mapping",
     ),
-    _row("CS323", "OPERATING SYSTEMS", students=24, sections=1, cap=25, fill=96),
+    _row(
+        "CS323",
+        "OPERATING SYSTEMS",
+        students=90,
+        sections=4,
+        cap=25,
+        fill=96,
+        departments=[
+            {"short": "AI", "sections": 2, "max_per_section": 25},
+            {"short": "DS", "sections": 2, "max_per_section": 30},
+        ],
+    ),
+    _row("DS401", "", students=12, sections=1, cap=25, fill=48),
     _row(
         "GS102",
         "ISLAMIC STUDIES: FEATURES OF THE PROPHET'S BIOGRAPHY",
@@ -129,12 +150,12 @@ PLAN = [
         is_external=True,
     ),
     _row(
-        "MATH203",
-        "CALCULUS I",
-        students=1,
-        sections=1,
+        "STAT305",
+        "PROBABILITY&STATISTICS FOR ENGINEERS",
+        students=1281,
+        sections=26,
         cap=50,
-        fill=2,
+        fill=98,
         is_external=True,
     ),
 ]
@@ -196,20 +217,48 @@ MULTI = {
     "year": 1448,
     "semester": 1,
     "section": "F",
-    "student_count": 208,
-    "no_section": 0,
-    "combined_plan": [dict(row, programs=["AI", "DS"]) for row in PLAN],
+    "student_count": 1208,
+    "no_section": 3,
+    "left_students": 2,
+    "combined_plan": [dict(row, programs=["AI2", "DS2"]) for row in PLAN],
     "combined_summary": _summary(PLAN),
-    "electives": {"dropped": [], "dropped_total": 0},
+    "electives": {
+        "dropped": [
+            {"program": "AI2", "slot": "AI2", "reason": "courses_exhausted", "students": 12},
+            {"program": "DS2", "slot": "DS3", "reason": "no_eligible_course", "students": 1},
+        ],
+        "dropped_total": 13,
+    },
     "programs": [
-        {"program": "AI", "student_count": 1, "plan": _AI, "summary": _summary(_AI)},
-        {"program": "DS", "student_count": 2, "plan": _DS, "summary": _summary(_DS)},
+        {"program": "AI2", "student_count": 1, "plan": _AI, "summary": _summary(_AI)},
+        {"program": "DS2", "student_count": 1207, "plan": _DS, "summary": _summary(_DS)},
     ],
 }
 
-CHOOSE = {"en": "Choose Male (M) or Female (F).", "ar": "اختر شطر الطلاب (M) أو الطالبات (F)."}
+#: The study plans of two programs (program, code, name, weekly meetings): courses that both teach,
+#: one whose names differ, one without a name, and an elective slot.
+STUDY_PLAN = (
+    ("AI2", "AI1", "DEPARTMENT ELECTIVE 1", ""),
+    ("AI2", "AI491", "GRADUATION PROJECT I", ""),
+    ("DS2", "AI491", "GRADUATION PROJECT I", ""),
+    ("AI2", "STAT305", "PROBABILITY&STATISTICS FOR ENGINEERS", ""),
+    ("AI2", "STAT103", "PRINCIPLES OF PROBABILITY AND STATISTICS", "2x100"),
+    ("DS2", "STAT103", "PRINCIPLES OF PROBABILITY AND STATISTICS", ""),
+    ("CS2", "STAT103", "PRINCIPLES OF PROBABILITY AND STATISTICS", "standard"),
+    ("AI2", "MATH243", ")\t243\t LINEAR ALGEBRA I", "2x100"),
+    ("DS2", "MATH243", ")\t243\t LINEAR ALGEBRA I", "2x100"),
+    ("CYP2", "MATH243", "LINEAR ALGEBRA", ""),
+    ("AI2", "COE226", "DIGITAL LOGIC DESIGN", "standard"),
+    ("DS2", "COE226", "DIGITAL LOGIC DESIGN", "2x100"),
+    ("AI2", "CS250", "", "2x100"),
+    ("DS2", "IS250", "DATABASE MANAGEMENT SYSTEMS FOR LARGE ORGANISATIONS", ""),
+)
+STAT = "STAT103::PRINCIPLES_OF_PROBABILITY_AND_STATISTICS"
+MATH = "MATH243::243_LINEAR_ALGEBRA_I"
 
-# What a save would change: a long name, a programme that "All programmes" brought in,
+CHOOSE = {"en": "Choose Male or Female.", "ar": "اختر الطلاب أو الطالبات."}
+
+# What a save would change: a long name, a programme that "All programs" brought in,
 # a limit that is removed and one where there was none.
 CHANGES = [
     {"course_code": code, "course_name": name, "program": "CYP2", "side": "F", **more}
@@ -227,6 +276,33 @@ CHANGES = [
     )
 ]
 
+# The contrast of every text in one part of the page.
+CONTRASTS = (
+    "(part) => {"
+    + MEASURE
+    + """
+  return [...document.querySelectorAll(`${part} *`)]
+    .filter((el) => ownText(el) && shown(el) && !el.closest('svg, option'))
+    .map((el) => [label(el), contrastOf(el)]);
+}"""
+)
+
+# The ring of whatever the keyboard stands on: its own, or the one of the frame around it. In the
+# colour of the theme, and how far that stands out from the page.
+RING = (
+    "() => {"
+    + MEASURE
+    + """
+  const el = document.activeElement, teal = rgbOf(getComputedStyle(el).getPropertyValue('--teal').trim());
+  const ringed = (node) => { const s = getComputedStyle(node);
+    return (s.outlineStyle === 'solid' && parseFloat(s.outlineWidth) >= 2 && s.outlineColor === teal)
+      || s.boxShadow.includes(teal); };
+  return { on: el.id || el.className || el.tagName,
+    shown: [el, el.closest('.fb-search'), el.closest('.ux-seg-item')].filter(Boolean).some(ringed),
+    contrast: ratio(parse(teal), bgOf(el.parentElement) || white) };
+}"""
+)
+
 
 class SectionPlanningBrowserTests(StaticLiveServerTestCase):
     @classmethod
@@ -241,11 +317,32 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
         cls._pw.stop()
         super().tearDownClass()
 
+    def _study_plan(self) -> dict[tuple[str, str], str]:
+        """The made-up study plans, with the limits and the weekly meetings that are saved."""
+        for program, code, name, meetings in STUDY_PLAN:
+            ProgrammeRequirement.objects.create(
+                program=program,
+                course_code=code,
+                course_name=name,
+                credit_hours=3,
+                meeting_pattern=meetings,
+                type="Program Elective" if code == "AI1" else "Mandatory",
+            )
+        save_limit("AI2", "AI491", 5)
+        save_limit("DS2", "AI491", 5)
+        save_limit("AI2", "MATH243", 35)
+        return self._meetings()
+
+    def _meetings(self) -> dict[tuple[str, str], str]:
+        rows = ProgrammeRequirement.objects.values_list("program", "course_code", "meeting_pattern")
+        return {(program, code): meetings for program, code, meetings in rows}
+
     def _page(
         self,
         language: str,
         width: int = 1440,
         *,
+        height: int = 900,
         wide_font: bool = False,
         theme: str = "light",
         plan: dict | None = None,
@@ -257,17 +354,18 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
         """The page, with ``section`` chosen as a user chooses it (None: nothing chosen).
 
         ``forced_colors="active"``: as Windows High Contrast shows it."""
-        ensure_role_groups()
-        user = get_user_model().objects.create_user(
-            username=f"sp-{language}-{get_user_model().objects.count()}", password="unused"
-        )
-        user.groups.add(Group.objects.get(name=role))
-        client = Client()
-        client.force_login(user)
+        with live_server_paused(self.server_thread):
+            ensure_role_groups()
+            user = get_user_model().objects.create_user(
+                username=f"sp-{language}-{get_user_model().objects.count()}", password="unused"
+            )
+            user.groups.add(Group.objects.get(name=role))
+            client = Client()
+            client.force_login(user)
         context = self.browser.new_context(
             locale="ar" if language == "ar" else "en-US",
             extra_http_headers={"Accept-Language": language},
-            viewport={"width": width, "height": 900},
+            viewport={"width": width, "height": height},
             color_scheme=theme,
             forced_colors=forced_colors,
         )
@@ -290,7 +388,7 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
             f"try {{ localStorage.setItem('theme', '{theme}'); }} catch (e) {{}}"
         )
         if wide_font:
-            context.add_init_script(WIDE_FONT)
+            context.add_init_script(WIDE_FONTS)
         page = context.new_page()
         errors: list[str] = []
         page.on("pageerror", lambda error: errors.append(str(error)))
@@ -304,709 +402,570 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
             lambda route: route.fulfill(status=200, content_type="application/json", body=body),
         )
         page.goto(f"{self.live_server_url}{path}")
+        page.add_style_tag(content=STILL)
         self.assertEqual(page.evaluate("document.documentElement.lang"), language)
+        self.assertEqual(page.evaluate("document.documentElement.dataset.theme"), theme)
         if section:
-            page.locator(f"#spSection{section}").check()
+            page.locator(f"label[for=spSection{section}]").click()
         return page
 
-    # ── 1. The scope fields show their whole value ──────────────────
+    def _generate(self, page, programs: str = "", courses: int = len(PLAN)) -> None:
+        page.locator("#spProgram").fill(programs)
+        page.locator("#spGenerate").click()
+        expect(page.locator("#spTable tbody tr[data-code]")).to_have_count(courses)
 
-    # Whether each scope field shows its whole value (and its placeholder, and
-    # for Program a few codes) and sits inside its capsule, which clips. Every
-    # width is in ch, so a box can be a fractional width that Chromium rounds up
-    # for scrollWidth and down for clientWidth: on CI's Linux fonts an EMPTY
-    # Semester measured 26 > 25. 1px is rounding, not a hidden character (a
-    # digit is 1ch wide); a field clipped by the old 80px cap misses by far more.
-    FIELDS = """() => [['spYear', 1], ['spSemester', 1], ['spProgram', 1]].map(([id, slack]) => {
-      const field = document.getElementById(id);
-      const capsule = field.closest('.fb-search').getBoundingClientRect();
-      const box = field.getBoundingClientRect();
-      const value = field.value;
-      const fits = text => { field.value = text; return field.scrollWidth <= field.clientWidth + slack; };
-      const shown = [value, field.placeholder, id === 'spProgram' ? 'AI,DS,CS,IS' : value];
-      const misfits = shown.filter(text => !fits(text));
+    def _limits(self, page) -> None:
+        page.locator("#spToggleAdv").click()
+        expect(page.locator("#spAdvBody tr[data-code]")).to_have_count(8)
+
+    def _weekly_meetings(self, page) -> None:
+        page.locator("#spToggleMeet").click()
+        expect(page.locator("#spMeetBody tr[data-key]")).to_have_count(6)
+
+    def _states(self, page) -> Iterator[str]:
+        """Every state the page can be in, one after another: it is there while its name is out."""
+        yield "nothing planned yet"
+        self._generate(page, "AI2, DS2")
+        page.locator("#spElectiveNote > summary").click()
+        page.locator('.sp-limit[data-code="AI491"]').fill("6")
+        expect(page.locator("#spAdvDrafts")).to_have_text(re.compile(r"\b1\b"))
+        yield "a plan, with a limit changed in it"
+        page.locator("#spTabDepartments").click()
+        yield "its departments"
+        page.locator("#spTabPrograms").click()
+        for program in page.locator(".sp-prog > summary").all():
+            program.click()
+        yield "its programs"
+        page.locator("#spDeptFilter").fill("cs")
+        expect(page.locator(".sp-prog .sp-no-match:visible")).to_have_count(1)
+        yield "its programs, narrowed to a code that one of them does not have"
+        page.locator("#spDeptFilter").fill("")
+        self._limits(page)
+        page.locator('tr[data-code="STAT103"] .adv-input').fill("9999")
+        yield "the limits, with one that is none"
+        self._weekly_meetings(page)
+        page.locator(f'tr[data-key="{STAT}"] .meet-select').select_option("standard")
+        yield "the weekly meetings"
+        page.locator("#spTabCourses").click()
+        page.locator("label[for=spSectionM]").click()
+        expect(page.locator("#spResultsScope")).to_be_visible()
+        yield "a plan that the fields no longer name"
+
+    # ── what is drawn ────────────────────────────────────────────
+
+    # Five tabs are more than a phone has room for. Their strip scrolls, with a button at the end that
+    # hides more (tests/frontend/ux-overflow.test.cjs); the chosen tab is the one that must be in view.
+    CHOSEN_TAB = """() => {
+      const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+      const strip = box('#spTabs'), tab = box('#spTabs [aria-selected="true"]');
+      return tab.left < strip.left - 1 || tab.right > strip.right + 1 ? [tab.left, tab.right, strip.left, strip.right] : [];
+    }"""
+
+    def _assert_whole(self, language: str, wide_font: bool) -> None:
+        self._study_plan()
+        page = self._page(language, wide_font=wide_font, plan=MULTI)
+        seen = 0
+        wrong: dict[str, list] = {}
+        for state in self._states(page):
+            for width in WIDTHS:
+                page.set_viewport_size({"width": width, "height": 900})
+                page.wait_for_function(SETTLED, arg=width)
+                found = page.evaluate(LAYOUT, "main")
+                problems = [line for line in found["problems"] if STRIP not in line]
+                problems += page.evaluate(self.CHOSEN_TAB)
+                if width in PHONES:
+                    problems += page.evaluate(SMALL, "main")
+                if problems:
+                    wrong[f"{state}, {width} px"] = problems
+                self.assertGreater(found["lines"], 12, f"{language}, {state}, {width} px")
+            seen += 1
+            page.set_viewport_size({"width": 1440, "height": 900})
+        self.assertEqual(wrong, {}, f"{language}, {'wide' if wide_font else 'own'} fonts")
+        self.assertEqual(seen, 8)
+
+    def test_nothing_is_cut_at_any_width(self) -> None:
+        self._assert_whole("en", wide_font=False)
+
+    def test_nothing_is_cut_at_any_width_in_arabic(self) -> None:
+        self._assert_whole("ar", wide_font=False)
+
+    def test_nothing_is_cut_in_a_wide_font(self) -> None:
+        self._assert_whole("en", wide_font=True)
+
+    def test_nothing_is_cut_in_a_wide_font_in_arabic(self) -> None:
+        self._assert_whole("ar", wide_font=True)
+
+    def _assert_readable(self, theme: str) -> None:
+        self._study_plan()
+        page = self._page("en", theme=theme, plan=MULTI)
+        for state in self._states(page):
+            for width in (1440, 390):
+                page.set_viewport_size({"width": width, "height": 900})
+                page.wait_for_function(SETTLED, arg=width)
+                where = f"{theme}, {state}, {width} px"
+                with self.subTest(where):
+                    found = page.evaluate(UNREADABLE)
+                    self.assertEqual(found["weak"], [], where)
+                    self.assertGreater(found["checked"], 15, where)
+            page.set_viewport_size({"width": 1440, "height": 900})
+
+    def test_every_text_can_be_read_in_light(self) -> None:
+        self._assert_readable("light")
+
+    def test_every_text_can_be_read_in_dark(self) -> None:
+        self._assert_readable("dark")
+
+    # Whether each field shows its whole value, and for Program a few codes. 1px is rounding: a box
+    # can be a fraction of a pixel wide, which scrollWidth rounds up and clientWidth down.
+    FIELDS = """() => [['spProgram', 'AI, DS, CS, IS'], ['spYear', '1448'], ['spCapLocal4', '100'],
+      ['spCapLocalOther', '100'], ['spCapExternal', '100']].map(([id, longest]) => {
+      const field = document.getElementById(id), value = field.value;
+      const fits = (text) => { field.value = text; return field.scrollWidth <= field.clientWidth + 1; };
+      const misfits = [value, field.placeholder, longest].filter((text) => !fits(text));
       field.value = value;
-      return { id, value, misfits, scrollWidth: field.scrollWidth, clientWidth: field.clientWidth,
-               inCapsule: box.left >= capsule.left - 0.5 && box.right <= capsule.right + 0.5 };
+      return { id, misfits, width: field.clientWidth };
     })"""
 
-    def _assert_scope_fits(self, language: str, wide_font: bool) -> None:
-        page = self._page(language, wide_font=wide_font)
-        for width in WIDTHS:
-            page.set_viewport_size({"width": width, "height": 900})
-            where = f"{language} {width}px{' wide font' if wide_font else ''}"
-            fields = page.evaluate(self.FIELDS)
-            self.assertEqual([f["value"] for f in fields[:2]], ["1448", "1"], where)
-            for field in fields:
-                self.assertEqual(field["misfits"], [], f"{where}: {field}")
-                self.assertTrue(field["inCapsule"], f"{where}: {field}")
-
-    def test_scope_values_are_whole_at_every_width(self) -> None:
+    def test_what_is_typed_in_a_field_is_whole_at_every_width(self) -> None:
         for language in ("en", "ar"):
-            self._assert_scope_fits(language, wide_font=False)
+            for wide_font in (False, True):
+                page = self._page(language, wide_font=wide_font)
+                for width in WIDTHS:
+                    page.set_viewport_size({"width": width, "height": 900})
+                    page.wait_for_function(SETTLED, arg=width)
+                    where = f"{language} {width}px{' wide font' if wide_font else ''}"
+                    for field in page.evaluate(self.FIELDS):
+                        self.assertEqual(field["misfits"], [], f"{where}: {field}")
+                page.context.close()
 
-    def test_scope_values_are_whole_in_a_wide_font(self) -> None:
+    def test_a_computer_shows_the_work_without_scrolling_the_page(self) -> None:
+        """The heads stay over their columns and what is not saved yet stays at the foot, while the
+        courses scroll between them."""
+        self._study_plan()
+        more = [dict(row, course_code=f"ZZ{n}", department="ZZ") for n, row in enumerate(PLAN, 101)]
         for language in ("en", "ar"):
-            self._assert_scope_fits(language, wide_font=True)
+            page = self._page(
+                language,
+                1280,
+                height=640,
+                plan=dict(MULTI, combined_plan=[*MULTI["combined_plan"], *more]),
+            )
+            self._generate(page, "AI2, DS2", courses=2 * len(PLAN))
+            page.locator('.sp-limit[data-code="AI491"]').fill("6")
+            facts = page.evaluate(
+                """() => {
+                  const wrap = document.getElementById('spTable').closest('.table-wrap');
+                  wrap.scrollTop = wrap.scrollHeight;
+                  const box = (el) => el.getBoundingClientRect(), main = document.querySelector('main');
+                  const last = [...document.querySelectorAll('#spTable tbody tr')].at(-1);
+                  return { page: document.documentElement.scrollHeight - innerHeight, main: main.scrollHeight - main.clientHeight,
+                    scrolled: wrap.scrollTop, head: box(wrap.querySelector('thead th')).top - box(wrap).top,
+                    lastRow: box(last).bottom - box(wrap).bottom, foot: box(document.getElementById('spAdvSaveDb')).bottom - innerHeight };
+                }"""
+            )
+            self.assertLessEqual(facts["page"], 0, f"{language}: {facts}")
+            self.assertLessEqual(facts["main"], 1, f"{language}: {facts}")
+            self.assertGreater(facts["scrolled"], 20, f"{language}: nothing to scroll: {facts}")
+            self.assertAlmostEqual(facts["head"], 0, delta=1.5, msg=f"{language}: {facts}")
+            self.assertLessEqual(facts["lastRow"], 1, f"{language}: {facts}")
+            self.assertLess(facts["foot"], 0, f"{language}: {facts}")
+            page.context.close()
 
-    def test_enter_in_a_scope_field_runs_generate_and_saves_nothing(self) -> None:
+    # Per course: its name and its numbers, each laid out and inside the window.
+    PHONE = """() => {
+      const shown = (el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+        return s.display !== 'none' && s.visibility !== 'hidden' && r.width > 1 && r.height > 1
+          && r.left >= -0.5 && r.right <= innerWidth + 0.5; };
+      const parts = ['sp-c-code', 'sp-c-name', 'sp-c-demand', 'sp-c-max', 'sp-c-sections', 'sp-c-fill'];
+      const table = document.getElementById('spTable'), rows = [...table.tBodies[0].rows];
+      return { row: getComputedStyle(rows[0]).display,
+        hidden: rows.flatMap((tr) => parts.filter((part) => !shown(tr.querySelector(`.${part}`))).map((part) => `${tr.dataset.code} ${part}`)),
+        count: rows.length };
+    }"""
+
+    def test_every_course_shows_its_numbers_at_every_width(self) -> None:
+        for language in ("en", "ar"):
+            for wide_font in (False, True):
+                page = self._page(language, wide_font=wide_font)
+                self._generate(page)
+                for width in (*WIDTHS, 1024, 800, 768, 600, 481):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    page.wait_for_function(SETTLED, arg=width)
+                    where = f"{language} {width}px{' wide font' if wide_font else ''}"
+                    facts = page.evaluate(self.PHONE)
+                    self.assertEqual(facts["count"], len(PLAN), where)
+                    self.assertEqual(facts["hidden"], [], where)
+                    # Blocks or a table, never the cells of one under the heads of the other.
+                    blocks = width <= 768
+                    self.assertEqual(facts["row"], "grid" if blocks else "table-row", where)
+                page.context.close()
+
+    # ── the keyboard ─────────────────────────────────────────────
+
+    def test_enter_in_a_field_runs_generate_and_saves_nothing(self) -> None:
         page = self._page("en")
-        with page.expect_request(
-            lambda request: request.url.endswith("/ops/section-planning/generate/")
-        ):
-            page.locator("#spSemester").press("Enter")
-        expect(page.locator("#spTable tbody tr[data-code]")).to_have_count(len(PLAN))
+        for field in ("spYear", "spCapLocal4"):
+            with page.expect_request(lambda request: request.url.endswith("/generate/")):
+                page.locator(f"#{field}").press("Enter")
+            expect(page.locator("#spTable tbody tr[data-code]")).to_have_count(len(PLAN))
         self.assertEqual([r for r in page.requests if "/limits/" in r], [])
         self.assertTrue(page.url.endswith("/section-planning/"), "no page load")
 
-    # ── 1b. The Section control: fits, and a keyboard runs it ──────────
-
-    # The group, its label and its two chips: inside the scope bar and the
-    # viewport, on one line, not overlapping, each chip's words whole (1px is
-    # rounding), and how far the page overflows sideways.
-    SECTION_FIT = """() => {
-      const group = document.getElementById('spSectionGroup');
-      const bar = document.getElementById('spScopeForm').getBoundingClientRect();
-      const box = el => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; };
-      const g = box(group);
-      const parts = [document.getElementById('spSectionLbl'), ...group.querySelectorAll('.sp-seg')];
-      const boxes = parts.map(box);
-      const overlaps = boxes.some((a, i) => boxes.some((b, j) => i < j
-        && a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5));
-      const middle = b => (b.t + b.b) / 2;
-      const clipped = [...group.querySelectorAll('.sp-seg')].filter(chip =>
-        chip.scrollWidth > chip.clientWidth + 1 || [...chip.children].some(c => c.scrollWidth > c.clientWidth + 1))
-        .map(chip => chip.textContent.trim());
-      return { inBar: g.l >= bar.left - 0.5 && g.r <= bar.right + 0.5,
-               inView: g.l >= -0.5 && g.r <= innerWidth + 0.5,
-               inGroup: boxes.every(b => b.l >= g.l - 0.5 && b.r <= g.r + 0.5),
-               oneLine: boxes.every(b => Math.abs(middle(b) - middle(boxes[0])) < 3),
-               overlaps, clipped, page: document.documentElement.scrollWidth - innerWidth };
-    }"""
-    # The focused chip's ring, the theme's --teal and the page behind it.
-    SECTION_RING = r"""() => {
-      const rgba = value => { const n = (value.match(/[\d.]+/g) || []).map(Number); return [n[0], n[1], n[2], n.length > 3 ? n[3] : 1]; };
-      const probe = document.createElement('i');
-      probe.style.color = 'var(--teal)';
-      document.body.append(probe);
-      const teal = rgba(getComputedStyle(probe).color);
-      probe.remove();
-      const chip = document.activeElement.closest('.sp-seg');
-      const s = chip ? getComputedStyle(chip) : null;
-      /* Where the ring reaches: the chip's box grown by the outline's outer edge. */
-      let ring = null;
-      if (s && s.outlineStyle !== 'none') {
-        const out = Math.max(0, parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset));
-        const c = chip.getBoundingClientRect();
-        const g = document.getElementById('spSectionGroup').getBoundingClientRect();
-        const label = document.getElementById('spSectionLbl').getBoundingClientRect();
-        const r = { l: c.left - out, r: c.right + out, t: c.top - out, b: c.bottom + out };
-        ring = { inGroup: r.l >= g.left - 0.5 && r.r <= g.right + 0.5 && r.t >= g.top - 0.5 && r.b <= g.bottom + 0.5,
-                 labelGap: Math.max(r.l - label.right, label.left - r.r) };
-      }
-      return { active: document.activeElement.id, style: s && s.outlineStyle, width: s && parseFloat(s.outlineWidth),
-               colour: s && rgba(s.outlineColor), teal, page: rgba(getComputedStyle(document.body).backgroundColor), ring,
-               checked: [...document.querySelectorAll('input[name="spSection"]')].filter(r => r.checked).map(r => r.value) };
-    }"""
-    # Before any Generate: is a radio, or the group, reported as invalid?
-    SECTION_INVALID = """() => ({
+    # Before any Generate: is a side, or the two together, reported as invalid?
+    INVALID = """() => ({
       radios: [...document.querySelectorAll('input[name="spSection"]')].filter(r => r.matches(':invalid')).map(r => r.value),
       group: document.getElementById('spSectionGroup').getAttribute('aria-invalid') })"""
+    SIDES = """() => [document.activeElement.id,
+      [...document.querySelectorAll('input[name="spSection"]')].filter(r => r.checked).map(r => r.value)]"""
 
-    def test_the_section_control_fits_and_a_keyboard_runs_it(self) -> None:
-        """At 390, 1024 and 1440px, English and Arabic, light and dark, in a
-        wide font: nothing chosen at first; Enter asks the server nothing and
-        takes the keyboard to the group; Space chooses, an arrow moves the
-        choice, one Tab leaves the group, and Generate sends the choice."""
+    def test_a_keyboard_chooses_the_side(self) -> None:
+        """Nothing is chosen at first; Enter asks the server nothing and takes the keyboard to the
+        two sides; Space chooses, an arrow moves the choice, one Tab leaves them, and Generate sends
+        the choice."""
         for language in ("en", "ar"):
             for theme in ("light", "dark"):
-                for width in WIDTHS:
+                for width in (390, 820, 1440):
                     where = f"{language} {theme} {width}px"
                     page = self._page(language, width, wide_font=True, theme=theme, section=None)
-                    page.add_style_tag(
-                        content="*, *::before, *::after { transition: none !important; }"
-                    )
-                    fit = page.evaluate(self.SECTION_FIT)
-                    for key in ("inBar", "inView", "inGroup", "oneLine"):
-                        self.assertTrue(fit[key], f"{where}: {key}: {fit}")
-                    self.assertFalse(fit["overlaps"], f"{where}: {fit}")
-                    self.assertEqual(fit["clipped"], [], f"{where}: {fit}")
-                    self.assertLessEqual(fit["page"], 0, f"{where}: the page scrolls sideways")
                     # Nothing is wrong before a try: a screen reader hears no "invalid".
                     self.assertEqual(
-                        page.evaluate(self.SECTION_INVALID), {"radios": [], "group": None}, where
+                        page.evaluate(self.INVALID), {"radios": [], "group": None}, where
                     )
-
-                    page.locator("#spSemester").press("Enter")
+                    page.locator("#spYear").press("Enter")
                     expect(page.locator("#spSectionMsg")).to_have_text(CHOOSE[language])
-                    ring = page.evaluate(self.SECTION_RING)
-                    self.assertEqual((ring["active"], ring["checked"]), ("spSectionM", []), where)
-                    self.assertEqual(
-                        (ring["style"], ring["colour"]), ("solid", ring["teal"]), where
-                    )
-                    self.assertGreaterEqual(ring["width"], 2, where)
-                    # The ring stays inside the capsule and clear of the label
-                    # (whose Arabic tail overhangs its box).
-                    self.assertTrue(ring["ring"]["inGroup"], f"{where}: {ring['ring']}")
-                    self.assertGreaterEqual(ring["ring"]["labelGap"], 3, f"{where}: {ring['ring']}")
-                    ratio = self._contrast(ring["colour"], ring["page"])
-                    self.assertGreaterEqual(ratio, 3, f"{where}: ring {ratio:.2f} against the page")
+                    self.assertEqual(page.evaluate(self.SIDES), ["spSectionM", []], where)
+                    ring = page.evaluate(RING)
+                    self.assertTrue(ring["shown"], f"{where}: {ring}")
+                    self.assertGreaterEqual(ring["contrast"], 3, f"{where}: {ring}")
                     self.assertEqual([r for r in page.requests if "/generate/" in r], [], where)
 
                     page.keyboard.press("Space")
-                    self.assertEqual(page.evaluate(self.SECTION_RING)["checked"], ["M"], where)
+                    self.assertEqual(page.evaluate(self.SIDES), ["spSectionM", ["M"]], where)
                     expect(page.locator("#spSectionMsg")).to_have_text("")
                     page.keyboard.press("ArrowDown")
-                    ring = page.evaluate(self.SECTION_RING)
-                    self.assertEqual(
-                        (ring["active"], ring["checked"]), ("spSectionF", ["F"]), where
-                    )
-                    self.assertTrue(ring["ring"]["inGroup"], f"{where}: {ring['ring']}")
+                    self.assertEqual(page.evaluate(self.SIDES), ["spSectionF", ["F"]], where)
                     page.keyboard.press("Tab")
-                    self.assertEqual(
-                        page.evaluate("document.activeElement.id"), "spGenerate", where
-                    )
+                    self.assertNotIn("spSection", page.evaluate(self.SIDES)[0], where)
                     page.keyboard.press("Shift+Tab")
-                    self.assertEqual(
-                        page.evaluate("document.activeElement.id"), "spSectionF", where
-                    )
-                    page.keyboard.press("Tab")
+                    self.assertEqual(page.evaluate(self.SIDES), ["spSectionF", ["F"]], where)
                     with page.expect_request(lambda r: r.url.endswith("/generate/")) as sent:
                         page.keyboard.press("Enter")
                     self.assertEqual(json.loads(sent.value.post_data)["section"], "F", where)
-                    expect(page.locator("#spResultsScope")).to_contain_text("(F)")
+                    expect(page.locator("#spResults")).to_be_visible()
                     page.context.close()
 
-    # Each chip in forced colours: its dot's fill and the edge drawn around it,
-    # and the capsule's outline; the page's Canvas behind them.
-    FORCED = """() => ({
-      forced: matchMedia('(forced-colors: active)').matches,
-      canvas: getComputedStyle(document.body).backgroundColor,
-      group: getComputedStyle(document.getElementById('spSectionGroup')).outlineStyle,
-      chips: [...document.querySelectorAll('.sp-seg')].map(chip => {
-        const s = getComputedStyle(chip), dot = getComputedStyle(chip.querySelector('.sp-seg-dot'));
-        return { value: chip.querySelector('input').value, checked: chip.querySelector('input').checked,
-                 dot: dot.backgroundColor, edge: s.outlineStyle === 'none' ? null : s.outlineColor,
-                 ring: s.outlineStyle === 'none' ? null : `${s.outlineWidth} ${s.outlineColor}` };
-      }) })"""
+    FORCED = """() => ({ forced: matchMedia('(forced-colors: active)').matches,
+      sides: Object.fromEntries([...document.querySelectorAll('#spSectionGroup .ux-seg-item')].map(item => {
+        const s = getComputedStyle(item);
+        return [item.querySelector('input').value, { checked: item.querySelector('input').checked,
+          ground: s.backgroundColor, ink: s.color, ring: s.outlineStyle === 'none' ? '' : s.outlineWidth }]; })) })"""
 
-    def test_the_chosen_section_shows_in_windows_high_contrast(self) -> None:
-        """Forced colours drop backgrounds and shadows, and the radio itself is
-        transparent: the chosen chip still has a filled dot the other lacks and
-        an edge, and Generate with nothing chosen outlines the group."""
+    def test_the_chosen_side_shows_in_windows_high_contrast(self) -> None:
+        """Forced colours drop the ground of a control, and the radio itself is not drawn: the chosen
+        side still has a ground of its own, and the keyboard's ring is seen on it."""
         for theme in ("light", "dark"):
             page = self._page("en", theme=theme, section=None, forced_colors="active")
             page.locator("#spGenerate").click()
             expect(page.locator("#spSectionMsg")).to_have_text(CHOOSE["en"])
-            state = page.evaluate(self.FORCED)
-            self.assertTrue(state["forced"], theme)
-            self.assertNotEqual(state["group"], "none", f"{theme}: the error is outlined")
-
-            page.locator("#spSectionF").check()
+            page.locator("label[for=spSectionF]").click()
             page.evaluate("document.activeElement.blur()")
             state = page.evaluate(self.FORCED)
-            chosen, other = (
-                next(c for c in state["chips"] if c["value"] == value) for value in ("F", "M")
-            )
-            self.assertTrue(chosen["checked"] and not other["checked"], theme)
-            self.assertNotEqual(chosen["dot"], other["dot"], f"{theme}: {state}")
-            self.assertNotEqual(chosen["dot"], state["canvas"], f"{theme}: {state}")
-            self.assertIsNotNone(chosen["edge"], f"{theme}: {state}")
-            self.assertIsNone(other["edge"], f"{theme}: {state}")
-
-            # Keyboard focus on the chosen chip must look different from the
-            # chosen edge alone: a thicker CanvasText ring, not the 1px Highlight.
-            page.locator("#spSectionF").focus()
-            focused = next(c for c in page.evaluate(self.FORCED)["chips"] if c["value"] == "F")
-            self.assertNotEqual(focused["ring"], chosen["ring"], f"{theme}: focus is invisible")
-            self.assertTrue(str(focused["ring"]).startswith("2px"), f"{theme}: {focused}")
+            self.assertTrue(state["forced"], theme)
+            chosen, other = state["sides"]["F"], state["sides"]["M"]
+            self.assertEqual((chosen["checked"], other["checked"]), (True, False), theme)
+            self.assertNotEqual(chosen["ground"], other["ground"], f"{theme}: {state}")
+            self.assertNotEqual(chosen["ink"], chosen["ground"], f"{theme}: {state}")
+            self.assertEqual(chosen["ring"], "", f"{theme}: {state}")
+            self.assertTrue(self._tab_to(page, page.locator("#spSectionF"))["reached"], theme)
+            focused = page.evaluate(self.FORCED)["sides"]["F"]
+            self.assertEqual(focused["ring"], "2px", f"{theme}: focus is invisible")
             page.context.close()
 
-    # ── 2. A phone shows every course's numbers; the page never scrolls sideways ──
-
-    # Per result row: the course and its numbers, each laid out (not display:
-    # none) and, on a phone, inside the viewport; and how far the document and
-    # the <main> scroller overflow sideways. Wider than a phone the 11-column
-    # table may scroll inside its own box, so there "shown" means laid out.
-    PHONE = """(phone) => {
-      const shown = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
-        const laidOut = s.display !== 'none' && s.visibility !== 'hidden' && r.width > 1 && r.height > 1;
-        return laidOut && (!phone || (r.left >= -0.5 && r.right <= innerWidth + 0.5)); };
-      const parts = { course: 2, demand: 5, sections: 6, max: 7, fill: 9 };
-      const rows = [...document.querySelectorAll('.sp-plan-table tbody tr[data-code]')]
-        .filter(tr => tr.closest('.d-none') === null)
-        .map(tr => ({ code: tr.dataset.code,
-          hidden: Object.entries(parts).filter(([, i]) => !shown(tr.children[i])).map(([k]) => k) }));
-      const main = document.querySelector('main');
-      const boxes = [...document.querySelectorAll('.sp-table-scroll')]
-        .filter(box => box.closest('.d-none') === null).map(box => box.scrollWidth - box.clientWidth);
-      return { rows, page: document.documentElement.scrollWidth - innerWidth,
-               main: main.scrollWidth - main.clientWidth, boxes };
-    }"""
-
-    def _generate(self, page) -> None:
-        page.locator("#spGenerate").click()
-        expect(page.locator("#spTable tbody tr[data-code]")).to_have_count(len(PLAN))
-
-    def _assert_phone(self, language: str, wide_font: bool) -> None:
-        page = self._page(language, 390, wide_font=wide_font)
-        self._generate(page)
-        for width in (*WIDTHS, 600, 768):
-            page.set_viewport_size({"width": width, "height": 900})
-            where = f"{language} {width}px{' wide font' if wide_font else ''}"
-            # Cards or a table, never the cells of one under the headers of the
-            # other: between 481 and 768px it was both.
-            layout = page.evaluate(
-                """() => { const t = document.querySelector('.sp-plan-table');
-                  const row = [...t.tBodies[0].rows].find(r => r.getClientRects().length);
-                  return [t.tHead.getClientRects().length > 0, getComputedStyle(row).display]; }"""
-            )
-            expected = [False, "grid"] if width <= 768 else [True, "table-row"]
-            self.assertEqual(layout, expected, where)
-            facts = page.evaluate(self.PHONE, width <= 768)
-            self.assertEqual(len(facts["rows"]), len(PLAN), where)
-            self.assertEqual([r for r in facts["rows"] if r["hidden"]], [], where)
-            self.assertLessEqual(facts["page"], 0, f"{where}: the page scrolls sideways")
-            self.assertLessEqual(facts["main"], 1, f"{where}: the pane scrolls sideways")
-            if width == 1440:
-                # A desktop fits the whole table: no scrollbar under it.
-                self.assertTrue(facts["boxes"], where)
-                self.assertLessEqual(max(facts["boxes"]), 0, f"{where}: the table scrolls sideways")
-
-    def test_a_desktop_fits_the_table_with_every_programme_tag(self) -> None:
-        # Several programmes tag each course with its programmes, and the
-        # catalogue's longest unbreakable name (STAT305's) sets the narrowest
-        # a name column gets: the widest rows the table draws. Still no
-        # scrollbar under it at 1440px.
-        long_name = _row(
-            "STAT305",
-            "PROBABILITY&STATISTICS FOR ENGINEERS",
-            students=81,
-            sections=2,
-            cap=50,
-            fill=82,
-            is_external=True,
-        )
-        rows = [*PLAN, long_name]
-        plan = dict(
-            MULTI,
-            combined_plan=[dict(row, programs=["AI", "DS"]) for row in rows],
-            combined_summary=_summary(rows),
-        )
-        for language in ("en", "ar"):
-            for wide_font in (False, True):
-                where = f"{language} 1440px{' wide font' if wide_font else ''}"
-                page = self._page(language, 1440, wide_font=wide_font, plan=plan)
-                page.locator("#spProgram").fill("AI,DS")
-                page.locator("#spGenerate").click()
-                expect(page.locator("#spTable tbody tr[data-code]")).to_have_count(len(rows))
-                for toggle in page.locator("#spMultiPrograms .sp-prog-toggle").all():
-                    toggle.click()  # each programme's own table too
-                facts = page.evaluate(self.PHONE, False)
-                self.assertEqual(len(facts["boxes"]), 3, where)
-                self.assertLessEqual(max(facts["boxes"]), 0, f"{where}: {facts['boxes']}")
-
-    # From 769px up the table may scroll sideways in its box (at 800px it does;
-    # at 1024px its 11 columns now fit): at rest the code column is see-through
-    # like the rest; scrolled to its far end, each row's code (sticky, now
-    # opaque) and its fill bar are still in the box.
-    STICKY = r"""async () => {
-      const box = document.querySelector('#spTable').closest('.sp-table-scroll');
-      const alpha = el => { const n = (getComputedStyle(el).backgroundColor.match(/[\d.]+/g) || []).map(Number);
-        return n.length > 3 ? n[3] : 1; };
-      const rows = [...document.querySelectorAll('#spTable tbody tr[data-code]')];
-      const codes = () => [document.querySelector('#spTable thead th:nth-child(3)'), ...rows.map(tr => tr.children[2])];
-      const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const atRest = codes().map(alpha);
-      box.scrollLeft = document.documentElement.dir === 'rtl' ? -box.scrollWidth : box.scrollWidth;
-      await frame();
-      const edge = box.getBoundingClientRect();
-      const inside = el => { const r = el.getBoundingClientRect();
-        return r.width > 1 && r.left >= edge.left - 0.5 && r.right <= edge.right + 0.5; };
-      const facts = { overflow: box.scrollWidth - box.clientWidth, scrolledBy: Math.abs(box.scrollLeft),
-        atRest, scrolled: codes().map(alpha),
-        hidden: rows.filter(tr => !inside(tr.children[2]) || !inside(tr.children[9])).map(tr => tr.dataset.code),
-        headInside: inside(codes()[0]) };
-      box.scrollLeft = 0;
-      await frame();
-      facts.backAtRest = codes().map(alpha);
-      return facts;
-    }"""
-
-    def test_a_table_scrolled_sideways_keeps_each_course_code_in_view(self) -> None:
-        for language in ("en", "ar"):
-            for wide_font in (False, True):
-                where = f"{language} 800px{' wide font' if wide_font else ''}"
-                page = self._page(language, 800, wide_font=wide_font)
-                self._generate(page)
-                facts = page.evaluate(self.STICKY)
-                self.assertGreater(facts["overflow"], 0, f"{where}: nothing to scroll: {facts}")
-                self.assertGreater(facts["scrolledBy"], 0, f"{where}: {facts}")
-                self.assertEqual(set(facts["atRest"]), {0}, f"{where}: opaque at rest: {facts}")
-                self.assertEqual(facts["hidden"], [], f"{where}: {facts}")
-                self.assertTrue(facts["headInside"], f"{where}: {facts}")
-                self.assertEqual(
-                    set(facts["scrolled"]), {1}, f"{where}: see-through when stuck: {facts}"
-                )
-                self.assertEqual(set(facts["backAtRest"]), {0}, f"{where}: {facts}")
-
-    def test_every_row_shows_its_numbers_at_every_width(self) -> None:
-        for language in ("en", "ar"):
-            self._assert_phone(language, wide_font=False)
-
-    def test_every_row_shows_its_numbers_in_a_wide_font(self) -> None:
-        for language in ("en", "ar"):
-            self._assert_phone(language, wide_font=True)
-
-    # ── 6. A keyboard user sees where they are ──────────────────────
-
-    FOCUS_RING = """() => { const s = getComputedStyle(document.activeElement);
-      return { id: document.activeElement.id || document.activeElement.className,
-               style: s.outlineStyle, width: parseFloat(s.outlineWidth) }; }"""
-
-    def _tab_to(self, page, selector: str) -> dict:
-        target = page.locator(selector)
+    def _tab_to(self, page, target) -> dict:
         target.focus()
         page.keyboard.press("Shift+Tab")
         page.keyboard.press("Tab")
-        ring = page.evaluate(self.FOCUS_RING)
+        ring = page.evaluate(RING)
         ring["reached"] = target.evaluate("element => element === document.activeElement")
         return ring
 
-    def test_keyboard_focus_is_visible_on_toggles_and_sortable_headers(self) -> None:
-        for language in ("en", "ar"):
-            page = self._page(language, plan=MULTI)
-            # Each ring measured at rest (a button's transition is `html body .btn`).
-            page.add_style_tag(
-                content="*, *::before, *::after, html body .btn { transition: none !important; }"
-            )
-            page.locator("#spProgram").fill("AI,DS")
-            page.locator("#spGenerate").click()
-            expect(page.locator("#spMultiPrograms .sp-prog-toggle")).to_have_count(2)
-            # The weekly-meetings panel open (an empty list), so its Save is in the Tab order.
-            page.route(
-                MEET_LIST,
-                lambda route: route.fulfill(
-                    status=200,
-                    content_type="application/json",
-                    body=json.dumps({"ok": True, "programs": ["AI", "DS"], "courses": []}),
-                ),
-            )
-            page.locator("#spToggleMeet").click()
-            expect(page.locator("#spMeetCount")).to_have_text(re.compile(r"^0 "))
-            for selector in (
-                "#spToggleCaps",
-                "#spToggleAdv",
-                "#spToggleMeet",
-                "#spMeetSaveDb",
-                "#spMultiPrograms .sp-prog-toggle >> nth=0",
-                "#spTable thead th >> nth=5",
+    def test_the_keyboard_is_seen_wherever_it_stands(self) -> None:
+        self._study_plan()
+        for theme in ("light", "dark"):
+            page = self._page("en", theme=theme, plan=MULTI)
+            for field in ("spProgram", "spSemester", "spYear", "spCapExternal", "spGenerate"):
+                ring = self._tab_to(page, page.locator(f"#{field}"))
+                self.assertTrue(ring["reached"] and ring["shown"], f"{theme} {field}: {ring}")
+                self.assertGreaterEqual(ring["contrast"], 3, f"{theme} {field}: {ring}")
+            self._generate(page, "AI2, DS2")
+            for place in (
+                "#spExport",
+                "#spTabCourses",
+                "#spDeptFilter",
+                "#spElectiveNote > summary",
+                "#spTable thead th >> nth=3",
+                '.sp-limit[data-code="AI491"]',
             ):
-                ring = self._tab_to(page, selector)
-                self.assertTrue(
-                    ring["reached"], f"{language} {selector}: Tab never reaches it: {ring}"
-                )
-                self.assertEqual(ring["style"], "solid", f"{language} {selector}: {ring}")
-                self.assertGreaterEqual(ring["width"], 2, f"{language} {selector}: {ring}")
-            # Enter on a programme heading opens it.
-            toggle = page.locator("#spMultiPrograms .sp-prog-toggle").first
-            toggle.focus()
-            page.keyboard.press("Enter")
-            expect(toggle).to_have_attribute("aria-expanded", "true")
-            page.keyboard.press("Space")
-            expect(toggle).to_have_attribute("aria-expanded", "false")
-
-    # A scope field draws no outline of its own (the shared field style): its
-    # capsule's outer ring is the focus indicator. The ring's colour and
-    # spread, the theme's --teal and the page behind it, as computed.
-    CAPSULE_RING = r"""(id) => {
-      const rgba = value => { const n = (value.match(/[\d.]+/g) || []).map(Number); return [n[0], n[1], n[2], n.length > 3 ? n[3] : 1]; };
-      const probe = document.createElement('i');
-      probe.style.color = 'var(--teal)';
-      document.body.append(probe);
-      const teal = rgba(getComputedStyle(probe).color);
-      probe.remove();
-      const capsule = document.getElementById(id).closest('.fb-search');
-      const rings = getComputedStyle(capsule).boxShadow.split(/,(?![^(]*\))/)
-        .filter(shadow => !shadow.includes('inset'))
-        .map(shadow => { const colour = (shadow.match(/rgba?\([^)]*\)/) || [''])[0];
-          const lengths = shadow.replace(colour, '').trim().split(/\s+/).map(parseFloat);
-          return { colour: rgba(colour), spread: lengths[3] || 0 }; });
-      return { active: document.activeElement.id, rings, teal,
-               page: rgba(getComputedStyle(document.body).backgroundColor) };
-    }"""
-
-    def test_scope_fields_show_a_full_strength_focus_ring_in_light_and_dark(self) -> None:
-        for language in ("en", "ar"):
-            for theme in ("light", "dark"):
-                page = self._page(language, theme=theme)
-                self.assertEqual(page.evaluate("document.documentElement.dataset.theme"), theme)
-                page.add_style_tag(
-                    content="*, *::before, *::after { transition: none !important; }"
-                )
-                for field in ("spYear", "spSemester", "spProgram"):
-                    where = f"{language} {theme} #{field}"
-                    self.assertTrue(self._tab_to(page, f"#{field}")["reached"], where)
-                    ring = page.evaluate(self.CAPSULE_RING, field)
-                    self.assertEqual(ring["active"], field, where)
-                    outer = [r for r in ring["rings"] if r["spread"] >= 2]
-                    self.assertEqual(len(outer), 1, f"{where}: {ring}")
-                    self.assertEqual(
-                        outer[0]["colour"], ring["teal"], f"{where}: a faint ring: {ring}"
-                    )
-                    ratio = self._contrast(outer[0]["colour"], ring["page"])
-                    self.assertGreaterEqual(ratio, 3, f"{where}: {ratio:.2f} against the page")
-
-    # The summary's row lines and the teal rule over its total run under every
-    # column, and "Total" is inked like its numbers, in both themes.
-    SUMMARY_LINES = r"""() => {
-      const probe = document.createElement('i');
-      document.body.append(probe);
-      const token = name => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; };
-      const tokens = { teal: token('--teal'), t5: token('--t5'), t1: token('--t1') };
-      probe.remove();
-      const cs = (el, prop) => getComputedStyle(el)[prop];
-      return [...document.querySelectorAll('.sp-sum-table')].map(table => ({
-        tokens,
-        rowLines: [...table.querySelectorAll('tbody tr[data-dept] > *')].map(c => cs(c, 'borderBottomColor')),
-        totalRule: [...table.querySelectorAll('[data-sum-total] > *')].map(c => `${cs(c, 'borderTopColor')} ${cs(c, 'borderTopWidth')}`),
-        totalInk: [...table.querySelectorAll('[data-sum-total] > *')].map(c => cs(c, 'color')),
-      }));
-    }"""
-
-    def test_the_summary_rules_run_under_every_column_in_light_and_dark(self) -> None:
-        for language in ("en", "ar"):
-            for theme in ("light", "dark"):
-                where = f"{language} {theme}"
-                page = self._page(language, theme=theme, plan=MULTI)
-                page.locator("#spProgram").fill("AI,DS")
-                page.locator("#spGenerate").click()
-                expect(page.locator("#spMultiPrograms .sp-prog-toggle")).to_have_count(2)
-                tables = page.evaluate(self.SUMMARY_LINES)
-                self.assertEqual(len(tables), 3, where)  # all programmes, then AI and DS
-                for table in tables:
-                    tokens = table["tokens"]
-                    self.assertTrue(table["rowLines"], where)
-                    self.assertEqual(set(table["rowLines"]), {tokens["t5"]}, f"{where}: {table}")
-                    self.assertEqual(
-                        set(table["totalRule"]), {f"{tokens['teal']} 2px"}, f"{where}: {table}"
-                    )
-                    self.assertEqual(set(table["totalInk"]), {tokens["t1"]}, f"{where}: {table}")
-
-    # The number tiles by row: where each name and each number stands, and the letters around
-    # them. Then the marks in the Status column, which stay on one line.
-    TILES = """() => {
-      // By more than the half pixel that a line of Naskh reaches into its neighbour.
-      const rows = {}, near = (a, b) => Math.min(a.right - b.left, b.right - a.left, a.bottom - b.top, b.bottom - a.top) > 1;
-      for (const tile of document.querySelectorAll('#spKpi .sp-mc')) {
-        if (!tile.getClientRects().length) continue;
-        const [name, number] = tile.children, icon = name.querySelector('svg')?.getBoundingClientRect();
-        const texts = [...name.childNodes, ...(name.querySelector('.sp-mc-last')?.childNodes || [])];
-        const own = texts.filter(one => one.nodeType === 3 && one.textContent.trim()).flatMap(one => {
-          const letters = document.createRange();
-          letters.selectNodeContents(one);
-          return [...letters.getClientRects()];
-        });
-        const below = number.getBoundingClientRect(), last = own.at(-1);
-        (rows[Math.round(tile.getBoundingClientRect().top)] ||= []).push({
-          name: Math.round(own[0].top), number: Math.round(below.top),
-          covered: own.some(line => near(line, below) || (icon && near(line, icon))),
-          alone: !!icon && (icon.top > last.bottom || icon.bottom < last.top || near(icon, below)),
-          apart: below.top - Math.max(...own.map(line => line.bottom)) });
-      }
-      const pills = [...document.querySelectorAll('#spTable .sp-c-status .sp-pill')];
-      return { rows: Object.values(rows), pills: pills.length,
-               lines: new Set(pills.map(pill => Math.round(pill.getBoundingClientRect().height))).size,
-               cut: pills.filter(pill => pill.scrollWidth > pill.clientWidth).length };
-    }"""
-
-    def test_what_is_not_on_the_timetable_has_a_tile_like_the_others_and_says_why(self) -> None:
-        for language, theme in (("en", "light"), ("ar", "dark")):
-            for wide_font in (False, True):
-                for width in WIDTHS:
-                    where = f"{language} {width}px{' wide font' if wide_font else ''}"
-                    page = self._page(language, width, theme=theme, wide_font=wide_font)
-                    self._generate(page)
-                    tiles = page.evaluate(self.TILES)
-                    self.assertEqual(sum(map(len, tiles["rows"])), 5, f"{where}: {tiles}")
-                    for row in tiles["rows"]:
-                        for part in ("name", "number"):
-                            self.assertEqual(len({one[part] for one in row}), 1, f"{where}: {row}")
-                        self.assertFalse(any(one["covered"] for one in row), f"{where}: {row}")
-                        self.assertFalse(any(one["alone"] for one in row), f"{where}: {row}")
-                        # A sign makes no gap under its name.
-                        self.assertLess(min(one["apart"] for one in row), 4, f"{where}: {row}")
-                    marks = (tiles["pills"], tiles["lines"], tiles["cut"])
-                    self.assertEqual(marks, (6, 1, 0), f"{where}: {tiles}")
-                    # The bar that showed the work goes away, and the page moves up.
-                    expect(page.locator("#spProgressWrap")).to_be_hidden()
-                    sign = page.locator("#spKpiOffTile .ux-info")
-                    wrong = ask_the_sign(page, sign, page.locator("#spToggleMeet"))
-                    self.assertEqual(wrong, [], where)
-                    page.context.close()
-
-    # ── 3. Arabic labels are words, not spaced-out letters; chevrons mirror ──
-
-    # Every Arabic label the page draws in the Latin utility style (mono,
-    # uppercase, tracked): its computed letter spacing, transform and font.
-    LABELS = """() => {
-      const style = (el, pseudo) => { const s = getComputedStyle(el, pseudo);
-        return { spacing: s.letterSpacing, transform: s.textTransform, font: s.fontFamily }; };
-      const first = selector => document.querySelector(selector);
-      const out = {};
-      for (const selector of ['#spTable thead th:nth-child(6)', '.sp-mc .k', '.sp-caps-lbl',
-                              '.sp-adv-table th', '.sp-prog-count', '#spDeptSummary thead th']) {
-        out[selector] = style(first(selector));
-      }
-      out['card label'] = style(first('#spTable tbody td.sp-c-demand'), '::before');
-      return out;
-    }"""
-    CHEVRONS = """() => [...document.querySelectorAll('.sp-chev')].map(svg => {
-      const m = new DOMMatrix(getComputedStyle(svg).transform === 'none' ? undefined : getComputedStyle(svg).transform);
-      return { open: svg.parentElement.getAttribute('aria-expanded') === 'true',
-               a: Math.round(m.a), b: Math.round(m.b) };
-    })"""
-
-    def test_arabic_labels_have_no_letter_spacing(self) -> None:
-        for width in (390, 1440):
-            page = self._page("ar", width, plan=MULTI)
-            page.locator("#spProgram").fill("AI,DS")
-            page.locator("#spGenerate").click()
-            expect(page.locator("#spMultiPrograms .sp-prog-toggle")).to_have_count(2)
-            labels = page.evaluate(self.LABELS)
-            for selector, style in labels.items():
-                if selector == "card label" and width > 768:
-                    continue
-                where = f"ar {width}px {selector}: {style}"
-                self.assertIn(style["spacing"], ("normal", "0px"), where)
-                self.assertEqual(style["transform"], "none", where)
-                self.assertNotIn("mono", style["font"].lower(), where)
-
-    def test_chevrons_point_along_the_reading_direction_and_down_when_open(self) -> None:
-        for language, closed in (("en", 1), ("ar", -1)):
-            page = self._page(language, plan=MULTI)
-            page.locator("#spProgram").fill("AI,DS")
-            page.locator("#spGenerate").click()
-            toggle = page.locator("#spMultiPrograms .sp-prog-toggle").first
-            toggle.click()
-            page.wait_for_timeout(250)  # the chevron's .15s turn
-            for chevron in page.evaluate(self.CHEVRONS):
-                expected = (0, 1) if chevron["open"] else (closed, 0)
-                self.assertEqual((chevron["a"], chevron["b"]), expected, f"{language}: {chevron}")
-
-    # ── 4. Fill bars stand out from the page in both themes ─────────
-
-    # Each fill band's bar colour, the page's background, the theme's
-    # --surface token and the bar's track laid over the page, as sRGB.
-    BARS = """() => {
-      const rgba = value => { const n = (value.match(/[\d.]+/g) || []).map(Number); return [n[0], n[1], n[2], n.length > 3 ? n[3] : 1]; };
-      const probe = document.createElement('div');
-      probe.style.background = getComputedStyle(document.documentElement).getPropertyValue('--surface');
-      document.body.append(probe);
-      const surface = rgba(getComputedStyle(probe).backgroundColor);
-      probe.remove();
-      const page = rgba(getComputedStyle(document.body).backgroundColor);
-      const track = rgba(getComputedStyle(document.querySelector('.sp-fill-wrap')).backgroundColor);
-      const over = (top, under) => top.slice(0, 3).map((c, i) => c * top[3] + under[i] * (1 - top[3]));
-      const bands = {};
-      for (const bar of document.querySelectorAll('#spTable .sp-fill')) {
-        const band = [...bar.classList].find(c => c.startsWith('sp-fill-'));
-        bands[band] = rgba(getComputedStyle(bar).backgroundColor);
-      }
-      return { bands, backdrops: { page: page.slice(0, 3), surface: surface.slice(0, 3), track: over(track, page) } };
-    }"""
-
-    @staticmethod
-    def _contrast(a, b) -> float:
-        def luminance(rgb) -> float:
-            def channel(c: float) -> float:
-                c /= 255
-                return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
-
-            r, g, b_ = (channel(c) for c in rgb[:3])
-            return 0.2126 * r + 0.7152 * g + 0.0722 * b_
-
-        la, lb = luminance(a), luminance(b)
-        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
-
-    def test_fill_bars_stand_out_from_the_page_in_light_and_dark(self) -> None:
-        for theme in ("light", "dark"):
-            page = self._page("en", theme=theme)
-            self.assertEqual(page.evaluate("document.documentElement.dataset.theme"), theme)
-            self._generate(page)
-            facts = page.evaluate(self.BARS)
-            self.assertEqual(
-                sorted(facts["bands"]), ["sp-fill-hi", "sp-fill-lo", "sp-fill-md"], theme
-            )
-            for band, colour in facts["bands"].items():
-                self.assertEqual(colour[3], 1, f"{theme} {band} is see-through: {colour}")
-                for name, backdrop in facts["backdrops"].items():
-                    if name == "track" and theme == "light":
-                        # Pre-existing, an owner decision: against the light
-                        # --t5 track every bar is under 3:1 (teal 1.76, amber
-                        # 2.03, red 2.43). The dark track passes (4.5-8.4:1).
-                        continue
-                    ratio = self._contrast(colour, backdrop)
-                    # WCAG 1.4.11: a graphic that carries meaning needs 3:1.
-                    self.assertGreaterEqual(ratio, 3, f"{theme} {band} on {name}: {ratio:.2f}")
-            self.assertEqual(len({tuple(c) for c in facts["bands"].values()}), 3, theme)
-
-    # The export bar: both buttons' boxes, their whole labels, and whether the
-    # bar's own row holds them. The bar used to end with a "Last update" stamp
-    # whose placement was checked here; that stamp is gone, so only the buttons
-    # are left to place.
-    EXPORT_BAR = """() => {
-      const bar = document.querySelector('.sp-export-bar');
-      const barBox = bar.getBoundingClientRect();
-      const buttons = ['spExport', 'spExportRosters'].map(id => {
-        const el = document.getElementById(id);
-        const box = el.getBoundingClientRect();
-        return { id, box, label: el.textContent.trim(),
-                 shown: !!(el.offsetWidth || el.offsetHeight),
-                 /* A label wrapped or cut off: the text is wider than its box. */
-                 clipped: el.scrollWidth > el.clientWidth + 1,
-                 inBar: box.left >= barBox.left - 0.5 && box.right <= barBox.right + 0.5,
-                 inView: box.left >= -0.5 && box.right <= innerWidth + 0.5 };
-      });
-      const [plan, rosters] = buttons.map(b => b.box);
-      return {
-        buttons: buttons.map(({ box, ...rest }) => rest),
-        overlap: !(plan.right <= rosters.left + 0.5 || rosters.right <= plan.left + 0.5)
-                 && !(plan.bottom <= rosters.top + 0.5 || rosters.bottom <= plan.top + 0.5),
-        sameRow: Math.abs(plan.top - rosters.top) < 0.5,
-        page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      };
-    }"""
-
-    def _assert_export_bar(self, language: str, wide_font: bool) -> None:
-        """Both export buttons, whole and side by side, at every width."""
-        for theme in ("light", "dark"):
-            page = self._page(language, wide_font=wide_font, theme=theme)
-            self._generate(page)
-            for width in WIDTHS:
-                page.set_viewport_size({"width": width, "height": 900})
-                where = f"{language} {theme} {width}px{' wide font' if wide_font else ''}"
-                bar = page.evaluate(self.EXPORT_BAR)
-                self.assertEqual(len(bar["buttons"]), 2, where)
-                labels = [button["label"] for button in bar["buttons"]]
-                # Two files, two names: a reader must be able to tell them apart.
-                self.assertEqual(len(set(labels)), 2, f"{where}: {labels}")
-                for button in bar["buttons"]:
-                    self.assertTrue(button["shown"], f"{where}: {button}")
-                    self.assertFalse(button["clipped"], f"{where}: {button}")
-                    self.assertTrue(button["inBar"], f"{where}: {button}")
-                    self.assertTrue(button["inView"], f"{where}: {button}")
-                self.assertFalse(bar["overlap"], f"{where}: the buttons overlap")
-                self.assertLessEqual(bar["page"], 0, f"{where}: the page scrolls sideways")
+                ring = self._tab_to(page, page.locator(place))
+                self.assertTrue(ring["reached"] and ring["shown"], f"{theme} {place}: {ring}")
+            page.locator("#spTabPrograms").click()
+            ring = self._tab_to(page, page.locator(".sp-prog > summary").first)
+            self.assertTrue(ring["reached"] and ring["shown"], f"{theme}: {ring}")
             page.context.close()
 
-    def test_both_export_buttons_fit_at_every_width(self) -> None:
-        for language in ("en", "ar"):
-            self._assert_export_bar(language, wide_font=False)
+    def test_the_arrow_keys_go_to_the_tabs_that_are_there(self) -> None:
+        for language, onward, back in (
+            ("en", "ArrowRight", "ArrowLeft"),
+            ("ar", "ArrowLeft", "ArrowRight"),
+        ):
+            page = self._page(language, plan=MULTI)
+            chosen = page.locator('#spTabs [aria-selected="true"]')
+            page.locator("#spTabCourses").focus()
+            page.keyboard.press(onward)
+            expect(chosen).to_have_attribute("id", "spToggleAdv")
+            expect(page.locator("#spToggleAdv")).to_be_focused()
+            expect(page.locator("#spAdvPanel")).to_be_visible()
+            page.keyboard.press(back)
+            expect(page.locator("#spCourses")).to_be_visible()
+            self._generate(page, "AI2, DS2")
+            page.locator("#spTabCourses").focus()
+            for tab, panel in (
+                ("spTabDepartments", "spDepartments"),
+                ("spTabPrograms", "spMultiPrograms"),
+                ("spToggleAdv", "spAdvPanel"),
+            ):
+                page.keyboard.press(onward)
+                expect(page.locator(f"#{tab}")).to_be_focused()
+                expect(chosen).to_have_attribute("id", tab)
+                expect(page.locator(f"#{panel}")).to_be_visible()
+            page.context.close()
 
-    def test_both_export_buttons_fit_in_a_wide_font(self) -> None:
+    def test_a_slash_goes_to_the_field_that_finds_a_course(self) -> None:
+        self._study_plan()
+        page = self._page("en")
+        self._generate(page, "AI2")
+        page.evaluate("document.activeElement.blur()")
+        page.keyboard.press("/")
+        expect(page.locator("#spDeptFilter")).to_be_focused()
+        page.keyboard.type("ai46")
+        expect(page.locator("#spTable tbody tr[data-code]:visible")).to_have_count(1)
+        page.locator("#spToggleAdv").click()
+        page.keyboard.press("/")
+        expect(page.locator("#spAdvSearch")).to_be_focused()
+        page.keyboard.type("probab")
+        expect(page.locator("#spAdvBody tr[data-code]:visible")).to_have_count(2)
+
+    # Where a field stands in the pane: from its two sides, from its top, and how high it is.
+    PLACE = """(field) => {
+      const box = field.getBoundingClientRect(), pane = document.getElementById('spPane').getBoundingClientRect();
+      return [box.left - pane.left, pane.right - box.right, box.top - pane.top, box.height].map(Math.round);
+    }"""
+
+    def test_the_files_hold_the_courses_that_the_open_tab_shows(self) -> None:
+        """The field of the codes stands over the tables it narrows, and the files take it from there.
+        Where it is not in sight they hold the whole plan."""
+        for language, width in (("en", 1440), ("ar", 390)):
+            page = self._page(language, width, plan=MULTI)
+            page.route(
+                "**/ops/section-planning/export/",
+                lambda route: route.fulfill(
+                    status=200, body=b"PK\x03\x04 not a real workbook, only a download"
+                ),
+            )
+            self._generate(page, "AI2, DS2")
+            field = page.locator("#spDeptFilter")
+            field.fill("cs")
+            for tab, codes in (
+                ("spTabCourses", "CS"),
+                ("spTabDepartments", None),
+                ("spTabPrograms", "CS"),
+                ("spToggleAdv", None),
+                ("spToggleMeet", None),
+            ):
+                with self.subTest(language=language, tab=tab):
+                    page.locator(f"#{tab}").click()
+                    expect(field).to_be_visible(visible=codes is not None)
+                    with page.expect_request(lambda r: r.url.endswith("/export/")) as sent:
+                        page.locator("#spExport").click()
+                    self.assertEqual(json.loads(sent.value.post_data).get("dept_filter"), codes)
+                    expect(page.locator("#spExport")).to_be_enabled()
+            page.locator("#spTabPrograms").click()
+            for program in page.locator(".sp-prog > summary").all():
+                program.click()
+            shown = page.locator("#spMultiPrograms tr[data-code]:visible")
+            expect(shown).to_have_count(1)
+            expect(shown).to_have_attribute("data-code", "CS323")
+            page.evaluate("document.activeElement.blur()")
+            page.keyboard.press("/")
+            expect(field).to_be_focused()
+            # Alone in its line it stands as the one over the limits does.
+            over_programs = page.locator("#spPlanHead .sp-find").evaluate(self.PLACE)
+            page.locator("#spToggleAdv").click()
+            over_limits = page.locator("#spAdvPanel .sp-find").evaluate(self.PLACE)
+            self.assertEqual(over_programs, over_limits, f"{language}, {width} px")
+            page.context.close()
+
+    # ── what the plan looks like ─────────────────────────────────
+
+    FILLS = (
+        "() => {"
+        + MEASURE
+        + """
+      const page = bgOf(document.getElementById('spPane')) || white;
+      return [...document.querySelectorAll('#spTable tbody tr')].map((tr) => {
+        const bar = tr.querySelector('.bar-of'), s = getComputedStyle(bar);
+        return { says: tr.querySelector('.sp-share').textContent, word: tr.querySelector('.sp-c-fill .pill-status')?.textContent || '',
+          fill: s.fill, onPage: ratio(parse(s.fill), page), onTrack: ratio(parse(s.fill), parse(s.backgroundColor)) }; });
+    }"""
+    )
+
+    def test_a_fill_is_said_in_words_and_its_bar_can_be_seen(self) -> None:
+        """The number and the word say it all; the bar beside them is for the eye that runs down the
+        column, grey where nothing asks for attention."""
+        for theme in ("light", "dark"):
+            page = self._page("en", theme=theme)
+            self._generate(page)
+            fills = page.evaluate(self.FILLS)
+            self.assertEqual([f["says"] for f in fills], [f"{r['fill_percent']}%" for r in PLAN])
+            words = {"full": "Full", "underfilled": "Underfilled", "": ""}
+            # A project and a slot without a course say what they are, with their name.
+            full = ["" if r["off_timetable"] or r["no_course"] else r["status"] for r in PLAN]
+            self.assertEqual([f["word"] for f in fills], [words[state] for state in full])
+            for fill in fills:
+                self.assertGreater(fill["onPage"], 1.5, f"{theme}: {fill}")
+                self.assertGreater(fill["onTrack"], 1.5, f"{theme}: {fill}")
+            amber = {f["fill"] for f in fills if f["word"] == "Full"}
+            grey = {f["fill"] for f in fills if f["word"] != "Full"}
+            self.assertEqual((len(amber), len(grey), amber & grey), (1, 1, set()), theme)
+            page.context.close()
+
+    # The figures over the plan, by row: where each name and each number stands, and whether the sign
+    # stands beside the last line of its name.
+    FIGURES = """() => {
+      const rows = {}, box = (el) => el.getBoundingClientRect();
+      for (const figure of document.querySelectorAll('#spPlanHead .fig-line > div')) {
+        if (!figure.checkVisibility()) continue;
+        const [name, number] = figure.children, letters = document.createRange();
+        letters.selectNodeContents(name.firstChild);
+        const lines = [...letters.getClientRects()], last = lines.at(-1), sign = name.querySelector('svg');
+        (rows[Math.round(box(figure).top)] ||= []).push({
+          name: Math.round(lines[0].top), number: Math.round(box(number).top), apart: box(number).top - last.bottom,
+          beside: !sign || (box(sign).top < last.bottom && box(sign).bottom > last.top) });
+      }
+      return Object.values(rows);
+    }"""
+
+    def test_what_is_not_on_the_timetable_has_a_figure_like_the_others_and_says_why(self) -> None:
+        for language, theme in (("en", "light"), ("ar", "dark")):
+            for wide_font in (False, True):
+                page = self._page(language, theme=theme, wide_font=wide_font)
+                self._generate(page)
+                for width in WIDTHS:
+                    page.set_viewport_size({"width": width, "height": 900})
+                    page.wait_for_function(SETTLED, arg=width)
+                    where = f"{language} {width} px{', wide fonts' if wide_font else ''}"
+                    rows = page.evaluate(self.FIGURES)
+                    self.assertEqual(sum(map(len, rows)), 6, f"{where}: {rows}")
+                    for row in rows:
+                        for part in ("name", "number"):
+                            self.assertEqual(len({one[part] for one in row}), 1, f"{where}: {row}")
+                        self.assertTrue(all(one["beside"] for one in row), f"{where}: {row}")
+                        # A sign makes no gap under its name.
+                        self.assertLess(min(one["apart"] for one in row), 4, f"{where}: {row}")
+                    if width in (1440, 769, 320):
+                        sign = page.locator("#spKpiOffTile .ux-info")
+                        # Words that Escape put away stay away until the mouse has moved.
+                        page.mouse.move(2, 2)
+                        wrong = ask_the_sign(page, sign, page.locator("#spTabCourses"))
+                        self.assertEqual(wrong, [], where)
+                page.context.close()
+
+    TOTALS = """() => [...document.querySelectorAll('.sp-sum-table')].filter((table) => table.checkVisibility())
+      .map((table) => [...table.querySelector('[data-sum-total]').cells].map((cell) => { const s = getComputedStyle(cell);
+        return [s.borderTopStyle, s.borderTopWidth, s.borderTopColor, s.color].join(' '); }))"""
+
+    def test_the_line_over_a_total_runs_over_every_column(self) -> None:
         for language in ("en", "ar"):
-            self._assert_export_bar(language, wide_font=True)
+            for theme in ("light", "dark"):
+                page = self._page(language, theme=theme, plan=MULTI)
+                self._generate(page, "AI2, DS2")
+                page.locator("#spTabDepartments").click()
+                (total,) = page.evaluate(self.TOTALS)
+                self.assertEqual((len(total), len(set(total))), (5, 1), f"{language} {theme}")
+                self.assertTrue(total[0].startswith("solid 1px"), total[0])
+                page.locator("#spTabPrograms").click()
+                for program in page.locator(".sp-prog > summary").all():
+                    program.click()
+                totals = page.evaluate(self.TOTALS)
+                self.assertEqual(totals, [total, total], f"{language} {theme}")
+                page.context.close()
+
+    # Every kind of name the page has: in Arabic a letter joins the next one.
+    LABELS = """() => ['.form-label', '.side-h', '.ux-tab', '.fig-line dt', '#spTable thead th',
+      '#spDeptSummary thead th', '.sp-prog-count', '.sp-adv-table th', '#spTable tbody td.sp-c-demand::before']
+      .map((where) => { const [selector, pseudo] = where.split('::');
+        const s = getComputedStyle(document.querySelector(selector), pseudo ? `::${pseudo}` : null);
+        return [where, s.letterSpacing, s.textTransform, s.fontFamily]; })"""
+
+    def test_arabic_labels_are_words_not_spaced_letters(self) -> None:
+        for width in (390, 1440):
+            page = self._page("ar", width, plan=MULTI)
+            self._generate(page, "AI2, DS2")
+            for where, spacing, transform, font in page.evaluate(self.LABELS):
+                self.assertIn(spacing, ("normal", "0px"), f"{width}px {where}")
+                self.assertEqual(transform, "none", f"{width}px {where}")
+                self.assertNotIn("mono", font.lower(), f"{width}px {where}")
+            page.context.close()
+
+    # Where the corner of each row's sign points: [1, 0] is right, [0, 1] down.
+    SIGNS = """() => [...document.querySelectorAll('.sp-prog')].map((block) => {
+      const m = new DOMMatrix(getComputedStyle(block.querySelector('summary'), '::before').transform);
+      return [block.open, Math.round((m.a + m.c) / Math.SQRT2), Math.round((m.b + m.d) / Math.SQRT2)]; })"""
+
+    def test_a_program_opens_from_the_keyboard_and_its_sign_turns(self) -> None:
+        for language, onward in (("en", 1), ("ar", -1)):
+            page = self._page(language, plan=MULTI)
+            self._generate(page, "AI2, DS2")
+            page.locator("#spTabPrograms").click()
+            self.assertEqual(page.evaluate(self.SIGNS), [[False, onward, 0], [False, onward, 0]])
+            page.locator(".sp-prog > summary").first.focus()
+            page.keyboard.press("Enter")
+            self.assertEqual(page.evaluate(self.SIGNS), [[True, 0, 1], [False, onward, 0]])
+            page.keyboard.press("Space")
+            self.assertEqual(page.evaluate(self.SIGNS)[0], [False, onward, 0])
+            page.context.close()
+
+    # ── the two files ────────────────────────────────────────────
+
+    FILES = """() => ['spExport', 'spExportRosters'].map((id) => {
+      const el = document.getElementById(id), box = el.getBoundingClientRect(), words = el.querySelector('span');
+      return { id, off: el.disabled, left: box.left, right: box.right, top: box.top, bottom: box.bottom,
+        words: words.textContent.trim(), wordsSeen: words.getBoundingClientRect().width > 2,
+        inView: box.left >= -0.5 && box.right <= innerWidth + 0.5 };
+    })"""
+
+    def test_both_files_can_be_had_at_every_width(self) -> None:
+        for language in ("en", "ar"):
+            for wide_font in (False, True):
+                page = self._page(language, wide_font=wide_font)
+                self.assertEqual([b["off"] for b in page.evaluate(self.FILES)], [True, True])
+                self._generate(page)
+                for width in WIDTHS:
+                    page.set_viewport_size({"width": width, "height": 900})
+                    page.wait_for_function(SETTLED, arg=width)
+                    where = f"{language} {width}px{' wide font' if wide_font else ''}"
+                    plan, rosters = page.evaluate(self.FILES)
+                    self.assertFalse(plan["off"] or rosters["off"], where)
+                    self.assertTrue(plan["inView"] and rosters["inView"], f"{where}: {plan}")
+                    # Two files, two names: a phone shows their signs, and a screen reader says them.
+                    self.assertNotEqual(plan["words"], rosters["words"], where)
+                    self.assertEqual(plan["wordsSeen"], width > 768, where)
+                    self.assertTrue(
+                        plan["right"] <= rosters["left"] + 0.5
+                        or rosters["right"] <= plan["left"] + 0.5,
+                        f"{where}: the buttons overlap",
+                    )
+                page.context.close()
 
     def test_the_students_export_asks_its_own_endpoint_for_the_result_on_screen(self) -> None:
         """The button a user clicks reaches the roster endpoint with the plan's
@@ -1028,90 +987,40 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
             page.locator("#spExportRosters").click()
         self.assertEqual(json.loads(sent.value.post_data)["section"], "F")
         expect(page.locator("#spExportRosters")).to_be_enabled()
-        expect(page.locator("#spExportRosters")).to_have_text(
-            page.evaluate("document.getElementById('spExportRosters').textContent")
-        )
+        expect(page.locator("#spExportRosters")).to_have_text("Export rosters")
         self.assertEqual([r for r in page.requests if "/export/" in r], [])
 
-    # ── 7. The weekly-meetings panel: legible in both themes, right to left ──
+    # ── what is saved ────────────────────────────────────────────
 
-    # Every text the panel (and its review) draws, against every colour that can
-    # sit behind it: each ancestor's background laid over the one below, each
-    # stop of a gradient it paints (its best and worst case), and the opacity of
-    # the text's own ancestors. A select counts as text: it draws its choice.
-    PANEL_TEXT = r"""(roots) => {
-      const rgba = value => {
-        const n = (value.match(/-?[\d.]+/g) || []).map(Number);
-        const scale = value.trim().startsWith('color(') ? 255 : 1;
-        return [n[0] * scale, n[1] * scale, n[2] * scale, n.length > 3 ? n[3] : 1];
-      };
-      const over = (top, under) => [0, 1, 2].map(i => top[i] * top[3] + under[i] * (1 - top[3]));
-      const lum = c => { const [r, g, b] = c.slice(0, 3).map(v => { v /= 255;
-        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-      const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
-      const backdrops = el => {
-        const chain = [];
-        for (let node = el; node; node = node.parentElement) chain.unshift(node);
-        let under = [[255, 255, 255]];
-        for (const node of chain) {
-          const s = getComputedStyle(node);
-          const colour = rgba(s.backgroundColor);
-          if (colour[3] > 0) under = under.map(u => over(colour, u));
-          const stops = (s.backgroundImage.match(/(?:rgba?|color)\([^)]*\)/g) || []).map(rgba);
-          if (stops.length) under = under.flatMap(u => stops.map(stop => over(stop, u)));
-        }
-        return under;
-      };
-      const opacity = el => { let o = 1; for (let n = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity); return o; };
-      const out = [];
-      for (const root of roots.map(sel => document.querySelector(sel)).filter(Boolean)) {
-        for (const el of [root, ...root.querySelectorAll('*')]) {
-          if (el.closest('option, svg, script, style')) continue;
-          const s = getComputedStyle(el), box = el.getBoundingClientRect();
-          if (s.display === 'none' || s.visibility === 'hidden' || !box.width || !box.height) continue;
-          const own = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
-          if (!own && el.tagName !== 'SELECT') continue;
-          const fg = rgba(s.color);
-          fg[3] *= opacity(el);
-          const worst = Math.min(...backdrops(el).map(bg => ratio(over(fg, bg), bg)));
-          const text = el.tagName === 'SELECT' ? el.selectedOptions[0].textContent : el.textContent;
-          out.push({ text: text.replace(/\s+/g, ' ').trim().slice(0, 50), tag: el.tagName,
-                     cls: String(el.className), ratio: Math.round(worst * 100) / 100 });
-        }
-      }
-      return out;
-    }"""
-    # How the panel lays out right to left, and the words of a choice.
-    MEET_RTL = r"""(key) => {
-      const table = document.querySelector('.sp-meet-table');
-      const heads = [...table.querySelectorAll('thead th')];
-      const row = document.querySelector(`#spMeetBody tr[data-key="${key}"]`);
-      const code = row.querySelector('bdi.cr-id');
-      const th = getComputedStyle(heads[0]);
-      return {
-        dir: document.documentElement.dir,
-        table: getComputedStyle(table).direction,
-        courseColumnOnTheRight: heads[0].getBoundingClientRect().left > heads[1].getBoundingClientRect().left,
-        code: [code.textContent, getComputedStyle(code).direction, getComputedStyle(code).unicodeBidi],
-        th: [th.letterSpacing, th.textTransform, th.fontFamily],
-        chosen: row.querySelector('.meet-select').selectedOptions[0].textContent,
-        page: document.documentElement.scrollWidth - innerWidth,
-      };
-    }"""
-    # The focused control's ring: an outline, or the design system's box-shadow ring.
-    MEET_RING = r"""() => {
-      const rgba = value => { const n = (value.match(/[\d.]+/g) || []).map(Number); return [n[0], n[1], n[2], n.length > 3 ? n[3] : 1]; };
-      const probe = document.createElement('i');
-      probe.style.color = 'var(--teal)';
-      document.body.append(probe);
-      const teal = getComputedStyle(probe).color;
-      probe.remove();
-      const s = getComputedStyle(document.activeElement);
-      return { id: document.activeElement.id || document.activeElement.className, teal, tealRgb: rgba(teal),
-               outline: [s.outlineStyle, parseFloat(s.outlineWidth), s.outlineColor], shadow: s.boxShadow,
-               page: rgba(getComputedStyle(document.body).backgroundColor) };
-    }"""
+    def test_a_limit_typed_in_the_plan_is_reviewed_and_saved(self) -> None:
+        """For the program and the side of the plan, and only once the review is confirmed."""
+        self._study_plan()
+        before = limits_on_file()
+        page = self._page("en", section="F")
+        self._generate(page, "AI2")
+        limit = page.get_by_role("textbox", name="Seat limit of AI491 for women")
+        expect(limit).to_have_value("5")
+        expect(page.locator("#spAdvSaveDb")).to_be_hidden()
+        limit.fill("6")
+        expect(page.locator("#spAdvDrafts")).to_have_text("1 unsaved change")
+
+        review = page.locator(".dlg-backdrop")
+        for answer, title in (("Keep editing", None), ("Save 1 change", "Saved 1 seat limit")):
+            page.get_by_role("button", name="Save limits").click()
+            expect(review.locator("tbody tr")).to_have_count(1)
+            cells = review.locator("tbody td").all_inner_texts()
+            self.assertEqual([cells[0].split()[0], *cells[1:]], ["AI491", "AI2", "5", "6"])
+            review.get_by_role("button", name=answer).click()
+            expect(review).to_have_count(0)
+            if title:
+                expect(page.locator("#spStatus")).to_contain_text(title)
+            with live_server_paused(self.server_thread):
+                saved = limits_on_file()
+            self.assertEqual(saved, {**before, ("AI2", "AI491", "F"): 6 if title else 5})
+        expect(page.locator("#spAdvSaveDb")).to_be_hidden()
+        expect(limit).to_have_value("6")
+        # The plan is still the one made with 5: its figures stand back until Generate.
+        expect(page.locator('#spTable tr[data-code="AI491"]')).to_have_class("sp-was")
 
     # The cells of the open review that reach out of its window, or whose words reach out
     # of the cell. 1px is rounding.
@@ -1162,141 +1071,67 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
         for language in ("en", "ar"):
             self._assert_reviews_are_whole(language, wide_font=True)
 
-    def _plan_rows(self) -> dict[tuple[str, str], str]:
-        """Study-plan rows the panel reads for AI2 and DS2 (through the real endpoint)."""
-        from core.models import ProgrammeRequirement
+    # How the list lays out right to left, and the words of a choice.
+    MEETINGS = """(key) => {
+      const table = document.querySelector('.sp-meet-table'), heads = [...table.querySelectorAll('thead th')];
+      const row = document.querySelector(`#spMeetBody tr[data-key="${key}"]`), code = row.querySelector('bdi.cr-id');
+      return {
+        table: getComputedStyle(table).direction,
+        courseFirst: heads[0].getBoundingClientRect().left < heads[1].getBoundingClientRect().left,
+        code: [code.textContent, getComputedStyle(code).direction, getComputedStyle(code).unicodeBidi],
+        chosen: row.querySelector('.meet-select').selectedOptions[0].textContent,
+      };
+    }"""
 
-        rows = [
-            ("AI2", "STAT103", "PRINCIPLES OF PROBABILITY AND STATISTICS", "2x100"),
-            ("DS2", "STAT103", "PRINCIPLES OF PROBABILITY AND STATISTICS", ""),
-            ("CS2", "STAT103", "PRINCIPLES OF PROBABILITY AND STATISTICS", "standard"),
-            ("AI2", "MATH243", ")\t243\t LINEAR ALGEBRA I", "2x100"),
-            ("DS2", "MATH243", ")\t243\t LINEAR ALGEBRA I", "2x100"),
-            ("CYP2", "MATH243", "LINEAR ALGEBRA", ""),
-            ("AI2", "COE226", "DIGITAL LOGIC DESIGN", "standard"),
-            ("DS2", "COE226", "DIGITAL LOGIC DESIGN", "2x100"),
-            ("AI2", "CS250", "", "2x100"),
-            ("DS2", "IS250", "DATABASE MANAGEMENT SYSTEMS FOR LARGE ORGANISATIONS", ""),
-        ]
-        for program, code, name, vote in rows:
-            ProgrammeRequirement.objects.get_or_create(
-                program=program,
-                course_code=code,
-                defaults={"course_name": name, "credit_hours": 3, "meeting_pattern": vote},
+    def _assert_weekly_meetings(self, language: str) -> None:
+        """The real list and the real review: one read, when the tab is opened; in Arabic the table
+        runs right to left, a code stays as it is written and the minutes are the server's; every
+        text of the review can be read; and leaving the review saves nothing."""
+        saved = self._study_plan()
+        for theme in ("light", "dark"):
+            where = f"{language} {theme}"
+            page = self._page(language, theme=theme)
+            page.locator("#spProgram").fill("AI2,DS2")
+            self._weekly_meetings(page)
+            lists = [r for r in page.requests if "/meeting-patterns/?" in r]
+            self.assertEqual(len(lists), 1, f"{where}: one read, when opened: {lists}")
+            page.locator(f'tr[data-key="{STAT}"] .meet-select').select_option("standard")
+            expect(page.locator("#spMeetBadge")).to_have_text("1")
+            facts = page.evaluate(self.MEETINGS, MATH)
+            arabic = language == "ar"
+            self.assertEqual(
+                facts,
+                {
+                    "table": "rtl" if arabic else "ltr",
+                    "courseFirst": not arabic,
+                    "code": ["MATH243", "ltr", "isolate"],
+                    "chosen": "٢ × ١٠٠ دقيقة" if arabic else "2 × 100 min",
+                },
+                where,
             )
-        return {(p, c): v for p, c, _, v in rows}
+            for target in ("#spMeetSaveDb", f'tr[data-key="{MATH}"] .meet-select'):
+                ring = self._tab_to(page, page.locator(target))
+                self.assertTrue(ring["reached"] and ring["shown"], f"{where} {target}: {ring}")
+                self.assertGreaterEqual(ring["contrast"], 3, f"{where} {target}: {ring}")
 
-    def test_the_weekly_meetings_panel_reads_in_both_themes_and_right_to_left(self) -> None:
-        """The real list and the real preview, English and Arabic, light and dark:
-        every text of the panel and its review is at least 4.5:1 against what is
-        behind it; Arabic lays the table right to left with codes as LTR islands
-        and the server's Arabic-Indic minutes; Save and a choice show a full
-        ring; the page never scrolls sideways; cancelling the review saves
-        nothing."""
-        from core.models import ProgrammeRequirement
+            with page.expect_response(lambda r: "/meeting-patterns/save/" in r.url) as sent:
+                page.locator("#spMeetSaveDb").click()
+            self.assertTrue(json.loads(sent.value.request.post_data)["dry_run"], where)
+            # STAT103 for both programs on screen: AI2 had 2 × 100 and DS2 nothing.
+            expect(page.locator(".dlg-backdrop.open .sp-meet-review tbody tr")).to_have_count(2)
+            texts = page.evaluate(CONTRASTS, ".dlg-backdrop .dlg-body")
+            self.assertGreater(len(texts), 10, f"{where}: {texts}")
+            self.assertEqual([t for t in texts if (t[1] or 0) < 4.5], [], where)
+            page.locator(".dlg-backdrop .btn-cancel").click()
+            expect(page.locator(".dlg-backdrop")).to_have_count(0)
+            posts = [r for r in page.requests if r.startswith("POST") and "/save/" in r]
+            self.assertEqual(len(posts), 1, f"{where}: only the review: {posts}")
+            with live_server_paused(self.server_thread):
+                self.assertEqual(self._meetings(), saved, f"{where}: nothing was written")
+            page.context.close()
 
-        saved = self._plan_rows()
-        stat = "STAT103::PRINCIPLES_OF_PROBABILITY_AND_STATISTICS"
-        math = "MATH243::243_LINEAR_ALGEBRA_I"
-        for language in ("en", "ar"):
-            for theme in ("light", "dark"):
-                where = f"{language} {theme}"
-                page = self._page(language, theme=theme)
-                # Rings and fills measured at rest: the buttons' own transition
-                # is `html body .btn` !important, so it is named to be stopped.
-                page.add_style_tag(
-                    content="*, *::before, *::after, html body .btn "
-                    "{ transition: none !important; }"
-                )
-                page.locator("#spProgram").fill("AI2,DS2")
-                page.locator("#spToggleMeet").click()
-                expect(page.locator("#spMeetBody tr[data-key]")).to_have_count(5)
-                lists = [r for r in page.requests if "/meeting-patterns/?" in r]
-                self.assertEqual(len(lists), 1, f"{where}: one read, when opened: {lists}")
-                # A draft: the row's tint, its state, the badge and an enabled Save.
-                page.locator(f'#spMeetBody tr[data-key="{stat}"] .meet-select').select_option(
-                    "standard"
-                )
-                expect(page.locator("#spMeetBadge")).to_have_text("1")
+    def test_the_weekly_meetings_are_read_reviewed_and_left(self) -> None:
+        self._assert_weekly_meetings("en")
 
-                texts = page.evaluate(self.PANEL_TEXT, ["#spToggleMeet", "#spMeetPanel"])
-                self.assertGreater(len(texts), 20, f"{where}: {texts}")
-                low = [t for t in texts if t["ratio"] < 4.5]
-                self.assertEqual(low, [], f"{where}: text under 4.5:1")
-
-                rtl = page.evaluate(self.MEET_RTL, math)
-                self.assertEqual(rtl["code"][0], "MATH243", where)
-                self.assertEqual(rtl["code"][1:], ["ltr", "isolate"], f"{where}: {rtl}")
-                self.assertLessEqual(rtl["page"], 0, f"{where}: the page scrolls sideways")
-                if language == "ar":
-                    self.assertEqual((rtl["dir"], rtl["table"]), ("rtl", "rtl"), where)
-                    self.assertTrue(rtl["courseColumnOnTheRight"], f"{where}: {rtl}")
-                    self.assertIn(rtl["th"][0], ("normal", "0px"), f"{where}: {rtl}")
-                    self.assertEqual(rtl["th"][1], "none", f"{where}: {rtl}")
-                    self.assertNotIn("mono", rtl["th"][2].lower(), f"{where}: {rtl}")
-                    self.assertEqual(rtl["chosen"], "٢ × ١٠٠ دقيقة", where)
-                else:
-                    self.assertEqual(rtl["chosen"], "2 × 100 min", where)
-
-                for selector in (
-                    "#spMeetSaveDb",
-                    f'#spMeetBody tr[data-key="{math}"] .meet-select',
-                ):
-                    self.assertTrue(self._tab_to(page, selector)["reached"], f"{where} {selector}")
-                    ring = page.evaluate(self.MEET_RING)
-                    outlined = ring["outline"][0] == "solid" and ring["outline"][1] >= 2
-                    by_outline = outlined and ring["outline"][2] == ring["teal"]
-                    by_shadow = ring["teal"] in ring["shadow"]
-                    self.assertTrue(by_outline or by_shadow, f"{where} {selector}: {ring}")
-                    ratio = self._contrast(ring["tealRgb"], ring["page"])
-                    self.assertGreaterEqual(ratio, 3, f"{where} {selector}: ring {ratio:.2f}")
-
-                for width in (390, 1024):
-                    page.set_viewport_size({"width": width, "height": 900})
-                    facts = page.evaluate(self.MEET_RTL, math)
-                    self.assertLessEqual(facts["page"], 0, f"{where} {width}px: sideways")
-                page.set_viewport_size({"width": 1440, "height": 900})
-
-                # The real preview, then "Keep editing": nothing is written.
-                with page.expect_response(lambda r: "/meeting-patterns/save/" in r.url) as sent:
-                    page.locator("#spMeetSaveDb").click()
-                self.assertTrue(json.loads(sent.value.request.post_data)["dry_run"], where)
-                review = page.locator(".dlg-backdrop .sp-meet-review")
-                expect(review).to_be_visible()
-                # Measured once it has faded in (the dialog opens on the next frame).
-                page.wait_for_function(
-                    """() => { const shown = [...document.querySelectorAll('.dlg-backdrop.open, .dlg-backdrop.open *')];
-                      return shown.length > 0 && shown.every(el => getComputedStyle(el).opacity === '1'); }"""
-                )
-                # STAT103 for both programmes on screen: AI2 2 x 100 and DS2 not set.
-                expect(review.locator("tbody tr")).to_have_count(2)
-                # The review's own content. (The shared dialog's warning-kind
-                # Confirm is the dialog's own style, the seat limits' too.)
-                texts = page.evaluate(self.PANEL_TEXT, [".dlg-backdrop .dlg-body"])
-                self.assertGreater(len(texts), 10, f"{where}: {texts}")
-                self.assertEqual([t for t in texts if t["ratio"] < 4.5], [], f"{where}: review")
-                box = page.evaluate(
-                    """() => {
-                      const th = getComputedStyle(document.querySelector('.dlg-backdrop .sp-meet-review th'));
-                      const dialog = document.querySelector('.dlg-backdrop .dlg-box');
-                      return [getComputedStyle(dialog).direction, th.letterSpacing, th.textTransform];
-                    }"""
-                )
-                if language == "ar":
-                    self.assertEqual(box[0], "rtl", where)
-                    self.assertIn(box[1], ("normal", "0px"), f"{where}: {box}")
-                    self.assertEqual(box[2], "none", f"{where}: {box}")
-                page.locator(".dlg-backdrop .btn-cancel").click()
-                expect(page.locator(".dlg-backdrop")).to_have_count(0)
-                posts = [
-                    r
-                    for r in page.requests
-                    if r.startswith("POST") and "/meeting-patterns/save/" in r
-                ]
-                self.assertEqual(len(posts), 1, f"{where}: only the preview: {posts}")
-                stored = {
-                    (r.program, r.course_code): r.meeting_pattern
-                    for r in ProgrammeRequirement.objects.all()
-                }
-                self.assertEqual(stored, saved, f"{where}: nothing was written")
-                page.context.close()
+    def test_the_weekly_meetings_run_right_to_left_in_arabic(self) -> None:
+        self._assert_weekly_meetings("ar")

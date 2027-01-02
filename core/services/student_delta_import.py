@@ -30,6 +30,7 @@ import hashlib
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +71,7 @@ from core.services.student_delta import (
     UNRESOLVED_ADVISOR_PREFIX,
     StudentDeltaError,
     base_state_sha256,
+    checked_read_at,
     database_migration_metadata,
     exact_keys,
     in_scope,
@@ -81,6 +83,7 @@ from core.services.student_delta import (
     strict_int,
     validate_migrations,
 )
+from core.services.timetable_delta import read_at
 
 EXPECTED_OPERATION_KEYS = (
     "students_created",
@@ -98,6 +101,7 @@ SUMMARY_KEYS = (
     "students_new",
     "students_changed",
     "students_unchanged",
+    "students_read_later_in_production",
     "students_out_of_scope",
     "students_production_only",
 )
@@ -233,7 +237,7 @@ def _validate_document(document: dict[str, Any]) -> None:
     for item in students:
         item = exact_keys(
             item,
-            ("student_id", "base_fingerprint", "target_fingerprint", "record"),
+            ("student_id", "base_fingerprint", "target_fingerprint", "read_at", "record"),
             "A delta student",
         )
         student_id = strict_int(item["student_id"], "student_id")
@@ -245,6 +249,7 @@ def _validate_document(document: dict[str, Any]) -> None:
             raise StudentDeltaError("base_fingerprint must be null or a SHA-256 hex digest.")
         if not is_sha256(target_fp) or base == target_fp:
             raise StudentDeltaError("target_fingerprint must be a digest that differs from base.")
+        checked_read_at(item["read_at"], "read_at")
         record = _validate_record(item["record"], student_id)
         if record_fingerprint(record) != target_fp:
             raise StudentDeltaError("A delta record does not match its target fingerprint.")
@@ -524,6 +529,20 @@ def _stored_advisor_ids(student_ids: list[int]) -> dict[int, str]:
     return stored
 
 
+def _read_later_here(students: list[dict[str, Any]]) -> int:
+    """How many of the delta's students were read from the portal later here than there."""
+    read = {item["student_id"]: item["read_at"] for item in students}
+    later = 0
+    for chunk in _chunks(list(read)):
+        later += sum(
+            read_at(when) > read[student_id]
+            for student_id, when in Student.objects.filter(student_id__in=chunk).values_list(
+                "student_id", "portal_read_at"
+            )
+        )
+    return later
+
+
 def _build_plan(
     document: Mapping[str, Any],
     current: Mapping[int, dict[str, Any]],
@@ -659,14 +678,18 @@ def _apply(document: Mapping[str, Any], plan: _Plan, advisors: _Advisors) -> Non
     updated: list[Student] = []
     for item in students:
         student_id = item["student_id"]
+        read = datetime.fromisoformat(item["read_at"]) if item["read_at"] else None
         part = item["record"]["student"]
         values = {field: part[field] for field in STUDENT_FIELDS}
         moves = student_id in plan.writes_advisor
         advisor = plan.advisor_ids[part["advisor"]] if moves and part["advisor"] else ""
         existing = stored.get(student_id)
         if existing is None:
-            created.append(Student(student_id=student_id, advisor_id=advisor, **values))
+            created.append(
+                Student(student_id=student_id, advisor_id=advisor, portal_read_at=read, **values)
+            )
             continue
+        existing.portal_read_at = read
         changed = False
         for field, value in values.items():
             if getattr(existing, field) != value:
@@ -681,6 +704,8 @@ def _apply(document: Mapping[str, Any], plan: _Plan, advisors: _Advisors) -> Non
     Student.objects.bulk_update(updated, fields=[*STUDENT_FIELDS, "advisor_id"], batch_size=200)
     if len(updated) != plan.operations["students_updated"]:
         raise StudentDeltaError("The student-update count drifted from the plan; rolled back.")
+    # When they were read is no part of the record, and counts as no change of it.
+    Student.objects.bulk_update(stored.values(), fields=["portal_read_at"], batch_size=500)
 
     have: dict[int, dict[str, StudentCourse]] = defaultdict(dict)
     for chunk in _chunks(ids):
@@ -864,6 +889,12 @@ def import_student_delta_artifact(
                     f"Production changed since the baseline export: {stale} touched "
                     "student(s) no longer match it. Export a new baseline and delta; "
                     f"nothing was written.{again}"
+                )
+            later = _read_later_here(students)
+            if later:
+                raise StudentDeltaError(
+                    f"{later} touched student(s) were read from the portal later here than in "
+                    "the local copy. Export a new baseline and delta; nothing was written."
                 )
             if wrong:  # after an import not all of its questions are still open
                 raise StudentDeltaError(wrong)

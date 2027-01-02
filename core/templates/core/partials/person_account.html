@@ -1,0 +1,21 @@
+{% load i18n icons %}{% get_current_language as LANGUAGE_CODE %}{% comment %}
+  The facts of one account, and what can be done with it; nobody does that to their own account.
+  `whole`: on its own page, where it can also be deleted.
+{% endcomment %}
+<dl class="facts{% if not whole %} at-end{% endif %}">
+  {% if editor.advisor %}
+  <div><dt>{% if LANGUAGE_CODE == 'ar' %}يرشد{% else %}Advises{% endif %}</dt><dd>{{ editor.advisor.places.0 }}</dd></div>
+  <div><dt>{% if LANGUAGE_CODE == 'ar' %}رقم المرشد{% else %}Advisor number{% endif %}</dt><dd><bdi dir="ltr">{{ editor.advisor.number }}</bdi></dd></div>
+  {% endif %}
+  {% for words in teaches %}<div><dt>{% if LANGUAGE_CODE == 'ar' %}يدرّس{% else %}Teaches{% endif %}</dt><dd>{{ words }}</dd></div>{% endfor %}
+  {% if person.email %}<div><dt>{% if LANGUAGE_CODE == 'ar' %}بريد الدخول{% else %}Sign-in email{% endif %}</dt><dd><bdi dir="ltr">{{ person.email }}</bdi></dd></div>{% endif %}
+  <div><dt>{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</dt><dd>{% include "core/partials/person_status.html" with active=person.is_active waits=waits_for_password %}</dd></div>
+  <div><dt>{% if LANGUAGE_CODE == 'ar' %}آخر دخول{% else %}Last sign-in{% endif %}</dt><dd>{% include "core/partials/person_last_sign_in.html" with when=person.last_login %}</dd></div>
+</dl>
+{% if not is_own_account %}
+<div class="pp-do">
+  {% if not is_student_account %}<button type="button" class="btn btn-sm btn-outline-secondary" id="ppNewPassword" data-pp-do="password">{% icon "key" 15 %}{% if LANGUAGE_CODE == 'ar' %}كلمة مرور أولى جديدة{% else %}New first password{% endif %}</button>{% endif %}
+  {% if person.is_active %}<button type="button" class="btn btn-sm btn-outline-danger" id="ppSwitchOff" data-pp-do="off">{% if LANGUAGE_CODE == 'ar' %}إيقاف{% else %}Turn off{% endif %}</button>{% else %}<button type="button" class="btn btn-sm btn-outline-secondary" id="ppSwitchOn" data-pp-do="on">{% if LANGUAGE_CODE == 'ar' %}تشغيل{% else %}Turn on{% endif %}</button>{% endif %}
+  {% if whole %}<button type="button" class="btn btn-sm btn-outline-danger" data-pp-do="delete">{% icon "trash" 15 %}{% if LANGUAGE_CODE == 'ar' %}حذف{% else %}Delete{% endif %}</button>{% endif %}
+</div>
+{% endif %}

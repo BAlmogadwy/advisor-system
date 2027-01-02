@@ -4,7 +4,7 @@
  * English and Arabic. The page scripts run unmodified; only the answers of the server are
  * written here, and a request the test does not expect fails it.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -82,6 +82,11 @@ async function college(t, insert, said = {}) {
   return ui;
 }
 
+/* What the page says of the file: { Term: 'Term 1, 1448', … }, by the names in the page's language. */
+const facts = ui => Object.fromEntries([...ui.$('impactDetails').children].map(one => [
+  one.querySelector('dt').textContent, one.querySelector('dd').textContent,
+]));
+
 const DONE = [{
   ok: true, impact: { sections_new: 2, sections_existing: 0 }, backup: {},
   people: { teachers: 3, new_people: 3, waiting: ['Lee'] }, page: { closed: [], opened: [] },
@@ -89,6 +94,11 @@ const DONE = [{
 
 test('the college page needs no programme; it shows the known, the new and the questions', async t => {
   const ui = await college(t, DONE);
+  assert.equal(ui.$('namesPanel').hidden, true, 'the sections come first');
+  assert.equal(ui.$('tab-names').hidden, false);
+  assert.equal(ui.$('tab-names').querySelector('.ux-tab-count').textContent, '5');
+  assert.equal(ui.$('namesWaiting').textContent, say('3 names without an answer', 'أسماء بلا جواب: 3'));
+  ui.$('namesWaiting').click();
   assert.equal(ui.$('namesPanel').hidden, false);
   assert.equal(ui.$('namesSummary').textContent, say('Known: 1 · new: 2 · questions: 3', 'معروفون: 1 · جدد: 2 · أسئلة: 3'));
   assert.deepEqual([...ui.$('namesNew').querySelectorAll('bdi')].map(one => one.textContent), [MARKUP, 'Ahmed']);
@@ -112,17 +122,18 @@ test('the sections the page closed or opened again are named, with the students 
   const opened = [{ course_key: 'CS111', course_name: MARKUP, section: 'M42' }];
   const done = [{ ...DONE[0], page: { closed, opened } }];
   const ui = await college(t, done, { closed, opened });
-  assert.equal(ui.$('closedBox').hidden, false);
-  assert.equal(ui.$('closedBox').open, true);
+  ui.$('tab-closed').click();
+  assert.deepEqual([ui.$('closedBox').hidden, ui.$('openedBox').hidden], [false, true]);
   assert.match(ui.$('closedTitle').textContent, say(/^Closed on the page: the planners do not show them \(2\)$/, /^شعب مغلقة في الصفحة: لا تُعرض في التخطيط \(2\)$/));
-  assert.deepEqual([...ui.$('closedList').children].map(one => one.textContent), [
+  assert.deepEqual([...ui.$('closedList').children].map(one => one.textContent.trim()), [
     `CS113 M33 ${MARKUP}`,
-    say('DS433 M4 Mining · students registered here: 12', 'DS433 M4 Mining · طلاب مسجلون عندنا: 12'),
+    say('DS433 M4 Mining students registered here: 12', 'DS433 M4 Mining طلاب مسجلون عندنا: 12'),
   ]);
   const again = say('Open again on the page: the planners show them again (1)', 'شعب عادت مفتوحة في الصفحة: تُعرض في التخطيط من جديد (1)');
+  ui.$('tab-opened').click();
+  assert.deepEqual([ui.$('closedBox').hidden, ui.$('openedBox').hidden], [true, false]);
   assert.equal(ui.$('openedTitle').textContent, again);
-  assert.deepEqual([...ui.$('openedList').children].map(one => one.textContent), [`CS111 M42 ${MARKUP}`]);
-  assert.deepEqual([ui.$('openedBox').hidden, ui.$('openedBox').open], [false, true]);
+  assert.deepEqual([...ui.$('openedList').children].map(one => one.textContent.trim()), [`CS111 M42 ${MARKUP}`]);
   for (const box of ['closedBox', 'openedBox']) assert.equal(ui.$(box).querySelector('img'), null, 'a course name is text, never markup');
   ui.$('insertBtn').click();
   await settle();
@@ -133,19 +144,23 @@ test('the sections the page closed or opened again are named, with the students 
 
 test('no closed section, no list; a page of one department says so and why sections are missing', async t => {
   const whole = await college(t, DONE);
+  assert.deepEqual([whole.$('tab-closed').hidden, whole.$('tab-opened').hidden], [true, true]);
   assert.deepEqual([whole.$('closedBox').hidden, whole.$('openedBox').hidden], [true, true]);
-  assert.equal(whole.$('effectivePrograms').textContent, say('College page · 1448/1 · men', 'صفحة الكلية · 1448/1 · طلاب'));
-  assert.match(whole.$('impactDetails').textContent, say(/sections we have that are not on the page \(they stay\): 4/, /شعب عندنا وليست في الصفحة \(تبقى كما هي\): 4/));
+  assert.equal(whole.$('effectivePrograms').textContent, say('College page', 'صفحة الكلية'));
+  assert.equal(facts(whole)[say('Term', 'الفصل')], say('Term 1, 1448', 'الفصل 1، 1448'));
+  assert.equal(facts(whole)[say('Students', 'الشطر')], say('Men', 'طلاب'));
+  assert.equal(whole.$('mergeOnly').textContent, say('4 sections here are not on the page and stay as they are.', 'شعب موجودة وليست في الصفحة، تبقى كما هي: 4'));
   const one = await college(t, DONE, { department: MARKUP });
-  assert.equal(one.$('effectivePrograms').textContent, say(`Page of one department · 1448/1 · men · ${MARKUP}`, `صفحة قسم واحد · 1448/1 · طلاب · ${MARKUP}`));
-  assert.match(one.$('impactDetails').textContent, say(/it is one department's page, so they stay\): 4/, /الصفحة لقسم واحد، فتبقى كما هي\): 4/));
+  assert.equal(one.$('effectivePrograms').textContent, say('Page of one department', 'صفحة قسم واحد'));
+  assert.equal(facts(one)[say('Department', 'القسم')], MARKUP);
+  assert.match(one.$('mergeOnly').textContent, say(/^4 sections here are not on the page of this one department /, /ليست في الصفحة لأنها لقسم واحد، تبقى كما هي: 4$/));
 });
 
 test('the page says how many sections will have no number of free seats any more', async t => {
-  const told = async count => (await college(t, DONE, { seats_unknown: count })).$('impactDetails').textContent;
-  const line = say('sections whose free seats will not be known any more', 'شعب لن تُعرف مقاعدها الشاغرة بعد الإدخال');
-  assert.equal((await told(7)).includes(`${line}: 7`), true);
-  assert.equal((await told(0)).includes(line), false);
+  const told = async count => facts(await college(t, DONE, { seats_unknown: count }));
+  const line = say('Sections whose free seats will not be known any more', 'شعب لن تُعرف مقاعدها الشاغرة بعد الإدخال');
+  assert.equal((await told(7))[line], '7');
+  assert.equal(line in await told(0), false);
 });
 
 test('only the answers that were given are sent, and the open names are counted', async t => {
@@ -156,7 +171,7 @@ test('only the answers that were given are sent, and the open names are counted'
   ui.$('insertBtn').click();
   await settle();
   assert.deepEqual(ui.sent.at(-1), { token: 'signed', confirmation: 'IMPORT 2', answers: { sam: '4', kim: 'another' } });
-  assert.match(ui.dialogs[0], say(/<strong>2<\/strong> sections and adds <strong>3<\/strong> new people\. 1 names/, /<strong>2<\/strong> شعبة ويُضاف <strong>3<\/strong> شخصًا جديدًا\. 1 اسمًا/));
+  assert.match(ui.dialogs[0], say(/<strong>2<\/strong> sections and adds <strong>3<\/strong> new people\. 1 name has no answer/, /<strong>2<\/strong> شعبة ويُضاف <strong>3<\/strong> شخصًا جديدًا\. أسماء بلا جواب: 1\./));
   assert.match(ui.window.document.body.textContent, say(/Names still waiting for an answer: 1/, /أسماء تنتظر جوابًا: 1/));
   assert.doesNotMatch(ui.$('status').textContent, say(/on the page/, /في الصفحة/));
   assert.equal(ui.$('insertBtn').disabled, true);

@@ -31,7 +31,7 @@
     find: 'الرمز أو الاسم', noMatch: 'لا يوجد مقرر مطابق.', noneFits: 'لا يوجد في دليل المقررات الاختيارية مقرر آخر يناسبه.',
     misfit: 'لم يعد يناسب هذا المقرر الاختياري. يُزال عند الحفظ.', misfitThere: 'لا يناسب هذا المقرر الاختياري، وهو من قائمة',
     gone: 'لم تعد هذه في الخطة، وتُزال عند الحفظ:',
-    course: 'المقرر', name: 'الاسم', can: 'يمكنهم أخذه', canMeans: 'معنى «يمكنهم أخذه»', of: (n, all) => `${n} من ${all}`,
+    can: 'يمكنهم أخذه', canMeans: 'معنى «يمكنهم أخذه»', of: (n, all) => `${n} من ${all}`,
     need: n => (n ? `الطلاب الذين يحتاجونه: ${n}` : 'لا يحتاجه أي طالب'), covered: 'لكل طالب مقرر', without: n => `طلاب بلا مقرر: ${n}`,
     idle: n => `غير مطلوبة في هذا الفصل: ${n}`, idleAll: 'لا يحتاج أي طالب إلى مقرر اختياري في هذا الفصل.',
     reading: 'جارٍ قراءة المقررات الاختيارية…', failed: 'تعذّرت قراءة المقررات الاختيارية.', retry: 'أعد المحاولة', noPlans: 'لا يوجد برنامج في خطته مقررات اختيارية.',
@@ -48,7 +48,7 @@
     find: 'Code or name', noMatch: 'No course matches.', noneFits: 'No other course of the electives catalogue fits.',
     misfit: 'Does not fit this elective any more. It goes when you save.', misfitThere: 'Does not fit this elective. It is on the list of',
     gone: 'Not in the plan any more. They go when you save:',
-    course: 'Course', name: 'Name', can: 'Can take it', canMeans: 'What “Can take it” means', of: (n, all) => `${n} of ${all}`,
+    can: 'Can take it', canMeans: 'What “Can take it” means', of: (n, all) => `${n} of ${all}`,
     need: n => (n ? `${n} student${n === 1 ? ' needs' : 's need'} it` : 'No student needs it'), covered: 'Every student has a course', without: n => `Students without a course: ${n}`,
     idle: n => `Not needed in this term: ${n}`, idleAll: 'No student needs an elective in this term.',
     reading: 'Reading the electives…', failed: 'The electives could not be read.', retry: 'Try again', noPlans: 'No programme has electives in its plan.',
@@ -208,9 +208,7 @@
 
   /* ── The electives of one plan and side ──────────────────────── */
 
-  const icon = path => safeHtml`<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="${path}"/></svg>`;
-  const PLUS = icon('M12 5v14M5 12h14');
-  const CROSS = icon('M18 6 6 18M6 6l12 12');
+  const [PLUS, CROSS, TURN] = [uiIcon('plus', 15), uiIcon('close', 15), uiIcon('chevron-down', 16, 'fold-turn')];
   // "80(HOURS)" asks for credit hours that were passed, anything else for a course.
   const asked = one => {
     const hours = /^(\d+)\(HOURS?\)$/i.exec(one);
@@ -218,14 +216,12 @@
   };
   const codesHtml = codes => codes.map((code, index) => safeHtml`${index > 0 && WORDS.join}<bdi>${code}</bdi>`);
 
-  const SIGN = safeHtml`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/></svg>`;
-
   /* `changed(words)`: a course was added or taken away, and what to say about it.
      `needs(programme, slot)`: {students, can: {course: students}, without} for an elective that
      students need in this term; `without` is null while it is being counted. Where it is given
-     every course has its number, and the electives nobody needs are put aside. `means` is the id
-     of the words behind the sign at "Can take it", `level` the level of the electives' headings. */
-  function board(box, changed, { needs = null, means = '', level = 3 } = {}) {
+     every course has its number, and the electives nobody needs are put aside. `level` is the
+     level of the electives' headings. */
+  function board(box, changed, { needs = null, level = 3 } = {}) {
     let shown = null;   // {lists, programme, side} while something is drawn
     let open = '';      // the elective whose courses are offered
     let order = [];     // those courses: first the ones that most students can take
@@ -245,13 +241,10 @@
         ${doubt && safeHtml`<span class="el-doubt"><span class="ux-tone-icon" data-tone="warning" aria-hidden="true"></span> ${doubt}${course.from && safeHtml` <bdi>${course.from}</bdi>.`}</span>`}</span>`;
     }
     const courseHtml = course => safeHtml`<bdi class="el-code">${course.code}</bdi><bdi class="el-name">${course.name}</bdi>${noteHtml(course)}${needs && safeHtml`<span class="el-can" data-can="${course.code}"></span>`}`;
-    // Above the numbers of a list, as the name of their column.
-    const canHtml = () => safeHtml`<span class="el-label">${WORDS.can} <button type="button" class="ux-info" aria-label="${WORDS.canMeans}" aria-describedby="${means}">${SIGN}</button></span>`;
     function coursesHtml(elective) {
-      const needed = Boolean(needOf(elective.code));
-      // Where students need it, what is missing stands at the end of its line.
-      if (!elective.courses.length) return needed ? '' : safeHtml`<p class="el-none">${WORDS.none}</p>`;
-      return safeHtml`${needed && safeHtml`<div class="el-row el-labels"><span aria-hidden="true">${WORDS.course}</span><span aria-hidden="true">${WORDS.name}</span>${canHtml()}</div>`}<ul class="el-courses">${elective.courses.map(course => safeHtml`<li class="el-row">${courseHtml(course)}
+      // Where students need it, what is missing stands in its own line.
+      if (!elective.courses.length) return needOf(elective.code) ? '' : safeHtml`<p class="el-none">${WORDS.none}</p>`;
+      return safeHtml`<ul class="el-courses">${elective.courses.map(course => safeHtml`<li class="el-row">${courseHtml(course)}
         ${mayChange() && !course.from && safeHtml`<button type="button" class="btn btn-sm btn-neutral btn-icon" data-elective-drop="${course.code}" aria-label="${WORDS.remove(course.code)}">${CROSS}</button>`}</li>`)}</ul>`;
     }
     function actionsHtml(elective) {
@@ -260,7 +253,7 @@
       return safeHtml`<button type="button" class="btn btn-sm btn-neutral" data-elective-open aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="${idOf(elective)}">${!isOpen && PLUS}${isOpen ? WORDS.close : WORDS.add}</button>
         ${elective.copy.length > 0 && safeHtml`<button type="button" class="btn btn-sm btn-neutral" data-elective-copy>${WORDS.copy[shown.side]}</button>`}`;
     }
-    const offerHtml = elective => safeHtml`<div class="el-search"><div class="fb-search fb-sm el-find"><input type="search" aria-label="${WORDS.find}" placeholder="${WORDS.find}" autocomplete="off"></div>${needOf(elective.code) && canHtml()}</div>
+    const offerHtml = elective => safeHtml`<div class="el-search"><div class="fb-search fb-sm el-find"><input type="search" aria-label="${WORDS.find}" placeholder="${WORDS.find}" autocomplete="off"></div></div>
       <ul class="el-options">${optionsHtml(elective)}</ul><p class="ux-choice-status" role="status"></p>`;
     const optionsHtml = elective => [...elective.others].sort((one, two) => order.indexOf(one.code) - order.indexOf(two.code)).map(course => safeHtml`<li data-filter="${foldSearch(`${course.code} ${course.name}`)}"><button type="button" class="el-row el-option" data-elective-add="${course.code}">${courseHtml({ ...course, fits: true })}</button></li>`);
 
@@ -268,17 +261,18 @@
       const actions = safeHtml`<div class="el-actions" data-part="actions">${actionsHtml(elective)}</div>`;
       return safeHtml`<section class="el-elective" data-elective="${elective.code}" aria-labelledby="${idOf(elective)}-name">
         <div class="el-head"><h3 id="${idOf(elective)}-name" aria-level="${level}"><bdi class="el-code">${elective.code}</bdi> <bdi>${courseDisplayName(elective.name)}</bdi></h3>
-          <p class="ux-meta">${elective.level && safeHtml`<span>${WORDS.level(elective.level)}</span>`}${elective.credit_hours && safeHtml`<span>${WORDS.credits(elective.credit_hours)}</span>`}</p>${needs && safeHtml`<p class="el-need" data-part="need"></p>`}</div>
+          <p class="ux-meta">${elective.level && safeHtml`<span>${WORDS.level(elective.level)}</span>`}${elective.credit_hours && safeHtml`<span>${WORDS.credits(elective.credit_hours)}</span>`}</p>${needs && safeHtml`<p class="el-state" data-part="state"></p><p class="el-need" data-part="need"></p>${actions}`}</div>
         <div data-part="courses">${coursesHtml(elective)}</div>
-        ${needs ? safeHtml`<div class="el-foot">${actions}<p class="el-state" data-part="state"></p></div>` : actions}
+        ${!needs && actions}
         <div class="el-offer" id="${idOf(elective)}" data-part="offer" hidden></div></section>`;
     }
+    const idleWords = left => (left < view().electives.length ? WORDS.idle(left) : WORDS.idleAll);
     function draw() {
       const { electives, gone } = view();
       const aside = needs ? electives.filter(one => !needOf(one.code)) : [];
       const wanted = electives.filter(one => !aside.includes(one));
-      box.innerHTML = String(safeHtml`${needs && !wanted.length && safeHtml`<p class="el-idle-all">${WORDS.idleAll}</p>`}${wanted.map(electiveHtml)}
-        ${aside.length > 0 && safeHtml`<details class="el-idle"><summary>${WORDS.idle(aside.length)}</summary>${aside.map(electiveHtml)}</details>`}
+      box.innerHTML = String(safeHtml`${wanted.map(electiveHtml)}
+        ${aside.length > 0 && safeHtml`<details class="el-idle fold"><summary><span>${idleWords(aside.length)}</span>${TURN}</summary>${aside.map(electiveHtml)}</details>`}
         ${gone.length > 0 && safeHtml`<p class="el-doubt"><span class="ux-tone-icon" data-tone="warning" aria-hidden="true"></span> ${WORDS.gone} ${codesHtml(gone.map(([slot, code]) => `${slot}: ${code}`))}</p>`}`);
       electives.forEach(count);
     }
@@ -373,7 +367,7 @@
         });
         if (!aside) return;
         const left = aside.querySelectorAll('[data-elective]').length;
-        if (left) aside.querySelector('summary').textContent = WORDS.idle(left); else aside.remove();
+        if (left) aside.querySelector('summary > span').textContent = idleWords(left); else aside.remove();
       },
       clear() {
         open = '';

@@ -12,7 +12,7 @@
  * name · section · old → new for confirmation and commits with the preview's
  * token.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -176,24 +176,24 @@ test('a loaded programme lists each course by code and name with its two limits;
       ...[...tr.querySelectorAll('td')].map(td => ui.text(td)), ...[...tr.querySelectorAll('.cap-input')].map(field => field.value),
     ]),
     [
-      ['AI492', 'GRADUATION PROJECT II', '3', '', '', '5', '6'],
-      ['CS211', 'DATA STRUCTURES', '3', '', '', '30', '25'],
+      ['AI492', 'Graduation Project II', '3', '', '', '5', '6'],
+      ['CS211', 'Data Structures', '3', '', '', '30', '25'],
       ['MATH203', '—', '3', '', '', '', ''],
     ],
   );
   assert.deepEqual(
     [...ui.$('capTableWrap').querySelectorAll('th')].map(th => ui.text(th)),
-    say(['Course Code', 'Course Name', 'Credit Hours', 'Male (M)', 'Female (F)'], ['رمز المقرر', 'اسم المقرر', 'الساعات', 'طلاب (M)', 'طالبات (F)']),
+    say(['Code', 'Course name', 'Credit hours', 'Male (M)', 'Female (F)'], ['الرمز', 'اسم المقرر', 'الساعات', 'طلاب (M)', 'طالبات (F)']),
   );
   assert.equal(ui.input('AI492').type, 'text', 'a number field would turn "abc" into an empty field, i.e. a removal');
   assert.equal(ui.input('AI492').getAttribute('aria-label'),
-    say('Seat limit for AI492 GRADUATION PROJECT II, Male (M)', 'حد الشعبة لـ AI492 GRADUATION PROJECT II، طلاب (M)'));
+    say('Seat limit for AI492 Graduation Project II, Male (M)', 'حد الشعبة لـ AI492 Graduation Project II، طلاب (M)'));
   assert.equal(ui.input('MATH203', 'F').getAttribute('aria-label'),
     say('Seat limit for MATH203, Female (F)', 'حد الشعبة لـ MATH203، طالبات (F)'));
   for (const field of ui.$('capBody').querySelectorAll('.cap-input')) {
     assert.equal(ui.$(field.getAttribute('aria-describedby')), field.closest('td').querySelector('.cap-state'), 'its own state, no other field\'s');
   }
-  assert.equal(ui.$('capSave').classList.contains('d-none'), false);
+  assert.deepEqual([ui.$('capFoot').hidden, ui.$('capTableWrap').hidden, ui.$('capNone').hidden], [false, false, true]);
   assert.equal(ui.saveOff(), true);
   assert.equal(ui.text('capSave'), say('Save changes', 'حفظ التغييرات'));
   assert.equal(ui.text('capStatus'), say('No unsaved changes', 'لا توجد تعديلات غير محفوظة'));
@@ -213,20 +213,20 @@ test('the men and the women have a limit each: an edit is of one of them, and th
 
   await ui.save();
   assert.deepEqual(ui.writes()[0].body.changes, [{ course_code: 'CS211', side: 'F', max_capacity: 28 }]);
-  assert.deepEqual(reviewRows(ui, ui.dialogs[0].body), [['CS211', 'DATA STRUCTURES', say('Female (F)', 'طالبات (F)'), '25', '28']]);
+  assert.deepEqual(reviewRows(ui, ui.dialogs[0].body), [['CS211', 'Data Structures', say('Female (F)', 'طالبات (F)'), '25', '28']]);
   assert.deepEqual(ui.store.AI[1].limits, { M: 30, F: 28 });
   assert.deepEqual([ui.input('CS211', 'M').value, ui.input('CS211', 'F').value], ['30', '28']);
 
   await ui.type('CS211', '31', 'M');
   await ui.type('CS211', '', 'F');
-  assert.equal(ui.text('capStatus'), say('2 unsaved changes', '2 تعديلان غير محفوظين'), 'two limits of one course');
+  assert.equal(ui.text('capStatus'), say('2 unsaved changes', 'تعديلان غير محفوظين'), 'two limits of one course');
   await ui.save();
   assert.deepEqual(ui.writes()[2].body.changes, [
     { course_code: 'CS211', side: 'M', max_capacity: 31 }, { course_code: 'CS211', side: 'F', max_capacity: null },
   ]);
   assert.deepEqual(reviewRows(ui, ui.dialogs[1].body), [
-    ['CS211', 'DATA STRUCTURES', say('Male (M)', 'طلاب (M)'), '30', '31'],
-    ['CS211', 'DATA STRUCTURES', say('Female (F)', 'طالبات (F)'), '28', say('removed (default)', 'يُزال (الافتراضي)')],
+    ['CS211', 'Data Structures', say('Male (M)', 'طلاب (M)'), '30', '31'],
+    ['CS211', 'Data Structures', say('Female (F)', 'طالبات (F)'), '28', say('removed (default)', 'يُزال (الافتراضي)')],
   ]);
   assert.deepEqual(ui.store.AI[1].limits, { M: 31, F: null });
   assert.equal(ui.saveOff(), true);
@@ -243,7 +243,7 @@ test('an edit is a draft: marked Modified, counted on Save, and nothing is sent'
   assert.equal(ui.state('AI492'), say('Modified, saved: 5', 'معدَّل، المحفوظ: 5'));
   assert.equal(ui.saveOff(), false);
   assert.equal(ui.text('capSave'), say('Save changes (1)', 'حفظ التغييرات (1)'));
-  assert.equal(ui.text('capStatus'), say('1 unsaved change', '1 تعديل غير محفوظ'));
+  assert.equal(ui.text('capStatus'), say('1 unsaved change', 'تعديل واحد غير محفوظ'));
   assert.ok(!ui.cell('CS211').classList.contains('cap-draft'), 'an untouched row is not a draft');
 
   await ui.type('MATH203', '40');
@@ -277,7 +277,7 @@ test('Save sends only the edited limits of the loaded programme, confirms, commi
   assert.equal(ui.saveOff(), true);
   assert.equal(ui.text('capOut'), say(
     'Saved 2 seat limits for AI; each change is in the audit log.',
-    'حُفظ 2 حدّان لبرنامج AI وسُجّل كل تغيير في سجل التدقيق.',
+    'حُفظ حدّان لبرنامج AI وسُجّل كل تغيير في سجل التدقيق.',
   ));
 });
 
@@ -294,8 +294,8 @@ test('the review lists course · name · section · old → new, starts on Keep 
   assert.equal(review.initialFocus, 'cancel');
   assert.equal(review.waitForClose, true);
   assert.equal(review.cancelText, say('Keep editing', 'متابعة التعديل'));
-  assert.equal(review.confirmText, say('Save 1 change', 'حفظ 1 تغيير'));
-  assert.deepEqual(reviewRows(ui, review.body), [['AI492', 'GRADUATION PROJECT II', say('Male (M)', 'طلاب (M)'), '5', '8']]);
+  assert.equal(review.confirmText, say('Save 1 change', 'حفظ تغيير واحد'));
+  assert.deepEqual(reviewRows(ui, review.body), [['AI492', 'Graduation Project II', say('Male (M)', 'طلاب (M)'), '5', '8']]);
   assert.deepEqual(ui.writes().map(w => w.body.dry_run), [true], 'Keep editing sends no commit');
   assert.ok(ui.cell('AI492').classList.contains('cap-draft'), 'the draft is kept');
   assert.equal(ui.input('AI492').value, '8');
@@ -330,7 +330,7 @@ test('an emptied saved limit is a removal: marked, sent as null, and the review 
 
   assert.deepEqual(ui.writes()[0].body.changes, [{ course_code: 'CS211', side: 'M', max_capacity: null }]);
   assert.deepEqual(reviewRows(ui, ui.dialogs[0].body), [[
-    'CS211', 'DATA STRUCTURES', say('Male (M)', 'طلاب (M)'), '30', say('removed (default)', 'يُزال (الافتراضي)'),
+    'CS211', 'Data Structures', say('Male (M)', 'طلاب (M)'), '30', say('removed (default)', 'يُزال (الافتراضي)'),
   ]]);
   assert.equal(ui.store.AI.find(r => r.course_code === 'CS211').limits.M, null);
   assert.equal(ui.input('CS211').value, '');
@@ -343,11 +343,11 @@ test('typing another programme after loading blocks Save until that programme is
 
   ui.setBox('AI2');
   const blocked = say(
-    'The rows on screen are for AI, but the box says AI2. Load that programme, or type AI again, to save.',
+    'The rows on screen are for AI, but the box says AI2. Load that program, or type AI again, to save.',
     'الصفوف المعروضة لبرنامج AI، والمكتوب في الحقل AI2. حمّل ذلك البرنامج أو أعد كتابة AI لتتمكن من الحفظ.',
   );
   assert.equal(ui.saveOff(), true);
-  assert.equal(ui.text('capStatus'), `${say('1 unsaved change', '1 تعديل غير محفوظ')} · ${blocked}`);
+  assert.equal(ui.text('capStatus'), `${say('1 unsaved change', 'تعديل واحد غير محفوظ')} · ${blocked}`);
   await ui.save();
   assert.deepEqual(ui.writes(), [], 'AI\'s rows are never written into AI2');
   assert.equal(ui.text('capOut'), blocked);
@@ -391,7 +391,7 @@ test('Load with unsaved changes asks first; Keep editing keeps them, Discard loa
 
   await ui.load('AI2');
   assert.equal(ui.dialogs.length, 1);
-  assert.equal(ui.dialogs[0].title, say('Discard 1 unsaved change?', 'تجاهل 1 تعديل غير محفوظ؟'));
+  assert.equal(ui.dialogs[0].title, say('Discard 1 unsaved change?', 'تجاهل تعديل واحد غير محفوظ؟'));
   assert.equal(ui.dialogs[0].initialFocus, 'cancel');
   assert.equal(ui.reads().length, 1, 'kept editing: AI2 is not loaded');
   assert.equal(ui.input('AI492').value, '8');
@@ -399,7 +399,7 @@ test('Load with unsaved changes asks first; Keep editing keeps them, Discard loa
   answerNext = true;
   await ui.load('AI2');
   assert.equal(ui.reads().length, 2);
-  assert.equal(ui.text(ui.row('AI492').querySelectorAll('td')[1]), 'COOPERATIVE TRAINING');
+  assert.equal(ui.text(ui.row('AI492').querySelectorAll('td')[1]), 'Cooperative Training');
   assert.equal(ui.input('AI492').value, '5', 'AI\'s draft is not carried into AI2');
   await ui.type('AI492', '7');
   await ui.save();
@@ -418,7 +418,7 @@ test('an invalid value blocks Save and says what to fix', async t => {
   }
   await ui.type('CS211', '28');
   assert.equal(ui.saveOff(), true);
-  assert.equal(ui.text('capStatus'), say('1 unsaved change · 1 value to fix before saving', '1 تعديل غير محفوظ · 1 قيمة تحتاج تصحيحاً قبل الحفظ'));
+  assert.equal(ui.text('capStatus'), say('1 unsaved change · 1 value to fix before saving', 'تعديل واحد غير محفوظ · قيمة واحدة تحتاج تصحيحاً قبل الحفظ'));
   await ui.save();
   assert.deepEqual(ui.writes(), []);
   assert.equal(ui.text('capOut'), say('Fix the invalid values before saving.', 'صحّح القيم غير الصالحة قبل الحفظ.'));
@@ -536,7 +536,7 @@ test('the real review dialog starts on Keep editing; Enter there saves nothing; 
   const cancel = dialog.querySelector('.btn-cancel');
   assert.equal(ui.window.document.activeElement, cancel, 'a review starts on "Keep editing"');
   const described = ui.window.document.getElementById(dialog.getAttribute('aria-describedby'));
-  assert.deepEqual(reviewRows(ui, described.innerHTML), [['AI492', 'GRADUATION PROJECT II', say('Male (M)', 'طلاب (M)'), '5', '8']]);
+  assert.deepEqual(reviewRows(ui, described.innerHTML), [['AI492', 'Graduation Project II', say('Male (M)', 'طلاب (M)'), '5', '8']]);
   const event = new ui.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
   cancel.dispatchEvent(event);
   if (!event.defaultPrevented) cancel.click();
@@ -699,7 +699,7 @@ test('while the commit and the reload after it run the fields stay read-only and
   assert.equal(ui.saveOff(), true, 'nothing left to save');
   assert.equal(ui.text('capOut'), say(
     'Saved 1 seat limit for AI; each change is in the audit log.',
-    'حُفظ 1 حد لبرنامج AI وسُجّل كل تغيير في سجل التدقيق.',
+    'حُفظ حد واحد لبرنامج AI وسُجّل كل تغيير في سجل التدقيق.',
   ));
   await ui.type('CS211', '31');
   assert.equal(ui.saveOff(), false, 'a new edit can be saved');
@@ -718,7 +718,7 @@ test('a list that fails to load is said in the page words and leaves the rows, t
       assert.equal(ui.dialogs.length, 1);
       assert.equal(ui.text('capOut'), LIST_FAILED, 'never the raw answer');
       assert.ok(ui.$('capOut').classList.contains('has-error'));
-      assert.equal(ui.text(ui.row('AI492').querySelectorAll('td')[1]), 'GRADUATION PROJECT II', 'AI\'s rows stay');
+      assert.equal(ui.text(ui.row('AI492').querySelectorAll('td')[1]), 'Graduation Project II', 'AI\'s rows stay');
       assert.equal(ui.input('AI492').value, '8');
       assert.ok(ui.cell('AI492').classList.contains('cap-draft'));
       assert.equal(ui.text('capCount'), say('3 courses · AI', '3 مقررات · AI'));
@@ -740,7 +740,7 @@ test('a reload that fails after a save keeps the saved message, says the list ma
   assert.deepEqual(ui.store.AI[0].limits, { M: 8, F: 9 });
   assert.equal(ui.text('capOut'), `${say(
     'Saved 2 seat limits for AI; each change is in the audit log.',
-    'حُفظ 2 حدّان لبرنامج AI وسُجّل كل تغيير في سجل التدقيق.',
+    'حُفظ حدّان لبرنامج AI وسُجّل كل تغيير في سجل التدقيق.',
   )} ${REFRESH_FAILED}`);
   for (const [side, limit] of [['M', '8'], ['F', '9']]) {
     assert.equal(ui.input('AI492', side).value, limit, 'the row shows what was written');
@@ -778,8 +778,8 @@ test('a reload that fails after a stale answer keeps the rows and the drafts', a
 
 test('the review says how many requested rows already match', async t => {
   for (const [unchanged, en, ar] of [
-    [1, '1 row already matches and will not change.', '1 صف مطابق أصلاً ولن يتغيّر.'],
-    [2, '2 rows already match and will not change.', '2 صفان مطابقان أصلاً ولن يتغيّرا.'],
+    [1, '1 row already matches and will not change.', 'صف واحد مطابق أصلاً ولن يتغيّر.'],
+    [2, '2 rows already match and will not change.', 'صفان مطابقان أصلاً ولن يتغيّرا.'],
   ]) {
     await t.test(String(unchanged), async st => {
       const ui = await page(st, {
@@ -810,7 +810,7 @@ test('a value still to fix counts as unsaved: Load asks before dropping it and l
   assert.equal(ui.leave(), true);
   await ui.load('AI2');
   assert.equal(ui.dialogs.length, 1);
-  assert.equal(ui.dialogs[0].title, say('Discard 1 unsaved change?', 'تجاهل 1 تعديل غير محفوظ؟'));
+  assert.equal(ui.dialogs[0].title, say('Discard 1 unsaved change?', 'تجاهل تعديل واحد غير محفوظ؟'));
   assert.equal(ui.reads().length, 1, 'kept editing');
   assert.equal(ui.input('AI492').value, 'abc');
 });
@@ -821,39 +821,39 @@ test('counts agree with their number in both languages', async t => {
   const table = expr => forms.map(n => ui.run(`(${expr})(${n})`));
   assert.deepEqual(table('n => TC.drafts(n)'), say(
     ['1 unsaved change', '2 unsaved changes', '3 unsaved changes', '11 unsaved changes', '100 unsaved changes'],
-    ['1 تعديل غير محفوظ', '2 تعديلان غير محفوظين', '3 تعديلات غير محفوظة', '11 تعديلاً غير محفوظ', '100 تعديل غير محفوظ'],
+    ['تعديل واحد غير محفوظ', 'تعديلان غير محفوظين', '3 تعديلات غير محفوظة', '11 تعديلاً غير محفوظ', '100 تعديل غير محفوظ'],
   ));
   assert.deepEqual(table('n => TC.discardTitle(n)'), say(
     ['Discard 1 unsaved change?', 'Discard 2 unsaved changes?', 'Discard 3 unsaved changes?', 'Discard 11 unsaved changes?', 'Discard 100 unsaved changes?'],
-    ['تجاهل 1 تعديل غير محفوظ؟', 'تجاهل 2 تعديلين غير محفوظين؟', 'تجاهل 3 تعديلات غير محفوظة؟', 'تجاهل 11 تعديلاً غير محفوظ؟', 'تجاهل 100 تعديل غير محفوظ؟'],
+    ['تجاهل تعديل واحد غير محفوظ؟', 'تجاهل تعديلين غير محفوظين؟', 'تجاهل 3 تعديلات غير محفوظة؟', 'تجاهل 11 تعديلاً غير محفوظ؟', 'تجاهل 100 تعديل غير محفوظ؟'],
   ));
   assert.deepEqual(table('n => TC.toFix(n)'), say(
     ['1 value to fix before saving', '2 values to fix before saving', '3 values to fix before saving', '11 values to fix before saving', '100 values to fix before saving'],
-    ['1 قيمة تحتاج تصحيحاً قبل الحفظ', '2 قيمتان تحتاجان تصحيحاً قبل الحفظ', '3 قيم تحتاج تصحيحاً قبل الحفظ', '11 قيمةً تحتاج تصحيحاً قبل الحفظ', '100 قيمة تحتاج تصحيحاً قبل الحفظ'],
+    ['قيمة واحدة تحتاج تصحيحاً قبل الحفظ', 'قيمتان تحتاجان تصحيحاً قبل الحفظ', '3 قيم تحتاج تصحيحاً قبل الحفظ', '11 قيمةً تحتاج تصحيحاً قبل الحفظ', '100 قيمة تحتاج تصحيحاً قبل الحفظ'],
   ));
   assert.deepEqual(table('n => TC.confirmSave(n)'), say(
     ['Save 1 change', 'Save 2 changes', 'Save 3 changes', 'Save 11 changes', 'Save 100 changes'],
-    ['حفظ 1 تغيير', 'حفظ 2 تغييرين', 'حفظ 3 تغييرات', 'حفظ 11 تغييراً', 'حفظ 100 تغيير'],
+    ['حفظ تغيير واحد', 'حفظ تغييرين', 'حفظ 3 تغييرات', 'حفظ 11 تغييراً', 'حفظ 100 تغيير'],
   ));
   assert.deepEqual(table('n => TC.saved(n, "AI")'), say(
     forms.map(n => `Saved ${n} seat limit${n === 1 ? '' : 's'} for AI; each change is in the audit log.`),
-    ['1 حد', '2 حدّان', '3 حدود', '11 حداً', '100 حد'].map(c => `حُفظ ${c} لبرنامج AI وسُجّل كل تغيير في سجل التدقيق.`),
+    ['حد واحد', 'حدّان', '3 حدود', '11 حداً', '100 حد'].map(c => `حُفظ ${c} لبرنامج AI وسُجّل كل تغيير في سجل التدقيق.`),
   ));
   assert.deepEqual(table('n => TC.count(n, "AI")'), say(
     ['1 course · AI', '2 courses · AI', '3 courses · AI', '11 courses · AI', '100 courses · AI'],
-    ['1 مقرر · AI', '2 مقرران · AI', '3 مقررات · AI', '11 مقرراً · AI', '100 مقرر · AI'],
+    ['مقرر واحد · AI', 'مقرران · AI', '3 مقررات · AI', '11 مقرراً · AI', '100 مقرر · AI'],
   ));
   assert.deepEqual(table('n => TC.loaded(n, "AI")'), say(
     ['1 course', '2 courses', '3 courses', '11 courses', '100 courses'].map(c => `Loaded ${c} for program "AI".`),
-    ['1 مقرر', '2 مقررين', '3 مقررات', '11 مقرراً', '100 مقرر'].map(c => `تم تحميل ${c} للبرنامج "AI".`),
+    ['مقرر واحد', 'مقررين', '3 مقررات', '11 مقرراً', '100 مقرر'].map(c => `تم تحميل ${c} للبرنامج "AI".`),
   ));
   assert.deepEqual(table('n => TC.unchanged(n)'), say(
     ['1 row already matches', '2 rows already match', '3 rows already match', '11 rows already match', '100 rows already match'].map(c => `${c} and will not change.`),
-    ['1 صف مطابق أصلاً ولن يتغيّر.', '2 صفان مطابقان أصلاً ولن يتغيّرا.', '3 صفوف مطابقة أصلاً ولن تتغيّر.', '11 صفاً مطابقاً أصلاً ولن تتغيّر.', '100 صف مطابق أصلاً ولن تتغيّر.'],
+    ['صف واحد مطابق أصلاً ولن يتغيّر.', 'صفان مطابقان أصلاً ولن يتغيّرا.', '3 صفوف مطابقة أصلاً ولن تتغيّر.', '11 صفاً مطابقاً أصلاً ولن تتغيّر.', '100 صف مطابق أصلاً ولن تتغيّر.'],
   ));
 
   /* And on the page: a loaded programme's count. */
   await ui.load('AI2');
-  assert.equal(ui.text('capCount'), say('1 course · AI2', '1 مقرر · AI2'));
-  assert.equal(ui.text('capOut'), say('Loaded 1 course for program "AI2".', 'تم تحميل 1 مقرر للبرنامج "AI2".'));
+  assert.equal(ui.text('capCount'), say('1 course · AI2', 'مقرر واحد · AI2'));
+  assert.equal(ui.text('capOut'), say('Loaded 1 course for program "AI2".', 'تم تحميل مقرر واحد للبرنامج "AI2".'));
 });

@@ -5,8 +5,8 @@ are here and with more courses that fit its electives.
 
 * Every step reads and fits, in both languages and themes, in the wide font, on a short screen
   and on a phone: as it opens, with changes, with what is refused and with the summary at the
-  end. No line is cut, nothing stands beside the screen or on the buttons of the bar, and what the
-  keyboard reaches is never behind it.
+  end. No line is cut, nothing stands beside the screen or on the buttons of the bar, a step
+  begins at its top, and what the keyboard reaches is never behind a bar.
 * From the keyboard alone, through all steps: what is saved is saved for the women only, and the
   way ends in the Generate window, filled in.
 * The browser asks before a page with unsaved changes is left.
@@ -47,7 +47,8 @@ COUNTED = (
 )
 STEPS = [".ts-step b", ".ts-step small", "#tsSideTop label", "#tsBar .btn"]
 ELECTIVES = [
-    ".ts-plan h3",
+    ".ts-plan-head > h3",
+    ".ts-can",
     ".ts-plan .el-head h3",
     ".ts-plan .ux-meta",
     ".el-need",
@@ -55,11 +56,12 @@ ELECTIVES = [
     ".el-name",
     ".el-can",
     ".el-state",
-    ".el-label",
+    ".el-idle > summary",
 ]
 SECTIONS = [
     "#tsFacts dt",
     "#tsFacts dd",
+    "#tsLimits thead th",
     ".ts-group > th",
     ".ts-group small",
     "#tsLimits tr[data-code] > *",
@@ -81,7 +83,7 @@ TEACHERS = [
     ".ts-hours h3",
     ".ts-hours li bdi",
     ".ts-hours li > span",
-    ".ts-hours > .ts-link",
+    ".ts-hours .side-h > a",
     "#tsElsewhere summary",
     "#tsOff summary",
 ]
@@ -95,10 +97,17 @@ PAGE = r"""(within) => {
   const wide = document.documentElement.scrollWidth - innerWidth;
   if (wide > 0) bad.push(`the page is ${wide}px wider than the window`);
   for (const el of document.querySelectorAll(`${within} *`)) {
-    if (!el.getClientRects().length || el.closest('.visually-hidden, svg, thead')) continue;
+    if (!el.getClientRects().length || el.closest('.visually-hidden, svg')) continue;
     const at = box(el);
     if (at.left < -1 || at.right > innerWidth + 1) bad.push(`beside the window: ${named(el)}`);
     if (innerWidth <= 500 && el.matches('button:not(.ux-info), select, input[inputmode], input[type="search"], .ts-tick, summary') && at.height < 40) bad.push(`too low for a finger: ${named(el)} ${at.height}`);
+    if (el.matches('.row-code, .row-name, .el-code, .el-name, .ts-c-name')) {
+      // An English name in an Arabic row begins at the row's own side too, beside its code.
+      const words = document.createRange();
+      words.selectNodeContents(el);
+      const off = document.dir === 'rtl' ? at.right - box(words).right : box(words).left - at.left;
+      if (off > parseFloat(getComputedStyle(el).paddingInlineStart) + 2) bad.push(`begins ${Math.round(off)}px from its place: ${named(el)}`);
+    }
   }
   const bar = document.getElementById('tsBar'), over = document.querySelector('.dlg-backdrop');
   const here = () => {
@@ -109,15 +118,15 @@ PAGE = r"""(within) => {
       if (!met(.5, .5) || !met(.1, .2) || !met(.9, .2) || !met(.1, .8) || !met(.9, .8)) bad.push(`a press does not meet ${named(el)}`);
     });
   };
-  const scroller = [document.querySelector('main'), document.scrollingElement].find(one => one.scrollHeight > one.clientHeight + 1);
-  for (const part of [0, .5, 1]) {
-    scroller?.scrollTo({ top: part * (scroller.scrollHeight - scroller.clientHeight), behavior: 'instant' });
-    // Further down the other pages have a button that leads back to the top.
-    document.getElementById('backToTop').classList.toggle('visible', part > 0);
-    if (!over) here();
-  }
+  const scrollers = [document.scrollingElement, ...document.querySelectorAll('main, [data-panel], .table-wrap, .work, .work > *')].filter(one => one.scrollHeight > one.clientHeight + 1);
+  for (const to of [0, 200, 1e6]) { scrollers.forEach(one => one.scrollTo({ top: to, behavior: 'instant' })); if (!over) here(); }
   return [...new Set(bad)];
 }"""
+#: The page's bar may stay while the page scrolls: what has gone under it is no fault.
+BAR = "stays => { document.querySelector('.page-header').style.position = stays ? '' : 'static'; }"
+#: What is not at its top. (PAGE leaves everything scrolled to its end.)
+DOWN = """() => [document.scrollingElement, ...document.querySelectorAll('main, main *')]
+  .filter(one => one.scrollTop > 0).map(one => `begins further down: ${one.id || one.localName}`)"""
 
 #: Where the columns of the two tables of teachers begin.
 COLUMNS = r"""[...document.querySelectorAll('.ts-give')].map(table =>
@@ -125,10 +134,11 @@ COLUMNS = r"""[...document.querySelectorAll('.ts-give')].map(table =>
 
 #: Of where the keyboard is now: a name for it, and how it is out of sight, if it is.
 HELD = r"""() => {
-  const el = document.activeElement, bar = document.getElementById('tsBar');
-  const a = el.getBoundingClientRect(), b = bar.getBoundingClientRect();
-  const hidden = !bar.contains(el) && document.getElementById('tsRoot').contains(el) && (a.bottom > b.top + 1 || a.top < 0);
-  return [el.dataset.step || el.id || el.getAttribute('aria-label') || el.textContent.trim(), hidden && `${Math.round(a.top)}-${Math.round(a.bottom)}, the bar from ${Math.round(b.top)}`];
+  const el = document.activeElement, a = el.getBoundingClientRect();
+  // Nothing may lie over it: neither a bar of the page nor the head of a table, at its top or its end.
+  const over = [a.top + 3, a.bottom - 3].map(y => document.elementFromPoint(a.left + a.width / 2, y)).find(one => !one || !(el.contains(one) || one.contains(el)));
+  const hidden = document.getElementById('tsRoot').contains(el) && over !== undefined;
+  return [el.dataset.step || el.id || el.getAttribute('aria-label') || el.textContent.trim(), hidden && `${Math.round(a.top)}-${Math.round(a.bottom)} under ${over ? over.id || over.className || over.localName : 'the edge'}`];
 }"""
 
 
@@ -186,23 +196,28 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
         for look in looks:
             page, sent, errors = self._open(*look, "/ops/term-setup/")
 
-            def note(state: str, *texts: str, within="main", look=look, page=page) -> None:
-                found = page.evaluate(PAGE, within) + page.evaluate(CONTRAST, list(texts))
+            def note(
+                state: str, *texts: str, within="main", begins=False, look=look, page=page
+            ) -> None:
+                found = page.evaluate(DOWN) if begins else []
+                found += page.evaluate(PAGE, within) + page.evaluate(CONTRAST, list(texts))
                 if within == "main":
+                    page.evaluate(BAR, False)
                     lines = page.evaluate(SIGHT)["faults"]
+                    page.evaluate(BAR, True)
                     found += [one for one in lines if "higher than its place" not in one]
                 if found:
                     problems[f"{state}: {look}"] = found
 
             page.locator("#tsNext").click()
-            note("step 1, a side is missing", ".ts-label", "#tsForm .ux-seg-item", "#tsSays")
+            note("step 1, a side is missing", ".ux-field-label", "#tsForm .ux-seg-item", "#tsSays")
             page.locator('#tsSide label:has([value="M"])').click()
             page.locator("#tsDepartment").select_option("AIDS")
             page.wait_for_function(COUNTED)
-            note("step 1, chosen", *STEPS[:2], ".ts-tick", ".ts-tick small")
+            note("step 1, chosen", *STEPS[:2], ".ts-tick", ".ts-tick .n")
 
             page.locator("#tsNext").click()
-            note("step 2", *STEPS, *ELECTIVES)
+            note("step 2", *STEPS, *ELECTIVES, begins=True)
             page.locator('[data-board="AI"] [data-elective="AI3"] [data-elective-open]').click()
             page.locator('[data-board="AI"] [data-elective-add="AI474"]').click()
             page.wait_for_function(COUNTED)
@@ -218,7 +233,7 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             page.wait_for_function(COUNTED)
 
             page.locator("#tsNext").click()
-            note("step 3", *STEPS, *SECTIONS)
+            note("step 3", *STEPS, *SECTIONS, begins=True)
             page.locator('tr[data-code="AI331"] input').fill("10")
             page.locator('tr[data-code="MATH205"] input').first.fill("0")
             page.locator("#tsOff summary").click()
@@ -234,7 +249,8 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             note("step 4, a list is open", *CHOOSING)
             widths = "[tsPick.offsetWidth, tsGiven.querySelector('tr[data-row]').offsetWidth]"
             its, course = page.evaluate(widths)
-            self.assertGreater(its, course - 40, look)
+            # From the name of the course on, and not wider than its words need.
+            self.assertGreater(its, min(course - 160, 700), look)
             page.locator("#tsPick [data-add]").first.click()
             page.locator("#tsElsewhere summary").click()
             page.wait_for_function(COUNTED)
@@ -242,6 +258,9 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             if look[2] > 500:  # Two tables with the same columns. On a phone they are cards.
                 ours, others = page.evaluate(COLUMNS)
                 self.assertEqual(ours[:4], others, look)
+            # Cards or not, a screen reader finds the names of the columns.
+            heads = page.locator("#tsPeople").get_by_role("columnheader")
+            self.assertEqual(heads.count(), 9, look)
             page.locator("#tsGivenOthers [data-open]").first.click()
             note("step 4, a list in the second table", *CHOOSING)
             # Somebody else names another one meanwhile.
@@ -253,6 +272,10 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             note("step 4, refused", *STEPS, "#tsSays")
             page.locator("#tsUndo").click()
             page.wait_for_function(COUNTED)
+            # It was left at the end of its lists.
+            page.locator("#tsBack").click()
+            page.locator("#tsNext").click()
+            note("step 4 again", begins=True)
             page.locator("#tsNext").click()
             page.wait_for_selector(".dlg-backdrop.is-open, .dlg-backdrop .ts-sum")
             note("the summary", ".ts-sum dt", ".ts-sum dd", within=".dlg-backdrop")
@@ -277,7 +300,8 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
 
     def test_the_keyboard_never_stops_behind_the_bar(self) -> None:
         hidden: dict[str, list[str]] = {}
-        for width, height in ((1366, 480), (390, 640)):
+        # The step scrolls by itself, and on a low window and a phone the page does.
+        for width, height in ((1366, 700), (1366, 480), (390, 640)):
             for step in (2, 3, 4):
                 page, _sent, errors = self._open("en", "light", width, height, f"{MEN}&step={step}")
                 if step == 2:
@@ -309,8 +333,8 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
         page.locator("#tsNext").click()
         bad += ask_the_sign(
             page,
-            page.locator('[data-board="AI"] .el-label .ux-info').first,
-            page.locator("#tsSteps [data-step='4']"),
+            page.locator(".ts-can .ux-info").first,
+            page.locator("#tsSideTop input:checked"),
         )
         self.assertEqual((bad, errors), ([], []))
         for width, height in ((1440, 900), (390, 844)):
@@ -318,7 +342,7 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             bad = ask_the_sign(
                 page,
                 page.locator("#tsGiven thead .ux-info"),
-                page.locator("#tsSteps [data-step='4']"),
+                page.locator("#tsSideTop input:checked"),
             )
             bad += ask_the_sign(
                 page, page.locator("#tsHours .ux-info"), page.locator("#tsElsewhere summary")

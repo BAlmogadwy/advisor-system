@@ -1,34 +1,65 @@
-{% comment %}
+{% load icons terms %}{% comment %}
   What students ask for, in the main numbers, for whoever is in charge of programmes. Built by
   core.services.timetable_request_demand_page.first_page. A number opens the very requests that it
-  counted, and the lines under them the course that needs seats most and the one in which the most
-  students find none.
+  counted, a course its sections and who asks for them, and the lines under the table name the
+  course that needs seats most and the one in which the most students find none.
 {% endcomment %}
-      <section class="dcc-panel dcc-asks" id="dccAsks" aria-labelledby="dccAsksTitle">
-        <div class="dcc-panel-head">
-          <div>
-            <div class="dcc-panel-kicker">{{ asks.place }} · {{ asks.term }}</div>
-            <h3 id="dccAsksTitle">{{ asks.t.title }}</h3>
-          </div>
-          <a href="{{ asks.url }}" class="dcc-link">{{ asks.t.open_page }}</a>
+      <section id="dccAsks" aria-labelledby="dccAsksTitle">
+        <div class="ov-ask-h">
+          <h2 id="dccAsksTitle">{{ asks.t.title }}</h2>
+          <span class="db-quiet">{{ asks.place }}</span>
+          <span class="db-quiet">{{ asks.term }}</span>
+          <span class="ov-ask-end">
+            {% if asks.last_day %}<span>{% if LANGUAGE_CODE == 'ar' %}آخر يوم للتسجيل{% else %}Last registration day{% endif %} <b>{{ asks.last_day }}</b></span>{% if can_set_registration_day %}<a class="btn btn-sm" href="{% url 'registration_day' %}">{% if LANGUAGE_CODE == 'ar' %}تغيير{% else %}Change{% endif %}</a>{% endif %}{% endif %}
+            <a href="{{ asks.url }}" class="btn btn-sm">{{ asks.t.open_page }}</a>
+          </span>
         </div>
         {% if asks.nothing %}
-        <p class="dcc-asks-line">{{ asks.t.nothing_sent }}</p>
+        <p class="ov-ask-line">{{ asks.t.nothing_sent }}</p>
         {% else %}
-        <div class="dcc-kpis">
+        <div class="ov-figs">
           {% for one in asks.figures %}
-          {% if one.url %}<a class="dcc-kpi" data-key="{{ one.key }}" href="{{ one.url }}">{% else %}<div class="dcc-kpi" data-key="{{ one.key }}">{% endif %}
-            <span class="dcc-kpi-label">{{ one.label }}</span>
-            <strong><bdi>{{ one.value }}</bdi></strong>
-            <span class="dcc-kpi-note">{{ one.note }}</span>
+          {% if one.url %}<a class="db-fig" data-key="{{ one.key }}" href="{{ one.url }}">{% else %}<div class="db-fig" data-key="{{ one.key }}">{% endif %}
+            <span class="db-fig-k">{{ one.label }}</span>
+            <strong><bdi>{{ one.value|figure }}</bdi></strong>
+            <span class="db-fig-n">{{ one.note }}</span>
           {% if one.url %}</a>{% else %}</div>{% endif %}
           {% endfor %}
         </div>
-        {% if asks.say %}<p class="dcc-asks-line is-first" id="dccAsksFirst">{{ asks.say }}</p>{% endif %}
-        {% if asks.needed %}<p class="dcc-asks-line is-first" id="dccAsksNeeded">{{ asks.needed }}</p>{% endif %}
-        {% if asks.never %}<p class="dcc-asks-line" id="dccAsksNever">{{ asks.never }}</p>{% endif %}
-        {% if asks.seats %}<p class="dcc-asks-line" id="dccAsksSeats">{{ asks.seats }}{% if asks.seats_missing %}{% if can_db_admin or nav_import %} <a href="{% url 'sections_import_page' %}">{{ asks.t.upload_seats }}</a>{% endif %}{% endif %}</p>{% endif %}
+        {% if asks.courses %}
+        <div class="table-wrap bleed">
+          <table class="ov-courses" role="table" aria-labelledby="dccAsksTitle">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader" class="ov-c-code">{{ asks.t.col_course }}</th>
+                <th scope="col" role="columnheader" class="ov-c-name">{% if LANGUAGE_CODE == 'ar' %}الاسم{% else %}Name{% endif %}</th>
+                <th scope="col" role="columnheader" class="num ov-c-asks">{{ asks.t.col_students }}</th>
+                <th scope="col" role="columnheader" class="num ov-c-n">{{ asks.t.col_final }}</th>
+                <th scope="col" role="columnheader" class="num ov-c-n">{{ asks.t.col_short }}</th>
+                <th scope="col" role="columnheader" class="num ov-c-n">{{ asks.t.col_needing }}</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              {% for row in asks.courses %}
+              <tr class="db-go" role="row">
+                <th scope="row" role="rowheader" class="ov-c-code"><a href="{{ row.url }}"><bdi dir="ltr">{{ row.code }}</bdi></a></th>
+                <td role="cell" class="ov-c-name">{{ row.name }}</td>
+                <td role="cell" class="num ov-c-asks" data-label="{{ asks.t.col_students }}">{% include "core/partials/bar_of.html" with share=row.width %}{% if row.students %}<b>{{ row.students|figure }}</b>{% else %}<span class="db-no">0</span>{% endif %}</td>
+                <td role="cell" class="num ov-c-n" data-label="{{ asks.t.col_final }}">{% if row.final %}{{ row.final|figure }}{% else %}<span class="db-no">0</span>{% endif %}</td>
+                <td role="cell" class="num ov-c-n" data-label="{{ asks.t.col_short }}">{% if row.short %}<b class="is-short">{{ row.short|figure }}</b>{% else %}<span class="db-no">{{ row.short|default_if_none:"–" }}</span>{% endif %}</td>
+                <td role="cell" class="num ov-c-n" data-label="{{ asks.t.col_needing }}">{% if row.needing %}<b class="is-none">{{ row.needing|figure }}</b>{% else %}<span class="db-no">0</span>{% endif %}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
         {% endif %}
-        {% if asks.elsewhere %}<p class="dcc-asks-line" id="dccAsksElsewhere">{{ asks.elsewhere }}</p>{% endif %}
-        {% if asks.last_day_missing %}<p class="dcc-asks-line" id="dccAsksLastDay">{{ asks.t.last_day_missing }} <a href="{% url 'registration_day' %}">{{ asks.t.last_day_set }}</a></p>{% endif %}
+        {% if asks.say %}<p class="ov-ask-line" id="dccAsksFirst">{{ asks.say }}</p>{% endif %}
+        {% if asks.needed %}<p class="ov-ask-line" id="dccAsksNeeded">{{ asks.needed }}</p>{% endif %}
+        {% if asks.courses_more %}<p class="ov-ask-line"><a href="{{ asks.courses_more.url }}">{{ asks.courses_more.text }}</a></p>{% endif %}
+        {% if asks.never %}<p class="ov-ask-line is-quiet" id="dccAsksNever">{{ asks.never }}</p>{% endif %}
+        {% if asks.seats %}<p class="ov-ask-line is-quiet" id="dccAsksSeats">{{ asks.seats }}{% if asks.seats_missing %}{% if can_db_admin or nav_import %} <a href="{% url 'sections_import_page' %}">{{ asks.t.upload_seats }}</a>{% endif %}{% endif %}</p>{% endif %}
+        {% endif %}
+        {% if asks.elsewhere %}<p class="ov-ask-line is-quiet" id="dccAsksElsewhere">{{ asks.elsewhere }}</p>{% endif %}
+        {% if asks.last_day_missing %}<p class="ov-ask-line is-quiet" id="dccAsksLastDay">{{ asks.t.last_day_missing }} <a href="{% url 'registration_day' %}">{{ asks.t.last_day_set }}</a></p>{% endif %}
       </section>

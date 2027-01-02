@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from datetime import UTC, datetime
 from io import StringIO
 from pathlib import Path
 
@@ -36,14 +37,20 @@ from core.services import delta_files, people_names
 from core.services import student_delta_import as importer
 from core.services.student_delta import (
     StudentDeltaError,
+    build_database_baseline,
     canonical_bytes,
     capture_sqlite_target,
     iter_database_records,
+    load_student_baseline,
 )
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 A, B, C, P = 1234567, 1234568, 1234569, 2345678
+
+#: Two readings of the portal. SQLite writes the first without a fraction of a second.
+EARLIER = datetime(2026, 12, 3, 8, 0, tzinfo=UTC)
+LATER = datetime(2026, 12, 20, 21, 30, 5, 120000, tzinfo=UTC)
 
 
 def _snapshot(path: Path) -> Path:
@@ -216,13 +223,20 @@ def test_end_to_end_publishes_changes_and_leaves_everything_else(tmp_path):
 
 def test_sqlite_and_orm_readers_agree(tmp_path):
     _advisor("5", "  Dr X  ")
-    _student(A, advisor_id=" 5 ", gpa=None, total_earned_credits=None)
+    _student(A, advisor_id=" 5 ", gpa=None, total_earned_credits=None, portal_read_at=EARLIER)
     _row(A, "AI101", mark=None, programme_term=None)
     _row(A, "AI102", mark=95, status="failed", grade="F")
-    _student(B, advisor_id="Dr  Y", name="طالب", gpa=4)
+    _student(B, advisor_id="Dr  Y", name="طالب", gpa=4, portal_read_at=LATER)
     _student(C, advisor_id="", program=" ai ", section="f")
     snapshot = capture_sqlite_target(_snapshot(tmp_path / "copy.sqlite3"))
     assert snapshot.records == dict(iter_database_records())
+    entries = build_database_baseline(exported_at_utc="")["students"]
+    assert snapshot.read_at == {student_id: when for student_id, _print, when in entries}
+    assert list(snapshot.read_at.values()) == [
+        "2026-12-03T08:00:00.000000+00:00",
+        "2026-12-20T21:30:05.120000+00:00",
+        "",
+    ]
     assert snapshot.records[A]["student"]["advisor"] == "Dr X"
     assert snapshot.records[B]["student"]["advisor"] == "Dr  Y"
     assert snapshot.records[A]["courses"][1]["mark"] == 95.0
@@ -370,6 +384,104 @@ def test_import_command_prints_counts_and_the_dry_run_notice(tmp_path, capsys):
     assert "DRY RUN ONLY" in output and '"students_created": 1' in output
     assert "NEW PERSON: Dr Y\n" in output and "Dr Z" not in output
     assert not {str(one) for one in (A, B, C)} & set(re.findall(r"\d+", output))
+
+
+# ── Who was read from the portal later in production ─────────────
+
+
+@pytest.mark.parametrize(
+    ("there", "here", "travels"),
+    [
+        (None, None, True),
+        (None, EARLIER, True),
+        (EARLIER, EARLIER, True),
+        (EARLIER, LATER, True),
+        (LATER, EARLIER, False),
+        (EARLIER, None, False),
+    ],
+)
+def test_the_later_reading_of_a_student_stays(tmp_path, there, here, travels):
+    _student(A, gpa=3.9, portal_read_at=here)
+    _student(B, portal_read_at=here)
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    _student(A, gpa=3.1, portal_read_at=there)
+    artifact, document = _export(tmp_path, target)
+    assert [one["student_id"] for one in document["students"]] == ([A, B] if travels else [B])
+    assert document["summary"]["students_read_later_in_production"] == (0 if travels else 1)
+
+    _publish(artifact)
+    a, b = Student.objects.order_by("pk")
+    assert (a.gpa, a.portal_read_at) == ((3.9, here) if travels else (3.1, there))
+    assert b.portal_read_at == here
+
+
+def _publish(artifact: Path) -> dict:
+    pins = _pins(importer.import_student_delta_artifact(artifact))
+    return importer.import_student_delta_artifact(artifact, apply=True, **pins)
+
+
+def test_the_same_record_is_unchanged_whoever_read_it_later(tmp_path):
+    _student(A, portal_read_at=EARLIER)
+    _student(B, gpa=3.9, portal_read_at=EARLIER)
+    target = _snapshot(tmp_path / "target.sqlite3")
+    Student.objects.update(portal_read_at=LATER)
+    with pytest.raises(CommandError, match=r"matches the baseline\.$"):
+        _export(tmp_path, target)
+    Student.objects.filter(pk=B).update(gpa=3.1)
+    with pytest.raises(CommandError, match=r"^Nothing to publish.*later in production \(1\)\.$"):
+        _export(tmp_path, target)
+
+
+def test_a_new_result_alone_brings_the_time_of_its_reading(tmp_path):
+    """It is no part of the record, so the count of changed students leaves it out."""
+    _student(A, portal_read_at=LATER)
+    _row(A, "AI101")
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    _student(A, portal_read_at=EARLIER)
+    artifact, _document = _export(tmp_path, target)
+    done = _publish(artifact)["operations"]
+    assert (done["students_updated"], done["student_courses_created"]) == (0, 1)
+    assert Student.objects.get().portal_read_at == LATER
+
+
+def test_a_student_read_here_after_the_baseline_is_not_replaced(tmp_path):
+    """The reading changed nothing of the record, so only its time tells."""
+    target = _local_ahead_of_production(tmp_path)
+    artifact, _document = _export(tmp_path, target)
+    Student.objects.filter(pk=P).update(portal_read_at=LATER)  # not in the file
+    pins = _pins(importer.import_student_delta_artifact(artifact))
+    Student.objects.filter(pk=A).update(portal_read_at=EARLIER)
+    for how in ({}, {"apply": True, **pins}):
+        with pytest.raises(StudentDeltaError, match=r"^1 touched .* read from the portal later"):
+            importer.import_student_delta_artifact(artifact, **how)
+    assert not Student.objects.filter(pk=B).exists()
+
+    Student.objects.filter(pk=A).update(portal_read_at=None)
+    importer.import_student_delta_artifact(artifact, apply=True, **pins)
+    Student.objects.update(portal_read_at=LATER)
+    again = importer.import_student_delta_artifact(artifact, apply=True, **pins)
+    assert again["mode"] == "already_applied"
+    assert not Student.objects.exclude(portal_read_at=LATER).exists()
+
+
+@pytest.mark.parametrize("wrong", [None, 5, "yesterday", "2026-12-20", "2026-12-20T21:30:05Z"])
+def test_a_time_in_another_form_is_refused(tmp_path, wrong):
+    """Times are compared as text, so there is one form."""
+    target = _local_ahead_of_production(tmp_path)
+    artifact, document = _export(tmp_path, target)
+    document["students"][0]["read_at"] = wrong
+    artifact.write_bytes(canonical_bytes(document) + b"\n")
+    with pytest.raises(StudentDeltaError, match="read_at must be a time in UTC"):
+        importer.load_student_delta(artifact)
+
+    path = tmp_path / "baseline.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["students"][0][2] = wrong
+    path.write_bytes(canonical_bytes(document) + b"\n")
+    with pytest.raises(StudentDeltaError, match="a baseline's reading must be a time in UTC"):
+        load_student_baseline(path)
 
 
 # ── Whose name an advisor's is ───────────────────────────────────
@@ -713,7 +825,7 @@ def test_an_advisor_whose_number_has_letters_gets_no_students(tmp_path):
 def test_a_file_of_the_older_kind_is_refused(tmp_path):
     target = _local_ahead_of_production(tmp_path)
     artifact, document = _export(tmp_path, target)
-    document["schema_version"] = "academic_student_delta.v1"
+    document["schema_version"] = "academic_student_delta.v2"
     artifact.write_bytes(canonical_bytes(document) + b"\n")
     with pytest.raises(StudentDeltaError, match="unsupported version"):
         importer.load_student_delta(artifact)

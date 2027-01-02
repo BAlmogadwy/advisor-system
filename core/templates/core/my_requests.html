@@ -1,0 +1,73 @@
+{% extends "core/base.html" %}
+{% load static icons terms %}{% comment %}
+  "My requests": everything a student asked for, whatever its kind, and beside it the one that is open.
+
+  On its own this is the list. The page of one request extends it and fills `asked` (its work) and
+  `asked_side` (an aside.work-side: the week it is about), so that at a desk a student goes from one
+  to the next without coming back. Without room for both a page shows the list or the request, and the
+  bar then names the request and leads back. Takes `asks` (student_asks.page_of), which may be empty
+  where nothing of this is switched on.
+  At a desk page-my-requests.js shows the newest request beside the list: it takes what says
+  `data-asked` from that request's own page, which the server is asked for with `?beside=first`, for
+  nobody has opened it yet.
+{% endcomment %}
+
+{% block title %}{{ asks.title }}{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-my-requests.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'css/page-feedback.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'css/course-sections.css' %}?v=3">
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=6">
+{% include "core/partials/week_files.html" %}{% endblock %}
+
+{% block page_back %}{% if asks and asks.opened %}<a class="ph-back asks-back" href="{% url 'student_requests' %}" id="asksBack">{% icon "chevron-back" 18 %}<span class="visually-hidden">{{ asks.title }}</span></a>{% endif %}{% endblock %}
+
+{% block page_heading %}{% if asks.opened %}<span class="asks-at-desk">{{ asks.title }}</span><span class="asks-on-phone">{% block asked_name %}<bdi dir="ltr">{{ asks.opened }}</bdi>{% endblock %}</span>{% else %}{{ asks.title }}{% endif %}{% endblock %}
+
+{% block page_header_right %}{% if asks.rows and asks.new %}{% include "core/partials/new_request.html" %}{% endif %}{% endblock %}
+
+{% block content_fill %} data-fill="viewport"{% endblock %}
+
+{% block content %}
+<div class="asks app-fill" id="asks"{% if asks.opened %} data-opened{% endif %}{% if not asks.rows %} data-none{% endif %}>
+  <section class="asks-list" aria-label="{{ asks.title }}">
+    {% if asks.last_day %}<p class="asks-last-day" id="ttrLastDay">{{ asks.last_day }}</p>{% endif %}
+    {% if asks.rows %}
+    <ul class="asks-rows" id="asksRows" role="list">
+      {% for row in asks.rows %}
+      <li><a class="asks-row{% if row.reference == asks.opened %} selected{% endif %}" href="{{ row.url }}" data-ref="{{ row.reference }}" data-kind="{{ row.kind }}"{% if row.beside %} data-shown-here{% endif %}{% if row.unread %} data-unread{% endif %}{% if row.reference == asks.opened %} aria-current="page"{% endif %}>
+        <span class="asks-line"><b class="asks-what">{% if row.unread %}<span class="visually-hidden">{{ asks.t.unread }}: </span>{% endif %}{{ row.title }}</b> <span class="asks-when">{{ row.sent|said_day }}</span></span>
+        <span class="asks-line"><span class="asks-kind">{{ row.name }}</span> <span class="pill-status"{% if row.tone %} data-tone="{{ row.tone }}"{% endif %}>{{ row.state }}</span></span>
+        {% if row.more or row.since %}<span class="asks-more">{% for one in row.more %}<span>{{ one }}</span>{% endfor %}{% for one in row.since %}<span>{{ one }}</span>{% endfor %}</span>{% endif %}
+      </a></li>
+      {% endfor %}
+    </ul>
+    {% elif asks %}
+    <div class="empty-state asks-none" id="asksNone">
+      <span class="empty-icon" aria-hidden="true">{% icon "send" 28 %}</span>
+      <p class="empty-title">{{ asks.t.none }}</p>
+      {% if asks.new %}{% include "core/partials/new_request.html" %}{% endif %}
+    </div>
+    {% endif %}
+    {% if asks.needs %}
+    <section class="side-sec asks-needs" id="ttrNeeds" aria-labelledby="ttrNeedsTitle">
+      <h2 class="side-h"><span id="ttrNeedsTitle">{{ asks.needs.title }}</span>{% info "ttrNeedsAbout" %}{{ asks.needs.intro }}{% endinfo %}</h2>
+      <ul role="list">
+        {% for row in asks.needs.rows %}
+        <li><h3><a href="{{ row.url }}"><bdi dir="ltr">{{ row.code }}</bdi>{% if row.name %} <bdi>{{ row.name|course_name }}</bdi>{% endif %}</a></h3>{% if row.now %}<p class="asks-now">{{ row.now }}</p>{% endif %}<p>{{ row.since }}</p></li>
+        {% endfor %}
+      </ul>
+      {% if asks.needs.seats %}<p class="asks-seats">{{ asks.needs.seats }}</p>{% endif %}
+    </section>
+    {% endif %}
+    {% if asks.new %}<noscript><ul class="asks-without" role="list">{% for one in asks.new %}<li>{% if one.url %}<a href="{{ one.url }}">{{ one.name }}</a>{% else %}<b>{{ one.name }}</b>{% endif %} <span>{{ one.about }}</span></li>{% endfor %}</ul></noscript>{% endif %}
+  </section>
+  <div class="work asked" id="asked" data-asked{% if not asks.opened %} hidden{% endif %}>
+    <div class="work-main">{% block asked %}{% endblock %}</div>
+    {% block asked_side %}{% endblock %}
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/page-feedback.js' %}?v=1" defer></script>
+<script src="{% static 'js/page-my-requests.js' %}?v=1" defer></script>{% endblock %}

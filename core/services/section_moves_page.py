@@ -25,7 +25,7 @@ from urllib.parse import urlencode
 from django.db.models import QuerySet
 from django.http import QueryDict
 from django.urls import reverse
-from django.utils.html import format_html_join
+from django.utils.html import format_html, format_html_join
 from django.utils.safestring import SafeString
 
 from core.models import Student, TimetableRequestChange
@@ -37,9 +37,11 @@ from core.services.class_week import Facts
 from core.services.course_identity import name_in_arabic
 from core.services.exam_roster_view import normalise_search_text
 from core.services.rbac import ROLE_GENERAL_ADVISOR
+from core.services.readable_names import course_name
 from core.services.section_planning import LOCAL_DEPARTMENTS
 from core.services.section_register import Person, Register, Section, code_of
 from core.services.section_swaps import Change, Way
+from core.services.student_home_week import week_days
 from core.services.timetable_feedback_staff import (
     Staff,
     bare,
@@ -49,7 +51,7 @@ from core.services.timetable_feedback_staff import (
 
 Kind = TimetableRequestChange.Kind
 
-#: The colours of a week (``--wk-c1`` to ``--wk-c10``): the course asked about has the first
+#: The colours of a week (``--c1`` to ``--c10``): the course asked about has the first
 #: of these. Where one student's change is shown, the other course that changes has the second
 #: and the rest stays grey, so that the two stand out.
 HUES = (3, 1, 2, 4, 5, 6, 7, 8, 9, 10)
@@ -428,15 +430,12 @@ class Page:
     def view(self) -> dict[str, Any]:
         """Everything the template shows."""
         t = self._text
-        label = copy.bdi(self.section.label)
         view: dict[str, Any] = {
             "page_title": copy.plain(
                 "title", self.language, course=self.code, section=self.section.label
             ),
-            "heading": t("title", course=copy.bdi(self.code), section=label),
-            "kicker": copy.term_text(
-                self.register.academic_year, self.register.term, self.language
-            ),
+            "term": copy.term_text(self.register.academic_year, self.register.term, self.language),
+            "code": self.code,
             "name": self.name_of(self.section),
             "times": copy.times_html(self.section.times, self.language),
             "row": row_anchor(self.beside, self.section.side),
@@ -465,6 +464,12 @@ class Page:
         """The sections of the course beside one another."""
         largest = self.asked.largest
         nobody: dict[str, Any] = {"group": "", "student": "", "everybody": False}
+        # Programmes that are the same for all of them are said once, and not in every one.
+        apart = len({frozenset(section.programmes) for section in self.beside}) > 1
+
+        def programmes(section: Section) -> SafeString | str:
+            return copy.listed(section.programmes, self.language) if section.programmes else ""
+
         return {
             "title": self._text("sections_title", course=copy.bdi(self.code)),
             "sum": self._text(
@@ -472,8 +477,8 @@ class Page:
                 students=copy.students_text(sum(s.students for s in self.beside), self.language),
                 sections=copy.sections_text(len(self.beside), self.language),
             ),
+            "open_to": "" if apart else programmes(self.section),
             "many": len(self.beside) >= MANY_SECTIONS,
-            "columns": 4 if len(self.beside) == 8 else len(self.beside),
             "sections": [
                 {
                     "id": section.id,
@@ -481,14 +486,16 @@ class Page:
                     "url": self.asked.address(section, to="", way="", show="", **nobody),
                     "current": section.id == self.section.id,
                     "full": self.search.is_full(section),
-                    "count": self._text("section_count", n=section.students, limit=largest)
+                    "count": self._text(
+                        "section_count",
+                        n=format_html("<strong>{}</strong>", section.students),
+                        limit=largest,
+                    )
                     if largest
                     else copy.students_text(section.students, self.language),
                     "share": min(100, round(section.students * 100 / largest)) if largest else None,
                     "times": copy.times_lines(section.times, self.language),
-                    "programmes": copy.listed(section.programmes, self.language)
-                    if section.programmes
-                    else "",
+                    "programmes": programmes(section) if apart else "",
                 }
                 for section in self.beside
             ],
@@ -499,8 +506,8 @@ class Page:
     def _need_view(self) -> dict[str, Any]:
         """The question who needs a place, and what the search says."""
         view: dict[str, Any] = {
+            "title": self._text("need_title", section=copy.bdi(self.section.label)),
             "error": "",
-            "who": None,
             "record": "",
             "say": None,
             "clear": self.asked.address(self.section, "mvNeed", need="", show="", way=""),
@@ -518,11 +525,6 @@ class Page:
             view["error"] = self._text(key)
             return view
         assert self.need is not None
-        view["who"] = {
-            "name": self.needy.name,
-            "programme": self.needy.programme,
-            "url": record_url(self.needy),
-        }
         if self.outcome != moves.SEATED and self.record.problems:
             said = ((copy.problem_text(p, self.language),) for p in self.record.problems)
             view["record"] = self._text("need_record", problems=format_html_join(" · ", "{}", said))
@@ -536,7 +538,8 @@ class Page:
         untold = self.outcome in (moves.UNKNOWN, moves.NO_TIMES)
         return {
             "kind": "ok" if good else "info" if untold else "warn",
-            "icon": "check" if good else "info" if untold else "warn",
+            "icon": "check" if good else "info" if untold else "warning",
+            "tone": "done" if good else "info" if untold else "warning",
             "lead": lead,
             "body": body,
             "links": self._need_links(need),
@@ -552,7 +555,7 @@ class Page:
         t, person, course = self._text, need.person, copy.bdi(self.code)
         notes = []
         if self.section.course != self.code and self.section.course not in person.week:
-            title = copy.person(self.name_of(self.section))
+            title = copy.course_title(self.name_of(self.section))
             notes.append(t("need_two_courses", course=course, title=title))
         if self.outcome == moves.SEATED:
             return [*notes, copy.other_side(person, self.language)] if person.misplaced else notes
@@ -568,7 +571,11 @@ class Page:
 
     def _answer(self, need: moves.Need) -> tuple[SafeString, list[SafeString]]:
         t = self._text
-        name, course = copy.person(need.person.name), copy.bdi(self.code)
+        # Their programme is said beside their name, unless it is what the answer is about.
+        name = copy.linked_person(
+            need.person, record_url(need.person), programme=self.outcome != moves.NOT_OPEN
+        )
+        course = copy.bdi(self.code)
         here = copy.bdi(self.section.label)
         ways = need.ways
         alone = [way.changes[0].new for way in ways if len(way.changes) == 1]
@@ -667,8 +674,11 @@ class Page:
         shown = need.ways if everything else need.ways[:WAYS_SHOWN]
         way = need.ways[at - 1]
         person = need.person
-        name, course = copy.person(person.name), copy.bdi(self.code)
-        hours = copy.credits_text(self.record.hours, self.language)
+        name, course = copy.person(person), copy.bdi(self.code)
+        # The number and its word stay on one line.
+        hours = copy.credits_text(self.record.hours, self.language).replace(
+            " ", "\N{NO-BREAK SPACE}"
+        )
         after = _week_after(person, way)
         # A course keeps its colour whichever way is looked at.
         hues = {
@@ -677,6 +687,7 @@ class Page:
         }
         changed = {change.course for change in way.changes}
         same = [section for section in after if section.course not in changed]
+        week = self._week(after, "mvWeek", hues=hues, way=way, opens=_opens(way.after, shown))
         return {
             "for": t("ways_for", name=name, course=course, hours=hours),
             "tabs": [
@@ -701,7 +712,8 @@ class Page:
             else self.asked.address(self.section, "mvWays", show="ways", everybody=True),
             "more": t("show_all_ways", all=len(need.ways)),
             "week_of": t("week_of", name=name),
-            "week": self._week(after, "mvWeek", hues=hues, way=way, opens=_opens(way.after, shown)),
+            "week": week,
+            "days": _by_day([("", week)], self.language),
             # What each mark in the drawn week means: its key.
             "marks": json.dumps(
                 {"new": t("key_new"), "chg": t("key_chg"), "own": t("key_own")}, ensure_ascii=False
@@ -759,7 +771,7 @@ class Page:
         target = way.changes[0].new
         label = copy.bdi(target.label)
         if self.search.is_full(target):
-            key, icon = "bar_full", "warn"
+            key, icon = "bar_full", "warning"
         elif self.asked.largest is None:
             key, icon = "bar_unknown", "info"
         else:
@@ -909,8 +921,10 @@ class Page:
         if way is None:
             in_the_way = {code for blocked in verdict.blocked for code in blocked.courses}
             hues = {**dict.fromkeys(in_the_way, HUES[1]), self.section.course: HUES[0]}
+            now = self._week(person.sections, "mvNow", hues=hues)
             card |= {
-                "now": self._week(person.sections, "mvNow", hues=hues),
+                "now": now,
+                "days": _by_day([("", now)], self.language),
                 "code": self.code,
                 "in_the_way": bool(in_the_way),
                 "why": why,
@@ -919,10 +933,12 @@ class Page:
             return card
         hues = {change.course: hue for change, hue in zip(way.changes, HUES, strict=False)}
         opens = _opens(verdict.now, [way, *verdict.ways[: OTHER_WAYS + 1]])
-        after = _week_after(person, way)
+        now = self._week(person.sections, "mvNow", hues=hues, opens=opens)
+        after = self._week(_week_after(person, way), "mvAfter", hues=hues, way=way, opens=opens)
         card |= {
-            "now": self._week(person.sections, "mvNow", hues=hues, opens=opens),
-            "after": self._week(after, "mvAfter", hues=hues, way=way, opens=opens),
+            "now": now,
+            "after": after,
+            "days": _by_day([(t("cmp_now"), now), (t("cmp_after"), after)], self.language),
             "free_after": copy.free_days_text(way.after, self.language),
             "compare": self._compare(way),
             "others": [
@@ -972,7 +988,7 @@ class Page:
         A section over its limit has none yet."""
         assert self.need is not None
         t, section = self._text, copy.bdi(f"{self.code} {self.section.label}")
-        name = copy.person(self.need.person.name)
+        name = copy.person(self.need.person)
         still = self.search.must_leave(self.section) - 1
         if still > 0:
             students = copy.students_text(still, self.language)
@@ -1027,13 +1043,11 @@ class Page:
         way: Way[Section] | None = None,
         opens: int | None = None,
     ) -> dict[str, Any]:
-        """One week to draw: its classes for the script, and its sections as lines for a page
-        without one. What ``way`` changes is said of each class, and ``opens`` is the earliest
-        start among the weeks it is compared with."""
+        """One week to draw. What ``way`` changes is said of each class, and ``opens`` is the
+        earliest start among the weeks it is compared with."""
         kinds = (
             {change.course: "chg" if change.old else "new" for change in way.changes} if way else {}
         )
-        held = list(sections)
         return {
             "key": key,
             "opens": opens,
@@ -1041,23 +1055,43 @@ class Page:
                 {
                     **row,
                     "code": code_of(section.course),
-                    "name": self.name_of(section),
+                    "name": course_name(self.name_of(section)),
                     "section": section.label,
                     "kind": kinds.get(section.course, "own"),
                     "hue": hues.get(section.course, 0),
                 }
-                for section in held
+                for section in sections
                 for row in section.times
             ],
-            "lines": [
-                {
-                    "code": code_of(section.course),
-                    "section": section.label,
-                    "times": copy.times_html(section.times, self.language),
-                }
-                for section in held
-            ],
         }
+
+
+def _by_day(weeks: Sequence[tuple[str, Mapping[str, Any]]], language: str) -> list[dict[str, Any]]:
+    """One week day by day, or two beside each other: for a phone, and for a page without its
+    script. ``weeks`` are what each is called and the week itself. A day is ``changed`` where they
+    differ."""
+    held = []
+    for label, week in weeks:
+        classes = sorted(week["classes"], key=lambda item: item["start"])
+        held.append((label, {day["day"]: day for day in week_days(classes, language)}))
+    days = []
+    for key in dict.fromkeys(day for _label, of_week in held for day in of_week):
+        found = [(label, of_week.get(key)) for label, of_week in held]
+        named = next(day for _label, day in found if day is not None)
+        parts: list[dict[str, Any]] = [
+            {"label": label, "classes": day["classes"] if day else []} for label, day in found
+        ]
+        met = [[(c["code"], c["section"], c["start"]) for c in part["classes"]] for part in parts]
+        days.append(
+            {
+                "day": key,
+                "name": named["name"],
+                "short": named["short"],
+                "weeks": parts,
+                "changed": any(one != met[0] for one in met),
+            }
+        )
+    return days
 
 
 def _opens(week: Facts, ways: Iterable[Way[Section]]) -> int | None:

@@ -3,29 +3,30 @@
   Takes from the page: sign (extension_pages.signature_shown), wrong, left, t; and save_to, end_at:
   the addresses that save it and stop it.
 {% endcomment %}
-<section class="ext-card" id="signature" aria-labelledby="signatureTitle">
-  {% include "core/partials/ext_part.html" with part="signature" name=t.sign_title left=left.signature %}
-  <p class="ext-note">{{ t.sign_about }}</p>
+<section class="side-sec" id="signature" aria-labelledby="signatureTitle">
+  {% include "core/partials/ext_part.html" with part="signature" name=t.sign_title left=left.signature about=t.sign_about %}
   {% if sign.is_there %}<p id="signatureNow">{{ sign.now }}</p>{% endif %}
   {% if sign.may %}
-  <form method="post" action="{{ save_to }}" enctype="multipart/form-data" class="ext-fields" novalidate>
+  <form method="post" action="{{ save_to }}" enctype="multipart/form-data" class="ext-fields" id="signatureForm" novalidate>
     {% csrf_token %}
     <div class="ext-pair">
       {% include "core/partials/ext_field.html" with id="sign" name="name" label=t.sign_name value=sign.values.name wrong=wrong.name max=120 %}
       {% include "core/partials/ext_field.html" with id="sign" name="title" label=t.sign_role value=sign.values.title wrong=wrong.title max=160 %}
       {% include "core/partials/ext_field.html" with id="sign" name="starts_on" label=t.sign_from value=sign.values.starts_on wrong=wrong.starts_on kind="date" %}
       {% include "core/partials/ext_field.html" with id="sign" name="ends_on" label=t.sign_to value=sign.values.ends_on wrong=wrong.ends_on kind="date" %}
-      <div class="ext-field"><label class="ext-label" for="sign-signature">{{ t.sign_picture }}</label><input class="form-control" type="file" id="sign-signature" name="signature" accept="image/png,image/jpeg,image/webp"{% if wrong.signature %} aria-invalid="true"{% endif %} aria-describedby="{% if wrong.signature %}sign-signature-wrong {% endif %}sign-files">{% if wrong.signature %}<p class="ext-wrong" id="sign-signature-wrong">{{ wrong.signature }}</p>{% endif %}</div>
-      <div class="ext-field"><label class="ext-label" for="sign-stamp">{{ t.sign_stamp }}</label><input class="form-control" type="file" id="sign-stamp" name="stamp" accept="image/png,image/jpeg,image/webp"{% if wrong.stamp %} aria-invalid="true"{% endif %} aria-describedby="{% if wrong.stamp %}sign-stamp-wrong {% endif %}sign-files">{% if wrong.stamp %}<p class="ext-wrong" id="sign-stamp-wrong">{{ wrong.stamp }}</p>{% endif %}</div>
+      <div class="ux-field"><label class="ux-field-label" for="sign-signature">{{ t.sign_picture }}</label><input class="form-control" type="file" id="sign-signature" name="signature" accept="image/png,image/jpeg,image/webp"{% if wrong.signature %} aria-invalid="true"{% endif %} aria-describedby="{% if wrong.signature %}sign-signature-wrong {% endif %}sign-files">{% if wrong.signature %}<p class="ux-field-error" id="sign-signature-wrong">{{ wrong.signature }}</p>{% endif %}</div>
+      <div class="ux-field"><label class="ux-field-label" for="sign-stamp">{{ t.sign_stamp }}</label><input class="form-control" type="file" id="sign-stamp" name="stamp" accept="image/png,image/jpeg,image/webp"{% if wrong.stamp %} aria-invalid="true"{% endif %} aria-describedby="{% if wrong.stamp %}sign-stamp-wrong {% endif %}sign-files">{% if wrong.stamp %}<p class="ux-field-error" id="sign-stamp-wrong">{{ wrong.stamp }}</p>{% endif %}</div>
     </div>
-    <p class="ext-hint" id="sign-files">{{ t.sign_picture_about }}{% if sign.mine %} {{ t.sign_keep }}{% endif %}</p>
-    <div class="ext-acts"><button type="submit" class="btn btn-primary">{{ t.save }}</button></div>
+    <p class="ux-field-hint" id="sign-files">{{ t.sign_picture_about }}{% if sign.mine %} {{ t.sign_keep }}{% endif %}</p>
   </form>
-  {% if sign.is_there %}
-  <details class="ext-ask">
-    <summary class="btn btn-outline-secondary">{{ t.sign_end }}</summary>
-    <div><p>{{ t.sign_end_asks }}</p><form method="post" action="{{ end_at }}">{% csrf_token %}<button type="submit" class="btn btn-danger">{{ t.sign_end_yes }}</button></form></div>
-  </details>
-  {% endif %}
-  {% else %}<p class="ext-quiet">{{ t.sign_own_only }}</p>{% endif %}
+  <div class="ext-saves">
+    <button type="submit" form="signatureForm" class="btn {% if left.signature %} btn-primary {% else %} btn-outline-secondary {% endif %}">{{ t.save }}</button>
+    {% if sign.is_there %}
+    <details class="ext-ask">
+      <summary class="btn btn-ghost ext-no">{{ t.sign_end }}</summary>
+      <form method="post" action="{{ end_at }}" class="ext-float">{% csrf_token %}<p>{{ t.sign_end_asks }}</p><div class="ext-float-foot"><button type="submit" class="btn btn-danger">{{ t.sign_end_yes }}</button></div></form>
+    </details>
+    {% endif %}
+  </div>
+  {% else %}<p class="quiet">{{ t.sign_own_only }}</p>{% endif %}
 </section>

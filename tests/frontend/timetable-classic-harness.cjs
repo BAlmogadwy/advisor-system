@@ -6,7 +6,7 @@ const { begin, electives, leftToRight, until, rest, english, miscounted } = requ
 const { read } = require('./student-groups-harness.cjs');
 const { ACTIONS, BLOCKED_RUN, FULL, LANES, LENS, NO_ANSWER, OLD_RUN, placed, plus, refusal, ROOMS, SAME_RUN, SCENARIO, TIMES, WORSE_RUN } = require('./split-page-server.cjs');
 
-const SCRIPTS = ['shared-utils', 'ux-controls', 'dialog', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config',
+const SCRIPTS = ['shared-utils', 'icons', 'ux-controls', 'dialog', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config',
   'timetable-section-teacher', 'timetable-programme-mark', 'timetable-said', 'timetable-room-choice', 'timetable-hotspots', 'timetable-course-editor', 'timetable-departments', 'timetable-lane-groups',
   'timetable-group-week', 'timetable-own-time', 'timetable-teacher-change', 'timetable-electives', 'timetable-generate-times'];
 const PAGE = 'static/js/page-timetable-workspace.js';
@@ -16,8 +16,8 @@ const TEMPLATE = 'core/templates/core/timetable_workspace.html';
 const PARTS = /{% include "(core\/partials\/(?:timetable_own_time|timetable_teacher_change|timetable_electives|pr8_async_job_card)\.html)" %}/g;
 const LTR = leftToRight('static/css/timetable-workspace.css');
 /* Said in Latin letters on purpose: the keys of the keyboard, a kind of file, the women's side,
-   the name a column was saved under. */
-const KNOWN = /Page Up\/Down:|Enter:|Esc:|\b[MTRLG]:|\bXLSX\b|\(R على البطاقة\)|طالبات \(F\)|M أو F\b|(?:Lab|Online) \d(?=\u2069| \(\d\d:\d\d–\d\d:\d\d\)\u2069)/g;
+   the name a time was saved under, and a course's name as this page shows it (courseDisplayName). */
+const KNOWN = /Programming I\b|Discrete Structures|Calculus II\b|Islamic Values|English Language Skills II\b|Principles of Statistics|AI Programming|Computer Organization|Database Systems|Page Up\/Down:|Enter:|Esc:|\b[MTRLG]:|\bXLSX\b|\(R على البطاقة\)|طالبات \(F\)|M أو F\b|(?:Lab|Online) \d(?=\u2069| \(\d\d:\d\d–\d\d:\d\d\)\u2069)/g;
 const JOB = '00000000-0000-0000-0000-000000000001';
 
 /* Why a time is not free, one of each kind. */
@@ -185,7 +185,7 @@ const SCREENS = {
   'boards and tabs': async (h, look) => {
     look('opened');
     for (const tab of ['Issues', 'Capacity', 'Demand', 'Selection']) { await h.tab(tab); look(tab); }
-    for (const by of ['groups', 'section', 'programme']) { await h.click(`#twLaneBar input[value="${by}"]`); look(`by ${by}`); }
+    for (const by of ['groups', 'section', 'programme']) { await h.click(`#twGroupBy input[value="${by}"]`); look(`by ${by}`); }
     for (const id of [10, 12, 13, 14, 15, 19, 20]) { await h.pick(id); look(`class ${id}`); }
     for (const board of [...h.d.querySelectorAll('#twBoardTabs [data-board-id]')].map(one => one.dataset.boardId)) { await h.click(`#twBoardTabs [data-board-id="${board}"]`); look(`board ${board}`); }
   },
@@ -199,7 +199,7 @@ const SCREENS = {
       if (choice) { await h.click(choice); look(`${key} on ${id}, the last choice`); }
       await h.leave();
     }
-    await h.click('#twLaneBar input[value="programme"]');
+    await h.click('#twGroupBy input[value="programme"]');
     for (const action of ['capacity', 'group', 'lane']) {
       await h.pick(10);
       await h.click(`[data-tw-action="${action}"]`);
@@ -243,10 +243,10 @@ const SCREENS = {
     await h.click('input[name="twGenEngine"][value="classic"]');
     await h.click('input[name="twGenTimes"][value="saved-1"]');
     look('saved times');
-    await h.click('#twGenTimesDelete');
+    await h.click('[data-gen-delete="saved-1"]');
     look('delete?');
     await h.click('#twGenAsk button:last-child');
-    await h.click('#twGenTimesEdit');
+    await h.click('[data-gen-edit="saved-1"]');
     look('edit');
     await h.click('[data-gen-add="lab_slot_config"]');
     await type('#twGenLectures [data-gen-field="end"]', '09:00');

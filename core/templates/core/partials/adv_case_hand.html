@@ -1,0 +1,16 @@
+{% load icons terms %}{% comment %}
+  Who has a case, and what moves it on: taking it, and the states it may go to from the one it is in
+  (the service says which). Each button carries what is sent and what is said once it is done; the
+  script (page-advisor-inbox.js) only sends. Takes: with, may_act, may_take, next_status_labels.
+{% endcomment %}<div class="fbk-hand ux-toolbar">
+  <p>{% if LANGUAGE_CODE == 'ar' %}مسندة إلى{% else %}With{% endif %}: <b id="aiWith">{% if with.me %}{% if LANGUAGE_CODE == 'ar' %}أنت{% else %}You{% endif %}{% elif with.name %}<bdi>{{ with.name|person_name }}</bdi>{% else %}{% if LANGUAGE_CODE == 'ar' %}لا أحد بعد{% else %}Nobody yet{% endif %}{% endif %}</b></p>
+  {% if may_act %}<div class="fbk-moves">
+    {% if may_take %}<button type="button" class="btn btn-sm btn-outline-secondary" data-ai-action="assign_to_me" data-said="{% if LANGUAGE_CODE == 'ar' %}أُسندت إليك{% else %}Assigned to you{% endif %}">{% if LANGUAGE_CODE == 'ar' %}الإسناد إليّ{% else %}Assign to me{% endif %}</button>{% endif %}
+    {% if next_status_labels %}<div class="ux-menu-anchor">
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="aiMore" aria-haspopup="menu" aria-expanded="false" aria-controls="aiMoves">{% if LANGUAGE_CODE == 'ar' %}المزيد{% else %}More{% endif %}{% icon "chevron-down" 14 %}</button>
+      <div id="aiMoves" class="ux-menu" role="menu" aria-labelledby="aiMore" data-align="end" style="display:none">
+        {% for status, status_text in next_status_labels %}<button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" data-ai-action="set_status" data-ai-status="{{ status }}" data-said="{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}: {{ status_text }}"><span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}تغيير الحالة إلى: {{ status_text }}{% else %}Mark {{ status_text|lower }}{% endif %}</span>{% if status == "CLOSED" %}<span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}لا يمكن فتحها من جديد{% else %}It cannot be opened again{% endif %}</span>{% endif %}</button>{% endfor %}
+      </div>
+    </div>{% endif %}
+  </div>{% endif %}
+</div>

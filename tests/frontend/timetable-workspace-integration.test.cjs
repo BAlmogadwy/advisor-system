@@ -1,6 +1,6 @@
 /* Actual main script, planner adapter and accessibility layer in one DOM.
  * Requests are scripted; this suite never connects to a server or database. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -30,7 +30,7 @@ async function harness(t, intercept = () => undefined) {
   w.eval("const LANGUAGE_CODE = 'en';");
   w._injectCsrf = value => value;
   w.esc = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
-  w.safeHtml = loadSharedUtils().safeHtml;
+  ({ safeHtml: w.safeHtml, courseDisplayName: w.courseDisplayName, takeBegun: w.takeBegun, leaveBegun: w.leaveBegun } = loadSharedUtils());
   w.debounce = callback => callback;
   w.notify = Object.fromEntries(['error', 'warning', 'success'].map(type => [type, text => notices.push({ type, text })]));
   w.dlg = { confirm: async () => false };

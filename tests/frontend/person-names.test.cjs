@@ -4,7 +4,7 @@
  * English and Arabic. The page scripts run unmodified; only the answers of the server are
  * written here, and a request the test does not expect fails it.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -45,7 +45,7 @@ async function open(t, answer) {
     const [found, status = 200] = await answer(route, body);
     return { ok: status < 300, status, headers: { get: () => 'application/json' }, json: async () => found };
   };
-  for (const one of ['shared-utils.js', 'ux-controls.js', 'people-forms.js', 'page-person-names.js']) {
+  for (const one of ['shared-utils.js', 'icons.js', 'ux-controls.js', 'people-forms.js', 'page-person-names.js']) {
     vm.runInContext(script(one), dom.getInternalVMContext(), { filename: one });
   }
   const submit = async form => {

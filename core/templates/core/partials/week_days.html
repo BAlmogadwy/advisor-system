@@ -1,0 +1,18 @@
+{% load icons %}{% comment %}
+  One week, day by day: what a phone shows of it, a button a day and one for the whole week, and
+  what any page says without the script. Beside partials/week.html, in one `.wk-both`.
+  Takes: days, as core/services/student_home_week.py gives them; key, the week's id; and, where the
+  page has it, source: where the timetable comes from, which a phone says under the classes.
+{% endcomment %}<div class="wk-days">
+  <div class="wk-daybar" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}اليوم{% else %}Day{% endif %}">
+    {% for day in days %}<button type="button" class="wk-day-b" data-day="{{ day.day }}" aria-pressed="false"><span>{{ day.short }}</span> <small>{% if day.number %}{{ day.number }} <span class="wk-day-w">{{ day.word }}</span>{% else %}{{ day.word }}{% endif %}</small></button>{% endfor %}
+  </div>
+  {% for day in days %}<section class="wk-day" data-day="{{ day.day }}" aria-labelledby="{{ key }}{{ day.day }}">
+    <h3 id="{{ key }}{{ day.day }}">{{ day.name }}</h3>
+    {% if day.classes %}<ol role="list">{% for class in day.classes %}<li class="wk-dc" data-hue="{{ class.hue }}">
+      <span class="wk-dt" dir="ltr">{{ class.start }}{% if class.end %} <small>{{ class.end }}</small>{% endif %}</span>
+      <div class="wk-dw"><strong><bdi dir="ltr">{{ class.code }}</bdi></strong> <bdi dir="ltr" class="wk-ds">{{ class.section }}</bdi>{% if class.name %}<span class="wk-dn"><bdi>{{ class.name }}</bdi></span>{% endif %}<small>{% if class.online %}{% if LANGUAGE_CODE == 'ar' %}عن بُعد{% else %}Online{% endif %}{% else %}<bdi>{{ class.room|default:"—" }}</bdi>{% endif %}</small></div>
+    </li>{% endfor %}</ol>{% else %}<p>{% if LANGUAGE_CODE == 'ar' %}لا محاضرات{% else %}No classes{% endif %}</p>{% endif %}
+  </section>{% endfor %}
+  <div class="wk-days-foot"><button type="button" class="wk-day-b wk-day-all" data-day="all" aria-pressed="false">{% icon "grid" 16 %}{% if LANGUAGE_CODE == 'ar' %}الأسبوع كاملًا{% else %}The whole week{% endif %}</button>{% if source %}<span>{{ source }}</span>{% endif %}</div>
+</div>

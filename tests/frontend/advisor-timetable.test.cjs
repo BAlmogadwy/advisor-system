@@ -5,14 +5,14 @@
  * The student keeps SP201, SP202 and SP203, whose Thursday class is online; SP211 is added. A
  * section that is kept has the title the university gives it, which is Arabic.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 
-const [WEEK, CHAT] = ['plan-week.js', 'page-student-advisor.js']
+const [WEEK, WORDS, CHAT] = ['plan-week.js', 'advisor-words.js', 'page-student-advisor.js']
   .map((name) => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8'));
 const CARDS = fs.readFileSync(process.env.SA_CARDS, 'utf8');
 const card = (name) => JSON.parse(CARDS)[name];
@@ -20,7 +20,7 @@ const card = (name) => JSON.parse(CARDS)[name];
 /* What a page must hold for the script to run in it. */
 const PAGE = '<form id="saForm"><textarea id="saQuestion"></textarea><button id="saSend"></button></form><div id="saMessages"></div><div id="saConvList"></div>';
 
-function show(t, presentation, { isArabic = false, scripts = [WEEK, CHAT] } = {}) {
+function show(t, presentation, { isArabic = false, scripts = [WEEK, WORDS, CHAT] } = {}) {
   const dom = new JSDOM(PAGE, { runScripts: 'outside-only', pretendToBeVisual: true });
   t.after(() => dom.window.close());
   dom.window.__STUDENT_ADVISOR__ = { isArabic, cardOnly: true, urls: {} };
@@ -40,7 +40,7 @@ test('a timetable around what the student has: the week holds both, and the list
   const option = show(t, card('around')).querySelector('.sa-tt-option');
   assert.deepEqual(kinds(option), ['SP201 own', 'SP202 own', 'SP203 own', 'SP211 new']);
   assert.equal(classes(option).length, 8);
-  assert.deepEqual(words(all(option, '.wk-lg > span')), ['Newadded', 'as registered now']);
+  assert.deepEqual(words(all(option, '.wk-lg > span')), ['added', 'as registered now']);
   assert.equal(option.querySelector('.wk-list h5').textContent, 'Added courses');
   assert.deepEqual(list(option), ['SP211 M2 | ALGORITHMS II | Mon, Wed 10:30–11:45']);
   const said = words(all(option, '.sr-only li'));
@@ -107,7 +107,7 @@ test('a replacement marks the course that comes in, and no other', (t) => {
   const shown = show(t, { ...card('scratch'), mode: 'certified_replacement', replacement: { remove_course: course('SP999'), add_course: course('SP212') } });
   const [first] = all(shown, '.sa-tt-option');
   assert.deepEqual(kinds(first).filter((said) => !said.endsWith(' -')), ['SP212 new']);
-  assert.deepEqual(words(all(first, '.wk-lg > span')), ['Newadded']);
+  assert.deepEqual(words(all(first, '.wk-lg > span')), ['added']);
   assert.equal(first.querySelector('.wk-list h5').textContent, 'Courses');
 });
 
@@ -158,12 +158,12 @@ test('in Arabic the card says the same, in the words of the week', (t) => {
   const shown = show(t, card('around'), { isArabic: true });
   assert.equal(shown.dir, 'rtl');
   const option = shown.querySelector('.sa-tt-option');
-  assert.deepEqual(words(all(option, '.wk-lg > span')), ['جديدمضاف', 'كما هو مسجّل']);
+  assert.deepEqual(words(all(option, '.wk-lg > span')), ['مضاف', 'كما هو مسجّل']);
   assert.equal(option.querySelector('.wk-list h5').textContent, 'المقررات المضافة');
   assert.deepEqual(list(option), ['SP211 M2 | ALGORITHMS II | الاثنين، الأربعاء 10:30–11:45']);
   for (const time of all(option, '.wk-list .wk-nb bdi')) assert.equal(time.dir, 'ltr');
 });
 
 test('without the script of the week there is no card, and the answer above it stands', (t) => {
-  assert.equal(show(t, card('around'), { scripts: [CHAT] }), null);
+  assert.equal(show(t, card('around'), { scripts: [WORDS, CHAT] }), null);
 });

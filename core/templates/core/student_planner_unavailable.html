@@ -1,13 +1,15 @@
 {% extends "core/base.html" %}
-{% load i18n %}{% get_current_language as LANGUAGE_CODE %}
+{% load i18n icons %}{% get_current_language as LANGUAGE_CODE %}
+{% comment %}The planner when the student's plan cannot be opened: why, and somebody to ask.{% endcomment %}
 
-{% block title %}{% if LANGUAGE_CODE == 'ar' %}بناء جدولي{% else %}Build my timetable{% endif %}{% endblock %}
-{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}بناء جدولي{% else %}Build my timetable{% endif %}{% endblock %}
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}إنشاء جدول مقترح{% else %}Build a timetable{% endif %}{% endblock %}
+{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}إنشاء جدول مقترح{% else %}Build a timetable{% endif %}{% endblock %}
 
 {% block content %}
-<section class="card p-4" role="alert">
-  <h2 class="h5">{% if LANGUAGE_CODE == 'ar' %}تعذّر فتح خطتك الآن{% else %}Your plan cannot be opened yet{% endif %}</h2>
-  <p>{{ planner_error }}</p>
-  <a class="btn btn-outline-primary" href="{% url 'student_advisor' %}">{% if LANGUAGE_CODE == 'ar' %}العودة إلى مرشد التخطيط الأكاديمي{% else %}Back to the planning adviser{% endif %}</a>
-</section>
+<div class="empty-state" role="alert">
+  {% icon "alert" 28 %}
+  <h2 class="empty-title">{% if LANGUAGE_CODE == 'ar' %}تعذّر فتح خطتك الآن{% else %}Your plan cannot be opened yet{% endif %}</h2>
+  <p class="empty-hint">{{ planner_error }}</p>
+  <a class="btn btn-outline-secondary" href="{% url 'student_advisor' %}">{% if LANGUAGE_CODE == 'ar' %}سؤال المساعد الافتراضي{% else %}Ask the virtual assistant{% endif %}</a>
+</div>
 {% endblock %}

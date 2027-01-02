@@ -34,8 +34,10 @@ from typing import Any
 
 from django.db.models import F
 from django.utils import timezone
+from django.utils.translation import get_language
 
 from core.models import ExamTimetableRun
+from core.services import days_said
 from core.services.access.exam_area import record_exam_area
 from core.services.audit import AuditUnavailable, record_audit_event
 from core.services.exam_run_schema import load_normalised_run
@@ -83,6 +85,16 @@ def term_of_run(run_id: int, saved_at: datetime) -> str:
     is part of the key as in ``RosterViewCache``, so a reused id never shows another run's.
     """
     return exam_term_text(load_normalised_run(ExamTimetableRun.objects.filter(pk=run_id).first()))
+
+
+def when_saved(saved_at: datetime | None) -> dict[str, str]:
+    """When a run was saved, told to its page twice: as it is, and as its reader says it
+    (1 January 19:14), in the language of the request."""
+    language = "ar" if (get_language() or "").startswith("ar") else "en"
+    return {
+        "saved_at": saved_at.isoformat() if saved_at else "",
+        "saved_said": days_said.moment(saved_at, language),
+    }
 
 
 @dataclass(frozen=True)

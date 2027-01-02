@@ -32,6 +32,8 @@ is offered as current while the saved columns are the ones it started from
 (the board read again, from the real server); once they are saved elsewhere
 it says so, in words that read at 4.5:1, and "Start from the saved columns"
 gives the new ones. Nothing is sent.
+
+SDB6: a draft is still there after "All timetables", which reads the page again.
 """
 
 from __future__ import annotations
@@ -130,8 +132,8 @@ ALIGNED = r"""() => {
   const spare = time.parentElement.getBoundingClientRect().width - time.getBoundingClientRect().width;
   if (spare > 12.5) bad.push(`a time's cell is ${spare.toFixed(1)}px wider than its field`);
   const row = document.querySelector('#twSlotLabs tbody tr[data-row-key]');
-  const opacity = kind => parseFloat(getComputedStyle(row.querySelector(`[data-row-action="${kind}"]`)).opacity);
-  if (!(opacity('up') < 0.75) || opacity('down') !== 1) bad.push(`Up (off) at ${opacity('up')}, Down at ${opacity('down')}`);
+  const look = kind => { const s = getComputedStyle(row.querySelector(`[data-row-action="${kind}"]`)); return `${s.color} on ${s.backgroundColor}`; };
+  if (look('up') === look('down')) bad.push(`Up (off) looks like Down: ${look('up')}`);
   return bad;
 }"""
 
@@ -432,3 +434,45 @@ class SlotDialogTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
                     problems[f"{language} {theme}"] = found
                 page.context.close()
         self.assertEqual(problems, {})
+
+    def test_sdb6_a_draft_outlives_the_way_over_all_timetables(self) -> None:
+        """That entry reads the page again (the list of timetables is the server's)."""
+        first_label = '#twSlotLectures tbody tr[data-row-key] input[data-field="label"]'
+        names = (
+            "(count) => Array.from({ length: count }, () =>"
+            " window.TimetableSlotConfig.editorRows([{}])[0].key)"
+        )
+        page, sent, errors = self._load("en", "light", 1440, 790)
+        page.evaluate(names, 200)  # the rows of this reading have high numbers
+        self._open(page)
+        page.fill(first_label, "Morning")
+        # It is left almost half an hour ago.
+        page.evaluate("() => { const now = Date.now; Date.now = () => now() - 29 * 60000; }")
+
+        def to_the_list() -> None:
+            page.keyboard.press("Escape")
+            page.wait_for_function("!document.getElementById('twSlotDialog').open")
+            with page.expect_navigation():
+                page.select_option("#twScenario", "")
+            page.wait_for_function("document.getElementById('twList').getClientRects().length > 0")
+
+        to_the_list()
+        page.goto(f"{self.live_server_url}{self.path}")  # as the list's own link
+        page.wait_for_function(
+            "document.querySelectorAll('#twGrid .tw-card').length >= 4"
+            " && document.querySelector('.tw-workspace').dataset.busy === 'false'"
+        )
+        self._open(page)
+        self.assertEqual(page.evaluate(DRAFT_SHOWN), [True, False])
+        self.assertEqual(page.input_value(first_label), "Morning")
+        # No row that is added now gets the name of one of them.
+        rows = page.evaluate(
+            "[...document.querySelectorAll('#twSlotEditor tr[data-row-key]')].map(tr => tr.dataset.rowKey)"
+        )
+        self.assertEqual(len(set(rows)), 15)
+        self.assertFalse(set(rows) & set(page.evaluate(names, 400)))
+        # Seen again, it has its half hour anew.
+        to_the_list()
+        left = page.evaluate("Date.now() - [...SLOT_DRAFTS.values()][0].at")
+        self.assertLess(left, 60_000)
+        self.assertEqual((sent, errors), ([], []))

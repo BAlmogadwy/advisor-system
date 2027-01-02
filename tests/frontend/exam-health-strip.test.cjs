@@ -6,7 +6,7 @@
  * English and in Arabic; the unmodified production page script runs against
  * fake HTTP answers only.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -19,6 +19,7 @@ const language = process.env.EXAM_TEST_LANGUAGE;
 const AR = language === 'ar';
 const source = fs.readFileSync(path.join(__dirname, '../../static/js/page-exam-timetable.js'), 'utf8');
 const sharedSource = fs.readFileSync(path.join(__dirname, '../../static/js/shared-utils.js'), 'utf8');
+const iconsSource = fs.readFileSync(path.join(__dirname, '../../static/js/icons.js'), 'utf8');
 const reviewSource = fs.readFileSync(path.join(__dirname, '../../static/js/exam-review.js'), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const settled = async (times = 4) => { for (let i = 0; i < times; i++) await settle(); };
@@ -127,6 +128,7 @@ async function loaded(t, run = healthRun(), { check = null } = {}) {
     throw error;
   };
   vm.runInContext(sharedSource, dom.getInternalVMContext(), { filename: 'shared-utils.js' });
+  vm.runInContext(iconsSource, dom.getInternalVMContext(), { filename: 'icons.js' });
   vm.runInContext(reviewSource, dom.getInternalVMContext(), { filename: 'exam-review.js' });
   window.__examJobPoll = { first: 0, quick: 0, steady: 0, slow: 0, slowAfter: 0, announce: 0, reveal: 0, stall: 0, minShown: 0, backoff: [0, 0, 0, 0], timeout: 2000, checkRetry: 30 };
   window.__examCardClickDelay = 0;
@@ -140,14 +142,15 @@ async function loaded(t, run = healthRun(), { check = null } = {}) {
   const grid = $('schedGrid');
   const strip = $('examHealthStrip');
   const cell = key => strip.querySelector(`[data-health="${key}"]`);
-  // What a cell shows and says: its figure, change and note, and its words for a screen reader.
+  // What a cell shows and says: its figure and change, what it counts (on a hover,
+  // and its description for a screen reader), and its words for a screen reader.
   const shown = key => {
     const item = cell(key);
     return {
       value: text(item.querySelector('[data-health-value]')),
       change: text(item.querySelector('[data-health-change]')),
-      tone: item.querySelector('[data-health-change]').className,
-      note: text(item.querySelector('[data-health-note]')),
+      tone: item.querySelector('[data-health-change]')?.className,
+      note: item.title,
       said: text(item.querySelector('[data-health-said]')),
       warn: item.querySelector('[data-health-value]').classList.contains('is-warn'),
     };
@@ -164,52 +167,63 @@ async function loaded(t, run = healthRun(), { check = null } = {}) {
   const day = label => days().find(button => button.dataset.overviewDay === label);
   const bars = label => Array.from(day(label).querySelectorAll('.et-heat'), bar => bar.dataset.heat);
   const head = label => Array.from(grid.querySelectorAll('[data-board-day]')).find(item => item.dataset.boardDay === label);
-  return { window, $, grid, strip, cell, shown, tableCell, drop, days, day, bars, head, requests, scrolled };
+  // A day's invigilators in its head: what is shown, pointed at and read, and the title of the whole line.
+  const dayStaff = label => {
+    const count = head(label).querySelector('.et-day-invigilators');
+    if (!count) return null;
+    return {
+      shown: text(count.querySelector('span[aria-hidden="true"]')), icon: Boolean(count.querySelector('svg[aria-hidden="true"]')),
+      title: count.title, said: text(count.querySelector('.visually-hidden')), line: count.closest('.et-week-day-line')?.title,
+    };
+  };
+  return { window, $, grid, strip, cell, shown, tableCell, drop, days, day, bars, head, dayStaff, requests, scrolled };
 }
 
 const TEXT = AR ? {
-  status: 'الحالة', outdated: 'الحالة السابقة (غير محدثة)', clean: 'نظيف',
-  clashes: 'اختباران في الوقت نفسه', limit: 'الحد اختباران في اليوم', students: 'طلاب', savedStudents: n => `طلاب · المحفوظ ${n}`,
-  twoExams: 'اختباران', credits: '6 ساعات معتمدة كحد أقصى', seats: '1,526 من 1,660 مقعداً', noRooms: 'لم تُسند القاعات',
-  unassigned: 'مجموعة واحدة دون قاعة', doubled: 'قاعتان محجوزتان مرتين', peak: 'الذروة 54 في اليوم',
-  notCalculated: 'لم يُحسب', pending: 'آخر تحقق — تغييرات لم تُفحص', compared: (a, b, change) => `المحفوظ ${a} ← المتحقق ${b} (${change})`, pp: 'نقطة',
-  size: '15 يوماً · 45 فترةً', week: n => `الأسبوع ${n}`, sun1: 'أحد 1',
+  clean: 'نظيف', clashes: 'طلاب لديهم اختباران في الوقت نفسه', limit: 'طلاب تجاوزوا الحد: اختباران في اليوم',
+  students: 'طلاب لديهم اختباران أو أكثر في يوم واحد على الأقل', seats: '1,526 من 1,660 مقعداً', noRooms: 'لم تُسند القاعات',
+  invigilators: most => `المطلوبون في كل القاعات${most ? `، وأكبر عدد في يوم واحد ${most}` : ''}`, sides: (men, women) => `قاعات الطلاب ${men} قاعات الطالبات ${women}`,
+  unassigned: 'مجموعة واحدة دون قاعة', doubled: 'قاعتان محجوزتان مرتين',
+  notCalculated: 'لم يُحسب', pending: 'من آخر فحص، قبل تغييراتك', compared: (a, b, change) => `المحفوظ ${a} ← المفحوص ${b} (${change})`, pp: 'نقطة',
+  size: '15 يوماً، 45 فترةً', week: n => `الأسبوع ${n}`, sun1: 'أحد 1',
   sunLabel: 'أحد 1: 08:00-10:00: اختباران، 301 مقعد؛ 10:30-12:30: لا اختبارات؛ 13:00-15:00: لا اختبارات',
-  busiest: 'الأكثر ازدحاماً: اثنين 12 · 08:00-10:00 · 820 مقعداً', quietest: 'الأقل ازدحاماً: أربعاء 9 · 10:30-12:30 · 14 مقعداً',
-  unknown: 'المقاعد غير معروفة', invigilators: n => (n === 1 ? 'مراقب واحد في آخر فحص' : `${n} مراقباً في آخر فحص`),
-  flags: ['يتطلب إجراء على القاعات', 'توزيع على عدة قاعات', 'some_future_flag'], roomAction: 'يتطلب إجراء على القاعات',
+  busiest: 'الأكثر ازدحاماً: الأسبوع 3، الاثنين 08:00، 820 مقعداً', quietest: 'الأقل ازدحاماً: الأسبوع 2، الأربعاء 10:30، 14 مقعداً',
+  unknown: 'المقاعد غير معروفة', flags: 'يتطلب إجراء على القاعات، توزيع على عدة قاعات، some_future_flag', roomAction: 'يتطلب إجراء على القاعات',
 } : {
-  status: 'Status', outdated: 'Previous status (outdated)', clean: 'Clean',
-  clashes: 'two exams at the same time', limit: 'limit 2 exams a day', students: 'students', savedStudents: n => `students · saved ${n}`,
-  twoExams: '2 exams', credits: '6 credit hours at most', seats: '1,526 of 1,660 seats', noRooms: 'rooms not assigned',
-  unassigned: '1 unassigned room group', doubled: '2 double-booked rooms', peak: 'peak 54 a day',
-  notCalculated: 'Not calculated', pending: 'Last checked — changes pending', compared: (a, b, change) => `Saved ${a} → Checked ${b} (${change})`, pp: 'pp',
-  size: '15 days · 45 periods', week: n => `Week ${n}`, sun1: 'Sun 1',
+  clean: 'Clean', clashes: 'Students with two exams at the same time', limit: 'Students over the limit of 2 exams a day',
+  students: 'Students with two exams or more on at least one day', seats: '1,526 of 1,660 seats', noRooms: 'Rooms not assigned',
+  invigilators: most => `Needed in all the rooms${most ? `, the most in one day ${most}` : ''}`, sides: (men, women) => `Men's rooms ${men} Women's rooms ${women}`,
+  unassigned: '1 without a room', doubled: '2 booked twice',
+  notCalculated: 'Not calculated', pending: 'From the last check, before your changes', compared: (a, b, change) => `Saved ${a} → Checked ${b} (${change})`, pp: 'pp',
+  size: '15 days, 45 periods', week: n => `Week ${n}`, sun1: 'Sun 1',
   sunLabel: 'Sun 1: 08:00-10:00: 2 exams, 301 seats; 10:30-12:30: no exams; 13:00-15:00: no exams',
-  busiest: 'Busiest: Mon 12 · 08:00-10:00 · 820 seats', quietest: 'Quietest: Wed 9 · 10:30-12:30 · 14 seats',
-  unknown: 'seats not known', invigilators: n => `${n} invigilator${n === 1 ? '' : 's'} at the latest check`,
-  flags: ['room action required', 'split across rooms', 'some_future_flag'], roomAction: 'Requires room action',
+  busiest: 'Busiest: Week 3, Mon 08:00, 820 seats', quietest: 'Quietest: Week 2, Wed 10:30, 14 seats',
+  unknown: 'seats not known', flags: 'room action required, split across rooms, some_future_flag', roomAction: 'Requires room action',
 };
 
 test('the strip shows the latest check: each figure with its note, the warnings marked', async t => {
   const ui = await loaded(t);
   assert.ok(!ui.$('etResults').classList.contains('d-none'));
-  assert.deepEqual(Array.from(ui.strip.children, item => item.dataset.health),
-    ['status', 'clashes', 'over-limit', 'multi-day', 'busiest', 'seats', 'rooms', 'invigilators']);
-  assert.equal(text(ui.$('kStatusLabel')), TEXT.status);
+  assert.deepEqual(Array.from(ui.strip.children, item => item.dataset.health), ['courses', 'clashes', 'over-limit', 'multi-day', 'seats', 'invigilators', 'rooms']);
+  for (const item of ui.strip.children) {
+    assert.ok(text(item.querySelector('.et-fig-name')), item.dataset.health);
+    assert.equal(item.hidden, false, item.dataset.health);
+  }
+  assert.equal(ui.shown('courses').value, String(COURSES.length));
+  // The status stands at the end of the line and opens the rest of the figures.
   assert.equal(text(ui.$('kStatusPrimary')), TEXT.clean);
-  assert.ok(!ui.cell('status').classList.contains('d-none'));
-  assert.deepEqual(ui.shown('clashes'), { value: '3', change: '', tone: 'et-health-change', note: TEXT.clashes, said: '', warn: true });
-  assert.deepEqual(ui.shown('over-limit'), { value: '1', change: '', tone: 'et-health-change', note: TEXT.limit, said: '', warn: true });
-  assert.deepEqual(ui.shown('multi-day'), { value: '531', change: '', tone: 'et-health-change', note: TEXT.students, said: '', warn: false });
-  assert.deepEqual(ui.shown('busiest'), { value: TEXT.twoExams, change: '', tone: 'et-health-change', note: TEXT.credits, said: '', warn: false });
-  assert.deepEqual(ui.shown('seats'), { value: '92%', change: '', tone: 'et-health-change', note: TEXT.seats, said: '', warn: false });
-  assert.deepEqual(ui.shown('invigilators'), { value: '760', change: '', tone: 'et-health-change', note: TEXT.peak, said: '', warn: false });
+  assert.ok(ui.$('kStatusPrimary').closest('summary').parentElement === ui.$('examSummaryDetails'));
+  assert.deepEqual(ui.shown('clashes'), { value: '3', change: '', tone: 'et-fig-change', note: TEXT.clashes, said: '', warn: true });
+  assert.deepEqual(ui.shown('over-limit'), { value: '1', change: '', tone: 'et-fig-change', note: TEXT.limit, said: '', warn: true });
+  assert.deepEqual(ui.shown('multi-day'), { value: '531', change: '', tone: 'et-fig-change', note: TEXT.students, said: '', warn: false });
+  // The most one student sits in a day is in the whole set of figures.
+  assert.deepEqual(['kMaxDay', 'kMaxCredit', 'kHeavyDay'].map(id => text(ui.$(id))), ['2', '6', '4']);
+  assert.deepEqual(ui.shown('seats'), { value: '92%', change: '', tone: 'et-fig-change', note: TEXT.seats, said: '', warn: false });
+  // The staff the rooms need: how many is no warning.
+  assert.deepEqual(ui.shown('invigilators'), { value: '760', change: '', tone: 'et-fig-change', note: TEXT.invigilators(54), said: '', warn: false });
   // Room problems: the two kinds, each its own way into its details.
   const rooms = ui.cell('rooms');
-  assert.equal(text(rooms.querySelector('[data-health-value]')), '3');
-  assert.ok(rooms.querySelector('[data-health-value]').classList.contains('is-warn'));
-  assert.equal(rooms.querySelector('[data-health-note]').hidden, true);
+  assert.equal(rooms.querySelector('[data-health-value]').hidden, true);
   const links = Array.from(rooms.querySelectorAll('[data-health-links] [data-open-drill]'));
   assert.equal(rooms.querySelector('[data-health-links]').hidden, false);
   assert.deepEqual(links.map(link => [link.dataset.openDrill, text(link)]), [['room-unassigned', TEXT.unassigned], ['room-double', TEXT.doubled]]);
@@ -217,10 +231,32 @@ test('the strip shows the latest check: each figure with its note, the warnings 
   const clear = await loaded(t, healthRun({ qa: { conflict_count: 0, students_over_limit_per_day: 0, rooms: { unassigned_room_sections: [], room_double_bookings: [] } } }));
   assert.deepEqual([clear.shown('clashes').warn, clear.shown('over-limit').warn, clear.shown('rooms').warn], [false, false, false]);
   assert.equal(clear.shown('rooms').value, '0');
+  assert.equal(clear.cell('rooms').querySelector('[data-health-value]').hidden, false);
+  assert.equal(clear.cell('rooms').querySelector('[data-health-links]').hidden, true);
+});
+
+test('all the figures have the seats and the invigilators of the rooms, the men\'s and the women\'s apart', async t => {
+  const ui = await loaded(t, healthRun({ qa: { rooms: { invigilators_total: 1204, invigilators_total_M: 1104, invigilators_total_F: 100 } } }));
+  const panel = ui.$('examSummaryDetails');
+  const shown = id => { assert.ok(panel.contains(ui.$(id)) && !ui.$(id).closest('[hidden]'), id); return text(ui.$(id)); };
+  assert.equal(shown('kRoomSeats'), TEXT.seats);
+  assert.equal(ui.shown('invigilators').value, '1,204');
+  assert.deepEqual([shown('kInvigilators'), shown('kInvigilatorsSplit'), shown('kInvigilatorsDay')], ['1,204', TEXT.sides('1,104', '100'), '54']);
+  // Rooms of one side only are the total: nothing to tell apart.
+  for (const rooms of [{ invigilators_total: 400, invigilators_total_F: 0 }, { invigilators_total: 400, invigilators_total_F: undefined }]) {
+    const one = await loaded(t, healthRun({ qa: { rooms } }));
+    assert.equal(text(one.$('kInvigilators')), '400');
+    assert.equal(one.$('kInvigilatorsSplit').hidden, true);
+  }
 });
 
 test('a figure a saved run never measured is a dash, read as not calculated', async t => {
-  const ui = await loaded(t, healthRun({ qa: { multi_exam_day_students: undefined } }));
+  const ui = await loaded(t, healthRun({ qa: { multi_exam_day_students: undefined, rooms: { invigilators_total: undefined, invigilators_total_M: undefined, invigilators_total_F: undefined, invigilators_per_day: undefined } } }));
+  // Nor did an older run count its invigilators.
+  assert.deepEqual([ui.shown('invigilators').value, ui.shown('invigilators').said, ui.shown('invigilators').note], ['—', TEXT.notCalculated, TEXT.invigilators()]);
+  for (const id of ['kInvigilators', 'kInvigilatorsDay']) assert.equal(text(ui.$(id)), `—${TEXT.notCalculated}`, id);
+  assert.equal(ui.$('kInvigilatorsSplit').hidden, true);
+  assert.equal(ui.grid.querySelector('.et-day-invigilators'), null);
   const value = ui.cell('multi-day').querySelector('[data-health-value]');
   assert.equal(text(value), '—');
   assert.equal(value.getAttribute('aria-hidden'), 'true');
@@ -228,7 +264,7 @@ test('a figure a saved run never measured is a dash, read as not calculated', as
   assert.equal(ui.shown('multi-day').note, TEXT.students);
 });
 
-test('a cell opens its details; closing them returns to the cell or the quick metric that opened them', async t => {
+test('a figure opens its cases; closing them returns to the figure, or to the button of the panel they were opened from', async t => {
   const ui = await loaded(t);
   const doc = ui.window.document;
   const clashes = ui.cell('clashes');
@@ -249,33 +285,39 @@ test('a cell opens its details; closing them returns to the cell or the quick me
     ui.$('kpiDrillClose').click();
     assert.equal(doc.activeElement, link);
   }
-  for (const [key, type] of [['over-limit', 'overload'], ['multi-day', 'same-day-pairs'], ['busiest', 'heavy']]) {
+  for (const [key, type] of [['over-limit', 'overload'], ['multi-day', 'same-day-pairs']]) {
     ui.cell(key).click();
     assert.equal(ui.$('kpiDrill').dataset.type, type, key);
     ui.$('kpiDrillClose').click();
     assert.equal(doc.activeElement, ui.cell(key));
   }
-  // An opener folded out of sight gives way to the first one in sight: the
-  // full summary's card, its summary closed while the details were open.
+  // All the figures are in a panel under the status. It closes as the cases take
+  // the keyboard, so the way back is the button that opened it.
   const summary = ui.$('examSummaryDetails');
-  summary.open = true;
-  const full = summary.querySelector('.kpi-click[data-drill="conflicts"]');
-  full.click();
-  assert.equal(ui.$('kpiDrill').dataset.type, 'conflicts');
-  summary.open = false;
-  ui.$('kpiDrillClose').click();
-  assert.equal(doc.activeElement, clashes);
-  // The quick metrics are in the unsaved-changes bar (stage 4), in view once
-  // the board differs from its saved run. A quick metric opens the same
-  // details: closing them goes back to it, not the strip.
+  for (const type of ['conflicts', 'heavy']) {
+    summary.open = true;
+    const full = summary.querySelector(`.kpi-click[data-drill="${type}"]`);
+    full.focus();
+    full.click();
+    assert.equal(ui.$('kpiDrill').dataset.type, type);
+    assert.equal(doc.activeElement, ui.$('kpiDrillTitle'));
+    assert.equal(summary.open, false);
+    ui.$('kpiDrillClose').click();
+    assert.equal(doc.activeElement, summary.querySelector('summary'), type);
+  }
+  // The quick metrics are in the list of unsaved changes, there once the board
+  // differs from its saved run: the same.
   ui.drop(ui.tableCell('W3-Tue', P1), 'CS111 (2)');
   await settled();
   assert.equal(ui.$('examChangesTray').hidden, false);
   const quick = ui.$('examQuickMetrics').querySelector('[data-open-drill="conflicts"]');
+  ui.$('examChangesDetails').open = true;
+  quick.focus();
   quick.click();
   assert.equal(clashes.getAttribute('aria-expanded'), 'true');
+  assert.equal(ui.$('examChangesDetails').open, false);
   ui.$('kpiDrillClose').click();
-  assert.equal(doc.activeElement, quick);
+  assert.equal(doc.activeElement, ui.$('examChangesSummary'));
   clashes.click();
   ui.$('kpiDrillClose').click();
   assert.equal(doc.activeElement, clashes);
@@ -292,17 +334,20 @@ test('a Check keeps the details open, and closing them still returns to the cont
   });
   const doc = ui.window.document;
   const quick = () => ui.$('examQuickMetrics').querySelector('[data-open-drill="conflicts"]');
-  const first = quick();
-  first.click();
   ui.drop(ui.tableCell('W3-Tue', P1), 'CS111 (2)');
   await settled();
+  ui.$('examChangesDetails').open = true;
+  const first = quick();
+  first.focus();
+  first.click();
   ui.$('checkDraftBtn').click();
   await settled(8);
-  // The quick metrics were drawn again: focus goes to the new copy of the one pressed.
+  // The quick metrics were drawn again: the one pressed is still the way back,
+  // through the button of the panel it is in.
   assert.equal(ui.$('kpiDrill').classList.contains('d-none'), false);
   assert.equal(first.isConnected, false);
   ui.$('kpiDrillClose').click();
-  assert.equal(doc.activeElement, quick());
+  assert.equal(doc.activeElement, ui.$('examChangesSummary'));
   ui.cell('clashes').click();
   answer = PLACES;
   ui.drop(ui.tableCell('W2-Wed', P2), 'CS111 (2)');
@@ -320,7 +365,7 @@ test('after a Check each figure shows its change since the saved run, better or 
     check: payload => {
       const { run_revision: _revision, ...draft } = healthRun({
         places: moved,
-        qa: { conflict_count: 1, multi_exam_day_students: 538, rooms: { avg_utilization: 0.9534, unassigned_room_sections: [], invigilators_total: 770 } },
+        qa: { conflict_count: 1, multi_exam_day_students: 538, rooms: { avg_utilization: 0.9534, unassigned_room_sections: [], invigilators_total: 770, invigilators_per_day: { 'W1-Sun': { M: 30, F: 27, total: 57 } } } },
       });
       return { ...draft, run_id: undefined, editor_revision: payload.editor_revision };
     },
@@ -330,82 +375,101 @@ test('after a Check each figure shows its change since the saved run, better or 
   ui.$('checkDraftBtn').click();
   await settled(8);
   assert.ok(!ui.strip.classList.contains('et-calculation-stale'));
-  assert.deepEqual(ui.shown('clashes'), { value: '1', change: '−2', tone: 'et-health-change is-better', note: TEXT.clashes, said: TEXT.compared(3, 1, '−2'), warn: true });
-  assert.deepEqual(ui.shown('multi-day'), { value: '538', change: '+7', tone: 'et-health-change is-worse', note: TEXT.savedStudents(531), said: TEXT.compared(531, 538, '+7'), warn: false });
+  assert.deepEqual(ui.shown('clashes'), { value: '1', change: '−2', tone: 'et-fig-change is-better', note: TEXT.clashes, said: TEXT.compared(3, 1, '−2'), warn: true });
+  assert.deepEqual(ui.shown('multi-day'), { value: '538', change: '+7', tone: 'et-fig-change is-worse', note: TEXT.students, said: TEXT.compared(531, 538, '+7'), warn: false });
   // A figure that did not change says nothing more.
-  assert.deepEqual(ui.shown('over-limit'), { value: '1', change: '', tone: 'et-health-change', note: TEXT.limit, said: '', warn: true });
-  // Seats used and the invigilators are neither better nor worse; seats
-  // change in percentage points.
+  assert.deepEqual(ui.shown('over-limit'), { value: '1', change: '', tone: 'et-fig-change', note: TEXT.limit, said: '', warn: true });
+  // Seats used are neither better nor worse, and change in percentage points.
   assert.equal(ui.shown('seats').value, '95%');
   assert.equal(ui.shown('seats').change, `+3 ${TEXT.pp}`);
-  assert.equal(ui.shown('seats').tone, 'et-health-change is-neutral');
-  assert.deepEqual([ui.shown('rooms').value, ui.shown('rooms').change, ui.shown('rooms').tone], ['2', '−1', 'et-health-change is-better']);
-  assert.deepEqual([ui.shown('invigilators').value, ui.shown('invigilators').change, ui.shown('invigilators').tone], ['770', '+10', 'et-health-change is-neutral']);
+  assert.equal(ui.shown('seats').tone, 'et-fig-change is-neutral');
+  assert.deepEqual([ui.shown('rooms').value, ui.shown('rooms').change, ui.shown('rooms').tone], ['2', '−1', 'et-fig-change is-better']);
+  // Nor are more or fewer invigilators, here and with all the figures.
+  assert.deepEqual(ui.shown('invigilators'), { value: '770', change: '+10', tone: 'et-fig-change is-neutral', note: TEXT.invigilators(57), said: TEXT.compared(760, 770, '+10'), warn: false });
+  for (const [id, words] of [['kInvigilators', TEXT.compared(760, 770, '+10')], ['kInvigilatorsDay', TEXT.compared(54, 57, '+3')]]) {
+    const change = ui.$(id).parentElement.querySelector('.et-kpi-delta');
+    assert.deepEqual([text(change), change.className], [words, 'et-kpi-delta is-neutral'], id);
+  }
+  assert.equal(ui.dayStaff('W1-Sun').shown, '57');
   // The change is shown, not read twice: the cell says the comparison in words.
-  for (const key of ['clashes', 'multi-day', 'seats']) assert.equal(ui.cell(key).querySelector('[data-health-change]').getAttribute('aria-hidden'), 'true');
+  for (const key of ['clashes', 'multi-day', 'seats', 'invigilators']) assert.equal(ui.cell(key).querySelector('[data-health-change]').getAttribute('aria-hidden'), 'true');
 });
 
-test('changes not yet checked: the figures are the last check\'s, and the strip and day heads say so', async t => {
+test('changes not yet checked: the figures are the last check\'s, and say so', async t => {
   const ui = await loaded(t);
   assert.ok(!ui.strip.classList.contains('et-calculation-stale'));
-  assert.equal(ui.grid.hasAttribute('data-figures-stale'), false);
+  assert.equal(ui.$('etResults').dataset.calculationState, 'checked');
   ui.drop(ui.tableCell('W3-Tue', P1), 'CS111 (2)');
   await settled();
   assert.ok(ui.strip.classList.contains('et-calculation-stale'));
-  assert.equal(ui.grid.hasAttribute('data-figures-stale'), true);
-  assert.equal(text(ui.$('kStatusLabel')), TEXT.outdated);
-  for (const key of ['clashes', 'over-limit', 'seats', 'invigilators']) {
+  assert.equal(ui.$('etResults').dataset.calculationState, 'stale');
+  assert.ok(text(ui.$('kStatusLabel')).includes(AR ? 'السابقة' : 'Previous'), text(ui.$('kStatusLabel')));
+  for (const key of ['clashes', 'over-limit', 'multi-day', 'seats', 'invigilators', 'rooms']) {
     assert.equal(ui.shown(key).said, TEXT.pending, key);
     assert.equal(ui.shown(key).change, '', key);
   }
+  // The day heads' invigilators are that check's too, and quiet with the rest.
+  assert.ok(ui.grid.classList.contains('et-calculation-stale'));
+  assert.equal(ui.dayStaff('W1-Sun').shown, '54');
+  ui.$('undoExamBtn').click();
+  await settled();
+  assert.ok(!ui.grid.classList.contains('et-calculation-stale'));
 });
 
-test('a run built without rooms: no seats, room problems or invigilators to count, and no room details offered', async t => {
-  // Its report may still carry a count for a day: no day head shows it.
-  const ui = await loaded(t, healthRun({ assign_rooms: false, qa: { rooms: { total_capacity_used: 0, unassigned_room_sections: [], room_double_bookings: [], invigilators_total: 0 } } }));
-  for (const key of ['seats', 'rooms', 'invigilators']) {
+test('a run built without rooms: no seats, no invigilators and no room problems to count, and no room details offered', async t => {
+  const without = { assign_rooms: false, qa: { rooms: { total_capacity_used: 0, unassigned_room_sections: [], room_double_bookings: [], invigilators_total: 0 } } };
+  const ui = await loaded(t, healthRun(without));
+  const staff = page => [page.cell('invigilators').hidden, ...['kInvigilators', 'kInvigilatorsDay'].map(id => page.$(id).closest('.kpi').hidden), page.$('kRoomSeats').hidden, page.grid.querySelector('.et-day-invigilators') === null];
+  assert.deepEqual(staff(ui), [true, true, true, true, true]);
+  // The same for one opened after a run that has them.
+  const next = await loaded(t);
+  assert.deepEqual(staff(next), [false, false, false, false, false]);
+  next.window.renderResults(healthRun(without));
+  assert.deepEqual(staff(next), [true, true, true, true, true]);
+  for (const key of ['seats', 'rooms']) {
     const value = ui.cell(key).querySelector('[data-health-value]');
     assert.equal(text(value), '—', key);
+    assert.equal(value.hidden, false, key);
     assert.equal(value.getAttribute('aria-hidden'), 'true', key);
-    assert.equal(ui.shown(key).said, '', key);
+    // Why there is none: on a hover, and read with the figure's name.
+    assert.equal(ui.shown(key).note, TEXT.noRooms, key);
+    assert.equal(ui.shown(key).said, TEXT.noRooms, key);
     assert.equal(ui.shown(key).change, '', key);
   }
-  assert.equal(ui.shown('seats').note, TEXT.noRooms);
-  assert.equal(ui.shown('invigilators').note, TEXT.noRooms);
-  const rooms = ui.cell('rooms');
-  assert.equal(rooms.querySelector('[data-health-links]').hidden, true);
-  assert.equal(rooms.querySelector('[data-health-note]').hidden, false);
-  assert.equal(text(rooms.querySelector('[data-health-note]')), TEXT.noRooms);
-  assert.equal(ui.grid.querySelectorAll('.et-day-invigilators').length, 0);
+  assert.equal(ui.cell('rooms').querySelector('[data-health-links]').hidden, true);
 });
 
 test('a run that asked for rooms and found no seats still counts its groups without a room', async t => {
   const ui = await loaded(t, healthRun({ qa: { rooms: { total_capacity_used: 0, avg_utilization: 0, room_double_bookings: [] } } }));
-  assert.deepEqual([ui.shown('rooms').value, ui.shown('rooms').warn], ['1', true]);
+  assert.equal(ui.shown('rooms').value, '1');
   assert.equal(ui.cell('rooms').querySelector('[data-health-links]').hidden, false);
+  assert.deepEqual(Array.from(ui.cell('rooms').querySelectorAll('[data-open-drill]:not([hidden])'), text), [TEXT.unassigned]);
   assert.equal(ui.shown('seats').value, '0%');
 });
 
-test('the Status cell is the status band: its status, and the flags as quiet text in order', async t => {
+test('the status stands at the end of the line of figures; its flags are quiet words in order, with all the figures', async t => {
   const ui = await loaded(t, healthRun({ primary_status: 'requires_room_action', status_flags: ['multi_sitting_required', 'some_future_flag', 'room-action-required'] }));
   assert.equal(text(ui.$('kStatusPrimary')), TEXT.roomAction);
-  assert.equal(ui.$('kStatusPrimary').className, 'badge bg-warning text-dark');
+  assert.equal(ui.$('kStatusPrimary').className, 'pill-status');
+  assert.equal(ui.$('kStatusPrimary').dataset.tone, 'warning');
   const flags = ui.$('kStatusFlags');
-  assert.deepEqual(Array.from(flags.querySelectorAll('.et-health-flag'), text), TEXT.flags);
-  assert.equal(flags.firstElementChild.className, 'et-health-flag');
-  const separators = Array.from(flags.querySelectorAll('.et-health-sep'));
-  assert.equal(separators.length, 2);
-  assert.ok(separators.every(item => item.getAttribute('aria-hidden') === 'true' && item.textContent === '·'));
-  assert.equal(flags.querySelector('.badge'), null);
-  // A run from before the status existed has no Status cell.
+  assert.equal(text(flags), TEXT.flags);
+  assert.equal(flags.hidden, false);
+  assert.equal(flags.querySelector('.pill-status'), null);
+  assert.ok(ui.$('examSummaryDetails').contains(flags));
+  // A clean run has no flags to name.
+  const clean = await loaded(t);
+  assert.equal(clean.$('kStatusPrimary').dataset.tone, 'ok');
+  assert.equal(clean.$('kStatusFlags').hidden, true);
+  // A run from before the status existed has none.
   const old = await loaded(t, healthRun({ primary_status: undefined }));
-  assert.ok(old.cell('status').classList.contains('d-none'));
+  assert.ok(old.$('kStatusBanner').classList.contains('d-none'));
 });
 
 test('a busy builder offers no details from the strip', async t => {
   const ui = await loaded(t);
   const buttons = () => Array.from(ui.strip.querySelectorAll('[data-open-drill]'));
-  assert.equal(buttons().length, 6);
+  assert.equal(buttons().length, 5);
   assert.ok(buttons().every(button => !button.disabled));
   ui.window.setBuilderBusy(true);
   assert.ok(buttons().every(button => button.disabled));
@@ -436,7 +500,7 @@ test('the overview draws every period as a bar shaded by its seats, the days in 
   const sunday = ui.day('W1-Sun');
   assert.equal(`${text(sunday.querySelector('.et-overview-day-name'))} ${text(sunday.querySelector('.et-overview-day-number'))}`, TEXT.sun1);
   assert.equal(sunday.getAttribute('aria-label'), TEXT.sunLabel);
-  assert.ok(sunday.querySelector('.et-heat').getAttribute('title').startsWith(`${P1} · `));
+  assert.equal(sunday.querySelector('.et-heat').getAttribute('title'), AR ? 'الأسبوع 1، الأحد 08:00: اختباران، 301 مقعد' : 'Week 1, Sun 08:00: 2 exams, 301 seats');
   assert.equal(text(ui.$('examPeriodBusiest')), TEXT.busiest);
   assert.equal(text(ui.$('examPeriodQuietest')), TEXT.quietest);
   assert.equal(ui.$('examPeriodBusiest').hidden, false);
@@ -444,20 +508,19 @@ test('the overview draws every period as a bar shaded by its seats, the days in 
 
 test('a period whose seats are not all known is hatched, said so, and left out of busiest and quietest', async t => {
   const ui = await loaded(t, healthRun({
-    counts: { GS104: null, 'CS111 (2)': 0 },
-    qa: { rooms: { invigilators_per_day: { 'W2-Sun': { M: 7, F: 5, total: 12 } } } },
+    counts: { GS104: null, 'CS111 (2)': 0 }, qa: { rooms: { invigilators_per_day: { 'W2-Sun': { M: 5, F: 4, total: 9 } } } },
   }));
   assert.deepEqual(ui.bars('W2-Sun'), ['0', '0', 'unknown']);
   assert.ok(ui.day('W2-Sun').getAttribute('aria-label').endsWith(`${P3}: ${AR ? 'اختبار واحد، ' : '1 exam, '}${TEXT.unknown}`));
-  // The day head says its exams without seats, and still its invigilators.
-  const facts = ui.head('W2-Sun').querySelector('.et-week-day-facts');
-  assert.equal(facts.querySelectorAll('.et-week-day-fact').length, 0);
-  assert.equal(text(facts.querySelector('.et-day-invigilators .visually-hidden')), TEXT.invigilators(12));
+  // The day head says its exams without seats, and its invigilators still.
+  assert.equal(text(ui.head('W2-Sun').querySelector('.et-week-day-facts')), AR ? 'اختبار واحد' : '1 exam');
+  assert.equal(ui.dayStaff('W2-Sun').line, AR ? 'اختبار واحد. 9 مراقبين في آخر فحص' : '1 exam. 9 invigilators at the latest check');
   // An exam of no students still shows as a period with exams.
   assert.deepEqual(ui.bars('W2-Wed'), ['0', '1', '0']);
-  assert.ok(!text(ui.$('examPeriodBusiest')).includes(AR ? 'أحد 6' : 'Sun 6'));
-  assert.ok(!text(ui.$('examPeriodQuietest')).includes(AR ? 'أحد 6' : 'Sun 6'));
-  assert.ok(!text(ui.$('examPeriodQuietest')).includes(AR ? 'أربعاء 9' : 'Wed 9'));
+  const [busiest, quietest] = ['examPeriodBusiest', 'examPeriodQuietest'].map(id => text(ui.$(id)));
+  assert.ok(busiest && quietest);
+  for (const said of [busiest, quietest]) assert.ok(!said.includes(AR ? 'الأسبوع 2، الأحد' : 'Week 2, Sun'), said);
+  assert.ok(!quietest.includes(AR ? 'الأسبوع 2، الأربعاء' : 'Week 2, Wed'), quietest);
 });
 
 test('one period with exams is the busiest, named once', async t => {
@@ -475,7 +538,7 @@ test('the overview follows a move on the board', async t => {
   await settled();
   assert.deepEqual(ui.bars('W3-Tue'), ['6', '0', '0']);
   assert.deepEqual(ui.bars('W3-Mon'), ['0', '0', '0']);
-  assert.ok(text(ui.$('examPeriodBusiest')).includes(AR ? 'ثلاثاء 13' : 'Tue 13'));
+  assert.ok(text(ui.$('examPeriodBusiest')).includes(AR ? 'الأسبوع 3، الثلاثاء' : 'Week 3, Tue'));
 });
 
 test('a run from a Tuesday keeps the week\'s shape; a run of day rows is one group of days', async t => {
@@ -485,7 +548,7 @@ test('a run from a Tuesday keeps the week\'s shape; a run of day rows is one gro
   assert.deepEqual(slots.map(item => item.tagName), ['SPAN', 'SPAN', 'BUTTON', 'BUTTON', 'BUTTON']);
   assert.ok(slots.slice(0, 2).every(item => item.classList.contains('et-no-day') && item.getAttribute('aria-hidden') === 'true'));
   assert.equal(second.querySelectorAll('button').length, 5);
-  assert.equal(text(tuesday.$('examPeriodOverviewSize')), AR ? '8 أيام · 24 فترةً' : '8 days · 24 periods');
+  assert.equal(text(tuesday.$('examPeriodOverviewSize')), AR ? '8 أيام، 24 فترةً' : '8 days, 24 periods');
   // Five days or fewer: the board is day rows, the overview one row of days.
   const short = weekDays(1);
   const places = Object.fromEntries(COURSES.map((course, index) => [course.course_code, [short[index % short.length], PERIODS[index % 3]]]));
@@ -541,23 +604,34 @@ test('selecting a day takes the board to it: its head is scrolled to, focused an
   assert.equal(rows.window.document.activeElement, row);
 });
 
-test('each day head shows its invigilators at the latest check, in the week grids and the day rows', async t => {
+test('a day head says its exams and seats, then the invigilators its rooms need at the latest check', async t => {
   const ui = await loaded(t);
   assert.deepEqual(FIFTEEN.map(label => ui.head(label)?.tagName), FIFTEEN.map(() => 'TH'));
-  const staff = label => ui.head(label).querySelector('.et-day-invigilators');
-  const sunday = staff('W1-Sun');
-  assert.ok(sunday.closest('.et-week-day-facts'));
-  assert.equal(text(sunday.querySelector('[aria-hidden="true"]:not(.i)')), '54');
-  assert.equal(text(sunday.querySelector('.visually-hidden')), TEXT.invigilators(54));
-  assert.equal(sunday.getAttribute('title'), TEXT.invigilators(54));
-  assert.equal(text(staff('W3-Mon').querySelector('.visually-hidden')), TEXT.invigilators(1));
-  // A day the rooms did not count shows none.
-  assert.equal(staff('W1-Mon'), null);
-  assert.equal(staff('W2-Wed'), null);
+  assert.equal(text(ui.head('W1-Sun').querySelector('.et-week-day-facts')), AR ? 'اختباران، 71 مقعداً' : '2 exams, 71 seats');
+  // The person and the number; its words are read, and its title. The line's title has all of it.
+  const words = AR ? '54 مراقباً في آخر فحص' : '54 invigilators at the latest check';
+  assert.deepEqual(ui.dayStaff('W1-Sun'), { shown: '54', icon: true, title: words, said: words,
+    line: AR ? `اختباران، 71 مقعداً: مقعد لكل طالب في كل اختبار. ${words}` : `2 exams, 71 seats: one for each student in each exam. ${words}` });
+  const one = ui.dayStaff('W3-Mon');
+  assert.deepEqual([one.shown, one.said], ['1', AR ? 'مراقب واحد في آخر فحص' : '1 invigilator at the latest check']);
+  // A day the check has no count of has no number, and neither has one without exams.
+  assert.equal(ui.dayStaff('W3-Thu'), null);
+  assert.equal(ui.head('W3-Thu').querySelector('.et-week-day-line').title, AR ? 'اختبار واحد، 22 مقعداً: مقعد لكل طالب في كل اختبار' : '1 exam, 22 seats: one for each student in each exam');
+  ui.drop(ui.tableCell('W3-Tue', P1), 'MATH101');
+  await settled();
+  assert.equal(text(ui.head('W3-Mon').querySelector('.et-week-day-facts')), AR ? 'لا اختبارات' : 'No exams');
+  assert.deepEqual([ui.dayStaff('W3-Mon'), ui.dayStaff('W3-Tue')], [null, null]);
+});
+
+test('a row of a short run has the day\'s invigilators under its name', async t => {
   const short = weekDays(1);
-  const places = Object.fromEntries(COURSES.map((course, index) => [course.course_code, [short[index % short.length], PERIODS[index % 3]]]));
-  const rows = await loaded(t, healthRun({ days: short, places, qa: { rooms: { invigilators_per_day: { 'W1-Tue': { M: 5, F: 4, total: 9 } } } } }));
-  const tuesday = rows.head('W1-Tue').querySelector('.et-day-invigilators');
-  assert.equal(text(tuesday.querySelector('.visually-hidden')), AR ? '9 مراقبين في آخر فحص' : '9 invigilators at the latest check');
-  assert.equal(rows.grid.querySelectorAll('.et-day-invigilators').length, 1);
+  const places = Object.fromEntries(COURSES.map((course, index) => [course.course_code, [short[index % 4], PERIODS[index % 3]]]));
+  const counts = { 'W1-Sun': { M: 1, F: 1, total: 2 }, 'W1-Thu': { M: 2, F: 2, total: 4 } };
+  const ui = await loaded(t, healthRun({ days: short, places, qa: { rooms: { invigilators_per_day: counts } } }));
+  const row = ui.head('W1-Sun');
+  assert.equal(row.getAttribute('scope'), 'row');
+  assert.equal(row.querySelector('.et-grid-day-label').nextElementSibling.className, 'et-day-invigilators');
+  assert.deepEqual([ui.dayStaff('W1-Sun').shown, ui.dayStaff('W1-Sun').said], ['2', AR ? 'مراقبان في آخر فحص' : '2 invigilators at the latest check']);
+  // Thursday has no exams left: its count is an earlier board's.
+  assert.equal(ui.dayStaff('W1-Thu'), null);
 });

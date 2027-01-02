@@ -184,14 +184,16 @@ SHARED: Mapping[str, Words] = {
     ),
     # The page of all extensions
     "services": ("Student services", "خدمات الطلاب"),
-    "services_intro": (
-        "Each department chooses which services its students see.",
-        "يحدد كل قسم الخدمات التي تظهر لطلابه.",
-    ),
     "services_none": (
         "No department is in your area.",
         "لا يوجد قسم ضمن نطاقك.",
     ),
+    "col_department": ("Department", "القسم"),
+    "col_seen": ("Students see it", "تظهر للطلاب"),
+    "col_before": ("Before it can be on", "قبل التفعيل"),
+    "col_waiting": ("Waiting requests", "الطلبات المنتظرة"),
+    "ready": ("Ready", "جاهزة"),
+    "things_left": ("{count} things left", "المتبقي: {count}"),
     "is_on": ("On", "مُفعّلة"),
     "is_off": ("Off", "متوقفة"),
     "switched_on_by": ("Switched on {day} by {name}.", "فُعّلت في {day} بواسطة {name}."),

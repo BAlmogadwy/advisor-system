@@ -1,531 +1,548 @@
-/* Prerequisite dependency graph — shared renderer.
-   Extracted from page-dashboard.js so the advisor dashboard and the student
-   portal draw the SAME graph from one implementation. Behaviour is unchanged;
-   the i18n strings the renderer needs are passed in via opts.t, and two new
-   optional inputs personalise it:
-     opts.extraNodes : codes to draw even when they have no prerequisite edge
-                       (about a third of a programme has none, and was invisible)
-     opts.statusOf   : {CODE: 'passed'|'studying'|'open'|'locked'} -> colour by
-                       the signed-in student's own progress
-*/
+/* prereq-graph.js: the map of a plan. Every course stands in the column of its term, and choosing
+   one marks what it needs and what it leads to.
+
+   PrereqGraph.render(items, host, options) draws into host:
+     items       [{course_code, prerequisite_course_code}]
+     options
+       mode        'term': a card for each course
+                   'depth': small boxes, and the lines between them
+       termOf, nameOf, labelOf, hoursOf, gateOf    {CODE: …}
+       statusOf    {CODE: 'passed' | 'studying' | 'open' | 'locked'}
+       extraNodes  the courses no requirement names
+       legend      false where the page itself says what the colours mean
+       warnings    false where nobody reads them who can correct the plan
+       onChoose    is told of the course that is chosen, or null
+       t           words that differ from WORDS
+   and gives back {choose, find}. To change the way it is drawn, draw it again.
+
+   One map for the students, the staff and the card the adviser sends by Telegram. */
 (function () {
   'use strict';
-  const IS_AR = document.documentElement.lang === 'ar';
+  const AR = document.documentElement.lang === 'ar';
+  const SVG = 'http://www.w3.org/2000/svg';
 
-  /* Fallbacks so a caller may pass only the strings it cares about. */
-  const DEFAULT_T = {
-    termHeading: n => (IS_AR ? `المستوى ${n}` : `Term ${n}`),
-    pgNoTermBand: IS_AR ? 'مقررات لم يُحدّد مستواها' : 'no courses',
-    pgGateTip: h => (IS_AR ? `شرط الساعات المعتمدة: ${h}` : `Gate: ${h} credit hours`),
-    pgInferredTip: IS_AR ? 'المستوى غير محدّد في الخطة؛ وُضع تقديريًا' : 'term inferred',
-    pgTermTip: n => (IS_AR ? `المستوى ${n}` : `Term ${n}`),
-    pgGate: IS_AR ? 'شرط الساعات المعتمدة' : 'credit-hour gate',
-    pgInferred: IS_AR ? 'المستوى محدّد تقديريًا' : 'term inferred',
-    pgFoundation: IS_AR ? 'بداية سلسلة المتطلبات' : 'foundation',
-    pgIntermediate: IS_AR ? 'وسط سلسلة المتطلبات' : 'intermediate',
-    pgTerminal: IS_AR ? 'نهاية سلسلة المتطلبات' : 'terminal',
-    pgHoverHint: IS_AR ? 'مرّر على مقرر لإبراز سلسلة متطلباته' : 'hover to highlight a chain',
-    pgPassed: IS_AR ? 'مجتاز' : 'passed',
-    pgStudying: IS_AR ? 'قيد الدراسة حاليًا' : 'studying now',
-    pgOpen: IS_AR ? 'متطلباته مستوفاة' : 'open now',
-    pgLocked: IS_AR ? 'متطلباته غير مستوفاة' : 'blocked',
-    pgSameTermWarn: n => (IS_AR ? `علاقات متطلبات سابقة داخل المستوى نفسه: ${n}.` : `${n} prerequisite(s) in the same term`),
-    pgBackwardWarn: n => (IS_AR ? `علاقات يظهر فيها المتطلب السابق بعد المقرر الذي يعتمد عليه: ${n}.` : `${n} prerequisite(s) after their course`),
+  const WORDS = {
+    termHeading: n => (AR ? `الفصل ${n}` : `Term ${n}`),
+    pgNoTermBand: AR ? 'لا توجد مقررات' : 'No courses',
+    pgOutside: AR ? 'خارج الخطة' : 'Not in the plan',
+    pgHours: n => (AR
+      ? counted(n, { one: 'ساعة', two: 'ساعتان', few: '{n} ساعات', other: '{n} ساعة' })
+      : `${n} hour${n === 1 ? '' : 's'}`),
+    pgGateTip: n => (AR ? `بعد ${n} ساعة` : `After ${n} hours`),
+    pgGateShort: n => (AR ? `بعد ${n} س` : `After ${n} h`),
+    pgPassed: AR ? 'مجتاز' : 'Passed',
+    pgStudying: AR ? 'قيد الدراسة' : 'Studying',
+    pgOpen: AR ? 'متطلباته مستوفاة' : 'Requirements met',
+    pgLocked: AR ? 'متطلباته غير مستوفاة' : 'Requirements not met',
+    pgSameTermWarn: n => (AR
+      ? `متطلبات سابقة في الفصل نفسه: ${n}`
+      : `Prerequisites in the same term: ${n}`),
+    pgBackwardWarn: n => (AR
+      ? `متطلبات سابقة تأتي بعد مقررها: ${n}`
+      : `Prerequisites after their course: ${n}`),
   };
+  const STATES = { passed: 'pgPassed', studying: 'pgStudying', open: 'pgOpen', locked: 'pgLocked' };
 
-  /* Credit-hour gates ("144(HOURS)") are stored in the prerequisite table as if
-     they were courses. They are not courses and carry no programme term. */
-  const PG_GATE_RE = /^\s*(\d+)\s*\(\s*HOURS?\s*\)\s*$/i;
-
-  function pgEsc(s) {
-    return String(s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  function counted(n, forms) {
+    const form = typeof Intl !== 'undefined' && Intl.PluralRules ? new Intl.PluralRules('ar').select(n) : 'other';
+    return String(forms[form] || forms.other).replace('{n}', n);
   }
 
-  /* Build adjacency once; both layout modes read it. */
-  function pgAdjacency(items) {
-    const prereqs = {}, dependents = {}, all = new Set();
-    items.forEach(row => {
-      const c = row.course_code, p = row.prerequisite_course_code;
-      all.add(c); all.add(p);
-      if (!prereqs[c]) prereqs[c] = [];
-      if (!prereqs[c].includes(p)) prereqs[c].push(p);
-      if (!dependents[p]) dependents[p] = [];
-      if (!dependents[p].includes(c)) dependents[p].push(c);
-    });
-    return { prereqs, dependents, all };
+  function el(tag, name, text) {
+    const made = document.createElement(tag);
+    if (name) made.className = name;
+    if (text !== undefined) made.textContent = text;
+    return made;
   }
 
-  /* Row = declared programme term. Nodes with no declared term (credit-hour
-     gates, and courses that gate this plan without belonging to it) are placed
-     one term before the earliest course that depends on them, and flagged so
-     the inference is visible rather than silent. */
-  function pgTermRows(all, dependents, termOf) {
-    const row = {}, inferred = new Set();
-    all.forEach(c => {
-      const t = termOf[c];
-      if (typeof t === 'number' && isFinite(t)) row[c] = t;
-    });
-    const declared = Object.values(row);
-    const floor = declared.length ? Math.min(...declared) : 1;
-    let changed = true, guard = 0;
-    while (changed && guard++ <= all.size) {
-      changed = false;
-      all.forEach(c => {
-        if (row[c] !== undefined) return;
-        const known = (dependents[c] || []).map(d => row[d]).filter(v => v !== undefined);
-        if (!known.length) return;
-        row[c] = Math.min(...known) - 1;
-        inferred.add(c);
-        changed = true;
-      });
+  // ── what leads to what ──
+
+  /* "144(HOURS)" stands in the table of requirements as if it were a course. It is none: it is
+     said on the course that asks for it. */
+  const HOURS = /^\s*(\d+)\s*\(\s*HOURS?\s*\)\s*$/i;
+
+  function read(items, options) {
+    const graph = { codes: new Set(), edges: [], needs: {}, leads: {}, gates: { ...(options.gateOf || {}) } };
+    for (const row of items) {
+      const to = row.course_code;
+      const from = row.prerequisite_course_code;
+      graph.codes.add(to);
+      const hours = HOURS.exec(from);
+      if (hours) {
+        graph.gates[to] = Math.max(Number(hours[1]), graph.gates[to] || 0);
+        continue;
+      }
+      graph.codes.add(from);
+      graph.needs[to] = graph.needs[to] || [];
+      graph.leads[from] = graph.leads[from] || [];
+      if (graph.needs[to].includes(from)) continue;
+      graph.needs[to].push(from);
+      graph.leads[from].push(to);
+      graph.edges.push({ from, to });
     }
-    /* orphans: nothing depends on them and no declared term — park at the top */
-    all.forEach(c => {
-      if (row[c] === undefined) { row[c] = floor - 1; inferred.add(c); }
-    });
-    return { row, inferred };
+    for (const code of options.extraNodes || []) if (code) graph.codes.add(code);
+    return graph;
   }
 
-  /* Row = longest prerequisite chain length (the original layout). */
-  function pgDepthRows(all, prereqs) {
-    const row = {};
-    function depth(c, vis) {
-      if (row[c] !== undefined) return row[c];
-      if (!vis) vis = new Set();
-      if (vis.has(c)) return 0;
-      vis.add(c);
-      const ps = prereqs[c] || [];
-      if (!ps.length) { row[c] = 0; return 0; }
-      const d = Math.max(...ps.map(p => depth(p, new Set(vis)))) + 1;
-      row[c] = d; return d;
+  /* The column of a course is its term. A course without one is not in the plan but before a course
+     of it: it stands a term earlier than the first that asks for it. */
+  function byTerm(graph, termOf) {
+    const column = {};
+    const outside = new Set();
+    for (const code of graph.codes) if (Number.isFinite(termOf[code])) column[code] = termOf[code];
+    const first = Math.min(...Object.values(column));
+    for (let again = true; again;) {
+      again = false;
+      for (const code of graph.codes) {
+        if (column[code] !== undefined) continue;
+        const later = (graph.leads[code] || []).map(one => column[one]).filter(one => one !== undefined);
+        if (!later.length) continue;
+        column[code] = Math.min(...later) - 1;
+        outside.add(code);
+        again = true;
+      }
     }
-    all.forEach(c => depth(c));
-    return { row, inferred: new Set() };
+    for (const code of graph.codes) {
+      if (column[code] !== undefined) continue;
+      column[code] = first - 1;
+      outside.add(code);
+    }
+    return { column, outside };
   }
 
-  /* An edge spanning more than one band gets a routing point in each band it
-     crosses. Those points take part in the ordering, so a long edge is steered
-     into a channel between nodes instead of straight through them. */
-  function pgBuildSlots(edges, row, minR, maxR, allNodes) {
-    const slots = new Map();
-    for (let r = minR; r <= maxR; r++) slots.set(r, []);
-    const seen = new Set();
-    const seed = id => {
-      if (seen.has(id)) return;
-      seen.add(id);
-      const r = row[id];
-      if (slots.has(r)) slots.get(r).push({ id, kind: 'node', key: id });
+  /* Without terms: how many courses come before it, one after another. */
+  function byDepth(graph) {
+    const column = {};
+    const depth = (code, above) => {
+      if (column[code] !== undefined) return column[code];
+      if (above.has(code)) return 0;
+      const needs = graph.needs[code] || [];
+      const inside = new Set(above).add(code);
+      const found = needs.length ? Math.max(...needs.map(one => depth(one, inside))) + 1 : 0;
+      column[code] = found;
+      return found;
     };
-    edges.forEach(e => { seed(e.f); seed(e.t); });
-    /* Courses with no prerequisite edge still need a slot, otherwise they get a
-       row but no position and silently vanish (a third of a typical programme). */
-    if (allNodes) allNodes.forEach(seed);
-    const up = {}, dn = {}, chain = {};
-    const link = (a, b) => {
-      if (!dn[a]) dn[a] = [];
-      if (!up[b]) up[b] = [];
-      dn[a].push(b); up[b].push(a);
+    for (const code of graph.codes) depth(code, new Set());
+    return { column, outside: new Set() };
+  }
+
+  // ── the lines ──
+
+  /* In a pitch of 100 a box takes 72, and the lines bend in what is left. */
+  const PITCH = 100;
+  const BOX = 72;
+  const LANE = 8;
+
+  /* A line that passes over other columns has a lane in each of them, between the boxes; the lines
+     of one course share it. The order of every column is the one in which the fewest lines cross. */
+  function weave(graph, at, count) {
+    const slots = Array.from({ length: count }, () => []);
+    const before = {};
+    const after = {};
+    const placed = new Set();
+    const place = (id, key, column, box) => {
+      if (placed.has(id)) return;
+      placed.add(id);
+      slots[column].push({ id, key, box });
     };
-    edges.forEach((e, i) => {
-      if (e.warn) { chain[i] = null; return; }
-      const r1 = row[e.f], r2 = row[e.t];
-      const path = [e.f];
-      for (let r = r1 + 1; r < r2; r++) {
-        const id = ` d${i}@${r}`;
-        slots.get(r).push({ id, kind: 'route', key: `${e.f}>${e.t}` });
+    const join = (list, a, b) => { (list[a] = list[a] || []).includes(b) || list[a].push(b); };
+
+    const edges = graph.edges.filter(edge => at[edge.from] < at[edge.to]);
+    const linked = [...new Set(graph.edges.flatMap(edge => [edge.from, edge.to]))].sort();
+    for (const code of linked) place(code, code, at[code], true);
+    const paths = edges.map(edge => {
+      const path = [edge.from];
+      for (let column = at[edge.from] + 1; column < at[edge.to]; column += 1) {
+        const id = `${edge.from} > ${column}`;
+        place(id, edge.from, column, false);
         path.push(id);
       }
-      path.push(e.t);
-      for (let j = 0; j < path.length - 1; j++) link(path[j], path[j + 1]);
-      chain[i] = path;
-    });
-    return { slots, up, dn, chain };
-  }
-
-  /* Barycentre sweeps with normalised positions, keeping the arrangement that
-     crosses least. Alphabetical seed and tie-break keep it deterministic. */
-  function pgOrderSlots(slots, up, dn, edges, chain) {
-    const keys = [...slots.keys()].sort((a, b) => a - b);
-    keys.forEach(k => slots.get(k).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)));
-
-    const rowOfSlot = {};
-    keys.forEach(k => slots.get(k).forEach(s => { rowOfSlot[s.id] = k; }));
-    const idx = {}, span = {};
-    const reindex = () => keys.forEach(k => {
-      const arr = slots.get(k);
-      span[k] = arr.length;
-      arr.forEach((s, i) => { idx[s.id] = i; });
-    });
-    reindex();
-    /* fractional position, so bands of different widths compare fairly */
-    const p = id => (idx[id] + 0.5) / Math.max(1, span[rowOfSlot[id]]);
-
-    /* crossings over every pair of consecutive chain segments */
-    const segs = () => {
-      const out = [];
-      edges.forEach((e, i) => {
-        const path = chain[i];
-        if (!path) return;
-        for (let j = 0; j < path.length - 1; j++) out.push([path[j], path[j + 1]]);
-      });
-      return out;
-    };
-    const countCrossings = () => {
-      const sg = segs();
-      let n = 0;
-      for (let a = 0; a < sg.length; a++) {
-        for (let b = a + 1; b < sg.length; b++) {
-          const [a1, b1] = sg[a], [a2, b2] = sg[b];
-          if (rowOfSlot[a1] !== rowOfSlot[a2] || rowOfSlot[b1] !== rowOfSlot[b2]) continue;
-          if (a1 === a2 || b1 === b2) continue;
-          if ((idx[a1] - idx[a2]) * (idx[b1] - idx[b2]) < 0) n++;
-        }
+      path.push(edge.to);
+      for (let i = 1; i < path.length; i += 1) {
+        join(after, path[i - 1], path[i]);
+        join(before, path[i], path[i - 1]);
       }
-      return n;
-    };
-
-    const snapshot = () => { const m = {}; keys.forEach(k => { m[k] = slots.get(k).map(s => s.id); }); return m; };
-    const restore = m => keys.forEach(k => {
-      const byId = {}; slots.get(k).forEach(s => { byId[s.id] = s; });
-      slots.set(k, m[k].map(id => byId[id]));
+      return path;
     });
 
-    let best = snapshot(), bestX = countCrossings();
-    for (let pass = 0; pass < 8; pass++) {
-      const down = pass % 2 === 0;
-      (down ? keys : [...keys].reverse()).forEach(k => {
-        const arr = slots.get(k), bc = {};
-        arr.forEach(s => {
-          const nb = ((down ? up[s.id] : dn[s.id]) || [])
-            .filter(x => idx[x] !== undefined).map(p);
-          bc[s.id] = nb.length ? nb.reduce((x, y) => x + y, 0) / nb.length : p(s.id);
+    const rank = {};
+    const number = () => slots.forEach(list => list.forEach((slot, i) => { rank[slot.id] = (i + 0.5) / list.length; }));
+    const mean = (list, of) => list.reduce((sum, one) => sum + of[one], 0) / list.length;
+    const crossings = () => {
+      let found = 0;
+      for (const list of slots) {
+        const joins = list.flatMap(slot => (after[slot.id] || []).map(one => [rank[slot.id], rank[one]]));
+        joins.forEach(([a, b], i) => {
+          for (let j = i + 1; j < joins.length; j += 1) if ((a - joins[j][0]) * (b - joins[j][1]) < 0) found += 1;
         });
-        arr.sort((a, b) => (bc[a.id] - bc[b.id]) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-        reindex();
-      });
-      const x = countCrossings();
-      if (x < bestX) { bestX = x; best = snapshot(); }
+      }
+      return found;
+    };
+    const byKey = (a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+    slots.forEach(list => list.sort(byKey));
+    number();
+    let fewest = crossings();
+    let best = slots.map(list => [...list]);
+    for (let pass = 0; pass < 12 && fewest; pass += 1) {
+      const ahead = pass % 2 === 0;
+      for (const list of ahead ? slots : [...slots].reverse()) {
+        const wanted = {};
+        for (const slot of list) {
+          const near = (ahead ? before : after)[slot.id] || [];
+          wanted[slot.id] = near.length ? mean(near, rank) : rank[slot.id];
+        }
+        list.sort((a, b) => wanted[a.id] - wanted[b.id] || byKey(a, b));
+        number();
+      }
+      const now = crossings();
+      if (now < fewest) {
+        fewest = now;
+        best = slots.map(list => [...list]);
+      }
     }
-    restore(best);
-    reindex();
-    return { keys, crossings: bestX };
+    return { slots: best, before, after, paths };
   }
 
-  /* ── Prereq graph renderer ── */
-  function renderPrereqGraph(items, container, opts) {
-    const o = opts || {};
-    const t = o.t || DEFAULT_T;
-    const termOf = o.termOf || {}, nameOf = o.nameOf || {};
-    const statusOf = o.statusOf || {};
-    /* What a node says when it is not its code: an elective says the course it can be. */
-    const labelOf = o.labelOf || {};
-    const hasStatus = Object.keys(statusOf).length > 0;
-    const { prereqs, dependents, all } = pgAdjacency(items);
-    /* Nodes come from edge endpoints only, so a course with no prerequisite row
-       was invisible (about a third of a programme). extraNodes puts them back. */
-    (o.extraNodes || []).forEach(c => { if (c) all.add(c); });
-    if (!all.size) return;
-    /* term mode needs at least one declared term; otherwise fall back to the
-       chain layout (as the export does) instead of a degenerate single band */
-    const hasDeclaredTerm = [...all].some(c => Number.isFinite(termOf[c]));
-    const byTerm = o.mode !== 'depth' && hasDeclaredTerm;
-
-    /* The dedicated graduation workspace opts into a compact, wrapped layout.
-       Dense bands become two or more readable lanes instead of one very wide
-       strip, so both graph modes can use the full panel without tiny labels. */
-    const fitToWidth = o.fitToWidth === true;
-    const nH = 42;
-    const renderedNodeH = fitToWidth ? 40 : nH;
-    const gX = fitToWidth ? 14 : 24;
-    const padY = fitToWidth ? 11 : 13;
-    const emptyH = fitToWidth ? 28 : 32;
-    const padX = fitToWidth ? 20 : 28;
-    const rW = fitToWidth ? 12 : 16;
-    const requestedTermGutter = Number(o.termGutter);
-    const TERM_GUTTER = Number.isFinite(requestedTermGutter)
-      ? Math.max(80, Math.min(220, requestedTermGutter))
-      : (fitToWidth ? 144 : 104);
-    const maxChars = Math.max(...[...all].map(c => (labelOf[c] || c).length));
-    const nW = Math.max(92, maxChars * 9 + 26);
-    const slotW = sl => (sl.kind === 'node' ? nW : rW);
-
-    /* An edge is a "warn" (unsatisfiable as declared) only when BOTH endpoints
-       have a declared term; an inferred-term endpoint has no declared term, so
-       the "declared same/later term" message would be false there. */
-    const edgesFor = (rowMap, inf) => items.map(rw => {
-      const f = rw.prerequisite_course_code, t = rw.course_code;
-      return { f, t, warn: !inf.has(f) && !inf.has(t) && rowMap[f] >= rowMap[t] };
-    });
-
-    /* Measure the active layout only.  Sharing the chain view's (usually much
-       wider) viewBox with the term view made the default map about half-size on
-       screen even though there was ample room around it. */
-    const naturalContentW = (rowMap, inf) => {
-      const vals = [...all].map(c => rowMap[c]);
-      const { slots: sl } = pgBuildSlots(edgesFor(rowMap, inf), rowMap, Math.min(...vals), Math.max(...vals), all);
-      let mx = 0;
-      sl.forEach(arr => {
-        const w = arr.reduce((a, s) => a + slotW(s), 0) + Math.max(0, arr.length - 1) * gX;
-        if (w > mx) mx = w;
+  /* How far down each box and lane stands: as near to its neighbours as the order allows, so that
+     the lines run straight. */
+  function settle(woven, tall) {
+    const { slots, before, after } = woven;
+    const half = slot => (slot.box ? tall(slot.id) : LANE) / 2;
+    const apart = (a, b) => half(a) + half(b) + (a.box && b.box ? 12 : 7);
+    const y = {};
+    for (const list of slots) {
+      let down = 0;
+      list.forEach((slot, i) => {
+        down = i ? down + apart(list[i - 1], slot) : half(slot);
+        y[slot.id] = down;
       });
-      return mx;
-    };
-    const termLayout = pgTermRows(all, dependents, termOf);
-    const depthLayout = pgDepthRows(all, prereqs);
-
-    /* active layout */
-    const { row, inferred } = byTerm ? termLayout : depthLayout;
-    const gutter = byTerm ? TERM_GUTTER : 0;
-    const naturalSvgW = Math.max(560, padX * 2 + gutter + naturalContentW(row, inferred));
-    let hostW = 0;
-    if (fitToWidth && container.clientWidth) {
-      const cs = window.getComputedStyle(container);
-      hostW = container.clientWidth
-        - (Number.parseFloat(cs.paddingLeft) || 0)
-        - (Number.parseFloat(cs.paddingRight) || 0);
     }
-    const svgW = fitToWidth && hostW > 0
-      ? Math.max(320, Math.floor(hostW))
-      : naturalSvgW;
-
-    /* bands: every row from min..max, so a term with no linked course still
-       occupies the axis instead of silently collapsing */
-    const rowVals = [...all].map(c => row[c]);
-    const minR = Math.min(...rowVals), maxR = Math.max(...rowVals);
-
-    const edges = edgesFor(row, inferred);
-    const { slots, up, dn, chain } = pgBuildSlots(edges, row, minR, maxR, all);
-    const { keys } = pgOrderSlots(slots, up, dn, edges, chain);
-
-    const slotsWidth = arr => (
-      arr.reduce((a, sl) => a + slotW(sl), 0) + Math.max(0, arr.length - 1) * gX
-    );
-    const contentW = Math.max(nW, svgW - gutter - padX * 2);
-    const splitBand = arr => {
-      if (!fitToWidth || slotsWidth(arr) <= contentW) return [arr];
-      const lanes = [];
-      let lane = [], laneW = 0;
-      arr.forEach(sl => {
-        const nextW = slotW(sl) + (lane.length ? gX : 0);
-        if (lane.length && laneW + nextW > contentW) {
-          lanes.push(lane);
-          lane = [];
-          laneW = 0;
-        }
-        laneW += slotW(sl) + (lane.length ? gX : 0);
-        lane.push(sl);
-      });
-      if (lane.length) lanes.push(lane);
-      return lanes;
-    };
-    const bandLanes = {};
-    const laneHeight = lane => (
-      lane.some(sl => sl.kind === 'node') ? renderedNodeH + padY * 2 : emptyH
-    );
-    const bandH = {}, bandY = {};
-    let y = 0;
-    keys.forEach(k => {
-      const lanes = splitBand(slots.get(k));
-      bandLanes[k] = lanes;
-      const h = lanes.reduce((total, lane) => total + laneHeight(lane), 0);
-      bandY[k] = y; bandH[k] = h; y += h;
-    });
-    const svgH = y;
-
-    /* slot centres, centred inside the content area (right of the gutter) */
-    const cx0 = gutter + padX, cxW = svgW - gutter - padX * 2;
-    const pos = {};
-    keys.forEach(k => {
-      let laneY = bandY[k];
-      bandLanes[k].forEach(lane => {
-        const h = laneHeight(lane);
-        let x = cx0 + Math.max(0, (cxW - slotsWidth(lane)) / 2);
-        lane.forEach(sl => {
-          pos[sl.id] = { x: x + slotW(sl) / 2, y: laneY + h / 2, kind: sl.kind };
-          x += slotW(sl) + gX;
+    for (let pass = 0; pass < 14; pass += 1) {
+      const ahead = pass % 2 === 0;
+      for (const list of ahead ? slots : [...slots].reverse()) {
+        // The nearest places in this order: those that would overlap move as one.
+        const runs = [];
+        let offset = 0;
+        list.forEach((slot, i) => {
+          if (i) offset += apart(list[i - 1], slot);
+          slot.offset = offset;
+          const near = (ahead ? before : after)[slot.id] || (ahead ? after : before)[slot.id] || [];
+          const weight = slot.box ? 1 : 2;
+          const wanted = near.length ? near.reduce((sum, one) => sum + y[one], 0) / near.length : y[slot.id];
+          runs.push({ sum: (wanted - offset) * weight, weight, slots: [slot] });
+          while (runs.length > 1 && runs.at(-2).sum / runs.at(-2).weight > runs.at(-1).sum / runs.at(-1).weight) {
+            const last = runs.pop();
+            const run = runs.at(-1);
+            run.sum += last.sum;
+            run.weight += last.weight;
+            run.slots.push(...last.slots);
+          }
         });
-        laneY += h;
-      });
+        const top = list.length ? half(list[0]) : 0;
+        for (const run of runs) for (const slot of run.slots) y[slot.id] = Math.max(top, run.sum / run.weight) + slot.offset;
+      }
+    }
+    const top = Math.min(...slots.flat().map(slot => y[slot.id] - half(slot)));
+    for (const slot of slots.flat()) y[slot.id] -= top;
+    return { y, foot: slots.map(list => Math.max(0, ...list.map(slot => y[slot.id] + half(slot)))) };
+  }
+
+  function drawLines(map, graph, at, boxes, count, warns) {
+    const HEAD = 32;
+    const tall = code => (AR ? 50 : 44) + (graph.gates[code] ? (AR ? 20 : 17) : 0);
+    const woven = weave(graph, at, count);
+    const { y, foot } = settle(woven, tall);
+    // A course that needs nothing and leads to nothing stands under the others of its term.
+    for (const code of [...graph.codes].sort()) {
+      if (y[code] !== undefined) continue;
+      const column = at[code];
+      y[code] = foot[column] + (foot[column] ? 12 : 0) + tall(code) / 2;
+      foot[column] = y[code] + tall(code) / 2;
+    }
+    const height = Math.max(...foot);
+    const wide = count * PITCH - (PITCH - BOX);
+    const share = units => `${(units / wide) * 100}%`;
+
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('class', 'prereq-svg');
+    svg.setAttribute('viewBox', `0 0 ${wide} ${height}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.style.top = `${HEAD}px`;
+    svg.style.height = `${height}px`;
+    const draw = (d, edge, more) => {
+      const line = document.createElementNS(SVG, 'path');
+      line.setAttribute('class', `pg-edge${more}`);
+      line.setAttribute('d', d);
+      line.dataset.f = edge.from;
+      line.dataset.t = edge.to;
+      svg.append(line);
+    };
+    const forward = graph.edges.filter(edge => at[edge.from] < at[edge.to]);
+    woven.paths.forEach((path, i) => {
+      let x = at[path[0]] * PITCH + BOX;
+      let d = `M${x} ${y[path[0]]}`;
+      for (let step = 1; step < path.length; step += 1) {
+        const next = (at[path[0]] + step) * PITCH;
+        const [from, to, middle] = [y[path[step - 1]], y[path[step]], (x + next) / 2];
+        d += `C${middle} ${from} ${middle} ${to} ${next} ${to}`;
+        x = next + BOX;
+        if (step < path.length - 1) d += `H${x}`;
+      }
+      draw(d, forward[i], '');
     });
-
-    /* Grow modestly on a large panel, but never shrink below the natural width.
-       A wide chain remains readable inside the host's horizontal scroller. */
-    const PG_MAX_SCALE = 1.25;
-    const pgMaxW = Math.round(svgW * PG_MAX_SCALE);
-    const sizing = fitToWidth
-      ? `width:100%;min-width:0;max-width:${svgW}px;height:auto`
-      : `min-width:${svgW}px;max-width:${pgMaxW}px;height:auto`;
-    let s = `<svg class="prereq-svg" viewBox="0 0 ${svgW} ${svgH}" style="${sizing}" role="img">`;
-    s += '<defs>';
-    s += `<marker id="pgA" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><polygon points="0 0,10 4,0 8" fill="var(--teal)" opacity="0.78"/></marker>`;
-    s += `<marker id="pgAW" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><polygon points="0 0,10 4,0 8" fill="var(--pg-warn)" opacity="0.9"/></marker>`;
-    s += `<filter id="nSh"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="rgba(17,17,68,0.12)"/></filter>`;
-    s += '</defs>';
-
-    /* term bands + gutter labels */
-    if (byTerm) {
-      keys.forEach(k => {
-        const filled = slots.get(k).some(sl => sl.kind === 'node');
-        s += `<rect class="pg-band${k % 2 ? ' pg-band-alt' : ''}" x="0" y="${bandY[k]}" width="${svgW}" height="${bandH[k]}"/>`;
-        s += `<line class="pg-band-rule" x1="0" y1="${bandY[k]}" x2="${svgW}" y2="${bandY[k]}"/>`;
-        const ly = bandY[k] + bandH[k] / 2;
-        const heading = String(t.termHeading(k));
-        const headingTitle = t.termHeadingTitle ? String(t.termHeadingTitle(k)) : heading;
-        s += `<text class="pg-band-lbl${filled ? '' : ' pg-band-lbl-empty'}" x="${gutter - 14}" y="${ly}" text-anchor="end" dominant-baseline="middle" aria-label="${pgEsc(headingTitle)}"><title>${pgEsc(headingTitle)}</title>${pgEsc(heading)}</text>`;
-        if (!filled) {
-          s += `<text class="pg-band-note" x="${gutter + 14}" y="${ly}" dominant-baseline="middle">${pgEsc(t.pgNoTermBand)}</text>`;
-        }
-      });
-      s += `<line class="pg-gutter-rule" x1="${gutter}" y1="0" x2="${gutter}" y2="${svgH}"/>`;
+    // A requirement in the same term as its course, or in a later one, bends beside the boxes.
+    for (const edge of graph.edges) {
+      if (at[edge.from] < at[edge.to]) continue;
+      const [x1, x2] = [at[edge.from] * PITCH + BOX, at[edge.to] * PITCH + BOX];
+      const side = Math.min(x1 + 24, wide);
+      draw(`M${x1} ${y[edge.from]}C${side} ${y[edge.from]} ${side} ${y[edge.to]} ${x2} ${y[edge.to]}`, edge, warns ? ' pg-edge-warn' : '');
     }
 
-    /* edges */
-    const offRows = [];
-    edges.forEach((e, i) => {
-      const f = pos[e.f], t = pos[e.t];
-      if (!f || !t) return;
-      const attrs = `data-f="${pgEsc(e.f)}" data-t="${pgEsc(e.t)}"`;
-      if (e.warn) {
-        /* a prereq at or after its own dependent cannot be drawn downward —
-           bow it out sideways and mark it as a data warning */
-        if (byTerm) offRows.push({ f: e.f, t: e.t, same: row[e.f] === row[e.t] });
-        const dir = t.x >= f.x ? 1 : -1;
-        const x1 = f.x + dir * (nW / 2), x2 = t.x - dir * (nW / 2);
-        const yb = Math.max(f.y, t.y) + renderedNodeH / 2 + 14;
-        s += `<path class="pg-edge pg-edge-warn" d="M${x1},${f.y} C${x1 + dir * 26},${yb} ${x2 - dir * 26},${yb} ${x2},${t.y}" ${attrs} marker-end="url(#pgAW)"/>`;
-        return;
+    map.style.height = `${HEAD + height}px`;
+    map.style.minWidth = `${Math.round(count * 104 - 30)}px`;
+    map.prepend(svg);
+    map.querySelectorAll('.pg-band').forEach((band, column) => {
+      for (const part of band.querySelectorAll('.pg-band-lbl, .pg-band-note')) {
+        part.style.insetInlineStart = share(column * PITCH);
+        part.style.width = share(BOX);
       }
-      /* walk the chain: node bottom → routing points → node top */
-      const path = chain[i] || [e.f, e.t];
-      const pts = path.map((id, j) => {
-        const q = pos[id];
-        if (j === 0) return { x: q.x, y: q.y + renderedNodeH / 2 };
-        if (j === path.length - 1) return { x: q.x, y: q.y - renderedNodeH / 2 };
-        return { x: q.x, y: q.y };
-      });
-      let d = `M${pts[0].x},${pts[0].y}`;
-      for (let j = 0; j < pts.length - 1; j++) {
-        const a = pts[j], b = pts[j + 1], cy = (a.y + b.y) / 2;
-        d += ` C${a.x},${cy} ${b.x},${cy} ${b.x},${b.y}`;
-      }
-      s += `<path class="pg-edge" d="${d}" ${attrs} marker-end="url(#pgA)"/>`;
     });
-
-    /* nodes */
-    const isPreOf = new Set(items.map(r => r.prerequisite_course_code));
-    let anyInferred = false, anyGate = false;
-    all.forEach(c => {
-      const p = pos[c]; if (!p) return;
-      const gate = PG_GATE_RE.exec(c);
-      const isInferred = inferred.has(c);
-      const hasP = (prereqs[c] || []).length > 0, isP = isPreOf.has(c);
-      let fl = 'var(--pg-node-fill)', st = 'var(--pg-node-edge)', tc = 'var(--navy)';
-      let dash = '', rx = 8, label = labelOf[c] || c, cls = 'pg-node';
-      if (gate) {
-        anyGate = true;
-        fl = 'var(--pg-gate-fill)'; st = 'var(--pg-gate-edge)'; tc = 'var(--pg-warn)';
-        rx = renderedNodeH / 2; dash = ' stroke-dasharray="4 3"'; cls += ' pg-node-gate';
-        label = IS_AR ? `الساعات المعتمدة: ${gate[1]}` : `${gate[1]} hrs`;
-      } else if (statusOf[c]) {
-        /* personalised: the student's own progress outranks the structural role */
-        const S = {
-          passed:   ['var(--pg-passed-fill)', 'var(--pg-passed-edge)', 'var(--pg-passed-ink)'],
-          studying: ['var(--pg-studying-fill)', 'var(--pg-studying-edge)', 'var(--pg-studying-ink)'],
-          open:     ['var(--pg-open-fill)', 'var(--pg-open-edge)', 'var(--navy)'],
-          locked:   ['var(--pg-locked-fill)', 'var(--pg-locked-edge)', 'var(--pg-locked-ink)'],
-        }[statusOf[c]];
-        if (S) { fl = S[0]; st = S[1]; tc = S[2]; cls += ' pg-node-' + statusOf[c]; }
-        if (statusOf[c] === 'open') { cls += ' pg-node-open'; }
-        if (isInferred) { anyInferred = true; dash = ' stroke-dasharray="5 3"'; cls += ' pg-node-inferred'; }
-      } else {
-        if (!hasP && isP) { fl = 'var(--pg-found-fill)'; st = 'var(--pg-found-edge)'; tc = 'var(--pg-found-ink)'; }
-        else if (hasP && !isP) { fl = 'var(--pg-term-fill)'; st = 'var(--pg-term-edge)'; tc = 'var(--pg-term-ink)'; }
-        if (isInferred) { anyInferred = true; dash = ' stroke-dasharray="5 3"'; cls += ' pg-node-inferred'; }
-      }
-      /* tooltip: course name and term make the band label concrete */
-      const bits = [c];
-      if (nameOf[c]) bits.push(nameOf[c]);
-      if (gate) bits.push(t.pgGateTip(gate[1]));
-      else if (isInferred) bits.push(t.pgInferredTip);
-      else if (typeof termOf[c] === 'number') bits.push(t.pgTermTip(termOf[c]));
-      const stateLabel = {
-        passed: t.pgPassed,
-        studying: t.pgStudying,
-        open: t.pgOpen,
-        locked: t.pgLocked,
-      }[statusOf[c]];
-      if (stateLabel) bits.push(stateLabel);
-      const accessibleLabel = bits.join(' — ');
-      s += `<g class="${cls}" data-c="${pgEsc(c)}" tabindex="0" role="img" aria-label="${pgEsc(accessibleLabel)}"><title>${pgEsc(accessibleLabel)}</title>`
-        + `<rect x="${p.x - nW / 2}" y="${p.y - renderedNodeH / 2}" width="${nW}" height="${renderedNodeH}" rx="${rx}" fill="${fl}" stroke="${st}" stroke-width="${statusOf[c] === 'open' ? 2.4 : 1.6}"${dash} filter="url(#nSh)"/>`
-        + `<text x="${p.x}" y="${p.y + 1}" text-anchor="middle" dominant-baseline="middle" fill="${tc}" font-family="var(--font-mono)" font-size="13" font-weight="750">${pgEsc(label)}</text></g>`;
-    });
-    s += '</svg>';
-
-    /* legend — only advertise the states actually on screen. When the graph is
-       coloured by a student's own progress the structural roles are not what the
-       colours mean, so the legend must describe the progress instead. */
-    let leg;
-    if (hasStatus) {
-      const seen = new Set(Object.keys(statusOf).filter(c => all.has(c)).map(c => statusOf[c]));
-      const L = [
-        ['passed', 'var(--pg-passed-dot)', t.pgPassed],
-        ['studying', 'var(--pg-studying-dot)', t.pgStudying],
-        ['open', 'var(--pg-open-edge)', t.pgOpen],
-        ['locked', 'var(--pg-locked-dot)', t.pgLocked],
-      ].filter(x => seen.has(x[0]));
-      leg = L.map(([, col, lab]) =>
-        `<span><span class="pg-legend-dot" style="color:${col};background:${col}"></span>${pgEsc(lab)}</span>`
-      ).join('');
-    } else {
-      leg = `<span><span class="pg-legend-dot text-teal" style="background:var(--teal)"></span>${pgEsc(t.pgFoundation)}</span>`
-      + `<span><span class="pg-legend-dot text-royal" style="background:var(--royal)"></span>${pgEsc(t.pgTerminal)}</span>`
-      + `<span><span class="pg-legend-dot" style="color:var(--navy);background:var(--navy)"></span>${pgEsc(t.pgIntermediate)}</span>`;
-    }
-    if (anyGate) leg += `<span><span class="pg-legend-dot" style="color:var(--pg-warn);background:var(--pg-warn)"></span>${pgEsc(t.pgGate)}</span>`;
-    if (anyInferred) leg += `<span><span class="pg-legend-dash"></span>${pgEsc(t.pgInferred)}</span>`;
-    leg += `<span style="margin-inline-start:auto;color:var(--t4);font-weight:400">${pgEsc(t.pgHoverHint)}</span>`;
-    s += `<div class="pg-legend">${leg}</div>`;
-
-    /* surface term-order defects the band layout exposes */
-    const sameN = offRows.filter(e => e.same).length, backN = offRows.length - sameN;
-    if (sameN || backN) {
-      const detail = offRows.slice(0, 6)
-        .map(e => `${e.f} → ${e.t}`).join(', ') + (offRows.length > 6 ? ' …' : '');
-      const msgs = [];
-      if (sameN) msgs.push(t.pgSameTermWarn(sameN));
-      if (backN) msgs.push(t.pgBackwardWarn(backN));
-      s += `<div class="pg-warn" role="status">${pgEsc(msgs.join(' '))} <span class="pg-warn-detail">${pgEsc(detail)}</span></div>`;
-    }
-
-    container.innerHTML = s;
-
-    /* interactivity — hover highlights the full chain */
-    container.querySelectorAll('.pg-node').forEach(nd => {
-      const highlight = () => {
-        const cc = nd.dataset.c, conn = new Set();
-        (function up(x) { conn.add(x); (prereqs[x] || []).forEach(p => { if (!conn.has(p)) up(p); }); })(cc);
-        (function dn(x) { conn.add(x); (dependents[x] || []).forEach(k => { if (!conn.has(k)) dn(k); }); })(cc);
-        container.querySelectorAll('.pg-node').forEach(n => { n.classList.toggle('hl', conn.has(n.dataset.c)); n.classList.toggle('dm', !conn.has(n.dataset.c)); });
-        container.querySelectorAll('.pg-edge').forEach(e => { const ok = conn.has(e.dataset.f) && conn.has(e.dataset.t); e.classList.toggle('hl', ok); e.classList.toggle('dm', !ok); });
-      };
-      const clearHighlight = () => {
-        container.querySelectorAll('.pg-node,.pg-edge').forEach(el => { el.classList.remove('hl', 'dm'); });
-      };
-      nd.addEventListener('mouseenter', highlight);
-      nd.addEventListener('focus', highlight);
-      nd.addEventListener('mouseleave', clearHighlight);
-      nd.addEventListener('blur', clearHighlight);
+    boxes.forEach((box, code) => {
+      box.style.insetInlineStart = share(at[code] * PITCH);
+      box.style.width = share(BOX);
+      box.style.top = `${HEAD + y[code] - tall(code) / 2}px`;
+      box.style.height = `${tall(code)}px`;
     });
   }
-  window.PrereqGraph = {
-    render: function (items, container, opts) {
-      const o = Object.assign({}, opts || {});
-      o.t = Object.assign({}, DEFAULT_T, o.t || {});
-      return renderPrereqGraph(items, container, o);
-    },
-    adjacency: pgAdjacency,
-  };
+
+  // ── the map ──
+
+  /* As many columns in a line as can be read, and the same number in each line. A phone has one
+     term under the other. */
+  function fit(map, count) {
+    const size = () => {
+      const room = map.clientWidth;
+      if (!room) return;
+      const most = Math.max(1, Math.floor((room + 8) / ((AR ? 100 : 92) + 8)));
+      const columns = count <= most ? count : Math.ceil(count / Math.ceil(count / most));
+      map.style.setProperty('--pg-cols', columns);
+      map.classList.toggle('is-narrow', room < 560);
+      if (typeof partLongWords === 'function') partLongWords([...map.querySelectorAll('.pg-name')]);
+    };
+    size();
+    if (typeof ResizeObserver === 'function') new ResizeObserver(size).observe(map);
+  }
+
+  const readable = name => (typeof courseDisplayName === 'function' ? courseDisplayName(name) : String(name));
+  const folded = text => (typeof foldSearch === 'function' ? foldSearch(text) : String(text).toLowerCase().trim());
+
+  function boxOf(code, options, graph, lines, outside) {
+    const t = options.t;
+    const state = STATES[options.statusOf[code]] ? options.statusOf[code] : '';
+    const box = el('button', `pg-node${state ? ` is-${state}` : ''}${outside.has(code) ? ' is-outside' : ''}`);
+    box.type = 'button';
+    box.dataset.c = code;
+    box.setAttribute('aria-pressed', 'false');
+    // "AI463 +2": the first of three courses an elective can be.
+    const [label, more] = String(options.labelOf[code] || code).split(/ (?=\+\d+$)/);
+    const top = el('span', 'pg-code');
+    const own = el('bdi', '', label);
+    own.dir = 'ltr';
+    top.append(own);
+    if (more) {
+      const others = el('small', '', more);
+      others.dir = 'ltr';
+      top.append(' ', others);
+    }
+    box.append(top);
+    const name = options.nameOf[code] ? readable(options.nameOf[code]) : '';
+    if (name) {
+      // Beside "+2" stands the name of the first; the bar of the chosen one names them all.
+      const said = el('span', lines ? 'pg-name visually-hidden' : 'pg-name', more ? name.split(' / ')[0] : name);
+      said.dir = 'auto';
+      said.lang = /[\u0600-\u06ff]/.test(name) ? 'ar' : 'en';
+      box.append(said);
+      if (lines) box.title = name;
+    }
+    if (options.hoursOf[code]) box.append(el('span', 'pg-hours', t.pgHours(options.hoursOf[code])));
+    if (graph.gates[code]) box.append(el('span', 'pg-gate', (lines ? t.pgGateShort : t.pgGateTip)(graph.gates[code])));
+    if (outside.has(code)) box.append(el('span', 'visually-hidden', t.pgOutside));
+    if (state) box.append(el('span', 'visually-hidden', t[STATES[state]]));
+    return box;
+  }
+
+  function legendOf(options, codes) {
+    const there = new Set([...codes].map(code => options.statusOf[code]));
+    const states = Object.keys(STATES).filter(state => there.has(state));
+    if (!states.length) return null;
+    const legend = el('div', 'pg-legend');
+    for (const state of states) {
+      const one = el('span');
+      one.append(el('i', `pg-key is-${state}`), options.t[STATES[state]]);
+      legend.append(one);
+    }
+    return legend;
+  }
+
+  function warningOf(options, graph, at, outside) {
+    const wrong = graph.edges.filter(edge => at[edge.from] >= at[edge.to] && !outside.has(edge.from) && !outside.has(edge.to));
+    if (!wrong.length) return null;
+    const same = wrong.filter(edge => at[edge.from] === at[edge.to]).length;
+    const said = [];
+    if (same) said.push(options.t.pgSameTermWarn(same));
+    if (wrong.length > same) said.push(options.t.pgBackwardWarn(wrong.length - same));
+    const warning = el('div', 'pg-warn');
+    warning.setAttribute('role', 'status');
+    const which = el('span', 'pg-warn-detail', wrong.slice(0, 6).map(edge => `${edge.from} → ${edge.to}`).join(', ') + (wrong.length > 6 ? ' …' : ''));
+    which.dir = 'ltr';
+    warning.append(said.join(AR ? '، ' : ', '), ' ', which);
+    return warning;
+  }
+
+  function wire(map, graph, boxes, options) {
+    const lines = [...map.querySelectorAll('.pg-edge')];
+    const reach = (from, next) => {
+      const found = new Set([from]);
+      const left = [from];
+      while (left.length) {
+        for (const code of next[left.pop()] || []) {
+          if (found.has(code)) continue;
+          found.add(code);
+          left.push(code);
+        }
+      }
+      return found;
+    };
+    let chosen = null;
+
+    function mark(code) {
+      const up = code ? reach(code, graph.needs) : new Set();
+      const down = code ? reach(code, graph.leads) : new Set();
+      boxes.forEach((box, one) => box.classList.toggle('hl', up.has(one) || down.has(one)));
+      map.classList.toggle('is-marked', Boolean(code));
+      for (const line of lines) {
+        const { f, t } = line.dataset;
+        const on = (up.has(f) && up.has(t)) || (down.has(f) && down.has(t));
+        line.classList.toggle('hl', on);
+        // Above the lines it crosses.
+        if (on) line.parentNode.append(line);
+      }
+      return down.size - 1;
+    }
+
+    function choose(code) {
+      chosen = code && boxes.has(code) ? code : null;
+      boxes.forEach((box, one) => {
+        box.classList.toggle('is-on', one === chosen);
+        box.setAttribute('aria-pressed', String(one === chosen));
+      });
+      const leads = mark(chosen);
+      if (options.onChoose) {
+        options.onChoose(chosen && {
+          code: chosen,
+          label: options.labelOf[chosen] || chosen,
+          name: options.nameOf[chosen] ? readable(options.nameOf[chosen]) : '',
+          needs: [...(graph.needs[chosen] || [])].sort(),
+          hours: graph.gates[chosen] || 0,
+          leads,
+        });
+      }
+    }
+
+    /* While nothing is chosen, a course is marked as long as it is pointed at. */
+    const over = event => {
+      if (chosen) return;
+      const box = event.target.closest('.pg-node');
+      mark(box ? box.dataset.c : null);
+    };
+    map.addEventListener('mouseover', over);
+    map.addEventListener('mouseleave', () => { if (!chosen) mark(null); });
+    map.addEventListener('focusin', over);
+    map.addEventListener('focusout', () => { if (!chosen) mark(null); });
+    map.addEventListener('click', event => {
+      const box = event.target.closest('.pg-node');
+      choose(box && box.dataset.c !== chosen ? box.dataset.c : null);
+    });
+    map.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !chosen) return;
+      event.stopPropagation();
+      choose(null);
+    });
+
+    const said = new Map([...boxes].map(([code, box]) => [code, folded(`${code} ${box.textContent.replaceAll('\u00ad', '')}`)]));
+    /* Puts aside every course that is not looked for, and gives back the first that is. */
+    function find(text) {
+      const wanted = folded(text);
+      let first = null;
+      boxes.forEach((box, code) => {
+        const is = !wanted || said.get(code).includes(wanted) || code.toLowerCase().includes(wanted.replaceAll(' ', ''));
+        box.classList.toggle('is-aside', !is);
+        if (is && wanted && !first) first = code;
+      });
+      return first;
+    }
+    return { choose, find };
+  }
+
+  function render(items, host, given) {
+    const options = { termOf: {}, nameOf: {}, labelOf: {}, hoursOf: {}, statusOf: {}, ...given };
+    options.t = { ...WORDS, ...(options.t || {}) };
+    const graph = read(items, options);
+    host.replaceChildren();
+    if (!graph.codes.size) return { choose() {}, find: () => null };
+
+    const terms = [...graph.codes].some(code => Number.isFinite(options.termOf[code]));
+    const { column, outside } = terms ? byTerm(graph, options.termOf) : byDepth(graph);
+    const first = Math.min(...Object.values(column));
+    const count = Math.max(...Object.values(column)) - first + 1;
+    const at = Object.fromEntries(Object.entries(column).map(([code, one]) => [code, one - first]));
+    const lines = options.mode === 'depth' || !terms;
+
+    const map = el('div', `pg-map${lines ? ' has-lines' : ''}${Object.keys(options.statusOf).length ? '' : ' is-plain'}`);
+    const boxes = new Map();
+    let most = 1;
+    for (let one = 0; one < count; one += 1) {
+      const codes = [...graph.codes].filter(code => at[code] === one).sort();
+      const band = el('div', 'pg-band');
+      band.setAttribute('role', 'group');
+      if (terms) {
+        const own = codes.some(code => !outside.has(code)) || !codes.length;
+        const said = own ? String(options.t.termHeading(first + one)) : options.t.pgOutside;
+        const whole = own && options.t.termHeadingTitle ? String(options.t.termHeadingTitle(first + one)) : said;
+        const head = el('div', 'pg-band-lbl');
+        head.append(el('b', '', said));
+        if (whole !== said) head.title = whole;
+        const hours = codes.reduce((sum, code) => sum + (Number(options.hoursOf[code]) || 0), 0);
+        if (hours && !lines) {
+          const total = el('span', '', String(hours));
+          total.title = options.t.pgHours(hours);
+          head.append(total);
+        }
+        band.setAttribute('aria-label', whole);
+        band.append(head);
+      }
+      for (const code of codes) {
+        boxes.set(code, boxOf(code, options, graph, lines, outside));
+        band.append(boxes.get(code));
+      }
+      if (!codes.length) band.append(el('p', 'pg-band-note', options.t.pgNoTermBand));
+      most = Math.max(most, codes.length);
+      map.append(band);
+    }
+    host.append(map);
+    if (lines) drawLines(map, graph, at, boxes, count, options.warnings !== false);
+    else {
+      map.style.setProperty('--pg-rows', most + 1);
+      fit(map, count);
+    }
+    const notes = [
+      options.legend === false ? null : legendOf(options, graph.codes),
+      options.warnings === false ? null : warningOf(options, graph, at, outside),
+    ];
+    host.append(...notes.filter(Boolean));
+    return wire(map, graph, boxes, options);
+  }
+
+  window.PrereqGraph = { render };
 })();

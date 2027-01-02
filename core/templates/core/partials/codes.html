@@ -1,0 +1,1 @@
+{# Course codes in a sentence: codes. #}{% for code in codes %}<bdi dir="ltr" class="row-code">{{ code }}</bdi>{% if not forloop.last %}{% if LANGUAGE_CODE == 'ar' %}، {% else %}, {% endif %}{% endif %}{% endfor %}

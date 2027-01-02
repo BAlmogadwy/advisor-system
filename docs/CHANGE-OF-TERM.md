@@ -40,7 +40,8 @@ Classes of 1448/2 start after the break. **Confirm the day with the owner**: it 
    While only one term is here, its timetable alone says what is studied, whatever result has come.
    An elective would then stay studied after its result, and the plans of 1448/2 would count on it once
    more. And once the portal shows 1448/2, a student who has not registered there yet has an empty
-   page: it would empty their week of 1448/1.
+   page: it would empty their week of 1448/1. *Read from the portal* on the live site stops by itself
+   once three students have shown a result. The commands on the scraping computer do not.
 
 ## Step 1: the next term is planned
 
@@ -91,8 +92,11 @@ students' pages are read, and it can only register a student in a section it kno
 
 ### Reading the students between the two steps
 
-A run reads one term ([which term a run reads](STUDENT-SCRAPER-OPERATIONS.md#which-term-a-run-reads)).
 The portal shows one timetable for a student. Read one student first to see which term it shows now.
+On the live site *Read from the portal* (`/ops/portal-helper/`), where it is switched on, takes the term from
+the page itself and stores the students at once: no term to name, and no file to publish. What follows is
+for the scraping computer, where a run reads one term
+([which term a run reads](STUDENT-SCRAPER-OPERATIONS.md#which-term-a-run-reads)).
 
 - **While it still shows 1448/1**, run it without `--term`, as before. A course whose result has come is
   no longer studied, though it stays registered for the exam lists. The portal may take it out of the

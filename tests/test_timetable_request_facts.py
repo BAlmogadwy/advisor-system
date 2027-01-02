@@ -1,11 +1,11 @@
 """Who has a student's request, what comes next and until when, as the student reads it.
 
-The three facts at the top of a request's page, for every place a request can be in, reached
-through the real services on days that are written down. The sentences are written out here in both
-languages: a page that says the wrong person has it, or names a day that is not so, is worse than
-one that says nothing. From when on a request is late has its own tests
-(`test_timetable_request_wait`), and so has the page around the facts
-(`test_timetable_request_student_views`).
+The facts at the top of a request's page while staff have it, for every place it can be in, reached
+through the real services on days that are written down; and where it is the student's turn, that
+none of them is told. The sentences are written out here in both languages: a page that says the
+wrong person has it, or names a day that is not so, is worse than one that says nothing. From when
+on a request is late has its own tests (`test_timetable_request_wait`), and so has the page around
+the facts (`test_timetable_request_student_views`).
 """
 
 from __future__ import annotations
@@ -19,8 +19,6 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from django.contrib.auth.models import User
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from core.models import AcademicAdvisor, Department, Programme, Student, TimetableRequest
@@ -33,8 +31,6 @@ from core.services.timetable_request_where import State
 from tests import student_planner_support as sp
 from tests import timetable_request_support as support
 from tests.test_timetable_request_student_views import (
-    LIST,
-    Node,
     Screen,
     by_staff,
     mark,
@@ -153,34 +149,41 @@ def _nothing(p: SimpleNamespace) -> None:
 
 ADVISOR = ("Omar Sami, your academic advisor", "لدى Omar Sami، مرشدك الأكاديمي")
 DEPARTMENT = ("The department of Made-up Studies", "لدى قسم الدراسات الافتراضية")
-YOU = ("You", "لديك")
 UNOPENED = ("Not opened yet.", "لم يُفتح بعد.")
 UNOPENED_SINCE = ("Not opened since then.", "لم يُفتح بعد ذلك.")
-CHECKED = (
-    "Each change is checked, and made in the university portal where it is possible. The answer"
-    " appears here and on your home page.",
-    "يُراجَع كل تغيير، ويُجرى الممكن منها في بوابة الجامعة، ثم يظهر الرد هنا وفي صفحتك الرئيسية.",
-)
-NOT_YET = ("Your registration has not changed yet.", "لم يتغيّر تسجيلك بعد.")
-TOGETHER = (
-    "The answers to all the changes come together, when the work is finished.",
-    "تصل الردود على كل التغييرات معًا عند انتهاء العمل.",
-)
-GOES_ON = (
-    "Your advisor goes on with it. The answer appears here and on your home page.",
-    "يتابع مرشدك العمل على الطلب، ثم يظهر الرد هنا وفي صفحتك الرئيسية.",
-)
-EARLIER = (
-    "Until the new answers are ready, you see the earlier ones.",
-    "تبقى الردود السابقة معروضة هنا حتى تصدر الردود الجديدة.",
-)
 DEPARTMENT_TOO = (
     "The department of Made-up Studies can answer it too.",
     "ويمكن أن يرد عليه قسم الدراسات الافتراضية أيضًا.",
 )
+#: What comes next is the same wherever staff have it.
+ANSWERS = (
+    "The answer to each change, here and on your home page",
+    "الرد على كل تغيير، هنا وفي صفحتك الرئيسية",
+)
+NOT_YET = ("Your registration has not changed yet.", "لم يتغيّر تسجيلك بعد.")
+EARLIER = (
+    "Until the new answers are ready, you see the earlier ones.",
+    "تبقى الردود السابقة معروضة هنا حتى تصدر الردود الجديدة.",
+)
+# What is done with it until then, behind the sign beside "What comes next".
+CHECKED = (
+    "Each change is checked, and made in the university portal where it is possible.",
+    "يُراجَع كل تغيير، ويُجرى الممكن منها في بوابة الجامعة.",
+)
+TOGETHER = (
+    "The answers to all the changes come together, when the work is finished.",
+    "تصل الردود على كل التغييرات معًا عند انتهاء العمل.",
+)
+THEY_DECIDE = ("The department decides what can be done.", "يقرر القسم ما يمكن إجراؤه.")
+AGAIN = ("Your advisor looks at it again.", "يراجعه مرشدك من جديد.")
+#: The year is said of a day in another one than today's.
 LAST = (
-    "The last day to change registration is Thursday 2027-01-14.",
-    "آخر يوم للحذف والإضافة هو الخميس 2027-01-14.",
+    "The last day to change registration is Thursday 14 January 2027.",
+    "آخر يوم للحذف والإضافة هو الخميس 14 يناير 2027.",
+)
+LAST_THIS_YEAR = (
+    "The last day to change registration is Thursday 14 January.",
+    "آخر يوم للحذف والإضافة هو الخميس 14 يناير.",
 )
 UNKNOWN = (
     "The last day to change registration is not on this site yet. The university announces it.",
@@ -188,7 +191,16 @@ UNKNOWN = (
 )
 
 
-def due(english: str, arabic: str, *, department: bool = True) -> tuple[str, str]:
+@dataclass(frozen=True)
+class Late:
+    """From which day a request is late, or since which, and what that means."""
+
+    key: str
+    day: tuple[str, str]
+    about: tuple[str, str]
+
+
+def late_from(english: str, arabic: str, *, department: bool = True) -> Late:
     """Before which day an answer is in time, and who could give one from then on."""
     more = (
         (
@@ -198,290 +210,270 @@ def due(english: str, arabic: str, *, department: bool = True) -> tuple[str, str
         if department
         else ("", "")
     )
-    return (
-        f"If there is no answer before {english}, the request is listed as late{more[0]}.",
-        f"إذا لم يصدر الرد قبل يوم {arabic} فسيُدرج الطلب ضمن الطلبات المتأخرة{more[1]}.",
+    return Late(
+        "late_from",
+        (english, arabic),
+        (
+            f"If there is no answer before {english}, the request is listed as late{more[0]}.",
+            f"إذا لم يصدر الرد قبل يوم {arabic} فسيُدرج الطلب ضمن الطلبات المتأخرة{more[1]}.",
+        ),
     )
 
 
 #: What came on Monday is late from Thursday, on Tuesday from Sunday, on Wednesday from Monday.
-THURSDAY = due("Thursday 2026-12-31", "الخميس 2026-12-31")
-THURSDAY_THEMSELVES = due("Thursday 2026-12-31", "الخميس 2026-12-31", department=False)
-SUNDAY = due("Sunday 2027-01-03", "الأحد 2027-01-03")
-MONDAY = due("Monday 2027-01-04", "الاثنين 2027-01-04")
-NEXT_SUNDAY_THEMSELVES = due("Sunday 2027-01-10", "الأحد 2027-01-10", department=False)
-UNTIL = (
-    "A problem can be reported until Tuesday 2027-01-12.",
-    "يمكن الإبلاغ عن أي خطأ حتى يوم الثلاثاء 2027-01-12.",
+THURSDAY = late_from("Thursday 31 December", "الخميس 31 ديسمبر")
+THURSDAY_THEMSELVES = late_from("Thursday 31 December", "الخميس 31 ديسمبر", department=False)
+SUNDAY = late_from("Sunday 3 January", "الأحد 3 يناير")
+MONDAY = late_from("Monday 4 January 2027", "الاثنين 4 يناير 2027")
+NEXT_SUNDAY_THEMSELVES = late_from("Sunday 10 January", "الأحد 10 يناير", department=False)
+SINCE_THURSDAY = Late(
+    "late_since",
+    ("Thursday 31 December", "الخميس 31 ديسمبر"),
+    (
+        "It has been listed as late since Thursday 31 December.",
+        "الطلب مدرج ضمن الطلبات المتأخرة منذ يوم الخميس 31 ديسمبر.",
+    ),
 )
+IS_MADE = ("Does the portal show SP211 M2?", "هل ظهرت SP211 M2 في بوابة الجامعة؟")
+IS_CLEAR = ("Is the answer clear?", "هل الرد واضح؟")
+UNTIL = (" Until Tuesday 12 January 2027", " حتى الثلاثاء 12 يناير 2027")
 
 
 @dataclass(frozen=True)
 class Scene:
     #: What was done, each thing on its day. The page is read on the last of these days.
     steps: tuple[tuple[str, Callable[[SimpleNamespace], None]], ...]
-    who: tuple[tuple[str, str], ...]
-    next: tuple[tuple[str, str], ...]
-    dates: tuple[tuple[str, str], ...]
+    #: The lines beside "Who has it" and "What comes next". None where staff do not have it: what
+    #: the student can do then stands at the foot of the page.
+    who: tuple[tuple[str, str], ...] = ()
+    next: tuple[tuple[str, str], ...] = ()
+    until_then: tuple[str, str] = ("", "")
+    late: Late | None = None
+    #: The last day to change registration, in the head of the request.
+    last: tuple[str, str] = LAST
+    #: What the student is asked about an answer, and until which day they can say it is wrong.
+    question: tuple[str, str] = ("", "")
 
 
 SCENES = {
     "sent": Scene(
         ((MON, _sent),),
         who=(ADVISOR, UNOPENED),
-        next=(CHECKED, NOT_YET),
-        dates=(THURSDAY, LAST),
+        next=(ANSWERS, NOT_YET),
+        until_then=CHECKED,
+        late=THURSDAY,
     ),
     "opened": Scene(
         ((MON, _sent), (TUE, _opened), (WED, _opened)),
-        who=(ADVISOR, ("Opened on Tuesday 2026-12-29.", "فُتح يوم الثلاثاء 2026-12-29.")),
-        next=(CHECKED, NOT_YET),
-        dates=(THURSDAY, LAST),
+        who=(ADVISOR, ("Opened on Tuesday 29 December.", "فُتح يوم الثلاثاء 29 ديسمبر.")),
+        next=(ANSWERS, NOT_YET),
+        until_then=CHECKED,
+        late=THURSDAY,
     ),
     "worked on": Scene(
         ((MON, _sent), (TUE, _marked), (WED, _marked)),
         who=(
             ADVISOR,
             (
-                "Working on it since Tuesday 2026-12-29.",
-                "العمل عليه جارٍ منذ يوم الثلاثاء 2026-12-29.",
+                "Working on it since Tuesday 29 December.",
+                "العمل عليه جارٍ منذ يوم الثلاثاء 29 ديسمبر.",
             ),
         ),
-        next=(TOGETHER,),
-        dates=(THURSDAY, LAST),
+        next=(ANSWERS,),
+        until_then=TOGETHER,
+        late=THURSDAY,
     ),
     "late": Scene(
         ((MON, _sent), (THU, _nothing)),
-        who=(ADVISOR, UNOPENED),
-        next=(CHECKED, NOT_YET, DEPARTMENT_TOO),
-        dates=(
-            (
-                "It has been listed as late since Thursday 2026-12-31.",
-                "الطلب مدرج ضمن الطلبات المتأخرة منذ يوم الخميس 2026-12-31.",
-            ),
-            ("You can write a message below.", "يمكنك كتابة رسالة أدناه."),
-            LAST,
-        ),
+        who=(ADVISOR, UNOPENED, DEPARTMENT_TOO),
+        next=(ANSWERS, NOT_YET),
+        until_then=CHECKED,
+        late=SINCE_THURSDAY,
     ),
     "at the weekend": Scene(
         ((TUE, _sent), (FRI, _nothing)),
         who=(ADVISOR, UNOPENED),
-        next=(CHECKED, NOT_YET),
-        dates=(SUNDAY, LAST),
+        next=(ANSWERS, NOT_YET),
+        until_then=CHECKED,
+        late=SUNDAY,
+        last=LAST_THIS_YEAR,
     ),
-    "asked": Scene(
-        ((MON, _sent), (TUE, _asked), ("2027-01-05", _nothing)),
-        who=(
-            YOU,
-            ("A question was asked on Tuesday 2026-12-29.", "وصلك سؤال يوم الثلاثاء 2026-12-29."),
-        ),
-        next=(
-            (
-                "Please answer it below. Then your advisor goes on with the work.",
-                "يُرجى الرد عليه أدناه، ثم يتابع مرشدك العمل على الطلب.",
-            ),
-        ),
-        dates=(LAST,),
-    ),
-    "asked again": Scene(
-        ((MON, _sent), (TUE, _asked), (WED, _replied), (THU, _asked)),
-        who=(
-            YOU,
-            ("A question was asked on Thursday 2026-12-31.", "وصلك سؤال يوم الخميس 2026-12-31."),
-        ),
-        next=(
-            (
-                "Please answer it below. Then your advisor goes on with the work.",
-                "يُرجى الرد عليه أدناه، ثم يتابع مرشدك العمل على الطلب.",
-            ),
-        ),
-        dates=(LAST,),
-    ),
+    # Nobody is late while the question waits for the student.
+    "asked": Scene(((MON, _sent), (TUE, _asked), ("2027-01-05", _nothing)), last=LAST_THIS_YEAR),
+    "asked again": Scene(((MON, _sent), (TUE, _asked), (WED, _replied), (THU, _asked))),
     "the student answered": Scene(
         ((MON, _sent), (TUE, _asked), (WED, _replied)),
         who=(
             ADVISOR,
             (
-                "You answered the question on Wednesday 2026-12-30.",
-                "وصل ردك على السؤال يوم الأربعاء 2026-12-30.",
+                "You answered the question on Wednesday 30 December.",
+                "وصل ردك على السؤال يوم الأربعاء 30 ديسمبر.",
             ),
             UNOPENED_SINCE,
         ),
-        next=(GOES_ON,),
-        dates=(MONDAY, LAST),
+        next=(ANSWERS,),
+        until_then=CHECKED,
+        late=MONDAY,
     ),
     "passed on": Scene(
         ((MON, _sent), (TUE, _passed_on)),
         who=(
             DEPARTMENT,
             (
-                "Your advisor passed it to them on Tuesday 2026-12-29.",
-                "أحاله مرشدك إلى القسم يوم الثلاثاء 2026-12-29.",
+                "Your advisor passed it to them on Tuesday 29 December.",
+                "أحاله مرشدك إلى القسم يوم الثلاثاء 29 ديسمبر.",
             ),
         ),
-        next=(
-            (
-                "The department decides what can be done. The answer appears here and on your home"
-                " page.",
-                "يقرر القسم ما يمكن إجراؤه، ثم يظهر الرد هنا وفي صفحتك الرئيسية.",
-            ),
-        ),
-        dates=(THURSDAY_THEMSELVES, LAST),
+        next=(ANSWERS,),
+        until_then=THEY_DECIDE,
+        late=THURSDAY_THEMSELVES,
     ),
     "passed on before the student answered": Scene(
         ((MON, _sent), (TUE, _asked), ("2027-01-05", _passed_on), ("2027-01-06", _nothing)),
         who=(
             DEPARTMENT,
             (
-                "Your advisor passed it to them on Tuesday 2027-01-05.",
-                "أحاله مرشدك إلى القسم يوم الثلاثاء 2027-01-05.",
+                "Your advisor passed it to them on Tuesday 5 January.",
+                "أحاله مرشدك إلى القسم يوم الثلاثاء 5 يناير.",
             ),
         ),
-        next=(
-            (
-                "The department decides what can be done. The answer appears here and on your home"
-                " page.",
-                "يقرر القسم ما يمكن إجراؤه، ثم يظهر الرد هنا وفي صفحتك الرئيسية.",
-            ),
-        ),
+        next=(ANSWERS,),
+        until_then=THEY_DECIDE,
         # Until then it waited for the student, and nobody was late.
-        dates=(NEXT_SUNDAY_THEMSELVES, LAST),
+        late=NEXT_SUNDAY_THEMSELVES,
+        last=LAST_THIS_YEAR,
     ),
     "the department works on what it was passed": Scene(
         ((MON, _sent), (TUE, _passed_on), (WED, _marked_by_the_department)),
         who=(
             DEPARTMENT,
             (
-                "Working on it since Wednesday 2026-12-30.",
-                "العمل عليه جارٍ منذ يوم الأربعاء 2026-12-30.",
+                "Working on it since Wednesday 30 December.",
+                "العمل عليه جارٍ منذ يوم الأربعاء 30 ديسمبر.",
             ),
         ),
-        next=(TOGETHER,),
-        dates=(THURSDAY_THEMSELVES, LAST),
+        next=(ANSWERS,),
+        until_then=TOGETHER,
+        late=THURSDAY_THEMSELVES,
     ),
     "the department took it up": Scene(
         ((MON, _sent), (TUE, _marked_by_the_department)),
         who=(
             DEPARTMENT,
             (
-                "Working on it since Tuesday 2026-12-29.",
-                "العمل عليه جارٍ منذ يوم الثلاثاء 2026-12-29.",
+                "Working on it since Tuesday 29 December.",
+                "العمل عليه جارٍ منذ يوم الثلاثاء 29 ديسمبر.",
             ),
         ),
-        next=(TOGETHER,),
-        dates=(THURSDAY_THEMSELVES, LAST),
+        next=(ANSWERS,),
+        until_then=TOGETHER,
+        late=THURSDAY_THEMSELVES,
     ),
     "given back": Scene(
         ((MON, _sent), (TUE, _passed_on), (WED, _given_back)),
         who=(
             ADVISOR,
             (
-                "The department gave it back to your advisor on Wednesday 2026-12-30.",
-                "أعاده القسم إلى مرشدك يوم الأربعاء 2026-12-30.",
+                "The department gave it back to your advisor on Wednesday 30 December.",
+                "أعاده القسم إلى مرشدك يوم الأربعاء 30 ديسمبر.",
             ),
             UNOPENED_SINCE,
         ),
-        next=(GOES_ON,),
+        next=(ANSWERS,),
+        until_then=CHECKED,
         # Whoever passes it on or back does not make the student wait from the beginning.
-        dates=(THURSDAY, LAST),
+        late=THURSDAY,
     ),
     "given back and opened": Scene(
         ((MON, _sent), (MON, _opened), (TUE, _passed_on), (TUE, _given_back), (WED, _opened)),
         who=(
             ADVISOR,
             (
-                "The department gave it back to your advisor on Tuesday 2026-12-29.",
-                "أعاده القسم إلى مرشدك يوم الثلاثاء 2026-12-29.",
+                "The department gave it back to your advisor on Tuesday 29 December.",
+                "أعاده القسم إلى مرشدك يوم الثلاثاء 29 ديسمبر.",
             ),
             (
-                "Opened since then, on Wednesday 2026-12-30.",
-                "وفُتح بعد ذلك يوم الأربعاء 2026-12-30.",
+                "Opened since then, on Wednesday 30 December.",
+                "وفُتح بعد ذلك يوم الأربعاء 30 ديسمبر.",
             ),
         ),
-        next=(GOES_ON,),
-        dates=(THURSDAY, LAST),
+        next=(ANSWERS,),
+        until_then=CHECKED,
+        late=THURSDAY,
     ),
     "answered": Scene(
         ((MON, _sent), (TUE, _made)),
-        who=(YOU, ("The answer came on Tuesday 2026-12-29.", "وصل الرد يوم الثلاثاء 2026-12-29.")),
-        next=(
-            (
-                "Please check your timetable in the university portal, then say below whether it is"
-                " right.",
-                "يُرجى التحقق من جدولك في بوابة الجامعة، ثم تأكيد النتيجة أدناه.",
-            ),
-        ),
-        dates=(UNTIL, LAST),
+        question=(IS_MADE[0] + UNTIL[0], IS_MADE[1] + UNTIL[1]),
     ),
     "nothing was possible": Scene(
         ((MON, _sent), (TUE, _none_made)),
-        who=(YOU, ("The answer came on Tuesday 2026-12-29.", "وصل الرد يوم الثلاثاء 2026-12-29.")),
-        next=(
-            ("The reason is beside each change.", "السبب موضح بجانب كل تغيير."),
-            (
-                "If something is not right, you can say so below.",
-                "وإذا وُجد خطأ فيمكن الإبلاغ عنه أدناه.",
-            ),
-            ("You can send another timetable.", "ويمكن إرسال جدول آخر."),
-        ),
-        dates=(UNTIL, LAST),
+        question=(IS_CLEAR[0] + UNTIL[0], IS_CLEAR[1] + UNTIL[1]),
     ),
+    # A day that is gone is not named as the last one.
     "answered long ago": Scene(
         ((MON, _sent), (TUE, _made), ("2027-01-13", _nothing)),
-        who=(
-            ("Nobody", "انتهى العمل عليه"),
-            ("It was answered on Tuesday 2026-12-29.", "وصل الرد يوم الثلاثاء 2026-12-29."),
-        ),
-        next=(
-            (
-                "If your timetable in the university portal is right, please say so below.",
-                "إذا كان جدولك في بوابة الجامعة صحيحًا فيُرجى تأكيد ذلك أدناه.",
-            ),
-        ),
-        dates=(LAST,),
+        last=LAST_THIS_YEAR,
+        question=IS_MADE,
     ),
     "sent back": Scene(
         ((MON, _sent), (TUE, _made), (WED, _sent_back)),
         who=(
             ADVISOR,
             (
-                "You said on Wednesday 2026-12-30 that something is not right.",
-                "أُعيد للمراجعة بطلب منك يوم الأربعاء 2026-12-30.",
+                "You said on Wednesday 30 December that something is not right.",
+                "أُعيد للمراجعة بطلب منك يوم الأربعاء 30 ديسمبر.",
             ),
             UNOPENED_SINCE,
         ),
-        next=(
-            (
-                "Your advisor looks at it again. The answer appears here and on your home page.",
-                "يراجعه مرشدك من جديد، ثم يظهر الرد هنا وفي صفحتك الرئيسية.",
-            ),
-            EARLIER,
-        ),
-        dates=(MONDAY, LAST),
+        next=(ANSWERS, EARLIER),
+        until_then=AGAIN,
+        late=MONDAY,
     ),
     "being corrected": Scene(
         ((MON, _sent), (TUE, _made), (WED, _corrected)),
         who=(
             ADVISOR,
             (
-                "The answers were opened again on Wednesday 2026-12-30 to correct them.",
-                "يجري تصحيح الردود منذ يوم الأربعاء 2026-12-30.",
+                "The answers were opened again on Wednesday 30 December to correct them.",
+                "يجري تصحيح الردود منذ يوم الأربعاء 30 ديسمبر.",
             ),
         ),
-        next=(EARLIER,),
-        dates=(MONDAY, LAST),
+        next=(ANSWERS, EARLIER),
+        late=MONDAY,
     ),
 }
 
 
-def said(screen: Screen) -> dict[str, list[str]]:
-    """The facts on a page, each as the lines it is read in."""
-    found = {}
-    for part in screen.id("ttrFacts").all("div"):
-        (words,) = part.all("dd")
-        lines = [line.text() for line in words.children if isinstance(line, Node)]
-        found[str(part.attrs["data-fact"])] = lines
+@dataclass(frozen=True)
+class Told:
+    """One fact on a page: the lines beside its name, and what stands behind its sign."""
+
+    name: str
+    lines: list[str]
+    about: str
+
+
+def said(screen: Screen) -> dict[str, Told]:
+    """The facts on a page."""
+    found: dict[str, Told] = {}
+    facts = screen.id("ttrFacts")
+    for part in facts.all("div") if facts else []:
+        (name,), (words,) = part.all("dt"), part.all("dd")
+        behind = [node for node in name.all("span") if "hidden" in node.attrs]
+        under = words.all("small")
+        main = words.text(lambda node, under=under: node in under).strip()
+        found[str(part.attrs["data-fact"])] = Told(
+            name.text(lambda node: node.tag != "bdi").strip(),
+            [main, *(line.text() for line in under)],
+            behind[0].text() if behind else "",
+        )
     return found
+
+
+def last_day(screen: Screen) -> str:
+    """The last day to change registration, as the head of the request says it."""
+    lines = screen.id("asked").all(class_="rq-last-day")
+    return lines[0].text() if lines else ""
 
 
 def play(place: SimpleNamespace, *steps: tuple[str, Callable[[Any], None]]) -> TimetableRequest:
@@ -493,13 +485,34 @@ def play(place: SimpleNamespace, *steps: tuple[str, Callable[[Any], None]]) -> T
 
 
 @pytest.mark.parametrize("name", SCENES)
-def test_the_three_facts_as_the_student_reads_them(place, name):
+def test_the_facts_as_the_student_reads_them(place, name):
     scene = SCENES[name]
     case = play(place, *scene.steps)
     for n, language in enumerate(LANGUAGES):
-        facts = said(see(url(case), language))
-        for key in ("who", "next", "dates"):
-            assert facts[key] == [pair[n] for pair in getattr(scene, key)], (key, language)
+        screen = see(url(case), language)
+        facts = said(screen)
+        late = [scene.late.key] if scene.late else []
+        assert list(facts) == (["who", "next", *late] if scene.who else [])
+        for key in ("who", "next") if scene.who else ():
+            assert facts[key].lines == [pair[n] for pair in getattr(scene, key)], (key, language)
+        if scene.who:
+            assert (facts["who"].about, facts["next"].about) == ("", scene.until_then[n])
+        if scene.late:
+            told = facts[scene.late.key]
+            assert (told.lines, told.about) == ([scene.late.day[n]], scene.late.about[n])
+        # The list beside it says the same day, for whoever sees both.
+        assert last_day(screen) == scene.last[n] == screen.said("ttrLastDay")
+        assert screen.said("ttrQuestion") == scene.question[n]
+
+
+def test_a_late_request_says_since_when_and_one_in_time_from_when(place):
+    play(place, (MON, _sent))
+    names = ("Late from", "يُعد متأخرًا من"), ("Late since", "متأخر منذ")
+    for day, pair in zip((MON, THU), names, strict=True):
+        place.clock.set(day, 12)
+        for n, language in enumerate(LANGUAGES):
+            *_others, late = said(see(url(place.case), language)).values()
+            assert late.name == pair[n]
 
 
 def test_every_place_a_request_can_be_in_has_its_scene():
@@ -524,7 +537,7 @@ def test_every_place_a_request_can_be_in_has_its_scene():
 
 
 def who(case: TimetableRequest, language: str = "en") -> list[str]:
-    return said(see(url(case), language))["who"]
+    return said(see(url(case), language))["who"].lines
 
 
 def test_what_a_head_of_department_opens_was_not_opened_by_the_advisor(place):
@@ -534,7 +547,7 @@ def test_what_a_head_of_department_opens_was_not_opened_by_the_advisor(place):
     play(place, (TUE, _passed_on), (WED, lambda p: opens(p.case, p.department)))
     assert who(place.case) == [
         DEPARTMENT[0],
-        "Your advisor passed it to them on Tuesday 2026-12-29.",
+        "Your advisor passed it to them on Tuesday 29 December.",
     ]
 
 
@@ -543,20 +556,20 @@ def test_what_an_earlier_advisor_did_is_not_told_of_the_one_they_have_now(place,
     play(place, (MON, _sent), (TUE, step))
     Student.objects.filter(student_id=sp.SID).update(advisor_id=support.OTHER_ADVISOR)
     facts = said(see(url(place.case)))
-    # The new one has no name on file.
-    assert facts["who"] == ["Your academic advisor", UNOPENED[0]]
+    # The new one has no name on file, and never signed in.
+    assert facts["who"].lines == ["Your academic advisor", UNOPENED[0], DEPARTMENT_TOO[0]]
     # What the earlier one marked may be in the registration already.
     not_yet = [NOT_YET[0]] if step is _opened else []
-    assert facts["next"] == [CHECKED[0], *not_yet, DEPARTMENT_TOO[0]]
+    assert facts["next"].lines == [ANSWERS[0], *not_yet]
     opens(place.case, place.other)
-    assert who(place.case) == ["Your academic advisor", "Opened on Tuesday 2026-12-29."]
+    assert who(place.case)[:2] == ["Your academic advisor", "Opened on Tuesday 29 December."]
 
 
 def test_what_an_earlier_advisor_passed_on_was_not_passed_on_by_the_one_they_have_now(place):
     play(place, (MON, _sent), (TUE, _passed_on))
     Student.objects.filter(student_id=sp.SID).update(advisor_id=support.OTHER_ADVISOR)
-    assert who(place.case) == [DEPARTMENT[0], "It was passed to them on Tuesday 2026-12-29."]
-    assert who(place.case, "ar") == [DEPARTMENT[1], "أُحيل إلى القسم يوم الثلاثاء 2026-12-29."]
+    assert who(place.case) == [DEPARTMENT[0], "It was passed to them on Tuesday 29 December."]
+    assert who(place.case, "ar") == [DEPARTMENT[1], "أُحيل إلى القسم يوم الثلاثاء 29 ديسمبر."]
 
 
 def test_an_advisor_who_was_replaced_is_named_nowhere(place):
@@ -583,9 +596,9 @@ def test_a_student_whose_advisor_has_no_account_reads_of_their_department(place)
     play(place, (MON, _sent))
     facts = said(see(url(place.case)))
     # Nothing was passed on, and nobody has "not opened" it.
-    assert facts["who"] == [DEPARTMENT[0]]
-    assert facts["next"] == [CHECKED[0], NOT_YET[0]]
-    assert facts["dates"] == [THURSDAY_THEMSELVES[0], LAST[0]]
+    assert facts["who"].lines == [DEPARTMENT[0]]
+    assert facts["next"].lines == [ANSWERS[0], NOT_YET[0]]
+    assert facts["late_from"].about == THURSDAY_THEMSELVES.about[0]
 
 
 def test_given_back_to_an_advisor_who_has_no_account_any_more_it_is_the_departments(place):
@@ -618,10 +631,9 @@ def test_of_an_advisor_who_never_signed_in_only_what_helps_is_told(place):
     User.objects.filter(pk=place.advisor.pk).update(last_login=None)
     play(place, (MON, _sent))
     facts = said(see(url(place.case)))
-    assert facts["who"] == [ADVISOR[0], UNOPENED[0]]
-    assert facts["next"] == [CHECKED[0], NOT_YET[0], DEPARTMENT_TOO[0]]
+    assert facts["who"].lines == [ADVISOR[0], UNOPENED[0], DEPARTMENT_TOO[0]]
     # Said once: not again as what happens when it is late.
-    assert facts["dates"] == [THURSDAY_THEMSELVES[0], LAST[0]]
+    assert facts["late_from"].about == THURSDAY_THEMSELVES.about[0]
     assert "signed" not in see(url(place.case)).html.lower()
 
 
@@ -629,78 +641,66 @@ def test_of_an_advisor_who_never_signed_in_only_what_helps_is_told(place):
 def test_where_nobody_is_in_charge_the_department_is_not_promised(place, day):
     place.department.delete()
     play(place, (MON, _sent), (day, _nothing))
-    page = " ".join(" ".join(lines) for lines in said(see(url(place.case))).values())
+    facts = said(see(url(place.case)))
+    page = " ".join(" ".join([*fact.lines, fact.about]) for fact in facts.values())
     assert "can answer it too" not in page
-    assert ("listed as late since" in page) == (day == THU)
+    assert ("late_since" in facts) == (day == THU)
 
 
 # ── the dates ────────────────────────────────────────────────────
 
 
-def dates(case: TimetableRequest) -> list[str]:
-    return said(see(url(case))).get("dates", [])
-
-
 def test_a_day_that_is_not_on_file_is_said_only_to_whoever_waits(place):
     registration_day.take_away()
     play(place, (MON, _sent))
-    assert dates(place.case) == [THURSDAY[0], UNKNOWN[0]]
+    for n, language in enumerate(LANGUAGES):
+        screen = see(url(place.case), language)
+        # The list says nothing of it, so the request says it at every width.
+        assert screen.said("ttrLastDay") == ""
+        (line,) = screen.id("asked").all(class_="rq-last-day")
+        assert line.text() == UNKNOWN[n] and "data-alone" in line.attrs
+    assert list(said(see(url(place.case)))) == ["who", "next", "late_from"]
     _asked(place)
-    assert dates(place.case) == ["The work waits for your answer."]
+    assert last_day(see(url(place.case))) == ""
     _replied(place)
+    assert last_day(see(url(place.case))) == UNKNOWN[0]
     _made(place)
-    assert dates(place.case) == ["A problem can be reported until Monday 2027-01-11."]
+    assert last_day(see(url(place.case))) == ""
 
 
 def test_once_the_day_is_over_the_page_says_so_and_the_work_goes_on(place):
     play(place, (MON, _sent), (WED, _asked), ("2027-01-14", _nothing))
-    assert dates(place.case) == [LAST[0]], "the day itself is still a day"
+    assert last_day(see(url(place.case))) == LAST_THIS_YEAR[0], "the day itself is still a day"
     place.clock.set("2027-01-15", 0)
-    over = "The last day to change registration was Thursday 2027-01-14."
-    assert dates(place.case) == [over]
+    over = "The last day to change registration was Thursday 14 January."
+    assert last_day(see(url(place.case))) == over
     _replied(place)
-    assert dates(place.case)[-1] == over
+    screen = see(url(place.case))
+    assert last_day(screen) == over and "late_from" in said(screen)
     _none_made(place)
     # Another timetable is not spoken of: it would be refused.
-    assert "You can send another timetable." not in said(see(url(place.case)))["next"]
+    screen = see(url(place.case))
+    assert screen.said("ttrQuestion").startswith(IS_CLEAR[0])
+    assert "another timetable" not in screen.id("asked").text()
 
 
 def test_of_a_term_that_is_no_longer_planned_neither_late_nor_the_last_day_is_told(place):
     play(place, (MON, _sent), (THU, _nothing))
     TimetableRequest.objects.update(academic_year="1447")
-    facts = said(see(url(place.case)))
-    assert facts["who"] == [ADVISOR[0], UNOPENED[0]]
-    assert facts["next"] == [CHECKED[0], NOT_YET[0]] and "dates" not in facts
+    screen = see(url(place.case))
+    facts = said(screen)
+    assert list(facts) == ["who", "next"]
+    assert facts["who"].lines == [ADVISOR[0], UNOPENED[0]]
+    assert facts["next"].lines == [ANSWERS[0], NOT_YET[0]]
+    assert last_day(screen) == ""
 
 
-def test_a_message_is_offered_only_while_one_is_taken(place):
+def test_how_many_messages_are_left_is_said_while_one_is_taken(place):
     play(place, (MON, _sent), (THU, _nothing))
-    offer = "You can write a message below."
-    assert offer in dates(place.case)
     for n in range(requests.MAX_FOLLOW_UPS):
+        screen = see(url(place.case))
+        left = f"Messages you can still add: {requests.MAX_FOLLOW_UPS - n}"
+        assert left in screen.id("ttrMessageForm").text()
         requests.follow_up(student_id=sp.SID, reference=place.case.reference, body=f"Please {n}")
-    assert offer not in dates(place.case) and dates(place.case)[0].startswith("It has been listed")
-
-
-# ── what it costs ────────────────────────────────────────────────
-
-
-def test_it_costs_the_same_for_one_request_and_for_several(place):
-    play(place, (MON, _sent))
-    client = sp.student_client()
-
-    def asked() -> int:
-        see(LIST, client=client)
-        with CaptureQueriesContext(connection) as queries:
-            assert see(LIST, client=client).status == 200
-        return len(queries)
-
-    one = asked()
-    for year in ("1440", "1441", "1442", "1443"):
-        TimetableRequest.objects.filter(academic_year=sp.YEAR).update(academic_year=year)
-        place.case = support.sent_request("SP211")
-        opens(place.case, place.advisor)
-        if year > "1441":
-            _marked(place)
-    assert len(see(LIST, client=client).id("ttrRequests").all("li")) == 5
-    assert asked() == one
+    screen = see(url(place.case))
+    assert screen.id("ttrMessageForm") is None and screen.said("ttrMessageWithheld")

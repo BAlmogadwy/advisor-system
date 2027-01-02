@@ -5,6 +5,7 @@ from django.http import HttpResponseBase
 from django.urls import path, re_path
 
 from . import extension_views as extensions
+from . import my_requests_views as my_requests
 from . import section_move_views as section_moves
 from . import staff_timetable_feedback_views as staff_feedback
 from . import staff_timetable_request_views as staff_requests
@@ -152,6 +153,12 @@ from .planner_views import (
     planner_save_student_sections_view,
     planner_sections_catalog_view,
 )
+from .portal_helper_views import (
+    portal_helper_download_view,
+    portal_helper_list_view,
+    portal_helper_read_view,
+    portal_helper_view,
+)
 from .portfolio_views import (
     admin_graduation_planning_page,
     admin_graduation_student_export_xlsx,
@@ -234,12 +241,10 @@ from .student_timetable_feedback_actions import (
 )
 from .student_timetable_feedback_views import (
     feedback_detail_view,
-    feedback_list_view,
     feedback_new_view,
 )
 from .student_timetable_request_views import (
     request_confirm_view,
-    request_list_view,
     request_message_view,
     request_problem_view,
     request_reply_view,
@@ -436,7 +441,7 @@ urlpatterns = [
     # off. 'new/' comes before the reference, which would otherwise capture it.
     path(
         "student/timetable-feedback/",
-        login_required(feedback_list_view, login_url="student_login"),
+        login_required(my_requests.feedback_moved_view, login_url="student_login"),
         name="student_timetable_feedback_list",
     ),
     path(
@@ -570,7 +575,7 @@ urlpatterns = [
     # answers 404 itself while TIMETABLE_REQUESTS_ENABLED is off.
     path(
         "student/timetable-requests/",
-        login_required(request_list_view, login_url="student_login"),
+        login_required(my_requests.timetables_moved_view, login_url="student_login"),
         name="student_timetable_request_list",
     ),
     path(
@@ -789,6 +794,17 @@ urlpatterns = [
         _by_roles(training_staff.file_view),
         name="training_letter_file",
     ),
+    # Everything a student asked for, in one list, and the page of a question to the advisor.
+    path(
+        "student/requests/",
+        login_required(my_requests.requests_view, login_url="student_login"),
+        name="student_requests",
+    ),
+    re_path(
+        r"^student/requests/(?P<reference>ADV-[0-9]{4}-[0-9]{5,})/$",
+        login_required(my_requests.question_view, login_url="student_login"),
+        name="student_question",
+    ),
     # The training letters, for a student.
     path("student/training/", _own(training_student.page_view), name="student_training"),
     path(
@@ -925,6 +941,10 @@ urlpatterns = [
         "ops/sections-import/preview/", sections_import_preview_view, name="sections_import_preview"
     ),
     path("ops/sections-import/insert/", sections_import_insert_view, name="sections_import_insert"),
+    path("ops/portal-helper/", portal_helper_view, name="portal_helper"),
+    path("ops/portal-helper/read/", portal_helper_read_view, name="portal_helper_read"),
+    path("ops/portal-helper/list/", portal_helper_list_view, name="portal_helper_list"),
+    path("ops/portal-helper/download/", portal_helper_download_view, name="portal_helper_download"),
     path("planner/", planner_page, name="planner_page"),
     path("advisor-portfolio/", advisor_portfolio_page, name="advisor_portfolio_page"),
     path(

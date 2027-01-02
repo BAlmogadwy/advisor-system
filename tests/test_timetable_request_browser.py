@@ -56,6 +56,7 @@ from tests.browser_isolation import GOOGLE_FONTS_CSS_HOST
 from tests.live_server_idle import live_server_paused, wait_for_live_server
 from tests.test_design_contrast_browser import MEASURE
 from tests.test_student_planner_browser import PHONES, SETTLED, WIDE_FONTS, WIDTHS
+from tests.week_support import WEEK_FAULTS
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 expect = playwright_api.expect
@@ -68,6 +69,8 @@ Reason = TimetableRequestChange.Reason
 LINK = "https://portal.example/" + "registration" * 9
 LIST_URL = "/ops/timetable-requests/"
 STUDENT_PAGES = "/student/timetable-requests/"
+#: Everything a student asked for, with the one that is open beside it.
+STUDENT_LIST = "/student/requests/"
 
 STILL = (
     "*:not(#_), *:not(#_)::before, *:not(#_)::after"
@@ -81,11 +84,44 @@ LAYOUT = r"""(part) => {
   const root = document.querySelector(part || 'main');
   const limit = document.documentElement.clientWidth;
   const BOX = 'button, .btn, .card, .cs-line, .ttr-card, .ttf-notice, .ttf-error-summary, .ttf-message, .ttf-tag, '
-    + '.stp-tag, .stp-kd, .stp-res, .ttf-status, .wk-b, .ttr-ans label, td, th, '
+    + '.stp-tag, .stp-kd, .stp-res, .ttf-status, .wk-b, .ux-seg-item, .page-note, .alert-chip, .pill-status, '
+    + '.side-sec, .talk-one, .rq-clash, td, th, '
     + '.ext-card, .ext-choice, .ext-state, .ext-notice, .ext-problem, .ext-verdict';
   const name = (el) => el.tagName.toLowerCase() + (el.id ? `#${el.id}` : '')
     + (typeof el.className === 'string' && el.className.trim()
       ? `.${el.className.trim().split(/\s+/).join('.')}` : '');
+  // What stays in front while the page scrolls by behind it: the head of a page, a bar at its
+  // foot; and what floats over the page with its shadow: a form that a button opened. Only where
+  // its ground hides what is behind: words that show through are on each other.
+  const solid = (ground) => ground.startsWith('rgb(') || (ground.startsWith('color(') && !ground.includes('/'));
+  const front = (el) => {
+    for (let up = el; up; up = up.parentElement) {
+      const style = getComputedStyle(up);
+      const floats = style.position === 'absolute' && style.zIndex !== 'auto' && style.boxShadow !== 'none';
+      if ((floats || ['sticky', 'fixed'].includes(style.position)) && solid(style.backgroundColor)) return up;
+    }
+    return null;
+  };
+  // The scrollers a line stands in, and the part of it that they show: what they have scrolled away
+  // is not drawn there. Lines of one scroller move together and are on each other wherever it is.
+  const scrollersOf = (parent) => {
+    const all = [];
+    for (let up = parent; up && up !== document.body; up = up.parentElement) {
+      if (['auto', 'scroll'].includes(getComputedStyle(up).overflowY)) all.push(up);
+    }
+    return all;
+  };
+  const shown = (text, scrollers) => {
+    let { left, right, top, bottom } = text;
+    for (const scroller of scrollers) {
+      const box = scroller.getBoundingClientRect();
+      left = Math.max(left, box.left);
+      right = Math.min(right, box.right);
+      top = Math.max(top, box.top);
+      bottom = Math.min(bottom, box.bottom);
+    }
+    return { left, right, top, bottom, height: text.height };
+  };
   const problems = [];
   const drawn = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -93,6 +129,8 @@ LAYOUT = r"""(part) => {
     const node = walker.currentNode, parent = node.parentElement;
     const words = node.textContent.trim().slice(0, 40);
     if (!words || parent.closest('.sr-only, .visually-hidden, option, script')) continue;
+    // What a class of the week has no room for is a question for WEEK_FAULTS (tests/week_support.py).
+    if (parent.closest('.wk-b') && !parent.closest('.wk-cd, .wk-sc, .wk-b--on > .wk-b3')) continue;
     if (!parent.checkVisibility({ checkVisibilityCSS: true })) continue;
     // A table's heading row that is there for a screen reader alone.
     let unseen = false;
@@ -121,38 +159,47 @@ LAYOUT = r"""(part) => {
         if (clipsY && left < text.height * .65) problems.push(`cut off in ${name(up)}: "${words}"`);
       }
       if (!scrolls && (text.left < -1 || text.right > limit + 1)) problems.push(`off the page: ${name(parent)} "${words}"`);
-      drawn.push({ node, text, words, parent });
+      const scrollers = scrollersOf(parent);
+      drawn.push({ node, text, seen: shown(text, scrollers), scroller: scrollers[0], words, parent, front: front(parent) });
     }
   }
   drawn.forEach((one, i) => {
     for (const other of drawn.slice(i + 1)) {
       if (other.node === one.node) continue;
-      // The planner's bar lies in front, on its own ground: the page scrolls by behind it.
-      // That nothing stays behind it has a test of its own (test_student_planner_browser.py).
-      if (one.parent.closest('.stp-bar') !== other.parent.closest('.stp-bar')) continue;
-      const across = Math.min(one.text.right, other.text.right) - Math.max(one.text.left, other.text.left);
-      const down = Math.min(one.text.bottom, other.text.bottom) - Math.max(one.text.top, other.text.top);
+      if (one.front !== other.front) continue;
+      const [a, b] = one.scroller === other.scroller ? [one.text, other.text] : [one.seen, other.seen];
+      const across = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const down = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
       if (across > 2 && down > Math.min(one.text.height, other.text.height) * .4) {
         problems.push(`text on text: ${name(one.parent)} "${one.words}" / ${name(other.parent)} "${other.words}"`);
       }
     }
   });
-  const pen = document.createElement('canvas').getContext('2d');
+  // Measured as the page sets them: in Arabic the size follows the letters of the font.
+  const said = document.body.appendChild(document.createElement('span'));
   for (const field of root.querySelectorAll('select, input[placeholder]')) {
     if (!field.checkVisibility() || (field.tagName === 'INPUT' && field.value)) continue;
     const style = getComputedStyle(field);
+    // A field that is a sign until it is used.
+    if (style.position === 'absolute' && field.getBoundingClientRect().width <= 1.5) continue;
     const shown = field.tagName === 'SELECT' ? field.options[field.selectedIndex].text : field.placeholder;
-    pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    said.textContent = shown;
+    said.style.cssText = 'position: absolute; visibility: hidden; white-space: pre;';
+    for (const one of ['fontFamily', 'fontSize', 'fontWeight', 'fontSizeAdjust', 'letterSpacing']) said.style[one] = style[one];
     const room = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const needs = pen.measureText(shown).width;
+    const needs = said.getBoundingClientRect().width;
     if (needs > room + 1) problems.push(`cut in ${name(field)}: "${shown}" needs ${Math.round(needs)}px of ${Math.round(room)}px`);
   }
+  said.remove();
   for (const box of [root, ...root.querySelectorAll('*')]) {
     if (box.matches('textarea, .sr-only, .visually-hidden') || !box.clientWidth) continue;
+    if (!box.checkVisibility()) continue;  // folded away in a closed <details>
     // The name of a chosen file is as long as it is, and the browser itself shortens it.
     if (box.type !== 'file' && getComputedStyle(box).textOverflow === 'ellipsis' && box.scrollWidth > box.clientWidth + 1) {
       problems.push(`cut short in ${name(box)}: "${box.textContent.trim().slice(0, 40)}"`);
     }
+    // A strip of tabs that says at its ends that it goes on is meant to be scrolled.
+    if (box.matches('.ux-overflow > *')) continue;
     if (['auto', 'scroll'].includes(getComputedStyle(box).overflowX) && box.scrollWidth > box.clientWidth + 1) {
       problems.push(`scrolls sideways: ${name(box)}, ${box.scrollWidth - box.clientWidth}px`);
     }
@@ -162,15 +209,23 @@ LAYOUT = r"""(part) => {
   return { problems: [...new Set(problems)], lines: drawn.length };
 }"""
 
-# A radio or a checkbox is pressed by its label.
+# A field in its label is pressed by the label, and the one link of a row that is laid over the whole
+# of it is as big as the row. The buttons at the ends of a strip of tabs are for a mouse: a finger
+# moves the strip itself.
 SMALL_TARGETS = """(part) => {
+  const size = (node) => {
+    const box = node.getBoundingClientRect(), over = getComputedStyle(node, '::after');
+    const laid = over.position === 'absolute' && over.content !== 'none';
+    return { width: Math.max(box.width, laid ? parseFloat(over.width) || 0 : 0),
+      height: Math.max(box.height, laid ? parseFloat(over.height) || 0 : 0) };
+  };
   const found = document.querySelectorAll(['a[href]', 'button', 'input', 'select', 'textarea',
-    'summary', '.ttr-ans label'].map((what) => `${part || 'main'} ${what}`).join(', '));
+    'summary', '.ux-seg-item'].map((what) => `${part || 'main'} ${what}`).join(', '));
   return [...found]
-    .filter((node) => node.type !== 'hidden' && !node.closest('.sr-only, .visually-hidden')
+    .filter((node) => node.type !== 'hidden' && !node.closest('.sr-only, .visually-hidden, .ux-overflow-btn')
       && node.checkVisibility({ checkVisibilityCSS: true }))
-    .map((node) => (['checkbox', 'radio'].includes(node.type) ? node.closest('label') || node : node))
-    .map((node) => [node, node.getBoundingClientRect()])
+    .map((node) => (node.matches('input') && node.closest('label') || node))
+    .map((node) => [node, size(node)])
     .filter(([, box]) => box.width < 43.5 || box.height < 43.5)
     .map(([node, box]) => `${node.tagName.toLowerCase()}${node.id ? '#' + node.id : ''} `
       + `"${(node.textContent || node.name || '').trim().slice(0, 30)}": ${box.width.toFixed(0)} x ${box.height.toFixed(0)}`);
@@ -197,7 +252,7 @@ UNREADABLE = (
 # Where the keyboard is, and whether that place looks any different for it.
 FOCUS = """() => {
   const node = document.activeElement;
-  const seen = node.type === 'radio' && node.nextElementSibling ? node.nextElementSibling : node;
+  const seen = (node.type === 'radio' && node.closest('label')) || node;
   const look = () => { const s = getComputedStyle(seen); return [s.outlineStyle, s.outlineWidth,
     s.outlineColor, s.boxShadow, s.borderTopColor, s.backgroundColor].join('|'); };
   const focused = look();
@@ -213,6 +268,16 @@ FOCUS = """() => {
 def words_of(value: object) -> str:
     """A sentence of a copy deck as it reads on the page."""
     return html.unescape(strip_tags(str(value)))
+
+
+#: The title of the page, its words set apart just so far that they, or what stands beside them,
+#: need a second line. Whether they got it.
+TITLE_OF_TWO_LINES = """() => {
+  const title = document.querySelector('.page-header h1'), left = title.parentElement, one = left.offsetHeight;
+  title.style.setProperty('transition', 'none', 'important');
+  for (let apart = 0; apart < 300 && left.offsetHeight < one * 1.5; apart += 1) title.style.setProperty('word-spacing', `${apart}px`);
+  return left.offsetHeight >= one * 1.5;
+}"""
 
 
 @override_settings(**rq.SWITCHES)
@@ -313,10 +378,12 @@ class _Browsers(StaticLiveServerTestCase):
         )
 
     def _watch_failure(self, request) -> None:
-        # A file still on its way when its page is left is given up by the browser: nothing failed.
-        # A page or a save that is cut off is another matter.
+        # A file still on its way when its page is left is given up by the browser, and so is the
+        # part of a case that a list was fetching: nothing failed. A page or a save that is cut off
+        # is another matter.
         files = ("script", "stylesheet", "image", "font")
-        if request.failure != "net::ERR_ABORTED" or request.resource_type not in files:
+        given_up = request.resource_type in files or "?beside=" in request.url
+        if request.failure != "net::ERR_ABORTED" or not given_up:
             self.trouble.append(f"failed: {request.url} {request.failure}")
 
     def _watch_request(self, request) -> None:
@@ -342,8 +409,8 @@ class _Browsers(StaticLiveServerTestCase):
 
     def _mark(self, page, code: str, label: str, reason: str = "") -> None:
         """One change marked as the advisor marks it, and seen to be saved."""
-        job = page.locator(".ttr-job", has_text=code)
-        job.locator(".ttr-ans label", has_text=label).click()
+        job = page.locator(f'.rq-job[data-code="{code}"]')
+        job.locator(".rq-ans label", has_text=label).click()
         if reason:
             job.locator("select").select_option(reason)
         expect(page.locator("#ttrSaved")).to_have_attribute("data-kind", "ok")
@@ -352,7 +419,7 @@ class _Browsers(StaticLiveServerTestCase):
         """What the staff page shows as marked: {code: (answer, reason)}."""
         found = {}
         for code in ("SP211", "SP212", "SP202", "SP203"):
-            job = page.locator(".ttr-job", has_text=code).first
+            job = page.locator(f'.rq-job[data-code="{code}"]')
             checked = job.locator("input:checked")
             found[code] = (
                 checked.get_attribute("value") if checked.count() else "",
@@ -362,28 +429,37 @@ class _Browsers(StaticLiveServerTestCase):
 
     def _answers(self, page) -> dict[str, str]:
         """What the student's page says of each change: done, no or wait."""
-        rows = page.locator("#ttrAsked tbody tr")
-        return {
-            rows.nth(i).locator(".plb-cd").inner_text(): rows.nth(i)
-            .locator(".stp-res")
-            .get_attribute("data-r")
-            for i in range(rows.count())
-        }
+        return page.locator("#asked").evaluate(
+            """(asked) => Object.fromEntries([...asked.querySelectorAll('[data-change]')]
+              .map((row) => [row.dataset.change, row.dataset.answer]))"""
+        )
 
-    def _misfits(self, page, where: str, part: str = "main") -> list[str]:
+    def _a_long_title_keeps_its_lines(self, page, field: str) -> None:
+        """On a phone the field of the page's bar lies over the bar while it is used. The place of its
+        sign stays: with it, a title that just needed a second line would be back in one."""
+        self.assertTrue(page.evaluate(TITLE_OF_TWO_LINES), "the title did not get a second line")
+        bar = page.locator(".page-header")
+        before = bar.bounding_box()
+        page.locator("label", has=page.locator(field)).click()
+        expect(page.locator(field)).to_be_focused()
+        self.assertEqual(bar.bounding_box(), before, "the bar moved")
+
+    def _misfits(self, page, where: str, part: str = "main", widths=WIDTHS) -> list[str]:
         found = []
         for fonts in ("normal", "wide"):
             if fonts == "wide":
                 page.evaluate(WIDE_FONTS)
                 page.evaluate("document.fonts.ready")
-            for width in WIDTHS:
+            for width in widths:
                 page.set_viewport_size({"width": width, "height": 900})
                 page.wait_for_function(SETTLED, arg=width)
                 seen = page.evaluate(LAYOUT, part)
-                self.assertGreater(seen["lines"], 2, "there was nothing to measure")
-                small = page.evaluate(SMALL_TARGETS, part) if width in PHONES else []
+                self.assertGreater(seen["lines"], 1, f"{where}: there was nothing to measure")
+                small = page.evaluate(SMALL_TARGETS, part) if width <= max(PHONES) else []
+                week = page.evaluate(WEEK_FAULTS, part)["faults"]
                 found += [f"{where}, {fonts}, {width}: {p}" for p in seen["problems"]]
                 found += [f"{where}, {fonts}, {width}: too small: {p}" for p in small]
+                found += [f"{where}, {fonts}, {width}: the week: {p}" for p in week]
         return found
 
 
@@ -394,7 +470,7 @@ class TheWholeRoundTests(_Browsers):
         advisor.route("**/page-staff-timetable-request.js*", lambda route: held.append(route))
         address = f"{self.live_server_url}{LIST_URL}{case.reference}/"
         advisor.goto(address, wait_until="commit")
-        advisor.locator(".ttr-ans label").first.click()
+        advisor.locator(".rq-ans label").first.click()
         for _ in range(500):  # ten seconds, then it fails below
             if held:
                 break
@@ -428,7 +504,7 @@ class TheWholeRoundTests(_Browsers):
         advisor.go_back()
         # Chromium fills a page in again last of all, so the words are waited for first.
         expect(advisor.locator("#ttrMessage")).to_have_value("Half a sentence")
-        expect(advisor.locator(".ttr-why select")).to_have_value(Reason.FULL)
+        expect(advisor.locator(".rq-reason select")).to_have_value(Reason.FULL)
         self._go(advisor, LIST_URL)
         self._db(lambda: by_the_department(SP211="DONE"))
         advisor.go_back()
@@ -440,7 +516,7 @@ class TheWholeRoundTests(_Browsers):
         ar, en = copy.strings("ar"), scopy.strings("en")
         student = self._page(sp.SID, "ar", viewport=PHONE)
         advisor = self._page(self.people.advisor, "en")
-        heading = student.locator("h1")
+        heading = student.locator("#ttrTitle")
         planner_link = reverse("student_timetable_start")
 
         # The student builds a timetable and sends it with a note.
@@ -469,20 +545,20 @@ class TheWholeRoundTests(_Browsers):
         expect(student.locator("#stpSend")).to_be_hidden()
         expect(student.locator('#stpRoot [data-key="send"]')).to_have_count(0)
 
-        # The advisor's first page says that something waits, the menu where; there it is opened.
+        # The advisor's first page says that something waits, and the menu where: an advisor's
+        # menu is short enough to stand whole, so the number is beside the page itself.
         self._go(advisor, "/")
-        section = advisor.locator("#nav-lbl-advising")
-        expect(section).to_have_accessible_name("Advising (Waiting: 1)")
-        expect(section.locator(".nav-badge")).to_be_in_viewport(ratio=1)
-        section.click()
         expect(self._sidebar_count(advisor, LIST_URL)).to_have_text("1")
+        expect(self._sidebar_count(advisor, LIST_URL)).to_be_in_viewport(ratio=1)
         advisor.locator(f'.sidebar a[href="{LIST_URL}"]').click()
         advisor.wait_for_url(f"**{LIST_URL}")
         expect(self._sidebar_count(advisor, LIST_URL)).to_have_text("1")
         advisor.locator("#ttrList").get_by_role("link", name=f"SAMPLE {sp.SID}").click()
         advisor.wait_for_url(f"**{LIST_URL}{reference}/")
+        # Nobody has answered yet: what the student wrote is the first of the messages.
         first = advisor.locator("#ttrFirst")
-        expect(first).to_contain_text("أرجو تسجيل هذه المقررات.")
+        expect(first).to_have_count(0)
+        expect(advisor.locator("#ttrMessages")).to_contain_text("أرجو تسجيل هذه المقررات.")
         expect(advisor.locator("#ttrStatus")).to_have_text(scopy.STATUS[Status.SUBMITTED][0])
 
         # Two marks, saved as they are made: the page is never loaded again.
@@ -527,7 +603,7 @@ class TheWholeRoundTests(_Browsers):
         self._go(student, f"{STUDENT_PAGES}{reference}/")
         expect(heading).to_have_text("يعمل مرشدك على طلبك")
         self.assertEqual(set(self._answers(student).values()), {"wait"})
-        expect(self._sidebar_count(student, STUDENT_PAGES)).to_have_count(0)
+        expect(self._sidebar_count(student, STUDENT_LIST)).to_have_count(0)
         expect(student.locator("main")).not_to_contain_text(ar["week_after"])
         # The home page says where it stands, without calling.
         self._go(student, reverse("student_home"))
@@ -548,17 +624,18 @@ class TheWholeRoundTests(_Browsers):
         expect(banner).to_have_attribute("data-kind", "question")
         expect(banner).to_contain_text(ar["banner_question_title"])
         expect(banner).to_contain_text(reference)
-        expect(self._sidebar_count(student, STUDENT_PAGES)).to_have_text("1")
-        student.locator(".sidebar-toggle").click()  # on a phone the count is in the drawer
-        expect(self._sidebar_count(student, STUDENT_PAGES)).to_be_in_viewport()
+        expect(self._sidebar_count(student, STUDENT_LIST)).to_have_text("1")
+        # On a phone it is at the foot, beside the page's own place there.
+        at_the_foot = student.locator(f'#tabBar a[href="{STUDENT_LIST}"] .nav-badge')
+        expect(at_the_foot).to_have_text("1")
+        expect(at_the_foot).to_be_in_viewport(ratio=1)
         student.reload()
         banner.get_by_role("link", name=ar["see_request"]).click()
         student.wait_for_url(f"**{STUDENT_PAGES}{reference}/")
         # Opening it reads it: this very page's sidebar no longer counts it.
-        expect(self._sidebar_count(student, STUDENT_PAGES)).to_have_count(0)
+        expect(self._sidebar_count(student, STUDENT_LIST)).to_have_count(0)
         expect(student.locator("#ttrMessages")).to_contain_text("Would an evening section do?")
-        first_card = student.locator("#ttrRoot .ttr-main > section").first
-        expect(first_card).to_have_id("ttrMessages")
+        expect(student.locator("#asked .work-main > section").first).to_have_id("ttrMessages")
         self.assertEqual(set(self._answers(student).values()), {"wait"})
         student.locator("#ttrReply").fill("نعم، تناسبني.")
         student.get_by_role("button", name=ar["reply_send"]).click()
@@ -586,30 +663,35 @@ class TheWholeRoundTests(_Browsers):
         expect(advisor.locator("#ttfNotice")).to_contain_text(en["none_next"])
         expect(self._sidebar_count(advisor, LIST_URL)).to_have_count(0)
         self._go(advisor, "/")
-        expect(section).to_have_accessible_name("Advising")
+        expect(self._sidebar_count(advisor, LIST_URL)).to_have_count(0)
 
         # The student reads the answer, and says there is still a problem.
         self._go(student, reverse("student_home"))
         expect(banner).to_have_attribute("data-kind", "answer")
-        expect(self._sidebar_count(student, STUDENT_PAGES)).to_have_text("1")
+        expect(self._sidebar_count(student, STUDENT_LIST)).to_have_text("1")
         banner.get_by_role("link").click()
         expect(heading).to_have_text(copy.OUTCOME["SOME"][1][1].format(done=3, all=4))
         self.assertEqual(
             self._answers(student),
             {"SP211": "done", "SP212": "no", "SP202": "done", "SP203": "done"},
         )
-        expect(student.locator("#ttrAsked")).to_contain_text(copy.REASON[Reason.FULL][1])
-        expect(student.locator("#ttrWeekTitle")).to_have_text(ar["week_after"])
+        expect(student.locator("#ttrNotChanged")).to_contain_text(copy.REASON[Reason.FULL][1])
+        expect(student.locator("#ttrWeekTitle")).to_contain_text(ar["week_after"])
         self._go(student, reverse("student_home"))
         expect(banner).to_have_count(0)
         self._go(student, f"{STUDENT_PAGES}{reference}/")
-        student.locator("#ttrProblem").fill("لم يظهر المقرر في البوابة.")
+        # The place to say it opens with a press, and then the page no longer asks for the other.
+        expect(student.locator("#ttrProblem")).to_be_hidden()
         student.get_by_role("button", name=ar["check_no"]).click()
+        expect(student.locator("#ttrProblem")).to_be_focused()
+        expect(student.get_by_role("button", name=ar["check_yes"])).to_have_count(0)
+        student.locator("#ttrProblem").fill("لم يظهر المقرر في البوابة.")
+        student.get_by_role("button", name=ar["check_send"]).click()
         expect(student.locator("#ttfNotice")).to_have_text("سيراجع مرشدك الطلب من جديد.")
 
         # It comes back to the advisor, who corrects an answer and finishes again.
         self._go(advisor, LIST_URL)
-        expect(row.locator('[data-tag="sent_back"]')).to_have_text(en["sent_back"])
+        expect(row.locator('[data-tag="sent_back"]')).to_have_text(en["sent_back_tag"])
         expect(self._sidebar_count(advisor, LIST_URL)).to_have_text("1")
         row.get_by_role("link").click()
         expect(first.locator("li")).to_have_count(1)
@@ -637,7 +719,9 @@ class TheWholeRoundTests(_Browsers):
 
         self._go(advisor, f"{LIST_URL}?tab=finished")
         expect(row).to_contain_text(words_of(scopy.text("done_of", "en", done=2, all=4)))
-        expect(row.locator(".ttf-status")).to_have_text(scopy.STATUS[Status.CLOSED][0])
+        expect(row.locator(".pill-status[data-status]")).to_have_text(
+            scopy.STATUS[Status.CLOSED][0]
+        )
         row.get_by_role("link").click()
         expect(advisor.locator("#ttrChecks")).to_have_count(0)
         expect(advisor.locator("#ttrForm input[type=radio]")).to_have_count(0)
@@ -656,8 +740,8 @@ class TheWholeRoundTests(_Browsers):
         self._mark(first, "SP211", en["done"])
 
         second.locator("#ttrMessage").fill("Kept while the page is old.")
-        job = second.locator(".ttr-job", has_text="SP212")
-        job.locator(".ttr-ans label", has_text=en["done"]).click()
+        job = second.locator('.rq-job[data-code="SP212"]')
+        job.locator(".rq-ans label", has_text=en["done"]).click()
         refusal = words_of(scopy.refusal("CASE_CHANGED", "en"))
         expect(second.locator("#ttrSaved")).to_have_text(refusal)
         expect(second.locator("#ttrSaved")).to_have_attribute("data-kind", "no")
@@ -669,7 +753,7 @@ class TheWholeRoundTests(_Browsers):
         expect(errors).to_contain_text("Ttr-Advisor Staff")
         expect(second.locator("#ttrMessage")).to_have_value("Kept while the page is old.")
         # What is stored is what is marked: the other page's mark, not this one's.
-        jobs = second.locator(".ttr-job")
+        jobs = second.locator(".rq-job")
         expect(jobs.filter(has_text="SP211").locator('input[value="DONE"]')).to_be_checked()
         expect(jobs.filter(has_text="SP212").locator("input:checked")).to_have_count(0)
         self.assertEqual(self._db(lambda: case.messages.count()), 0)
@@ -682,13 +766,13 @@ class TheWholeRoundTests(_Browsers):
         path = f"{LIST_URL}{case.reference}/"
         self._go(advisor, path)
         advisor.route("**/action/", lambda route: route.abort(), times=1)
-        job = advisor.locator(".ttr-job", has_text="SP211")
-        job.locator(".ttr-ans label", has_text=en["done"]).click()
+        job = advisor.locator('.rq-job[data-code="SP211"]')
+        job.locator(".rq-ans label", has_text=en["done"]).click()
         expect(advisor.locator("#ttrSaved")).to_have_text(en["not_saved"])
         expect(advisor.locator("#ttrSaved")).to_have_attribute("data-kind", "no")
         self._mark(advisor, "SP212", en["done"])
         advisor.reload()
-        jobs = advisor.locator(".ttr-job")
+        jobs = advisor.locator(".rq-job")
         for code in ("SP211", "SP212"):
             expect(jobs.filter(has_text=code).locator('input[value="DONE"]')).to_be_checked()
         self.assertEqual(len(self.trouble), 1, self.trouble)  # the line that was cut
@@ -701,8 +785,8 @@ class TheWholeRoundTests(_Browsers):
         held: list = []
         advisor.route("**/action/", lambda route: held.append(route), times=1)  # a slow line
         for code in ("SP211", "SP212", "SP202"):
-            job = advisor.locator(".ttr-job", has_text=code)
-            job.locator(".ttr-ans label", has_text=en["done"]).click()
+            job = advisor.locator(f'.rq-job[data-code="{code}"]')
+            job.locator(".rq-ans label", has_text=en["done"]).click()
         advisor.locator("#ttrFinish").click()
         advisor.wait_for_timeout(300)  # time for a press that did not wait to arrive
         self.assertEqual(len(held), 1, "one save at a time")
@@ -837,7 +921,7 @@ class TheLayoutTests(_Browsers):
             ("student, nothing possible", *student(cases["none"])),
             ("student, withdraw?", *student(cases["sent"], "withdraw/")),
             ("student, late", *student(cases["late"])),
-            ("student, all of theirs", cases["late"].student_id, STUDENT_PAGES),
+            ("student, all of theirs", cases["late"].student_id, STUDENT_LIST),
             ("the last day", self.people.admin, reverse("registration_day")),
             ("list, department", self.people.department, f"{LIST_URL}?tab=all"),
             ("list, finished", advisor, f"{LIST_URL}?tab=finished"),
@@ -857,6 +941,7 @@ class TheLayoutTests(_Browsers):
         with live_server_paused(self.server_thread):
             pages = self._pages(self._states())
         wrong: list[str] = []
+        written = 0
         for language in ("en", "ar"):
             browsers: dict = {}
             for name, who, path in pages:
@@ -867,6 +952,13 @@ class TheLayoutTests(_Browsers):
                 self._go(page, path)
                 page.add_style_tag(content=STILL)
                 wrong += self._misfits(page, f"{language}: {name}")
+                # And with the student's place to write open, which stands behind a button.
+                opener = page.locator("#asked .fbk-foot > [aria-controls]")
+                if opener.count() and opener.is_visible():
+                    opener.click()
+                    wrong += self._misfits(page, f"{language}: {name}, writing")
+                    written += 1
+        self.assertGreater(written, 5, "the places to write were not there to measure")
         self.assertEqual(self.trouble, [])
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
 
@@ -939,8 +1031,24 @@ class TheLayoutTests(_Browsers):
         with live_server_paused(self.server_thread):
             return {name: (who, path) for name, who, path in self._pages(self._states())}
 
-    def test_the_search_form_is_no_wider_than_a_phone(self):
-        # Short names: the search form itself is wider than a phone.
+    def test_words_scrolled_away_are_not_on_the_words_beside_them(self):
+        # The measuring itself: a strip that scrolls, and words beside it, or a little over its end.
+        page = self._page(self.people.advisor, "en", viewport=PHONE)
+        self._go(page, "/ops/timetable-requests/")
+        for over, found in ((0, 0), (24, 1)):
+            page.evaluate(
+                """over => { document.querySelector('main').innerHTML = `<div style="display: flex; width: 300px; font: 14px/20px sans-serif">
+                  <div style="flex: none; width: 150px; overflow-x: auto; white-space: nowrap"><span>one</span> <span>two and three</span> <span>four, five, six and seven</span></div>
+                  <span style="flex: none; margin-inline-start: -${over}px">beside</span></div>`; }""",
+                over,
+            )
+            problems = page.evaluate(LAYOUT)["problems"]
+            on_others = [one for one in problems if one.startswith("text on text")]
+            self.assertEqual(len(on_others), found, (over, problems))
+        page.context.close()
+
+    def test_the_search_field_is_on_the_phones_page(self):
+        # Short names, which push nothing aside: the field itself may be wider than a phone.
         pages = self._stand()
         self._db(lambda: Student.objects.update(name="Ali Omar"))
         self._db(lambda: User.objects.update(first_name="Sara", last_name="Ali"))
@@ -950,23 +1058,24 @@ class TheLayoutTests(_Browsers):
             for width in PHONES:
                 page.set_viewport_size({"width": width, "height": 900})
                 page.wait_for_function(SETTLED, arg=width)
-                box = page.locator("#ttrFind button").bounding_box()
+                box = page.locator("#ttrFind label").bounding_box()
                 if box["x"] < 0 or box["x"] + box["width"] > width:
                     outside.append(
                         f"{language} {width}: x {box['x']:.0f} to {box['x'] + box['width']:.0f}"
                     )
         self.assertEqual(outside, [])
 
-    def test_long_names_wrap_inside_their_card(self):
+    def test_long_names_wrap_inside_their_row(self):
         pages = self._stand()
         page = self._open_state(pages, "list, department", "en", 390)
-        outside = page.evaluate(
-            """() => { const card = document.querySelector('.ttr-card--list').getBoundingClientRect();
-              return [...document.querySelectorAll('.ttr-list td bdi, .ttr-list .ttf-status')]
-                .filter((node) => node.getBoundingClientRect().right > card.right + 1)
-                .map((node) => node.textContent.trim()); }"""
+        seen = page.evaluate(
+            """() => [...document.querySelectorAll('.rq-list tbody tr')].flatMap((row) => {
+              const edge = row.getBoundingClientRect().right + 1;
+              return [...row.querySelectorAll('.rq-who span, .rq-state .pill-status, .rq-state .alert-chip')]
+                .map((node) => [node.textContent.trim(), node.getBoundingClientRect().right > edge]); })"""
         )
-        self.assertEqual(outside, [], "names and statuses that leave their card")
+        self.assertGreater(len(seen), 10, "names and states to look at")
+        self.assertEqual([words for words, outside in seen if outside], [])
 
     def test_the_words_in_the_search_field_are_whole(self):
         pages = self._stand()
@@ -974,12 +1083,14 @@ class TheLayoutTests(_Browsers):
         problems = page.evaluate(LAYOUT)["problems"]
         self.assertEqual([line for line in problems if "input#ttrSearch" in line], [])
 
-    def test_a_long_name_is_whole_in_the_heading_of_a_phone(self):
-        # The heading is the only place the request's own page names the student.
+    def test_a_long_name_is_whole_on_the_requests_own_page_on_a_phone(self):
+        # The only place where that page names the student.
         pages = self._stand()
         page = self._open_state(pages, "staff, finished", "en", 390)
-        box = page.locator("h1").bounding_box()
-        self.assertLessEqual(box["x"] + box["width"], 390, page.locator("h1").inner_text())
+        name = page.locator("#ttrStudentTitle")
+        box = name.bounding_box()
+        self.assertGreater(box["height"], 30, "a name of more than one line")
+        self.assertLessEqual(box["x"] + box["width"], 390, name.inner_text())
 
     def _week_of_the_short_class(self, width: int):
         """The finished request's drawn week: STAT201 has a 50-minute class on Tuesday."""
@@ -989,8 +1100,8 @@ class TheLayoutTests(_Browsers):
 
     def test_a_short_class_keeps_its_section_in_the_small_week(self):
         block = self._week_of_the_short_class(1440)
-        outer, label = block.bounding_box(), block.locator(".wk-b2").bounding_box()
-        self.assertEqual(block.locator(".wk-b2").inner_text().strip(), "M28")
+        outer, label = block.bounding_box(), block.locator(".wk-sc").bounding_box()
+        self.assertEqual(block.locator(".wk-sc").inner_text().strip(), "M28")
         self.assertLessEqual(
             label["x"] + label["width"], outer["x"] + outer["width"] + 1, (outer, label)
         )
@@ -1012,12 +1123,12 @@ class TheLayoutTests(_Browsers):
         pages = self._stand()
         page = self._open_state(pages, "student, finished", "ar", 360, wide=True)
         spilled = page.evaluate(
-            """() => [...document.querySelectorAll('#ttrAsked td .wk-nb')].filter((node) => {
-              const inner = node.getBoundingClientRect(), outer = node.closest('td').getBoundingClientRect();
+            """() => [...document.querySelectorAll('#asked .rq-of .wk-nb')].filter((node) => {
+              const inner = node.getBoundingClientRect(), outer = node.closest('li').getBoundingClientRect();
               return inner.left < outer.left - 1 || inner.right > outer.right + 1; })
               .map((node) => node.textContent)"""
         )
-        self.assertGreater(page.locator("#ttrAsked td .wk-nb").count(), 0)
+        self.assertGreater(page.locator("#asked .rq-of .wk-nb").count(), 0)
         self.assertEqual(spilled, [])
 
     def test_a_day_goes_to_the_next_line_together_with_its_time(self):
@@ -1029,11 +1140,11 @@ class TheLayoutTests(_Browsers):
         path = f"{STUDENT_PAGES}{case.reference}/"
         page = self._open_state({"three": (sid, path)}, "three", "en", 390)
         parted = page.evaluate(
-            """() => [...document.querySelectorAll('#ttrAsked td .wk-nb')].filter((node) => {
+            """() => [...document.querySelectorAll('#ttrAsked .rq-of .wk-nb')].filter((node) => {
               const line = parseFloat(getComputedStyle(node).lineHeight);
               return node.getBoundingClientRect().height > line * 1.5; }).map((node) => node.textContent)"""
         )
-        self.assertEqual(page.locator("#ttrAsked td .wk-nb").count(), 3)
+        self.assertEqual(page.locator("#ttrAsked .rq-of .wk-nb").count(), 3)
         self.assertEqual(parted, [])
 
     def test_every_control_has_a_fingers_size_on_a_phone(self):
@@ -1063,7 +1174,8 @@ class TheLayoutTests(_Browsers):
                 page.add_style_tag(content=STILL)
                 self.assertEqual(page.evaluate("document.documentElement.dataset.theme"), theme)
                 seen = page.evaluate(UNREADABLE)
-                self.assertGreater(seen["checked"], 8, (theme, name))
+                # The question whether to withdraw has no more than that.
+                self.assertGreater(seen["checked"], 4, (theme, name))
                 weak += [f"{theme}: {name}: {line}" for line in seen["weak"]]
         self.assertEqual(self.trouble, [])
         self.assertEqual(weak, [], "\n".join(["", *weak]))
@@ -1088,6 +1200,15 @@ class TheKeyboardTests(_Browsers):
                 self._at(page)
                 return
         self.fail(f"{wanted} cannot be reached with Tab")
+
+    def _tab_to_button(self, page, name: str) -> None:
+        button = page.get_by_role("button", name=name, exact=True)
+        for _ in range(90):
+            page.keyboard.press("Tab")
+            if button.evaluate("node => node === document.activeElement"):
+                self._at(page)
+                return
+        self.fail(f"the button {name} cannot be reached with Tab")
 
     def test_a_student_sends_replies_confirms_and_withdraws_with_the_keyboard_alone(self):
         student = self._page(sp.SID, "en")
@@ -1144,20 +1265,23 @@ class TheKeyboardTests(_Browsers):
         student.add_style_tag(content=STILL)
         self._tab_to(student, id="ttrReply")
         keys.type("The first.")
-        keys.press("Tab")
-        self.assertEqual(self._at(student)["id"], "")
+        self._tab_to_button(student, copy.strings("en")["reply_send"])
         keys.press("Enter")
         expect(student.locator("#ttfNotice")).to_contain_text(copy.NOTICE["REPLY_SENT"][0])
 
         self._db(lambda: rq.finish(case, self.people.advisor, SP211="DONE"))
         self._go(student, path)
         student.add_style_tag(content=STILL)
-        confirm = student.get_by_role("button", name=copy.strings("en")["check_yes"])
-        for _ in range(60):
-            keys.press("Tab")
-            if confirm.evaluate("node => node === document.activeElement"):
-                break
-        self._at(student)
+        # The place for a problem opens under the keyboard, and shut again leaves it where it was.
+        self._tab_to_button(student, copy.strings("en")["check_no"])
+        keys.press("Enter")
+        self.assertEqual(self._at(student)["id"], "ttrProblem")
+        self._tab_to_button(student, copy.strings("en")["cancel"])
+        keys.press("Enter")
+        expect(student.locator("#ttrProblem")).to_be_hidden()
+        again = student.get_by_role("button", name=copy.strings("en")["check_no"])
+        expect(again).to_be_focused()
+        self._tab_to_button(student, copy.strings("en")["check_yes"])
         keys.press("Enter")
         expect(student.locator("#ttfNotice")).to_contain_text(copy.NOTICE["CONFIRMED"][0])
         self.assertEqual(self._db(lambda: TimetableRequest.objects.get().status), Status.CLOSED)
@@ -1218,7 +1342,7 @@ class TheKeyboardTests(_Browsers):
                 keys.press("Space")
                 expect(advisor.locator("#ttrSaved")).to_have_attribute("data-kind", "ok")
                 expect(advisor.locator("#ttrCount")).to_have_text(
-                    words_of(scopy.text("count_all", language))
+                    scopy.strings(language)["will_read"]
                 )
                 self._tab_to(advisor, id="ttrFinish")
                 keys.press("Enter")
@@ -1248,9 +1372,9 @@ class WithoutJavaScriptTests(_Browsers):
         path = f"{STUDENT_PAGES}{case.reference}/"
 
         def answer(code: str, label: str, reason: str = "") -> None:
-            job = advisor.locator(".ttr-job", has_text=code)
-            job.locator(".ttr-ans label", has_text=label).click()
-            why = job.locator(".ttr-why")
+            job = advisor.locator(f'.rq-job[data-code="{code}"]')
+            job.locator(".rq-ans label", has_text=label).click()
+            why = job.locator(".rq-reason")
             expect(why).to_be_visible(visible=bool(reason))
             if reason:
                 why.locator("select").select_option(reason)
@@ -1264,7 +1388,7 @@ class WithoutJavaScriptTests(_Browsers):
         expect(advisor.locator("#ttfNotice")).to_contain_text(scopy.NOTICE["SAVED"][1])
         advisor.reload()
         expect(advisor.locator("#ttfNotice")).to_have_count(0)  # said once
-        expect(advisor.locator(".ttr-job input:checked")).to_have_count(2)
+        expect(advisor.locator(".rq-job input:checked")).to_have_count(2)
         advisor.locator("#ttrMessage").fill("هل يناسبك وقت آخر؟")
         advisor.locator('button[value="ask"]').click()
         expect(advisor.locator("#ttfNotice")).to_contain_text(scopy.NOTICE["ASKED"][1])
@@ -1297,7 +1421,7 @@ class WithoutJavaScriptTests(_Browsers):
         expect(advisor.locator("#ttfNotice")).to_contain_text(scopy.NOTICE["FINISHED"][1])
 
         self._go(student, path)
-        student.locator("#ttrConfirmForm button").click()
+        student.locator("#ttrCheck button").click()
         expect(student.locator("#ttfNotice")).to_contain_text(copy.NOTICE["CONFIRMED"][0])
         self.assertEqual(self._db(lambda: TimetableRequest.objects.get().status), Status.CLOSED)
         refused = [line for line in self.trouble if not re.fullmatch(r"4\d\d: .*/action/", line)]
@@ -1314,7 +1438,7 @@ class WithoutJavaScriptTests(_Browsers):
         self.assertEqual(self._db(lambda: TimetableRequest.objects.get().status), Status.SUBMITTED)
         student.get_by_role("button", name=t["confirm_yes"]).click()
         expect(student.locator("#ttfNotice")).to_have_text(copy.NOTICE["WITHDRAWN"][1])
-        expect(student.locator("#ttrProgress")).to_have_count(0)
-        expect(student.locator("#ttrAsked .stp-res")).to_have_count(0)
+        expect(student.locator("#ttrTitle")).to_have_text(copy.STATUS[Status.WITHDRAWN][1])
+        expect(student.locator("#asked .pill-status, #ttrFacts")).to_have_count(0)
         self.assertEqual(self._db(lambda: TimetableRequest.objects.get().status), Status.WITHDRAWN)
         self.assertEqual(self.trouble, [])

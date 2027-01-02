@@ -1,189 +1,89 @@
-    <div id="student" class="panel" role="region">
-      <form method="get" action="/" class="filter-bar fb-fit sticky-cta mb-14">
-        <div class="fb-search"><span class="i i-sm flex-shrink-0"><svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span><input id="studentIdInput" class="fb-w-12ch" type="text" inputmode="numeric" pattern="[0-9]*" name="student_id" value="{{ student_id }}" placeholder="{% if LANGUAGE_CODE == 'ar' %}رقم الطالب{% else %}Student ID{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}رقم الطالب{% else %}Student ID{% endif %}" required></div>
-        <div class="fb-search"><span class="fb-lbl" aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}</span><input class="fb-w-6ch" type="text" inputmode="numeric" pattern="[0-9]*" name="year" value="{{ year }}" placeholder="{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}" required></div>
-        <div class="fb-search"><span class="fb-lbl" aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Semester{% endif %}</span><input class="fb-w-9ch" type="text" inputmode="numeric" pattern="[0-9]*" min="0" max="1" name="semester" value="{{ semester }}" placeholder="{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Semester{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Semester{% endif %}" required></div>
-        <div class="fb-search"><select id="studentRecommendationMode" name="mode" aria-label="{% if LANGUAGE_CODE == 'ar' %}وضع المتطلبات السابقة{% else %}Prerequisite mode{% endif %}"><option value="strict"{% if recommendation_mode == "strict" %} selected{% endif %}>{% if LANGUAGE_CODE == 'ar' %}صارم (مجتاز + مكتسب فقط){% else %}Strict (passed + earned only){% endif %}</option><option value="relaxed"{% if recommendation_mode == "relaxed" %} selected{% endif %}>{% if LANGUAGE_CODE == 'ar' %}مرن (+ يدرس + مسجل){% else %}Relaxed (+ studying + registered){% endif %}</option></select></div>
-        <div class="fb-actions">
-          <button class="btn btn-primary">
-            <span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}توصية{% else %}Recommend{% endif %}
-          </button>
-          <button id="loadStudentPlan" type="button" class="btn btn-outline-primary">
-            <span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}تحميل الخطة{% else %}Load plan{% endif %}
-          </button>
+{% load icons %}
+{% comment %}
+  One student: the plan as a map, its courses by state, what to take next, and the course that is
+  chosen. page-dashboard.js asks /report/student-plan/ and /recommend/ and fills it in.
+{% endcomment %}
+    <div id="student" class="panel app-fill" data-fill="viewport" role="region" aria-labelledby="currentModule"{% if recommendations is not None %} data-recommended="{{ recommendations|join:' ' }}"{% endif %}>
+      <div class="sd-line">
+        <dl class="fig-line" id="sdFigures" hidden>
+          <div class="sd-person"><dt><bdi id="sdNumber"></bdi><span id="sdProgram"></span><span id="sdStanding" class="pill-status pill-a" hidden></span></dt><dd><bdi id="sdName"></bdi></dd></div>
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}المعدل{% else %}GPA{% endif %}</dt><dd id="sdGpa"></dd></div>
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}الساعات المجتازة{% else %}Earned hours{% endif %}</dt><dd><span id="sdEarned"></span> <small>{% if LANGUAGE_CODE == 'ar' %}من{% else %}of{% endif %} <span id="sdHours"></span></small></dd></div>
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}ساعات الفصل{% else %}Term hours{% endif %}</dt><dd id="sdRegistered"></dd></div>
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}المقررات المجتازة{% else %}Courses passed{% endif %}</dt><dd><span id="sdPassed"></span> <small>{% if LANGUAGE_CODE == 'ar' %}من{% else %}of{% endif %} <span id="sdCourses"></span></small></dd></div>
+        </dl>
+        <div class="sd-ask fb-fit">
+          {% include "core/partials/dashboard/_term.html" with term_id="sdTerm" year_id="sdYear" form="sdForm" %}
+          {% include "core/partials/dashboard/_mode.html" with mode_id="sdMode" mode_now=recommendation_mode form="sdForm" %}
         </div>
-      </form>
-      {% if recommendations is not None %}
-      <div class="cpanel mt-4">
-        <div class="cp-h">
-          <span class="i i-faint"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
-          <div class="cp-t">{% if LANGUAGE_CODE == 'ar' %}التوصيات{% else %}Recommendations{% endif %}</div>
-          <span class="cp-live">{% if LANGUAGE_CODE == 'ar' %}المقررات: {{ recommendations|length }} · {% if recommendation_mode == "strict" %}صارم{% elif recommendation_mode == "relaxed" %}مرن{% else %}{{ recommendation_mode }}{% endif %}{% else %}{{ recommendations|length }} courses · {{ recommendation_mode }}{% endif %}</span>
-          <div class="flex-spacer"></div>
-          <a id="studentCsvLink" class="btn btn-sm btn-export" href="/export/student.csv?student_id={{ student_id }}&year={{ year }}&semester={{ semester }}&mode={{ recommendation_mode|urlencode }}"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}تصدير CSV{% else %}Export CSV{% endif %}</a>
-          <button id="copyStudentCsv" type="button" class="btn btn-sm btn-export">Copy link</button>
-        </div>
-        <div class="cp-b">
-          {% for code in recommendations %}
-          <div class="rec">
-            <div>
-              <div class="rec-code">{{ code }}</div>
-            </div>
-            <span class="pill-status pill-g"><span class="pill-dot"></span>{% if LANGUAGE_CODE == 'ar' %}جاهز{% else %}Ready{% endif %}</span>
-          </div>
-          {% empty %}
-          <div class="empty-note">{% if LANGUAGE_CODE == 'ar' %}لا توجد مقررات موصى بها لهذا الطالب/الفصل.{% else %}No courses recommended for this student/term combination.{% endif %}</div>
-          {% endfor %}
-        </div>
+        <ul id="sdAlerts" class="sd-alerts" aria-label="{% if LANGUAGE_CODE == 'ar' %}تنبيهات{% else %}Warnings{% endif %}" hidden></ul>
       </div>
-      {% endif %}
-      {% if error %}<div class="alert alert-danger mt-3 mb-0" role="alert">{% if LANGUAGE_CODE == 'ar' and error == "student_id, year, and semester must all be integers." %}يجب أن يكون الرقم الجامعي والسنة والفصل أرقامًا صحيحة.{% elif LANGUAGE_CODE == 'ar' and error == "You are not authorized to view this student." %}لا تملك صلاحية عرض بيانات هذا الطالب.{% else %}{{ error }}{% endif %}</div>{% endif %}
+      <div id="sdError" class="page-note" data-tone="critical" role="alert"{% if not error %} hidden{% endif %}><p class="page-note-words">{% if LANGUAGE_CODE == 'ar' and error == "student_id, year, and semester must all be integers." %}يجب أن يكون الرقم الجامعي والسنة والفصل أرقامًا صحيحة.{% elif LANGUAGE_CODE == 'ar' and error == "You are not authorized to view this student." %}لا تملك صلاحية عرض بيانات هذا الطالب.{% else %}{{ error }}{% endif %}</p></div>
+      <div id="sdEmpty" class="empty-state"><span class="empty-icon">{% icon "user" 28 %}</span><p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}أدخل رقم الطالب لعرض خطته{% else %}Type a student ID to see the plan{% endif %}</p></div>
 
-      <div class="mt-4">
-        <div class="section-heading">
-          <h3>{% if LANGUAGE_CODE == 'ar' %}مصفوفة خطة الطالب{% else %}Student Plan Matrix{% endif %}</h3>
-          <span class="section-badge">{% if LANGUAGE_CODE == 'ar' %}الفصول 1-10{% else %}Terms 1-10{% endif %}</span>
-        </div>
-        <div id="studentPlanMeta" class="small mb-2 color-t3">{% if LANGUAGE_CODE == 'ar' %}حمّل بيانات طالب لعرض مصفوفة الفصول الكاملة.{% else %}Load a student to view the full term matrix.{% endif %}</div>
-
-        <!-- ── Empty-state hero for Student Plan ── -->
-        <div id="studentEmptyState">
-          <div class="empty-state sp-empty-hero">
-            <span class="i empty-icon-48" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-            </span>
-            <div class="empty-title sp-empty-title">{% if LANGUAGE_CODE == 'ar' %}استكشف الخطة الأكاديمية لأي طالب{% else %}Explore any student's academic plan{% endif %}</div>
-            <div class="empty-hint sp-empty-hint">{% if LANGUAGE_CODE == 'ar' %}أدخل <strong>رقم الطالب</strong> أعلاه ثم اضغط <strong>تحميل الخطة</strong> لعرض مصفوفة الفصول، تنبيهات المخاطر، وخطة العمل.{% else %}Enter a <strong>Student ID</strong> above, then click <strong>Load plan</strong> to see the full term matrix, risk alerts, and action plan.{% endif %}</div>
-            <div class="section-heading">
-              <span class="step-circle">1</span>
-              <span class="step-label">{% if LANGUAGE_CODE == 'ar' %}أدخل الرقم{% else %}Enter ID{% endif %}</span>
-              <svg width="14" height="14" viewBox="0 0 24 24" class="step-arrow"><polyline points="9 18 15 12 9 6"/></svg>
-              <span class="step-circle">2</span>
-              <span class="step-label">{% if LANGUAGE_CODE == 'ar' %}تحميل الخطة{% else %}Load plan{% endif %}</span>
-              <svg width="14" height="14" viewBox="0 0 24 24" class="step-arrow"><polyline points="9 18 15 12 9 6"/></svg>
-              <span class="step-circle">3</span>
-              <span class="step-label">{% if LANGUAGE_CODE == 'ar' %}استعرض النتائج{% else %}Explore results{% endif %}</span>
-            </div>
-          </div>
-        </div>
-        <!-- ── /Empty-state ── -->
-
-        <div id="studentPlanMetrics" class="page-summary d-none mb-12">
-          <span class="ps-item mc-teal"><span class="ps-lbl">{% if LANGUAGE_CODE == 'ar' %}مجتاز{% else %}Passed{% endif %}</span><span class="ps-val" id="spPassed">0</span><span class="spark" id="spSparkPassed"></span></span>
-          <span class="ps-item mc-royal"><span class="ps-lbl">{% if LANGUAGE_CODE == 'ar' %}يدرس حالياً{% else %}Studying{% endif %}</span><span class="ps-val" id="spStudying">0</span><span class="spark" id="spSparkStudying"></span></span>
-          <span class="ps-item mc-sky"><span class="ps-lbl">{% if LANGUAGE_CODE == 'ar' %}يمكن تسجيله{% else %}Can Register{% endif %}</span><span class="ps-val" id="spCan">0</span><span class="spark" id="spSparkCan"></span></span>
-          <span class="ps-item mc-err"><span class="ps-lbl">Locked</span><span class="ps-val" id="spLocked">0</span><span class="spark" id="spSparkLocked"></span></span>
-        </div>
-        <div id="studentPlanLegend" class="small mb-2 d-none">
-          <span class="text-t3" style="margin-inline-end:6px">Legend:</span>
-          <span class="pill-status pill-g"><span class="pill-dot"></span>{% if LANGUAGE_CODE == 'ar' %}اجتاز{% else %}Passed{% endif %}</span>
-          <span class="pill-status pill-b"><span class="pill-dot"></span>{% if LANGUAGE_CODE == 'ar' %}يدرس{% else %}Studying{% endif %}</span>
-          <span class="pill-status pill-g can-register-pill"><span class="pill-dot"></span>{% if LANGUAGE_CODE == 'ar' %}مؤهل{% else %}Can register{% endif %}</span>
-          <span class="pill-status pill-r"><span class="pill-dot"></span>{% if LANGUAGE_CODE == 'ar' %}مقفل{% else %}Locked{% endif %}</span>
-        </div>
-        <div class="filter-bar mb-2 d-none" id="studentPlanActions">
-          <button id="spFocusNext" type="button" class="fb-dd active"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/></svg></span> {% if LANGUAGE_CODE == 'ar' %}التركيز على الفصل التالي{% else %}Focus next{% endif %}</button>
-          <button id="spBuildTargetPlan" type="button" class="fb-dd sp-build-plan"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span> {% if LANGUAGE_CODE == 'ar' %}بناء الخطة{% else %}Build plan{% endif %}</button>
-          <a id="spCsvExport" class="btn btn-sm btn-export" href="#"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span> CSV</a>
-          <div class="fb-spacer"></div>
-
-          <details class="d-inline-block">
-            <summary class="fb-dd"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg></span> {% if LANGUAGE_CODE == 'ar' %}المرشحات{% else %}Filters{% endif %}</summary>
-            <div class="d-flex flex-wrap gap-2 mt-2 filter-pad">
-              <button id="spShowAll" type="button" class="fb-dd active" aria-pressed="true">Show all</button>
-              <button id="spShowCanOnly" type="button" class="fb-dd text-teal" aria-pressed="false">Can register</button>
-              <button id="spShowLockedOnly" type="button" class="fb-dd text-danger" aria-pressed="false">Locked</button>
-              <button id="spCompact" type="button" class="fb-dd">{% if LANGUAGE_CODE == 'ar' %}مختصر{% else %}Compact{% endif %}</button>
-              <button id="spExpandAll" type="button" class="fb-dd">Expand all</button>
-              <button id="spCollapseAll" type="button" class="fb-dd">Collapse all</button>
-            </div>
+      <div id="sdWork" class="work app-fill sd-work" hidden>
+        <div class="work-main">
+          <details id="sdPlan" class="sd-plan" open>
+            <summary><h2>{% if LANGUAGE_CODE == 'ar' %}الخطة الدراسية{% else %}Study plan{% endif %}</h2><span class="pg-legend"><span><i class="pg-key is-passed"></i>{% if LANGUAGE_CODE == 'ar' %}مجتاز{% else %}Passed{% endif %}</span><span><i class="pg-key is-studying"></i>{% if LANGUAGE_CODE == 'ar' %}قيد الدراسة{% else %}Studying{% endif %}</span><span><i class="pg-key is-open"></i>{% if LANGUAGE_CODE == 'ar' %}متاح للتسجيل{% else %}Can register{% endif %}</span><span><i class="pg-key is-locked"></i>{% if LANGUAGE_CODE == 'ar' %}غير متاح{% else %}Locked{% endif %}</span></span>{% icon "chevron-down" 16 "sd-fold" %}</summary>
+            <ol id="sdMap" class="sd-map"></ol>
           </details>
 
-          <details class="d-inline-block">
-            <summary class="fb-dd"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg></span> {% if LANGUAGE_CODE == 'ar' %}الترتيب{% else %}Sort{% endif %}</summary>
-            <div class="d-flex flex-wrap gap-2 mt-2 filter-pad">
-              <button id="spSortImportance" type="button" class="fb-dd text-warning">Importance</button>
-              <button id="spSortStatus" type="button" class="fb-dd" style="color:var(--sky)">Status</button>
-              <button id="spSortCode" type="button" class="fb-dd" style="color:var(--sky)">Code</button>
+          <div class="tab-line">
+            <div id="sdTabs" class="ux-tabs" role="tablist" aria-label="{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}">
+              <button type="button" role="tab" class="ux-tab active" id="sdTab-open" data-show="open" aria-controls="sdList" aria-selected="true">{% if LANGUAGE_CODE == 'ar' %}متاح للتسجيل{% else %}Can register{% endif %}<span class="ux-tab-count"></span></button>
+              <button type="button" role="tab" class="ux-tab" id="sdTab-studying" data-show="studying" aria-controls="sdList" aria-selected="false">{% if LANGUAGE_CODE == 'ar' %}قيد الدراسة{% else %}Studying{% endif %}<span class="ux-tab-count"></span></button>
+              <button type="button" role="tab" class="ux-tab" id="sdTab-locked" data-show="locked" aria-controls="sdList" aria-selected="false">{% if LANGUAGE_CODE == 'ar' %}غير متاح{% else %}Locked{% endif %}<span class="ux-tab-count"></span></button>
+              <button type="button" role="tab" class="ux-tab" id="sdTab-passed" data-show="passed" aria-controls="sdList" aria-selected="false">{% if LANGUAGE_CODE == 'ar' %}مجتاز{% else %}Passed{% endif %}<span class="ux-tab-count"></span></button>
+              <button type="button" role="tab" class="ux-tab" id="sdTab-all" data-show="all" aria-controls="sdList" aria-selected="false">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}<span class="ux-tab-count"></span></button>
             </div>
-          </details>
+            <div class="tab-line-end fb-fit">
+              <label class="fb-search">{% icon "sort" 16 "sd-sort" %}<span class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}الترتيب{% else %}Sort{% endif %}</span><select id="sdSort">
+                <option value="importance">{% if LANGUAGE_CODE == 'ar' %}الأهمية{% else %}Importance{% endif %}</option>
+                <option value="term">{% if LANGUAGE_CODE == 'ar' %}فصل الخطة{% else %}Plan term{% endif %}</option>
+                <option value="code">{% if LANGUAGE_CODE == 'ar' %}الرمز{% else %}Code{% endif %}</option>
+                <option value="status">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</option>
+              </select></label>
+              <label class="fb-search">{% icon "search" 16 %}<input type="search" id="sdFind" class="fb-w-9ch" placeholder="{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}البحث عن مقرر{% else %}Find a course{% endif %}" autocomplete="off" spellcheck="false"></label>
+            </div>
+          </div>
+          <div id="sdOnly" class="sd-only" hidden></div>
+          <div id="sdList" class="table-wrap bleed db-list sd-list" role="tabpanel" aria-labelledby="sdTab-open" data-show="open">
+            <table class="sd-table" role="table">
+              <thead role="rowgroup"><tr role="row">
+                <th role="columnheader" scope="col" class="sd-mark"><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}الفصل القادم{% else %}Next term{% endif %}</span></th>
+                <th role="columnheader" scope="col" class="sd-code">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
+                <th role="columnheader" scope="col" class="sd-name">{% if LANGUAGE_CODE == 'ar' %}الاسم{% else %}Name{% endif %}</th>
+                <th role="columnheader" scope="col" class="sd-state">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</th>
+                <th role="columnheader" scope="col" class="num sd-hours">{% if LANGUAGE_CODE == 'ar' %}الساعات{% else %}Hours{% endif %}</th>
+                <th role="columnheader" scope="col" class="num sd-in">{% if LANGUAGE_CODE == 'ar' %}فصل الخطة{% else %}Plan term{% endif %}</th>
+                <th role="columnheader" scope="col" class="num sd-weight">{% if LANGUAGE_CODE == 'ar' %}الأهمية{% else %}Importance{% endif %}</th>
+                <th role="columnheader" scope="col" class="sd-lacks">{% if LANGUAGE_CODE == 'ar' %}ينقصه{% else %}Needs first{% endif %}</th>
+                <th role="columnheader" scope="col" class="sd-opens">{% if LANGUAGE_CODE == 'ar' %}يفتح{% else %}Opens{% endif %}</th>
+              </tr></thead>
+              <tbody id="sdRows" role="rowgroup"></tbody>
+            </table>
+            <p id="sdNone" class="sd-none" role="status" hidden></p>
+          </div>
+        </div>
 
-          <details class="d-inline-block">
-            <summary class="fb-dd"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span> {% if LANGUAGE_CODE == 'ar' %}الهدف{% else %}Target{% endif %}</summary>
-            <div class="d-flex flex-wrap gap-2 mt-2 align-items-center filter-pad">
-              <label class="small color-t3">{% if LANGUAGE_CODE == 'ar' %}الساعات{% else %}Credits{% endif %}</label>
-              <select id="spTargetCredits" class="form-select form-select-sm" style="width:auto;" aria-label="{% if LANGUAGE_CODE == 'ar' %}الساعات المستهدفة{% else %}Target credit hours{% endif %}">
-                <option value="12">12</option>
-                <option value="15">15</option>
-                <option value="18" selected>18</option>
-              </select>
-              <select id="spTargetStrategy" class="form-select form-select-sm" style="width:auto;" aria-label="{% if LANGUAGE_CODE == 'ar' %}استراتيجية الاختيار{% else %}Selection strategy{% endif %}">
-                <option value="max" selected>{% if LANGUAGE_CODE == 'ar' %}الأهمية القصوى{% else %}Max importance{% endif %}</option>
-                <option value="balanced">{% if LANGUAGE_CODE == 'ar' %}موازنة حسب العبء الدراسي{% else %}Balanced by term load{% endif %}</option>
-              </select>
-              <button id="spPrintPdf" type="button" class="fb-dd"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></span> {% if LANGUAGE_CODE == 'ar' %}طباعة / PDF{% else %}Print / PDF{% endif %}</button>
+        <aside class="work-side" aria-label="{% if LANGUAGE_CODE == 'ar' %}الفصل القادم والمقرر المختار{% else %}Next term and the chosen course{% endif %}">
+          <section class="side-sec" aria-labelledby="sdNextTitle">
+            <h2 class="side-h" id="sdNextTitle">{% if LANGUAGE_CODE == 'ar' %}الفصل القادم{% else %}Next term{% endif %}<span id="sdNextHours" class="n sd-end"></span></h2>
+            <svg id="sdMeter" class="bar-of sd-meter" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="0" height="10"/></svg>
+            <div class="sd-how fb-fit">
+              <label class="fb-search"><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}طريقة الاختيار{% else %}How they are chosen{% endif %}</span><select id="spTargetStrategy">
+                <option value="recommended" selected>{% if LANGUAGE_CODE == 'ar' %}الموصى بها{% else %}Recommended{% endif %}</option>
+                <option value="max">{% if LANGUAGE_CODE == 'ar' %}الأعلى أهمية{% else %}Highest importance{% endif %}</option>
+                <option value="balanced">{% if LANGUAGE_CODE == 'ar' %}موزعة على الفصول{% else %}Spread over the terms{% endif %}</option>
+              </select></label>
+              <span class="ux-seg" id="spTargetCredits" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}الساعات المستهدفة{% else %}Hours to fill{% endif %}" hidden>
+                <button type="button" class="ux-seg-item" value="12" aria-pressed="false">12</button><button type="button" class="ux-seg-item" value="15" aria-pressed="false">15</button><button type="button" class="ux-seg-item" value="18" aria-pressed="true">18</button>
+              </span>
             </div>
-          </details>
-        </div>
-        <div id="studentPlanRiskAlerts" class="mb-3"></div>
-        <div id="studentPlanTopImportant" class="mb-3"></div>
-        <div id="studentPlanHints" class="mb-3"></div>
-        <div id="studentPlanActionPlan" class="mb-3"></div>
-        <div class="plan-layout">
-          <div class="flex-card">
-            <div id="studentPlanTerms"></div>
-          </div>
-          <div class="plan-side-col">
-            <div id="studentCourseDrawer" class="cpanel sticky-16">
-              <div class="cp-h">
-                <span class="i i-faint"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
-                <div class="cp-t">{% if LANGUAGE_CODE == 'ar' %}فاحص المقررات{% else %}Course Inspector{% endif %}</div>
-                <span class="cp-live">{% if LANGUAGE_CODE == 'ar' %}مباشر{% else %}LIVE{% endif %}</span>
-              </div>
-              <div class="cp-b">
-                <div class="empty-note">Click any course row to inspect lock reason, missing prereqs, and unlock impact.</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Student Context Sidebar -->
-      <div id="studentCtxSidebar" class="student-ctx-sidebar hidden" aria-label="{% if LANGUAGE_CODE == 'ar' %}سياق الطالب{% else %}Student Context{% endif %}">
-        <div class="student-ctx-card sticky-16">
-          <h3 id="studentCtxTitle">{% if LANGUAGE_CODE == 'ar' %}ملف الطالب{% else %}Student Profile{% endif %}</h3>
-          <div class="student-ctx-row">
-            <span class="student-ctx-label">{% if LANGUAGE_CODE == 'ar' %}الرقم{% else %}ID{% endif %}</span>
-            <span class="student-ctx-value" id="studentCtxId">--</span>
-          </div>
-          <div class="student-ctx-row">
-            <span class="student-ctx-label">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</span>
-            <span class="student-ctx-value" id="studentCtxProgram">--</span>
-          </div>
-          <div class="student-ctx-row">
-            <span class="student-ctx-label">{% if LANGUAGE_CODE == 'ar' %}المعدل{% else %}GPA{% endif %}</span>
-            <span class="student-ctx-value" id="studentCtxGpa">--</span>
-          </div>
-          <div class="student-ctx-row">
-            <span class="student-ctx-label">{% if LANGUAGE_CODE == 'ar' %}المكتسبة{% else %}Earned{% endif %}</span>
-            <span class="student-ctx-value" id="studentCtxEarned">--</span>
-          </div>
-          <div class="student-ctx-row">
-            <span class="student-ctx-label">{% if LANGUAGE_CODE == 'ar' %}المتبقية{% else %}Remaining{% endif %}</span>
-            <span class="student-ctx-value" id="studentCtxRemaining">--</span>
-          </div>
-          <div class="student-ctx-row">
-            <span class="student-ctx-label">{% if LANGUAGE_CODE == 'ar' %}متطلبات مكتملة{% else %}Prereqs Met{% endif %}</span>
-            <span class="student-ctx-value text-teal" id="studentCtxPrereqMet">--</span>
-          </div>
-          <div class="student-ctx-row">
-            <span class="student-ctx-label">{% if LANGUAGE_CODE == 'ar' %}متطلبات معلقة{% else %}Prereqs Pending{% endif %}</span>
-            <span class="student-ctx-value text-warning" id="studentCtxPrereqPending">--</span>
-          </div>
-          <a id="studentCtxFullProfile" class="student-ctx-link d-none" href="#">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-            {% if LANGUAGE_CODE == 'ar' %}عرض الملف الكامل{% else %}View Full Profile{% endif %}
-          </a>
-        </div>
+            <ul id="sdNext" class="rows sd-next"></ul>
+            <a id="studentCtxFullProfile" class="btn btn-primary sd-build" href="/planner/">{% if LANGUAGE_CODE == 'ar' %}إنشاء الجدول{% else %}Build the timetable{% endif %}</a>
+          </section>
+          <section id="sdCourse" class="side-sec" aria-live="polite"></section>
+        </aside>
       </div>
     </div>

@@ -101,7 +101,6 @@ EVERY_PAIR = _each(STUDENT_PAIRS + STAFF_PAIRS + SECTION_PAIRS + NEED_PAIRS)
 #: Punctuation and placeholders in both languages.
 NOT_WORDS = {
     "STRINGS.list_separator",
-    "STRINGS.week_facts",
     "EVENT.ANSWERED",
 }
 
@@ -171,7 +170,6 @@ def world():
         # While staff have it the heading says who, and an answered one what came of it.
         (copy.STATUS, set(S.values) - WITH_STAFF - {S.FINISHED}),
         (copy.EXPLAINED_CLOSED, TimetableRequestCloseReason.values),
-        (copy.STEPS_DONE, set(S.values) - {S.WITHDRAWN}),
         (copy.OUTCOME, ("ALL", "SOME", "NONE")),
         (copy.KIND, TimetableRequestChangeKind.values),
         (copy.DONE, TimetableRequestChangeKind.values),
@@ -186,7 +184,6 @@ def world():
     ids=[
         "student-status",
         "student-closed",
-        "student-steps",
         "student-outcome",
         "student-kind",
         "student-done",
@@ -391,9 +388,7 @@ def test_every_page_string_is_filled_and_what_fills_it_is_escaped(deck):
 
 
 def test_plain_text_is_filled_without_markup():
-    for deck in (copy, scopy):
-        assert deck.plain("kicker", "en", reference="TTR-2026-00012") == "Request TTR-2026-00012"
-        assert deck.plain("kicker", "ar", reference="TTR-2026-00012") == "الطلب TTR-2026-00012"
+    assert scopy.plain("queue", "en", n=7, all=18) == "7 of 18"
     assert scopy.raw("count_some", "en").startswith("{n} of {all}")
 
 
@@ -599,15 +594,6 @@ def test_an_unfinished_or_closed_request_is_headed_by_its_status_and_who_is_on_i
                 case, changes = TimetableRequest(status=status), _told(*answers)
                 stand = _stand(department=department, begun=begun)
                 assert copy.headline(case, changes, language, stand=stand) == words[n]
-
-
-def test_the_step_a_request_waits_in_names_whoever_has_it():
-    read = [
-        copy.step_label(1, language, department=department)
-        for department in (False, True)
-        for language in LANGUAGES
-    ]
-    assert read == ["With your advisor", "لدى مرشدك", "With the department", "لدى القسم"]
 
 
 @pytest.mark.parametrize(
@@ -826,10 +812,10 @@ def _plain(html: str) -> str:
 
 #: The start of each "this is in order" line.
 FINE = {
-    "Every prerequisite of": "prerequisites",
-    "No two classes clash": "clash",
-    "The sections asked for have": "sections",
-    "The registration on file is as": "registration",
+    "Prerequisites passed: ": "prerequisites",
+    "No clash": "clash",
+    "Times of the sections asked for: unchanged": "sections",
+    "Registration on file: unchanged": "registration",
 }
 
 
@@ -869,7 +855,7 @@ ALL_FINE = {
     "clash",
     "sections",
     "registration",
-    "11 hours, within the limit of 19",
+    "11 hours, the limit is 19",
 }
 
 
@@ -935,7 +921,7 @@ def test_what_has_gone_wrong_since_is_no_longer_said_to_be_in_order(world, event
 @pytest.mark.parametrize(
     ("changes", "line"),
     [
-        ({"hours_after": 19}, "19 hours, within the limit of 19"),
+        ({"hours_after": 19}, "19 hours, the limit is 19"),
         (
             {"hours_after": 20, "hours_now": 21},
             "20 hours. The limit is 19, and 21 are registered already",
@@ -984,7 +970,7 @@ def test_registered_courses_that_clash_are_not_said_to_be_free_of_clashes(world)
 def test_a_request_that_only_drops_has_no_clash_and_no_section_to_vouch_for(world):
     """It places nothing, so neither was looked at."""
     case = rs.sent_request(drop=("SP203",))
-    assert _fine(checks.check(case)) == {"6 hours, within the limit of 19", "registration"}
+    assert _fine(checks.check(case)) == {"6 hours, the limit is 19", "registration"}
 
 
 def test_a_section_registered_already_at_other_times_is_not_said_to_hold(world):
@@ -1001,7 +987,7 @@ def test_a_section_the_student_keeps_is_not_one_that_is_asked_for(world):
     case = rs.sent_request("SP211")
     world.sections["SP201", "M1"].meetings.all().update(start_time="17:00", end_time="18:15")
     lines = [_plain(line) for line in scopy.fine_lines(checks.check(case), "en")]
-    assert "The sections asked for have the times the student chose" in lines
+    assert "Times of the sections asked for: unchanged" in lines
 
 
 def test_prerequisites_are_not_said_to_be_passed_without_a_student_record(world):

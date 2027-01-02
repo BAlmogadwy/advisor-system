@@ -99,7 +99,7 @@ def test_a_request_is_sent_once_and_the_page_says_its_number(student):
     card = part(second, case.reference)
     assert 'data-state="COMMITTEE"' in card
     # The form of the next letter is there, folded, and has the name already.
-    assert '<details class="ext-card ext-fold" id="trainingAsk">' in second.content.decode()
+    assert '<details class="side-sec fold" id="trainingAsk">' in second.content.decode()
     assert f'value="{kit.NAME_AR}"' in second.content.decode()
 
 
@@ -329,21 +329,19 @@ def test_a_page_that_cannot_be_drawn_says_so(student, monkeypatch):
 # ── The rest of the site ────────────────────────────────────────
 
 
-def _menu(client) -> str:
-    page = client.get(PAGE).content.decode()
-    return page[page.index("<nav") : page.index("</nav>")] if "<nav" in page else page
-
-
-def test_the_menu_and_the_home_page_say_what_is_new(student, head):
-    home = reverse("student_home")
-    assert f'href="{PAGE}"' in student.get(home).content.decode()
+def test_the_list_of_requests_offers_a_letter_and_says_what_is_new(student, head):
+    """A letter is asked for where everything else is asked for; an answer is told on the home page
+    and counted in the menu until the page has been read."""
+    home, mine = reverse("student_home"), reverse("student_requests")
+    assert f'href="{PAGE}"' in student.get(mine).content.decode()
     case = kit.send(**kit.named())
     assert "student-home-training-banner" not in student.get(home).content.decode()
     decide(head, case, "approve")
     page = student.get(home).content.decode()
     banner = page[page.index('id="student-home-training-banner"') :][:900]
     assert "Your training letter is ready" in banner and f'href="{PAGE}"' in banner
-    assert "New: 1" in page
+    menu = page[page.index(f'href="{mine}"') :]
+    assert "(New: 1)" in menu[: menu.index("</a>")]
     assert student.get(PAGE).status_code == 200  # read
     page = student.get(home).content.decode()
     assert "student-home-training-banner" not in page and "New: 1" not in page
@@ -364,23 +362,27 @@ def test_off_takes_the_page_away_but_never_a_letter(student, head):
     answer = other.get(PAGE)
     assert answer.status_code == 404
     assert f'href="{PAGE}"' not in answer.content.decode()
+    assert f'href="{PAGE}"' not in other.get(reverse("student_requests")).content.decode()
 
 
 def test_a_department_that_never_switched_it_on_shows_nothing(student):
     kit.student(OTHER, "CS")
     other = kit.student_client(OTHER)
     assert other.get(PAGE).status_code == 404
-    assert f'href="{PAGE}"' not in other.get(reverse("student_home")).content.decode()
+    for page in ("student_home", "student_requests"):
+        assert f'href="{PAGE}"' not in other.get(reverse(page)).content.decode(), page
 
 
-def test_only_students_of_an_offered_programme_find_it_in_their_menu():
+def test_only_students_of_an_offered_programme_are_offered_a_letter():
     """The new plan of AI trains later: its students are told of nothing yet."""
     kit.ready()
     link = 'href="/student/training/"'
     for number, programme, sees in ((4400011, "AI", True), (4400012, "AI2", False)):
         kit.student(number, programme)
-        page = kit.student_client(number).get("/student/").content.decode()
-        assert (link in page) is sees, programme
+        client = kit.student_client(number)
+        assert (link in client.get("/student/requests/").content.decode()) is sees, programme
+        # Without an answer that waits for them, the home page says nothing of letters.
+        assert link not in client.get("/student/").content.decode(), programme
 
 
 def test_the_switch_of_the_site_takes_everything_away(student, settings):
@@ -388,8 +390,9 @@ def test_the_switch_of_the_site_takes_everything_away(student, settings):
     settings.EXTENSIONS_ENABLED = False
     assert student.get(PAGE).status_code == student.post(PAGE, kit.form()).status_code == 404
     assert student.post(reverse("student_training_preview"), {}).status_code == 404
-    page = student.get(reverse("student_home"))
-    assert page.status_code == 200 and f'href="{PAGE}"' not in page.content.decode()
+    for name in ("student_home", "student_requests"):
+        page = student.get(reverse(name))
+        assert page.status_code == 200 and f'href="{PAGE}"' not in page.content.decode(), name
 
 
 def test_the_page_belongs_to_a_student():

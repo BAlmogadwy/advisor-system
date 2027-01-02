@@ -18,15 +18,17 @@
   const DEPARTMENTS = JSON.parse(q('tsDepartments').textContent);
   const TERMS = [...q('tsTerm').options].map(one => one.value);
   const root = q('tsRoot');
+  const [SIGN, CHECK] = [uiIcon('info', 16), uiIcon('check', 12)];
   const isolate = text => `\u2066${text}\u2069`;
+  const figure = n => n.toLocaleString('en-US');
   const count = (n, english, arabic) => (AR ? pluralAr(n, arabic) : `${n} ${english}${n === 1 ? '' : 's'}`);
   const sectionsOf = n => count(n, 'section', { one: 'شعبة واحدة', two: 'شعبتان', few: '{n} شعب', many: '{n} شعبة', other: '{n} شعبة' });
 
   const WORDS = AR ? {
     join: '، ', arrow: '←', fills: '→', term: (year, term) => `${year} الفصل ${term}`,
-    students: n => `الطلاب: ${n}`, plan: 'برنامج',
+    students: n => `الطلاب: ${figure(n)}`, plan: 'برنامج',
     side: 'اختر شطر الطلاب (M) أو الطالبات (F).', department: 'اختر القسم.', programme: 'اختر برنامجاً واحداً على الأقل.',
-    empty: n => `لم يُختر لها مقرر: ${n}`, without: n => `طلاب بلا مقرر: ${n}`, covered: 'اختيرت كلها', idle: 'غير مطلوبة',
+    empty: n => `لم يُختر لها مقرر: ${n}`, without: n => `طلاب بلا مقرر: ${figure(n)}`, covered: 'اختيرت كلها', idle: 'غير مطلوبة',
     counting: 'جارٍ الحساب…', noElectives: 'لا مقررات اختيارية في خطط هذه البرامج.',
     facts: { students: 'الطلاب', courses: 'المقررات', sections: 'الشعب', without: 'طلاب بلا مقرر اختياري', unknown: 'طلاب بلا شطر مسجَّل', unnamed: 'شعب بلا مدرس' },
     ours: 'مقررات هذا القسم', others: 'مقررات الأقسام الأخرى', group: (courses, sections) => `المقررات: ${courses}، الشعب: ${sections}`,
@@ -46,9 +48,9 @@
     sum: { term: 'الفصل الدراسي', side: 'الشطر', programmes: 'البرامج' }, sides: { M: 'طلاب (M)', F: 'طالبات (F)' },
   } : {
     join: ', ', arrow: '→', fills: '←', term: (year, term) => `${year} Term ${term}`,
-    students: n => `${n} student${n === 1 ? '' : 's'}`, plan: 'Programme',
+    students: n => `${figure(n)} student${n === 1 ? '' : 's'}`, plan: 'Programme',
     side: 'Choose Male (M) or Female (F).', department: 'Choose a department.', programme: 'Choose at least one programme.',
-    empty: n => `No course chosen: ${n}`, without: n => `Students without a course: ${n}`, covered: 'All chosen', idle: 'None needed',
+    empty: n => `No course chosen: ${n}`, without: n => `Students without a course: ${figure(n)}`, covered: 'All chosen', idle: 'None needed',
     counting: 'Calculating…', noElectives: 'The plans of these programmes have no electives.',
     facts: { students: 'Students', courses: 'Courses', sections: 'Sections', without: 'Students without an elective course', unknown: 'Students with no recorded section', unnamed: 'Sections without a teacher' },
     ours: 'Courses of this department', others: 'Courses of other departments', group: (courses, sections) => `${courses} course${courses === 1 ? '' : 's'}, ${sectionsOf(sections)}`,
@@ -252,12 +254,15 @@
       const plans = answer.programmes.filter(one => one.lists.slots.length);
       const idle = one => !Object.keys(one.needs).length;
       plans.sort((one, two) => idle(one) - idle(two));
-      q('tsPlans').innerHTML = String(safeHtml`${!plans.length && safeHtml`<p class="ts-none">${WORDS.noElectives}</p>`}
-        ${plans.map(one => safeHtml`<section class="ts-plan" aria-labelledby="tsPlan-${one.code}"><h3 class="${choice.programmes.length === 1 ? 'visually-hidden' : ''}" id="tsPlan-${one.code}">${WORDS.plan} <bdi>${one.code}</bdi></h3>
-          ${!lists.may(one.code, choice.side) && safeHtml`<p class="ts-only">${SAID.viewOnly}</p>`}<div data-board="${one.code}"></div></section>`)}`);
+      // Where no list can be changed it is said once, and otherwise at the name of its programme.
+      const may = one => lists.may(one.code, choice.side), some = plans.some(may);
+      const only = safeHtml`<p class="ts-only">${SAID.viewOnly}</p>`;
+      q('tsPlans').innerHTML = String(safeHtml`${!plans.length ? safeHtml`<p class="ts-none">${WORDS.noElectives}</p>` : !some && only}
+        ${plans.map(one => safeHtml`<section class="ts-plan" aria-labelledby="tsPlan-${one.code}"><div class="ts-plan-head"><h3 class="${choice.programmes.length === 1 ? 'visually-hidden' : ''}" id="tsPlan-${one.code}">${WORDS.plan} <bdi>${one.code}</bdi></h3>
+          ${some && !may(one) && only}<span class="ts-can">${SAID.can}<button type="button" class="ux-info" aria-label="${SAID.canMeans}" aria-describedby="tsCanMeans">${SIGN}</button></span></div><div data-board="${one.code}"></div></section>`)}`);
       q('tsPlans').querySelectorAll('[data-board]').forEach(box => {
         const programme = box.dataset.board;
-        boards.set(programme, ELECTIVES.board(box, words => electiveChanged(programme, words), { needs, means: 'tsCanMeans', level: 4 }));
+        boards.set(programme, ELECTIVES.board(box, words => electiveChanged(programme, words), { needs, level: 4 }));
       });
     } else if (!again) {
       boards.forEach(board => board.update());
@@ -310,24 +315,23 @@
     const field = answer.may.limits && row.limit_programmes.length > 0;
     return safeHtml`<tr role="row" data-key="${row.course_key}" data-code="${row.course_code}">
       <th scope="row" role="rowheader"><bdi class="el-code">${row.course_code}</bdi></th>
-      <td role="cell"><bdi>${name}</bdi>${slots && safeHtml` <span class="ts-slot" title="${WORDS.fillsSlot(slots)}">${WORDS.fills} <bdi>${slots}</bdi></span>`}
+      <td role="cell" class="ts-c-name"><bdi>${name}</bdi>${slots && safeHtml` <span class="ts-slot" title="${WORDS.fillsSlot(slots)}">${WORDS.fills} <bdi>${slots}</bdi></span>`}
         ${row.no_course && safeHtml` <span class="ts-together"><span class="ts-pill">${noCourse(row)}</span>${row.no_course === 'not_published' && safeHtml` <button type="button" class="ux-info" aria-label="${WORDS.emptyMeans}" aria-describedby="tsEmptyMeans">${SIGN}</button>`}</span>`}</td>
-      <td role="cell" class="n" data-label="${WORDS.hours}">${row.credit_hours}</td>
-      <td role="cell" class="n" data-label="${WORDS.facts.students}">${row.total_students}</td>
-      <td role="cell" class="n" data-label="${WORDS.max}"><span class="ts-max"><small data-part="was"></small>${field
+      <td role="cell" class="num" data-label="${WORDS.hours}">${row.credit_hours}</td>
+      <td role="cell" class="num" data-label="${WORDS.facts.students}">${figure(row.total_students)}</td>
+      <td role="cell" class="num ts-c-max" data-label="${WORDS.max}"><span class="ts-max"><small data-part="was"></small>${field
         ? safeHtml`<input type="text" inputmode="numeric" class="form-control form-control-compact" autocomplete="off" value="${ownLimit(row)}" placeholder="${row.default_max}" aria-label="${WORDS.maxOf(row.course_code, name)}">`
         : safeHtml`<span data-rule="${ownLimit(row) === null ? 'true' : 'false'}">${row.max_per_section}</span>`}</span>${!alike && safeHtml`<small class="ts-apart">${limits.map(([programme, limit], index) => safeHtml`${index > 0 && WORDS.join}<bdi>${programme}</bdi> ${limit}`)}</small>`}</td>
-      <td role="cell" class="n" data-label="${WORDS.facts.sections}" data-part="sections"></td>
-      <td role="cell" class="n" data-label="${WORDS.each}" data-part="each"></td></tr>`;
+      <td role="cell" class="num" data-label="${WORDS.facts.sections}" data-part="sections"></td>
+      <td role="cell" class="num" data-label="${WORDS.each}" data-part="each"></td></tr>`;
   }
-  const SIGN = safeHtml`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/></svg>`;
 
   function drawSections() {
     const held = fieldOf(document.activeElement);
     const caret = held && [held.code, held.key, document.activeElement.selectionStart];
     const rows = rowsOf(), off = offTimetable();
     const group = (body, title, some) => {
-      q(body).innerHTML = String(safeHtml`${some.length > 0 && safeHtml`<tr role="row" class="ts-group"><th colspan="7" scope="rowgroup" role="rowheader">${title} <small></small></th></tr>`}${some.map(rowHtml)}`);
+      q(body).innerHTML = String(safeHtml`${some.length > 0 && safeHtml`<tr role="row" class="table-group-row ts-group"><th colspan="7" scope="rowgroup" role="rowheader">${title} <small></small></th></tr>`}${some.map(rowHtml)}`);
     };
     group('tsOurs', WORDS.ours, rows.filter(row => row.ours));
     group('tsOthers', WORDS.others, rows.filter(row => !row.ours));
@@ -335,8 +339,8 @@
     q('tsNobody').hidden = rows.length > 0;
     q('tsLimitsOnly').hidden = answer.may.limits;
     q('tsMaxMeans').textContent = WORDS.maxMeans(choice.side);
-    q('tsOff').querySelector('summary').textContent = WORDS.off(off.length);
-    q('tsOff').querySelector('ul').innerHTML = String(safeHtml`${off.map(row => safeHtml`<li><bdi class="el-code">${row.course_code}</bdi> <bdi>${courseDisplayName(row.title)}</bdi> <small>${WORDS.students(row.total_students)}</small></li>`)}`);
+    q('tsOff').querySelector('summary > span').textContent = WORDS.off(off.length);
+    q('tsOff').querySelector('ul').innerHTML = String(safeHtml`${off.map(row => safeHtml`<li class="row-in"><span class="row-code"><bdi>${row.course_code}</bdi></span> <span class="row-name"><bdi>${courseDisplayName(row.title)}</bdi></span> <span class="row-end">${WORDS.students(row.total_students)}</span></li>`)}`);
     typed.forEach((text, code) => fieldsOf(code).forEach(field => { field.value = text; }));
     drawSizes();
     if (!caret) return;
@@ -365,8 +369,8 @@
       part('each').textContent = each;
       tr.querySelector('.ts-max > input')?.setAttribute('aria-invalid', String(typed.has(row.course_code) && limitIn(text) === undefined));
     });
-    const facts = [['students', answer.students], ['courses', rows.length], ['sections', turned(total(rows, row => row.num_sections), total(rows, row => sizeOf(row).sections))],
-      answer.without_elective && ['without', answer.without_elective, 'warning'], answer.no_section && ['unknown', answer.no_section, 'warning']].filter(Boolean);
+    const facts = [['students', figure(answer.students)], ['courses', rows.length], ['sections', turned(total(rows, row => row.num_sections), total(rows, row => sizeOf(row).sections))],
+      answer.without_elective && ['without', figure(answer.without_elective), 'warning'], answer.no_section && ['unknown', figure(answer.no_section), 'warning']].filter(Boolean);
     q('tsFacts').innerHTML = String(safeHtml`${facts.map(([name, value, tone]) => safeHtml`<div data-tone="${tone || ''}"><dt>${WORDS.facts[name]}</dt><dd>${value}</dd></div>`)}`);
   }
   function limitTyped(field) {
@@ -414,7 +418,6 @@
   }
   /* The numbers did not come, and nothing is left to save: they are asked for again first. */
   const lost = () => step > 1 && Boolean(failure) && !unsaved();
-  const CHECK = safeHtml`<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
 
   function draw() {
     const waiting = step > 1 && !answer, left = unsaved(), last = step === LAST;
@@ -429,7 +432,7 @@
     if (last && answer?.may.teachers) teachers.read();
 
     stepLines().forEach(({ words, tone = '' }, index) => {
-      const button = root.querySelector(`[data-step="${index + 1}"]`), now = index + 1 === step;
+      const button = q('tsSteps').querySelector(`[data-step="${index + 1}"]`), now = index + 1 === step;
       if (now) button.setAttribute('aria-current', 'step'); else button.removeAttribute('aria-current');
       button.dataset.is = now ? 'now' : tone === 'ok' ? 'done' : '';
       button.querySelector('i').innerHTML = String(safeHtml`${button.dataset.is === 'done' ? CHECK : index + 1}`);
@@ -466,7 +469,7 @@
     if (q('tsDepartment')) q('tsDepartment').value = choice.department;
     const programmes = offered(choice);
     q('tsProgrammesField').hidden = !programmes.length;
-    q('tsProgrammes').innerHTML = String(safeHtml`${programmes.map(one => safeHtml`<label class="ts-tick"><input type="checkbox" value="${one.code}"><bdi>${one.code}</bdi>${choice.side && safeHtml`<small>${WORDS.students(one.students[choice.side])}</small>`}</label>`)}`);
+    q('tsProgrammes').innerHTML = String(safeHtml`${programmes.map(one => safeHtml`<label class="tick ts-tick"><input type="checkbox" value="${one.code}"><bdi>${one.code}</bdi>${choice.side && safeHtml`<span class="n">${WORDS.students(one.students[choice.side])}</span>`}</label>`)}`);
     q('tsProgrammes').querySelectorAll('input').forEach(box => { box.checked = choice.programmes.includes(box.value); });
   }
 
@@ -480,8 +483,10 @@
   }
   function arrive() {
     draw();
-    root.querySelector(`[data-panel="${step}"] > h2`).focus({ preventScroll: true });
-    q('tsSteps').scrollIntoView?.({ block: 'nearest' });
+    const panel = root.querySelector(`[data-panel="${step}"]`);
+    panel.querySelector('h2').focus({ preventScroll: true });
+    // What scrolls is the step or its list, or on a small window the page.
+    [root.closest('main'), panel, ...panel.querySelectorAll('.table-wrap, .work, .work > *')].forEach(one => { one.scrollTop = 0; });
   }
   /* Whether the step can be left. Nothing that was changed is lost without a word. */
   function free() {
@@ -612,9 +617,9 @@
     if (!answer || stale()) return;
     const [year, term] = choice.term.split('/');
     const rows = [[WORDS.sum.term, WORDS.term(year, term)], [WORDS.sum.side, WORDS.sides[choice.side]], [WORDS.sum.programmes, choice.programmes.join(', ')],
-      [WORDS.facts.sections, total(rowsOf(), row => row.num_sections)], answer.without_elective && [WORDS.facts.without, answer.without_elective], teachers.missing() && [WORDS.facts.unnamed, teachers.missing()]].filter(Boolean);
+      [WORDS.facts.sections, total(rowsOf(), row => row.num_sections)], answer.without_elective && [WORDS.facts.without, figure(answer.without_elective)], teachers.missing() && [WORDS.facts.unnamed, figure(teachers.missing())]].filter(Boolean);
     const open = await dlg.confirm({
-      title: WORDS.ready, body: String(safeHtml`<dl class="ts-sum">${rows.map(([name, value]) => safeHtml`<div><dt>${name}</dt><dd><bdi>${value}</bdi></dd></div>`)}</dl>`),
+      title: WORDS.ready, body: String(safeHtml`<dl class="facts at-end ts-sum">${rows.map(([name, value]) => safeHtml`<div><dt>${name}</dt><dd><bdi>${value}</bdi></dd></div>`)}</dl>`),
       confirmText: WORDS.open, cancelText: WORDS.stay, waitForClose: true,
     });
     if (open) window.location.assign(`/timetable-workspace/?${new URLSearchParams({ generate: 1, year, term, section: choice.side, programs: choice.programmes.join() })}`);

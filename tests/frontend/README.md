@@ -46,12 +46,12 @@ The complete control audit also covers:
 | Screen area | Interaction checks |
 | --- | --- |
 | Setup and scope | Required values, numeric bounds, every period operation, empty programs/sections, canceled and confirmed scope changes |
-| Course selection | Text/visibility search, visible-only and global presets, online selection, preset menu dismissal |
+| Course selection | Text/visibility search, the tick in the list's head (what is shown, and nothing else), online selection |
 | Policy | Shuffle payload, tiny-course toggle, exact 1–10 threshold validation on Build/Check/Save/Optimize |
 | Fixed times and editing | Searchable identity selection, pin/edit/remove/both Unpin all controls, drag, Move confirm/cancel/Escape, Undo/Redo |
 | Calculations and persistence | Live preference/coalescing, manual Check, source changes, exact Save, explicit Optimize, export guards |
 | Summary details | Conflict, overload, heavy, same-day pairs, room, thin-course/clash and multi-sitting controls; exact Find/Move and unavailable-state guards; "—" (never 0), spoken "Not calculated" and a stated reason for a run saved before a metric existed, and a Check that first measures it leaves exports open; saved text printed literally; the styled clash mark checked against its CSS rule |
-| Conflict matrix | Show/hide, mouse/keyboard exact-alias actions, literal labels, incomplete edges, zoom limits, repeated Fit, fullscreen Escape/focus/background restoration, scroll/focus retention |
+| Conflict matrix | Its view, mouse/keyboard exact-alias actions, literal labels, incomplete edges, zoom limits, repeated Fit, fullscreen Escape/focus/background restoration, scroll/focus retention |
 | History | Load/discard guards, delete cancellation/confirmation, accessible page controls, out-of-order responses, failure/retry |
 | Session recovery | Every exam endpoint handles login HTML without navigation or draft loss; visible sign-in recovery, rotated CSRF retry, Save pre-check error propagation, and network/server errors |
 
@@ -74,8 +74,8 @@ courses). Visual review controls must preserve saved state, placements, pins,
 search filters, and export availability without making requests. Manual edits,
 Undo/Redo, Check and Save exercise exact focused-course retention and stale
 snapshot labels. Missing or incompatible review metadata is unavailable rather
-than a claim of zero shared students. Native review buttons remain separate from
-the existing Pin, Move and double-click interactions.
+than a claim of zero shared students. The choices of the colours remain separate
+from a card's click, double-click and drag.
 
 The `exam-linked.test.cjs` suite covers linked exams (courses examined as one
 exam) on the same page, in English and in Arabic: the builder section's
@@ -84,13 +84,12 @@ back), the links in every Build, Check, Save, Optimize and Fix request by
 identity (`[]` when there are none), links restored from a loaded run before
 its saved signature (an unedited Check leaves Save off), and kept by identity
 through Load Courses when display codes are renumbered. On the board, linked
-cards sit in one labelled group, each naming its partners in a left-to-right
-isolate; drag, the Move dialog, the pin toggle and the pin editor act on the
-whole link, and one Undo step reverses it - a link pinned through one member
+cards sit in one frame, whose label names them all; drag, the Move dialog, the
+side panel's Pin and the editor of fixed times act on the whole link, and one Undo step reverses it - a link pinned through one member
 is pinned whole. Linking courses that sit apart opens the alignment dialog
 (their current times in timetable order, the larger course's preselected; a
 pinned course's time the only choice; courses pinned apart refused). A link
-edit needs a Check before Save and has its own Review changes group. Server
+edit needs a Check before Save and has its own group among the unsaved changes. Server
 refusals (`linked_exams_*`, with the field naming the link and member) are
 worded by the page and shown beside the link, with a way there from the
 banner; a split link from a saved run blocks Check until a move mends it.

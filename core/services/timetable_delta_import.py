@@ -72,6 +72,7 @@ from core.services.timetable_delta import (
     derived_course_key,
     normalise_section_key,
     observed_basis,
+    read_at,
     registrar_link,
     section_key_dict,
     state_counts,
@@ -980,7 +981,10 @@ def _validate_touched_students(
         raise TimetableDeltaError(
             f"Artifact references {unknown} unknown production student record(s)."
         )
-    mismatched = sum(roster[student_id] != one.expected for student_id, one in touched.items())
+    mismatched = sum(
+        any(roster[student_id][field] != value for field, value in one.expected.items())
+        for student_id, one in touched.items()
+    )
     if mismatched:
         raise TimetableDeltaError(
             "Touched-student programme/cohort/status does not match production for "
@@ -1339,6 +1343,13 @@ def _build_delta_plan(
     programme_additions, programme_updates = _programme_operations(section_index, current_sections)
     touched = _touched_student_targets(document)
     roster = current_student_roster()
+    written = read_at(document["base"]["baseline"]["exported_at_utc"])
+    read_since = sum(one["portal_read_at"] > written for one in roster.values())
+    if read_since:
+        raise TimetableDeltaError(
+            f"{read_since} student(s) were read from the portal here after the baseline was "
+            "written. Export a new baseline and make the file again."
+        )
     _validate_touched_students(touched, roster)
     basis_digest, basis_counts = observed_basis(current_state, roster)
     expected_basis = _sha256(

@@ -3,7 +3,7 @@
    names, codes and a program error's own words. What the check asks for is said in
    timetable-split-boards-arabic; both workspace pages say the server's texts with the
    words of timetable-said.js. Of both pages, too: no number stands before what it counts. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -105,12 +105,19 @@ test('word for word, where the check above cannot tell: each name and count in i
   await h.leave();
 
   // Students without a programme, in the reason of a lane.
-  await h.click('#twLaneBar input[value="programme"]');
+  await h.click('#twGroupBy input[value="programme"]');
   await h.pick(20);
   assert.ok(reads(h.$('.tw-sel-lane:last-of-type')).includes('معظم طلابها من بلا برنامج'), reads(h.$('.tw-sel-lane:last-of-type')));
 
   // A board somebody named keeps its name.
   assert.equal(h.w.TimetableSaid.boardName('Evening (M)'), 'Evening (M)');
+  h.w.close();
+});
+
+test('a name in one language runs its own way in the title, one in both languages as the page', async () => {
+  const h = await open('ar');
+  const way = h.own(`name => { TW.scenario.name = name; nameScenarioOptions(); return $('twScenario').selectedOptions[0].dir; }`);
+  assert.deepEqual(['Term two', 'المستوى الثاني', 'AI رجال', '1448'].map(name => way(name)), ['auto', 'auto', '', 'auto']);
   h.w.close();
 });
 

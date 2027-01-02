@@ -441,6 +441,7 @@ def _course_detail(
 
     status = "unknown"
     reasons: list[dict[str, Any]] = []
+    start_with: dict[str, Any] | None = None
     for bucket, value in (
         ("done", "passed"),
         ("in_progress", "studying"),
@@ -451,6 +452,7 @@ def _course_detail(
         if entry is not None:
             status = value
             reasons = list(entry.get("reasons") or [])
+            start_with = entry.get("nearest_open")
             break
 
     graph = report.get("graph") or {}
@@ -480,7 +482,8 @@ def _course_detail(
     # AI491 on CS289, and neither opens the day AI331 is passed.
     # `waiting_only_on_this` is the flag that separates them, and the template now
     # renders the difference instead of hiding it behind one heading.
-    unlock_rows = ((report.get("dependents") or {}).get(code) or {}).get("listed") or []
+    forward = (report.get("dependents") or {}).get(code) or {}
+    unlock_rows = forward.get("listed") or []
     unlocks = [r["code"] for r in unlock_rows]
 
     # AFTER `unlocks`, and including it. Looking the names up first meant every
@@ -517,8 +520,12 @@ def _course_detail(
         "kind": KIND_COURSE,
         "course_name": names.get(code) or str(row.get("course_name") or ""),
         "credit_hours": row.get("credit_hours") or 0,
+        # The term of the plan it is in, 0 where the plan does not say or does not list it.
+        "plan_term": (graph.get("termOf") or {}).get(code) or 0,
         "your_status": status,
         **_both("status", STATUS[status]),
+        # Of a course that is not within reach: the open one its chain begins with.
+        "start_with": start_with,
         "prerequisites": [of_a_prerequisite(normalize_code(c)) for c in prereq_codes],
         "credit_hours_required": hours_gate or 0,
         "reasons": [
@@ -534,6 +541,8 @@ def _course_detail(
             }
             for r in unlock_rows
         ],
+        # All the remaining courses it comes before, one by one or over another course.
+        "comes_before": forward.get("on_chain_of_count") or 0,
     }
 
 

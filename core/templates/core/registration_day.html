@@ -1,42 +1,37 @@
 {% extends "core/base.html" %}
-{% load static i18n %}{% get_current_language as LANGUAGE_CODE %}
+{% load static i18n icons %}{% get_current_language as LANGUAGE_CODE %}
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}آخر يوم للحذف والإضافة{% else %}Last day to change registration{% endif %}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=8">
-<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=9">
-<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=5">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=6">{% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}آخر يوم للحذف والإضافة{% else %}Last day to change registration{% endif %}{% endblock %}
 
-{% block page_chips %}<span class="plb-kicker">{{ term_text }}</span>{% endblock %}
-
-{% block page_intro %}<p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}تعلن الجامعة هذا اليوم، ويظهر للطلاب مع طلبات الجداول. ولا يمكن بعده إرسال جدول جديد، أما ما أُرسل قبله فيستمر العمل عليه.{% else %}The university announces this day, and students see it with the timetables they send. After it no new timetable can be sent. Work on those already sent goes on.{% endif %}</p>{% endblock %}
+{% block page_chips %}<span class="ph-chip">{{ term_text }}</span>{% info "rgdAbout" %}{% if LANGUAGE_CODE == 'ar' %}تعلن الجامعة هذا اليوم، ويظهر للطلاب مع طلبات الجداول.{% else %}The university announces this day, and students see it with the timetables they send.{% endif %}{% endinfo %}{% endblock %}
 
 {% block content %}
 {% comment %}
   One day, for the term that is being planned, and the sentence students read because of it. The
   form carries the term it was drawn for: a day must not be written for another one by accident.
 {% endcomment %}
-<div class="plb stp ttr rgd" id="rgdRoot">
-{% if notice %}<div class="ttf-notice" id="ttfNotice" role="status" tabindex="-1">{{ notice }}</div>{% endif %}
-{% if error %}<div class="ttf-error-summary" id="ttfErrors" role="alert" tabindex="-1"><p class="mb-0" id="rgdError">{{ error }}</p></div>{% endif %}
-
-<section class="ttr-card" aria-labelledby="rgdDayTitle">
-  <h2 id="rgdDayTitle">{% if LANGUAGE_CODE == 'ar' %}اليوم{% else %}The day{% endif %}</h2>
-  {% if older %}<p class="ttr-note" id="rgdOlder">{% if LANGUAGE_CODE == 'ar' %}اليوم المحفوظ، {{ older }}، يخص الفصل <bdi dir="ltr">{{ older_term }}</bdi> ولم يعد يظهر لأحد.{% else %}The day on file, {{ older }}, is for term <bdi dir="ltr">{{ older_term }}</bdi> and is not shown to anybody any more.{% endif %}</p>{% endif %}
-  <form method="post" action="{% url 'registration_day' %}" id="rgdForm" novalidate>
+{% if notice %}<div class="page-note" id="ttfNotice" role="status" tabindex="-1" data-tone="done">{% icon "check" 18 %}<div class="page-note-words"><p>{{ notice }}</p></div></div>{% endif %}
+{% if older %}<div class="page-note" id="rgdOlder">{% icon "calendar" 18 %}<div class="page-note-words"><p>{% if LANGUAGE_CODE == 'ar' %}اليوم المحفوظ، {{ older }}، يخص الفصل <bdi dir="ltr">{{ older_term }}</bdi> ولم يعد يظهر لأحد.{% else %}The day on file, {{ older }}, is for term <bdi dir="ltr">{{ older_term }}</bdi> and is not shown to anybody any more.{% endif %}</p></div></div>{% endif %}
+<div class="work rq-day" id="rgdRoot">
+  <form class="side-sec" method="post" action="{% url 'registration_day' %}" id="rgdForm" novalidate>
     {% csrf_token %}
     <input type="hidden" name="term" value="{{ term }}">
-    <label class="stp-lab" for="rgdDay">{% if LANGUAGE_CODE == 'ar' %}آخر يوم يمكن فيه تعديل التسجيل{% else %}The last day on which registration can be changed{% endif %}</label>
-    <input class="form-control" type="date" id="rgdDay" name="day" value="{{ day }}" min="{{ first }}" max="{{ last }}" dir="ltr"{% if error %} aria-invalid="true" aria-describedby="rgdError"{% endif %}>
-    <div class="ttr-acts"><button type="submit" class="btn btn-primary" name="action" value="save">{% if LANGUAGE_CODE == 'ar' %}حفظ اليوم{% else %}Save the day{% endif %}</button>{% if is_set %} <button type="submit" class="btn btn-outline-secondary" name="action" value="take_away">{% if LANGUAGE_CODE == 'ar' %}إزالة اليوم{% else %}Take the day away{% endif %}</button>{% endif %}</div>
+    <label class="side-h" for="rgdDay">{% if LANGUAGE_CODE == 'ar' %}آخر يوم يمكن فيه تعديل التسجيل{% else %}The last day on which registration can be changed{% endif %}</label>
+    <div class="rq-day-set">
+      <input class="form-control" type="date" id="rgdDay" name="day" value="{{ day }}" min="{{ first }}" max="{{ last }}" dir="ltr" aria-describedby="{% if error %}rgdError {% endif %}rgdAfter"{% if error %} aria-invalid="true" autofocus{% endif %}>
+      <button type="submit" class="btn btn-primary" name="action" value="save">{% if LANGUAGE_CODE == 'ar' %}حفظ اليوم{% else %}Save the day{% endif %}</button>
+      {% if is_set %}<button type="submit" class="btn btn-outline-secondary" name="action" value="take_away">{% if LANGUAGE_CODE == 'ar' %}إزالة اليوم{% else %}Take the day away{% endif %}</button>{% endif %}
+    </div>
+    {% if error %}<p class="ux-field-error" id="rgdError" role="alert">{{ error }}</p>{% endif %}
+    <p id="rgdAfter">{% if LANGUAGE_CODE == 'ar' %}لا يمكن بعده إرسال جدول جديد، أما ما أُرسل قبله فيستمر العمل عليه.{% else %}After it no new timetable can be sent. Work on those already sent goes on.{% endif %}</p>
   </form>
-</section>
-
-<section class="ttr-card" aria-labelledby="rgdReadTitle">
-  <h2 id="rgdReadTitle">{% if LANGUAGE_CODE == 'ar' %}ما يقرؤه الطلاب الآن{% else %}What students read now{% endif %}</h2>
-  <p id="rgdRead">{{ students_read }}</p>
-</section>
+  <section class="side-sec" aria-labelledby="rgdReadTitle">
+    <h2 class="side-h" id="rgdReadTitle">{% if LANGUAGE_CODE == 'ar' %}ما يقرؤه الطلاب الآن{% else %}What students read now{% endif %}</h2>
+    <p id="rgdRead">{{ students_read }}</p>
+  </section>
 </div>
 {% endblock %}

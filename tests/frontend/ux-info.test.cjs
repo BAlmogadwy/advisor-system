@@ -1,7 +1,7 @@
 /* What a name means, behind a sign beside it (static/js/ux-controls.js, "Info"): the words come
  * with the mouse, a tap or the keyboard, one at a time, and go again. Where they stand on the
  * screen, and that nothing covers or cuts them: tests/test_timetable_generate_times_browser.py. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

@@ -3,7 +3,7 @@
  * imported is shown as text, never read as markup. Run through
  * tests/test_db_admin_frontend.py on the page its real view renders.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -62,12 +62,12 @@ const AR = process.env.DBA_TEST_LANGUAGE === 'ar';
 test('the table headers and the empty message are in the page language', async t => {
   const box = await table(t, () => ({ ok: true, items: [COURSE] }));
   assert.deepEqual([...box.querySelectorAll('th')].map(cell => cell.textContent),
-    AR ? ['الرمز', 'الاسم', 'المتطلبات السابقة', 'التصنيف', 'الساعات'] : ['Code', 'Name', 'Prereq', 'Cat', 'Cr']);
+    AR ? ['الرمز', 'الاسم', 'المتطلبات السابقة', 'التصنيف', 'الساعات'] : ['Code', 'Name', 'Prerequisites', 'Category', 'Credits']);
   const empty = await table(t, () => ({ ok: true, items: [] }));
   assert.equal(empty.textContent, AR ? 'لا توجد مقررات اختيارية' : 'No elective courses found');
 });
 
-test('the three import messages are in the page language', async t => {
+test('what an import says is in the page language', async t => {
   let answer = { ok: true, created: 2, updated: 1, total: 3 };
   const window = (await table(t, () => ({ ok: true, items: [] }))).ownerDocument.defaultView;
   const $ = id => window.document.getElementById(id);
@@ -79,8 +79,19 @@ test('the three import messages are in the page language', async t => {
     await settle();
     return $('elecImportResult').textContent;
   };
-  assert.equal(await said('', ''), AR ? 'أدخل البرنامج والمحتوى' : 'Programme and content required');
-  assert.equal(await said('AI', 'row'), AR ? '✓ أُضيف: 2، حُدّث: 1 (الإجمالي: 3)' : '✓ 2 created, 1 updated (3 total)');
+  const tone = () => $('elecImportResult').dataset.tone;
+  assert.equal(await said('', ''), AR ? 'اختر البرنامج والصق الصفوف أولًا.' : 'Choose the program and paste the rows first.');
+  assert.equal(tone(), 'critical');
+  assert.equal(await said('AI', 'row'), AR ? 'أُضيف: 2، حُدّث: 1.' : 'Added: 2, updated: 1.');
+  assert.equal(tone(), 'done');
+  answer = { ok: true, created: 1, updated: 0, total: 1, backup: { ok: true, backup_file: 'db_1.sqlite3' } };
+  assert.equal(await said('AI', 'row'),
+    AR ? 'أُضيف: 1، حُدّث: 0. النسخة الاحتياطية: db_1.sqlite3.' : 'Added: 1, updated: 0. Backup: db_1.sqlite3.');
+  answer = { ok: true, created: 0, updated: 0, total: 0 };
+  assert.equal(await said('AI', 'AI481 Data Mining'),
+    AR ? 'لم يُقرأ أي سطر: يجب أن يفصل رمز الجدولة (Tab) بين الخانات.' : 'No line was read: a tab has to stand between the cells.');
+  assert.equal(tone(), 'critical');
   answer = { ok: false };
-  assert.equal(await said('AI', 'row'), AR ? '✗ فشل الاستيراد' : '✗ Import failed');
+  assert.equal(await said('AI', 'row'), AR ? 'فشل الاستيراد' : 'Import failed');
+  assert.equal(tone(), 'critical');
 });

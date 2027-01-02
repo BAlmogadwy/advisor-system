@@ -8,7 +8,7 @@ of the lab times. tests/frontend/timetable-split-cells.test.cjs has the rules.
 * The tables read and fit, in both languages and themes, in the wide font, on the
   narrowest and on a short screen and beside the open side panel: every class is
   there and can be scrolled to; the classes of a cell stand one under the other
-  and fill it, in its row and day; no name is cut or under a mark.
+  from its top, in its row and day; no name is cut and no word over another.
 * On a short screen the mouse wheel reaches the last of the lab times; under a
   group's week they stay the low box they were.
 * Chromium's own drag takes a class out of a shared cell, and another one into
@@ -54,7 +54,8 @@ TABLES = r"""([classes, shared]) => {
   const rtl = document.documentElement.dir === 'rtl';
   const slots = [...pane.querySelectorAll('.week-slot')], cards = [...pane.querySelectorAll('.cell.filled')];
   if (cards.length !== classes || new Set(cards.map(card => card.dataset.placementId)).size !== classes) bad.push(`${cards.length} classes`);
-  if (slots.length !== shared) bad.push(`${slots.length} shared cells`);
+  const several = slots.filter(slot => slot.querySelectorAll('.cell').length > 1);
+  if (several.length !== shared) bad.push(`${several.length} shared cells`);
   // An English pattern is a line of its own, as in a group's week.
   slots.flatMap(slot => [...slot.querySelectorAll('.tw-pattern-label')]).forEach(line => {
     if (box(line).top < box(line.parentElement.querySelector('.cid')).bottom - 1) bad.push(`"${line.textContent}" is beside a name`);
@@ -86,8 +87,8 @@ TABLES = r"""([classes, shared]) => {
   });
   slots.forEach(slot => {
     const at = [...slot.querySelectorAll('.cell')].map(box), edge = box(slot);
-    if (!near(at[0].top, edge.top) || !near(at.at(-1).bottom, edge.bottom)) bad.push('the classes do not fill their cell');
-    if (at.some(one => !near(one.left, edge.left) || !near(one.right, edge.right))) bad.push('a class is not as wide as its cell');
+    if (at[0].top < edge.top || at[0].top > edge.top + 5 || at.at(-1).bottom > edge.bottom) bad.push('the classes do not stand at the top of their cell');
+    if (at.some(one => one.left < edge.left || one.left > edge.left + 5 || one.right > edge.right || one.right < edge.right - 5)) bad.push('a class is not as wide as its cell');
     if (at.some(one => one.height < 21.5)) bad.push('a class is too low');
     if (at.slice(1).some((one, i) => one.top < at[i].bottom)) bad.push('one class over another');
   });
@@ -101,21 +102,24 @@ TABLES = r"""([classes, shared]) => {
     });
     const words = document.createRange();
     words.selectNodeContents(title);
-    const start = words.getClientRects()[0];
+    const start = words.getBoundingClientRect();
     if ((rtl ? edge.right - start.right : start.left - edge.left) > 12) bad.push(`${name(card)} does not start at its card's side`);
     if (!marked.includes(card)) return;
-    // The name ends before the padlock, and every line before the issue mark;
-    // what follows the name is under it, and under the padlock.
+    // The time and the pattern are under the name; the programmes too, or beside it.
+    const named = box(title);
     card.querySelectorAll('.ctime, .tw-pattern-label, .plan-badges').forEach(line => {
-      if (box(line).width && box(line).top < box(title).bottom - 1) bad.push(`beside the name of ${name(card)}: "${line.textContent.trim()}"`);
+      const at = box(line), under = at.top >= named.bottom - 1;
+      const beside = line.matches('.plan-badges') && (rtl ? at.right <= named.left + 1 : at.left >= named.right - 1);
+      if (at.width && !under && !beside) bad.push(`over the name of ${name(card)}: "${line.textContent.trim()}"`);
     });
-    const style = getComputedStyle(card), room = { '::after': parseFloat(style.paddingInlineEnd) };
-    room['::before'] = room['::after'] + parseFloat(getComputedStyle(title)[rtl ? 'paddingLeft' : 'paddingRight']);
-    for (const [mark, free] of Object.entries(room)) {
-      const drawn = getComputedStyle(card, mark), ends = parseFloat(drawn.insetInlineEnd) + parseFloat(drawn.width);
-      if (!(ends > 5)) bad.push(`no ${mark}`);
-      if (free < ends - 1) bad.push(`${ends}px of ${mark} over ${free}px without words`);
-    }
+    // Both marks are drawn on the name's own line, in what it leaves of the card; a
+    // code too long for that has them on a line of their own.
+    const style = getComputedStyle(card), marks = ['::before', '::after'].map(mark => parseFloat(getComputedStyle(card, mark).width));
+    if (marks.some(width => !(width > 5))) bad.push(`a mark of ${name(card)} is not drawn`);
+    const free = rtl ? named.left - edge.left : edge.right - named.right;
+    const needs = marks[0] + marks[1] + 2 * parseFloat(style.columnGap) + parseFloat(style.paddingInlineEnd) - 1;
+    if (free < needs && edge.height < named.height + 9) bad.push(`${free}px beside the name of ${name(card)} for its marks`);
+    if (card.scrollWidth > card.clientWidth + 1) bad.push(`a mark sticks out of ${name(card)}`);
   });
   // Labs higher than the pane are scrolled with their day names in sight.
   body.scrollTop = 99999;
@@ -229,7 +233,7 @@ class SplitCellsBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
           return [box.querySelectorAll('.week-slot .cell').length, box.offsetHeight <= most + 1,
             grid.scrollHeight > grid.clientHeight + 1 && getComputedStyle(grid).overflowY];
         }""")
-        self.assertEqual(labs, [2, True, "auto"], "both labs, beside the week, scrolled there")
+        self.assertEqual(labs, [3, True, "auto"], "its labs, beside the week, scrolled there")
         self.assertEqual(errors, [])
 
     def test_a_class_is_dragged_out_of_a_shared_cell_and_into_one(self) -> None:
@@ -290,7 +294,7 @@ class SplitCellsBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
                 timeout=5000,
             )
             marks = """card => { const [lock, dot] = ['::before', '::after'].map(mark => getComputedStyle(card, mark));
-              return [parseFloat(lock.insetInlineEnd) >= 17, dot.visibility]; }"""
+              return [parseFloat(lock.insetInlineEnd) >= 14, dot.visibility]; }"""
             self.assertEqual(
                 [card.evaluate(marks) for card in cards],
                 [[True, "hidden"], [False, "visible"]],

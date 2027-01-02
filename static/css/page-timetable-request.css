@@ -1,185 +1,353 @@
-/* A timetable a student sent to their advisor: the student's page and the staff's.
+/* page-timetable-request.css: the requests students send for their timetable, as staff answer them and
+   as students read them.
 
-   Loaded after page-student-feedback.css (the notice, the steps, the messages and the text
-   field are that page's) and page-student-planner.css (the table of changes is the planner's).
-   The drawn week and the course colours are plan-week.css. What is added here is prefixed .ttr-.
-   Colours are tokens, which flip for the Deep Navy theme, and distances are logical, so neither
-   the dark theme nor right to left needs a rule of its own. */
+   The bars, the tabs, the tables, the panel beside a list, the states and the tags are the shared
+   ones (global.css); the drawn week is plan-week.css. What is added here is prefixed .rq-. */
 
-/* The heading is the student, or what became of the request: on a phone it takes the lines it
-   needs, as nothing below repeats it. */
-.page-header-module { overflow: visible; white-space: normal; }
-
-.ttr { display: block; }
-.ttr h2 { margin: 0; font-size: var(--text-md); font-weight: 700; line-height: 1.5; color: var(--t0); }
-.ttr-cols { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 0 24px; align-items: start; margin-block-start: 18px; }
-.ttr-card { min-width: 0; margin-block-end: 18px; padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
-.ttr-card > h2 { margin-block-end: 8px; }
-.ttr-card > p + :is(p, form, .ttr-acts) { margin-block-start: 10px; }
-.ttr-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.ttr-acts > form { display: contents; }
-.ttr-card > .ttr-acts { margin-block-start: 14px; }
-.ttr .ttf-form { margin-block-start: 18px; }
-.ttr .ttf-form > .ttr-acts { margin-block-start: 10px; }
-.ttr-next { margin-block-end: 18px; }
-.ttr-quiet { padding: 10px 14px; border-radius: var(--radius-sm); background: var(--surface); font-size: var(--text-sm); color: var(--t1); }
-.ttr-note { font-size: var(--text-sm); color: var(--t3); }
-.ttr-card > .ttr-note { margin-block-start: 10px; }
-.ttr-back { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-block: 0 18px; font-size: var(--text-sm); }
-.ttr .ttf-notice, .ttr .ttf-error-summary { margin-block-end: 14px; }
-.ttr-steps { max-inline-size: 760px; }
-
-.ttr-card > .stp-grad-v { font-size: var(--text-xl); }
-
-/* Who has the request, what comes next and until when: what the page is opened for. */
-.ttr-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 28px; margin-block: 18px 0; }
-.ttr-facts dt { font-size: var(--text-xs); font-weight: 600; color: var(--t3); }
-.ttr-facts dd { margin: 4px 0 0; color: var(--t1); }
-.ttr-facts dd > * { display: block; }
-.ttr-facts dd > strong { font-weight: 700; color: var(--t0); }
-.ttr-facts dd > * + * { margin-block-start: 5px; }
-
-/* All the requests of one student */
-.ttr-mine { display: grid; gap: 14px; max-inline-size: 760px; margin: 0 0 18px; padding: 0; list-style: none; }
-.ttr-mine > .ttr-card { margin: 0; }
-.ttr-mine-h { font-size: var(--text-sm); color: var(--t3); }
-.ttr-mine h2 { margin-block: 2px 4px; }
-.ttr-mine h2 > a { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
-#ttrMine > .ttr-quiet { max-inline-size: 760px; margin-block-end: 14px; }
-#ttrMine > .ttr-card { max-inline-size: 760px; }
-/* The courses the student needs and has no seat in. */
-.ttr-needs { margin: 10px 0 0; padding: 0; list-style: none; }
-.ttr-needs > li { padding-block: 12px; border-block-start: 1px solid var(--line); }
-.ttr-needs > li:last-child { padding-block-end: 0; }
-.ttr-needs h3 { margin: 0; font-size: var(--text-md); font-weight: 600; line-height: 1.5; }
-.ttr-needs h3 > a { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
-.ttr-needs p { margin: 4px 0 0; }
-/* A course without a section has an English name alone: beside the code it would read as one phrase
-   with it, from the wrong end. */
-html[dir="rtl"] .ttr-needs h3 > a > span { display: block; text-align: right; }
-
-/* The last day to change registration, for whoever sets it. */
-.rgd > * { max-inline-size: 640px; }
-.rgd .form-control { inline-size: 220px; max-inline-size: 100%; margin-block: 6px 14px; }
-.rgd .ttr-note { margin-block-end: 12px; }
+/* ── what both sides show of a request ── */
+/* One change: its kind in a word, the course with its sections, and under it when they meet. */
+.rq-kd { flex: none; inline-size: 58px; font-size: var(--text-xs); font-weight: 600; line-height: 20px; }
+:is(.rq-kd, .rq-asks > li, .rq-ask)[data-kd="add"] { --kd: var(--text-brand); }
+:is(.rq-kd, .rq-asks > li, .rq-ask)[data-kd="chg"] { --kd: var(--sev-info); }
+:is(.rq-kd, .rq-asks > li, .rq-ask)[data-kd="drop"] { --kd: var(--sev-critical); }
+.rq-kd { color: var(--kd); }
+.rq-row { display: flex; align-items: flex-start; gap: 10px; padding-block: 8px; }
+.rq-row > .pill-status { flex: none; }
+.rq-row-in { flex: 1; min-width: 0; }
+.rq-change { margin: 0; color: var(--t0); line-height: 20px; }
+.rq-change b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.rq-change s { color: var(--t3); }
+.rq-row-in > small { display: block; color: var(--t3); font-size: var(--text-xs); line-height: 1.5; }
+/* What the checks found: what stands in the way a line each, and what is in order side by side. */
+.rq-checks { margin: 0; padding: 0; list-style: none; }
+.rq-fine { display: flex; flex-wrap: wrap; gap: 0 26px; }
+.rq-checks > li { display: flex; align-items: flex-start; gap: 9px; padding-block: 5px; line-height: 20px; color: var(--t1); }
+.rq-checks > li > svg { flex: none; margin-block-start: 2px; color: var(--text-brand); }
+.rq-checks > [data-r="look"] > svg { color: var(--sev-warning); }
+.rq-checks small { display: block; color: var(--t3); font-size: var(--text-xs); line-height: 1.5; }
+.rq-ref { margin-inline-start: auto; color: var(--t3); font-size: var(--text-xs); font-weight: 500; font-variant-numeric: tabular-nums; }
+/* Two classes at one time: said before anything else, with what would undo it. */
+.rq-clash { display: flex; gap: 9px; margin: 2px 0 8px; padding: 11px 14px 12px; border: 1px solid var(--edge-critical); border-radius: var(--radius-md); background: var(--sev-critical-bg); line-height: 20px; }
+.rq-clash > svg { flex: none; margin-block-start: 1px; color: var(--sev-critical); }
+.side-sec .rq-clash p { margin: 0; color: var(--t1); }
+.rq-clash b { color: var(--t0); font-weight: 600; }
+.side-sec .rq-clash > div > p + p:not(:nth-child(2)) { margin-block-start: 6px; }
+.side-sec .rq-clash .rq-instead { margin-block-start: 2px; font-size: var(--text-xs); line-height: 1.5; }
+.rq-clash .rq-outs { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (scripting: none) { .rq-clash .rq-outs { display: none; } }
+/* The student in one line. */
+.rq-facts b { color: var(--t0); font-weight: 600; }
+.alert-chip:is([data-tag="sent_back"], [data-tag="wrote"]) { border-color: var(--edge-info); background: var(--sev-info-bg); color: var(--sev-info); }
+.alert-chip:is([data-tag="final_term"], [data-tag="refused"]) { border-color: var(--edge-warning); background: var(--sev-warning-bg); color: var(--sev-warning); }
 
 /* ── the staff's list ── */
-.ttr-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-block-end: 16px; }
-.ttr-bar .ttfs-tabs ul { margin: 0; }
-.ttr-find { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-inline-size: 0; max-inline-size: 100%; font-size: var(--text-sm); }
-.ttr-find > .form-control { flex: 1 1 236px; inline-size: auto; min-width: 0; }
-.ttr-card--list { padding: 4px 18px; }
-.ttr-list :is(th, td) { padding: 14px 10px; }
-.ttr-list tbody tr:last-child > * { border-block-end: 0; }
-.ttr-list th > a { font-weight: 600; color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
-.ttr-chips, .ttr-tags { display: flex; flex-wrap: wrap; gap: 5px 6px; }
-.ttr-chips .stp-kd { font-family: var(--font-mono); }
-.ttr-chips [data-off="true"] > bdi { text-decoration: line-through; }
-.ttr-tags { margin-block-start: 5px; }
-.ttr-tags .ttf-tag { margin-inline-start: 0; }
-.ttr-hours { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
-.ttr-list .stp-res small { display: inline; }
-.ttr-list .ttf-status { white-space: normal; }
-.ttr-empty { padding-block: 22px; text-align: center; }
+.rq-line > .tab-line-end { flex-wrap: wrap; gap: 6px 16px; }
+.rq-ticks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.rq-tick { display: inline-flex; align-items: center; }
+.rq-view > .ux-seg-item > svg { display: none; }
 
-/* ── one request, as its advisor works on it ── */
-.ttf-status[data-status="FINISHED"]::before { background: var(--sev-ok); }
-.ttf-tag { white-space: nowrap; }
-.ttr-back--top { margin-block: 0 14px; }
-.ttr-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; }
-.ttr-card-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-block-end: 10px; }
-.ttr-card-h + .ttr-note { margin-block-end: 12px; }
-.ttr-card-h > a { font-size: var(--text-sm); }
-.ttr-first { border-inline-start: 4px solid var(--sev-info); }
-.ttr-job {
-  display: grid; grid-template-columns: 128px minmax(0, 1fr) auto; gap: 6px 16px; align-items: center;
-  padding-block: 14px; border-block-start: 1px solid var(--line);
+/* Of which day the free seats are: over the rows, or at the foot of a list that fills the window. */
+.rq-said { padding: 9px var(--page-pad); border-block-end: 1px solid var(--line); color: var(--t3); font-size: var(--text-xs); line-height: 1.5; }
+.rq-said > p { margin: 0; }
+@media (min-width: 1025px) and (min-height: 640px) {
+  main[data-fill="viewport"] .rq-work > .list-pane { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
+  main[data-fill="viewport"] .rq-work > .list-pane > :is(.table-wrap, .empty-state) { grid-area: 1 / 1 / 2 / 3; }
+  main[data-fill="viewport"] .list-pane > .rq-said { position: sticky; inset-block-end: 0; grid-area: 2 / 1; display: grid; align-content: center; min-block-size: 48px; padding-block: 4px; border-width: 1px 0 0; border-block-start: 1px solid var(--line); background: var(--card); }
+  main[data-fill="viewport"] .rq-work > .list-pane > .list-foot { grid-row: 2; grid-column-end: 3; }
 }
-.ttr-job > .stp-kd { justify-self: start; }
-.ttr-job-h { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; color: var(--ink); }
-.ttr-job-h strong { font-weight: 600; }
-.ttr-job-c > small { display: block; font-size: var(--text-xs); color: var(--t3); }
-.ttr-job-c > .ttr-already { display: flex; align-items: flex-start; gap: 5px; margin-block-start: 3px; font-weight: 600; color: var(--text-brand); }
-.ttr-already > svg { flex: none; margin-block-start: 2px; }
-.ttr-job .stp-res small { display: block; font-size: var(--text-xs); }
+.rq-list, .rq-by { inline-size: 100%; }
+.table-wrap tbody th { font-weight: 400; text-align: start; }
+.rq-list tbody tr > * { height: 44px; padding-block: 4px; }
+.rq-list .rq-who { inline-size: 250px; min-inline-size: 190px; }
+.rq-list tbody :is(th, td) small { display: block; color: var(--t3); font-size: var(--text-xs); line-height: 1.4; }
+.rq-list tbody tr:hover > th { background: var(--surface); }
+.rq-who > a { color: var(--t0); font-weight: 500; line-height: 1.35; text-decoration: none; overflow-wrap: break-word; }
+.rq-who > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.rq-asks { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; padding: 0; list-style: none; }
+.rq-asks > li { display: inline-flex; align-items: center; gap: 5px; color: var(--t2); white-space: nowrap; }
+:is(.rq-asks > li, .rq-ask) > svg { flex: none; color: var(--kd); }
+.rq-asks b { color: var(--t0); font-weight: 600; }
+.rq-asks > [data-off] > bdi { text-decoration: line-through; }
+.rq-list .rq-hours { color: var(--t2); white-space: nowrap; }
+.rq-hours b { color: var(--t0); font-weight: 600; }
+.rq-phone { display: none; }
+.rq-list .rq-sent { color: var(--t2); white-space: nowrap; }
+.rq-list .rq-sent > .rq-late { color: var(--sev-warning); font-weight: 600; }
+.rq-list :is(.rq-plain, .rq-nothing) { color: var(--t3); }
+.rq-list .pill-status { font-weight: 400; }
+.rq-state > div { display: flex; flex-direction: column; align-items: flex-start; gap: 2px 10px; }
+.rq-state .alert-chip { white-space: nowrap; }
+.pill-status:is([data-status="SUBMITTED"], [data-status="IN_REVIEW"]) { --state: var(--dot-info); }
+.pill-status[data-status="FINISHED"] { --state: var(--dot-ok); }
+.pill-status:is([data-status="CLOSED"], [data-status="WITHDRAWN"]) { color: var(--t3); }
 
-/* The two answers: one box, the pressed half filled. */
-.ttr-ans { display: inline-flex; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--control-edge); }
-.ttr-ans label {
-  display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-h); margin: 0; padding-inline: 13px;
-  font-size: var(--text-sm); font-weight: 600; white-space: nowrap; color: var(--t2); cursor: pointer;
-}
-.ttr-ans label:first-of-type { border-start-start-radius: var(--radius-sm); border-end-start-radius: var(--radius-sm); border-inline-end: 1px solid var(--control-edge); }
-.ttr-ans label:last-of-type { border-start-end-radius: var(--radius-sm); border-end-end-radius: var(--radius-sm); }
-.ttr-ans input[value="DONE"]:checked + label { background: var(--sev-ok-bg); color: var(--text-brand); box-shadow: inset 0 0 0 1.5px var(--text-brand); }
-.ttr-ans input[value="NOT_POSSIBLE"]:checked + label { background: var(--sev-warning-bg); color: var(--sev-warning-ink); box-shadow: inset 0 0 0 1.5px var(--sev-warning-ink); }
-.ttr-ans input:focus-visible + label { outline: 2px solid var(--text-brand); outline-offset: 2px; }
-.ttr-why { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: var(--text-sm); color: var(--t2); }
-.ttr-why > label { margin: 0; font-weight: 600; color: var(--ink); }
-.ttr-why > .form-select { flex: 0 1 auto; inline-size: auto; max-inline-size: 100%; }
+.rq-words { overflow-wrap: break-word; }
+
+/* ── one request, as it is answered ── */
+.rq-queue { display: flex; align-items: center; gap: 8px; }
+.rq-queue > .ph-chip { margin-inline-end: 4px; }
+.rq-queue > .btn { inline-size: var(--control-h); padding-inline: 0 !important; }
+.page-header-module:has(+ .page-header-chips #ttrStatus) { white-space: nowrap; }
+/* The next thing to do keeps its words on a phone. */
+.rq-next { flex: none; }
+.rq-one { --side-w: clamp(380px, 46%, 720px); }
+.rq-one > .work-main { margin: 0; scroll-padding-block-end: 180px; }
+.rq-one > .work-main > input + .side-sec, .rq-one > .work-main > .visually-hidden + .side-sec { border-block-start: 0; }
+.rq-whom { row-gap: 2px; }
+.rq-whom > .avatar { grid-row: 1 / span 2; }
+.side-sec.rq-whom > .rq-facts { grid-area: 2 / 2 / auto / -1; margin: 0; }
+.rq-named { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.rq-doors { display: flex; flex-wrap: wrap; gap: 8px; }
+/* What came since the reader last did their part. */
+.rq-first { background: var(--sev-info-bg); }
+.rq-first > .quiet > a { margin-inline-start: 4px; }
+.rq-one .side-sec p.quiet { margin-block-start: 6px; }
+.rq-one .side-sec p.quiet:empty { display: none; }
+.rq-h { justify-content: space-between; }
+.rq-h > .btn { flex: none; white-space: nowrap; }
+.rq-h > h2, .rq-weeks-h > h2 { margin: 0; color: var(--t0); font-size: var(--text-sm); font-weight: 600; line-height: 1.5; }
+.rq-job > .rq-row { gap: 10px; padding-block: 11px; }
+.rq-job .rq-change { font-size: var(--text-base); }
+.rq-name { margin-inline-start: 4px; color: var(--t2); font-size: var(--text-sm); }
+.rq-row-in > .rq-already { display: flex; align-items: flex-start; gap: 5px; color: var(--text-brand); font-weight: 500; }
+.rq-already > svg { flex: none; margin-block-start: 2px; }
+/* The answer of a change: one of two, the chosen one in its colour. */
+.rq-ans { flex: none; inline-size: max-content; max-inline-size: none; margin: 0; padding: 0; }
+.rq-ans > .ux-seg-item { min-block-size: calc(var(--control-h-sm) - 2px); margin: 0; font-size: var(--control-fs-sm); }
+.rq-ans > .ux-seg-item:first-of-type { min-inline-size: 78px; }
+.rq-ans > .ux-seg-item > svg { display: none; flex: none; }
+.rq-ans > .ux-seg-item:has(:checked) > svg { display: block; }
+.rq-ans > .ux-seg-item:has([value="NOT_POSSIBLE"]:checked) { background: var(--sev-critical-bg); color: var(--sev-critical); }
+.rq-told { flex: none; max-inline-size: 45%; }
+.rq-told > small { display: block; padding-inline-start: 13px; color: var(--t3); font-size: var(--text-xs); line-height: 1.5; }
 /* Asked only of a change that was not possible. Where :has is not known it is always there. */
-.ttr-job:not(:has([value="NOT_POSSIBLE"]:checked)) > .ttr-why { display: none; }
-.ttr-job-e { grid-column: 2 / -1; margin: 0; }
-.ttr-words { padding-block-start: 16px; border-block-start: 1px solid var(--line); }
-.ttr-words > .ttr-note, .ttr-more > .ttr-note { margin-block-start: 5px; }
-.ttr-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-block-start: 14px; font-size: var(--text-sm); color: var(--t2); }
-.ttr-foot > .ttr-acts { margin-inline-start: auto; }
-.ttr-foot .btn[aria-disabled="true"] { opacity: .65; }
-.ttr-saved { font-weight: 600; color: var(--t3); }
-.ttr-saved[data-kind="ok"] { color: var(--text-brand); }
-.ttr-saved[data-kind="no"] { color: var(--sev-warning-ink); }
-.ttr-more > summary { font-weight: 600; color: var(--ink); cursor: pointer; }
-.ttr-more > summary:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 3px; }
-.ttr-more[open] > summary { margin-block-end: 8px; }
-.ttr-more > .stp-lab { margin-block-start: 12px; }
-.ttr-more > .ttr-acts { margin-block-start: 12px; }
-/* The student's own page: what is known of a section that was not registered, and the others. */
-.stp-t small.ttr-now { font-weight: 600; color: var(--text-brand); }
-.stp-t small.ttr-now[data-wanting="true"] { color: var(--sev-warning-ink); }
-.ttr-others { margin-block-start: 14px; }
-.ttr-others > .cs-note { margin-block-start: 0; }
-/* The staff's: which others the student could take, below the problem they answer. */
-.ttr-checks small { display: block; margin-block-start: 3px; font-size: var(--text-xs); color: var(--t2); }
-.ttr-checks { flex-direction: column; gap: 9px; margin-block-end: 10px; }
-.ttr-checks > [data-r="no"] > svg { color: var(--sev-warning-ink); }
-.ttr-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin: 0; }
-.ttr-kv dt { font-size: var(--text-xs); font-weight: 600; color: var(--t3); }
-.ttr-kv dd { margin: 0; color: var(--t0); }
-.ttr-kv-w { grid-column: 1 / -1; }
-.ttr-hist { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--t1); }
-.ttr-hist > li { display: flex; align-items: baseline; gap: 10px; }
-.ttr-hist bdi[dir="ltr"] { flex: none; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--t3); }
+.rq-reason { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-block: -1px 12px; margin-inline: 68px 0; }
+.rq-job:not(:has([value="NOT_POSSIBLE"]:checked)) > .rq-reason { display: none; }
+.rq-reason > label { margin: 0; color: var(--t2); }
+.rq-reason > .form-select { inline-size: auto; max-inline-size: 100%; }
+.rq-one .side-sec .rq-reason > p.quiet { flex: 1 1 100%; margin: 0; }
+.rq-job > .ux-field-error { margin: -4px 0 12px; margin-inline-start: 68px; }
+.rq-write { margin-block-start: 12px; }
+.rq-write > textarea { min-block-size: 64px; }
 
-/* The page's own width decides, because the sidebar takes a share of the window. */
-@container plb (max-width: 940px) {
-  .ttr-cols, .ttr-facts { grid-template-columns: minmax(0, 1fr); }
-  /* The list: a card for each request, each value under its column's name. */
-  .ttr-list, .ttr-list tbody { display: block; }
-  .ttr-list thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  .ttr-list tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; padding-block: 14px; border-block-end: 1px solid var(--line); }
-  .ttr-list tbody tr:last-child { border-block-end: 0; }
-  .ttr-list tbody tr > :is(th, td) { padding: 0; border: 0; }
-  .ttr-list tbody tr > :nth-child(-n+2) { grid-column: 1 / -1; }
-  .ttr-list [data-label]::before { content: attr(data-label); display: block; font-size: var(--text-xs); font-weight: 600; color: var(--t3); }
+/* The foot: the words the student will read, and under them what sends them. */
+.rq-read { flex: 1 0 100%; margin: -12px calc(-1 * var(--page-pad)) 3px; padding: 10px var(--page-pad); border-block-end: 1px solid var(--line); background: var(--surface); }
+.rq-read-h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; margin: 0; color: var(--t2); font-size: var(--text-xs); line-height: 1.6; }
+#ttrSaved { margin-inline-start: auto; color: var(--t3); }
+#ttrSaved[data-kind="ok"] { color: var(--text-brand); }
+#ttrSaved[data-kind="no"] { color: var(--sev-critical); font-weight: 500; }
+.rq-words-out { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0; padding: 0; list-style: none; color: var(--t1); line-height: 22px; }
+.rq-words-out b { color: var(--t0); font-weight: 600; }
+.rq-words-out .pill-status { color: inherit; font-weight: 400; white-space: normal; }
+.rq-same { display: flex; align-items: flex-start; gap: 6px; margin: 2px 0 0; color: var(--sev-critical); line-height: 20px; }
+.rq-same > svg { flex: none; margin-block-start: 2px; }
+/* What no longer follows from the answers, until what does is there. */
+:is(#ttrFound, #ttrRead, .rq-week-in) { transition: opacity .1s; }
+:is(#ttrFound, #ttrRead, .rq-week-in)[aria-busy="true"] { opacity: .5; transition-delay: .25s; }
+.rq-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-inline-start: auto; }
+.rq-foot > p { flex: 1 1 200px; margin: 0; }
+.rq-pass { position: relative; }
+.rq-pass > summary { margin-inline-start: -12px; list-style: none; }
+.rq-pass > summary::-webkit-details-marker { display: none; }
+.rq-pass[open] > summary { background: var(--surface-2); }
+.rq-pass-in { position: absolute; z-index: 1; inset-block-end: calc(100% + 8px); inset-inline-start: -4px; box-sizing: border-box; display: grid; justify-items: start; gap: 8px; inline-size: min(430px, 88vw); padding: 14px; border-radius: var(--radius-md); background: var(--float); box-shadow: var(--shadow-lift); }
+.rq-pass-in > p { margin: 0; color: var(--t2); line-height: 1.5; }
+.rq-pass-in > label { margin: 0; }
+.rq-pass-in > .btn { justify-self: end; }
+@media (forced-colors: active) { .rq-pass-in { border: 1px solid CanvasText; } }
+
+/* The weeks, one at a time: the sign before the name of each says which. */
+.rq-weeks { display: flex; flex-direction: column; }
+.rq-weeks-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-block-size: 48px; padding-block: 9px; padding-inline: 16px var(--page-pad); box-sizing: border-box; }
+.rq-weeks-h .ux-seg-item { min-block-size: calc(var(--control-h-sm) - 2px); margin: 0; padding-inline: 10px; font-size: var(--control-fs-sm); }
+.rq-week { flex: 1 1 auto; flex-direction: column; border-block-start: 1px solid var(--line); }
+.rq-week > h3 { margin: 0; padding: 12px var(--page-pad) 4px; font-size: var(--text-sm); font-weight: 600; }
+.rq-week-in { flex: 1 1 auto; display: flex; flex-direction: column; }
+.rq-week-in > p.quiet { margin: 0; padding-block: 8px 10px; padding-inline: 16px var(--page-pad); }
+.rq-week-in ul { padding-inline: 16px var(--page-pad); }
+.rq-room { padding-inline-start: 10px; }
+@media (scripting: enabled) {
+  .rq-week { display: none; }
+  .rq-week:only-of-type,
+  .rq-weeks:has([value="before"]:checked) > [data-of="before"],
+  .rq-weeks:has([value="asked"]:checked) > [data-of="asked"],
+  .rq-weeks:has([value="answers"]:checked) > [data-of="answers"] { display: flex; }
+  .rq-week > h3 { position: absolute; margin: 0; padding: 0; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
-
+@media (scripting: none) { .rq-weeks-h > .ux-seg { display: none; } }
+@media (min-width: 1025px) and (min-height: 640px) {
+  /* Once it is drawn: in words it is as long as it is. */
+  .rq-room:has(> [data-week]:not([hidden])) { flex: 1 1 auto; container: wk-room / size; min-height: 420px; }
+}
+@media (max-width: 1024px) { .rq-foot { position: static; } }
 @media (max-width: 768px) {
-  .ttr-cols { margin-block-start: 14px; }
-  .ttr-card { margin-block-end: 14px; padding: 14px; }
-  .ttr-acts > .btn, .ttr-acts > form > .btn { inline-size: 100%; }
-  .ttr-card--list { padding: 0 14px; }
-  .ttr-list tbody tr:first-child { padding-block-start: 14px; }
-  .ttr-job { grid-template-columns: minmax(0, 1fr); }
-  .ttr-why, .ttr-job-e { grid-column: 1 / -1; }
-  .ttr-ans { display: flex; }
-  .ttr-ans label { flex: 1 1 50%; justify-content: center; min-height: 44px; }
-  .ttr-why > .form-select { flex: 1 1 100%; min-height: 44px; }
-  .ttr-foot > .ttr-acts { inline-size: 100%; }
-  .ttr-foot .btn-primary { order: -1; }
-  /* A finger's size for the small controls, and for words that are pressed on their own: the
-     room around them is pressed too, and nothing moves for it. */
-  .ttr .btn.btn-sm { min-block-size: 44px; }
-  .ttr :is(.ttr-back, .ttr-find, .ttr-list th, .ttr-card > h2, .ttr-card-h, .ttr-needs h3) > a { display: inline-block; min-inline-size: 44px; margin-block: -13px; padding-block: 13px; }
-  .ttr-more > summary { margin-block: -12px; padding-block: 12px; }
-  .ttr-more[open] > summary { margin-block-end: -4px; }
+  .page-note:has(> .rq-next) { flex-wrap: wrap; }
+  .rq-next { flex: 1 1 100%; }
+  .rq-queue > .ph-chip { display: none; }
+  .rq-queue { gap: 4px; }
+  /* The two buttons stay beside the name. */
+  .page-header:has(.rq-queue) { flex-wrap: nowrap; }
+  .page-header-right:has(> .rq-queue) { flex: none; }
+  .side-sec.rq-whom > .rq-facts { grid-column-end: auto; }
+  .rq-doors { grid-column: 2; margin-block-start: 6px; }
+  .rq-job > .rq-row { flex-wrap: wrap; }
+  .rq-ans { flex: 1 1 100%; }
+  .rq-ans > .ux-seg-item { flex: 1 1 50%; min-block-size: 44px; }
+  .rq-told { flex: 1 1 100%; max-inline-size: none; padding-inline-start: 68px; }
+  .rq-reason { margin-inline: 0; }
+  .rq-reason > .form-select { flex: 1 1 200px; min-block-size: 44px; }
+  .rq-job > .ux-field-error { margin-inline-start: 0; }
+  .rq-weeks-h { padding-inline-start: var(--page-pad); }
+  .rq-weeks-h > .ux-seg { flex: 1 1 100%; }
+  .rq-weeks-h .ux-seg-item { flex: 1 1 auto; min-block-size: 44px; }
+  .rq-foot > *, .rq-acts > .btn { flex: 1 1 100%; }
+  .rq-acts > .btn-primary { order: -1; }
+  .rq-pass { order: 1; }
+  .rq-pass > summary { inline-size: 100%; margin: 0; }
+  .rq-pass-in { position: static; inline-size: auto; margin-block-start: 8px; box-shadow: none; border: 1px solid var(--line); }
 }
+
+@media (max-width: 350px) { .page-header-module:has(+ .page-header-chips #ttrStatus) { white-space: normal; } }
+
+/* The list course by course. */
+.table-group-row > th > .n { color: var(--t3); font-weight: 400; font-variant-numeric: tabular-nums; }
+.rq-by .table-group-row .ux-info { margin-block: -12px; vertical-align: middle; }
+.rq-by tbody tr > * { vertical-align: top; padding-block: 9px; }
+.rq-by tbody > tr:last-child > * { border-block-end: 1px solid var(--line-soft); }
+.rq-section { min-inline-size: 200px; }
+.rq-by .rq-section :is(small, span) { color: var(--t2); font-size: inherit; }
+.rq-section > .rq-alone { display: block; }
+.rq-section b { color: var(--t0); font-weight: 600; }
+.rq-people { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.rq-people > li { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 10px; }
+.rq-people > li > a { color: var(--t0); font-weight: 500; text-decoration: none; }
+.rq-people > li > a:hover { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.rq-people small { color: var(--t3); font-size: var(--text-xs); }
+.rq-ask { display: inline-flex; align-items: center; gap: 4px; color: var(--t2); font-size: var(--text-xs); }
+.rq-why { flex: 1 1 100%; display: flex; align-items: flex-start; gap: 6px; color: var(--t2); font-size: var(--text-xs); line-height: 1.5; }
+.rq-why > svg { flex: none; margin-block-start: 2px; color: var(--sev-warning); }
+.rq-by .rqd-0 { color: var(--t4); }
+
+@container list-pane (min-width: 861px) { .rq-list .rq-who { min-inline-size: 244px; } }
+@container list-pane (max-width: 860px) {
+  .rq-list :is(th, td):nth-child(3) { display: none; }
+  .rq-list .rq-who { min-inline-size: 150px; }
+}
+/* Too narrow for columns: a block for each request, and the whole of it leads to the request. */
+@container list-pane (max-width: 640px) {
+  :is(.rq-list, .rq-by) > thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  :is(.rq-list, .rq-by), :is(.rq-list, .rq-by) > tbody { display: block; }
+  .list-pane > .bleed > :is(.rq-list, .rq-by) > tbody > tr > * { display: block; height: auto; padding: 0; border: 0; background: none; box-shadow: none; }
+  .rq-list > tbody > tr { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 10px var(--page-pad); border-block-end: 1px solid var(--line-soft); }
+  .list-pane .rq-list > tbody > tr.selected { background: var(--sel); }
+  .list-pane .rq-list > tbody > tr > .rq-who { flex: 1 1 60%; min-inline-size: 0; }
+  .rq-list > tbody > tr > .rq-sent { text-align: end; }
+  .rq-list > tbody > tr > .rq-what { flex: 1 1 100%; }
+  /* When it was sent stands beside the name. */
+  .rq-list > tbody > tr > :is(.rq-what, .rq-hours, .rq-check, .rq-state) { order: 1; }
+  .rq-list > tbody > tr > .rq-state { margin-inline-start: auto; }
+  .rq-state > div { flex-flow: row wrap; align-items: center; justify-content: flex-end; }
+  .list-pane .rq-list > tbody > tr > .rq-check:has(> .rq-nothing) { display: none; }
+  .rq-list .rq-who > a::after { content: ''; position: absolute; inset: 0; }
+  .rq-hours .rq-desk { display: none; }
+  .rq-hours .rq-phone { display: inline; }
+  .rq-by > tbody > tr { display: block; padding: 10px var(--page-pad); border-block-end: 1px solid var(--line-soft); }
+  .rq-by > tbody > .table-group-row { padding-block: 5px; border-color: var(--line); background: var(--surface); }
+  .list-pane > .bleed > .rq-by > tbody > tr > [data-label] { display: inline-block; margin-block-start: 6px; margin-inline-end: 16px; color: var(--t2); font-size: var(--text-xs); }
+  .rq-by [data-label]::before { content: attr(data-label) ": "; color: var(--t3); }
+  .rq-people { gap: 0; }
+  .rq-people > li { position: relative; padding-block: 7px; }
+  .rq-people > li + li { border-block-start: 1px solid var(--line-soft); }
+  .rq-section + .rq-who > .rq-people { margin-block-start: 2px; }
+  .rq-by > tbody > tr > .rq-who:first-child > .rq-people { margin-block: -7px; }
+  /* Beside the name only how long ago: with the number the line would be full. */
+  .rq-people > li > a { flex: 1 1 calc(100% - 92px); }
+  .rq-people > li > a::after { content: ''; position: absolute; inset: 0; }
+  .rq-people > li > :not(a, .rq-ago) { order: 1; }
+}
+@media (max-width: 640px) { .rq-line { --tab-gap: 14px; } }
+@media (max-width: 768px) {
+  /* One button, to the other view. */
+  .page-header-right > .rq-view { border: 0; background: none; }
+  .rq-view > [aria-current] { display: none; }
+  .rq-view > .ux-seg-item { inline-size: 44px; min-block-size: 44px; padding: 0; border: 0; color: var(--t1); }
+  .rq-view > .ux-seg-item > svg { display: block; }
+  .rq-view > .ux-seg-item > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .rq-line > .tab-line-end { justify-content: flex-start; gap: 0 20px; }
+  .rq-ticks { gap: 0 20px; }
+  .rq-tick > .ux-info, .rq-by .table-group-row .ux-info { margin-inline-start: -10px; }
+  html body .rq-line .btn.btn-sm { min-block-size: 44px; }
+}
+
+/* ── one request, as its student reads it ── */
+/* What came of each change: the course with its sections, under it when it meets, and what came of it
+   at the end of the line. */
+.rq-came { margin: 0; padding: 0; list-style: none; }
+.rq-came > li + li { border-block-start: 1px solid var(--line-soft); }
+.rq-came .rq-row { padding-block: 7px; }
+.rq-came .wk-sw { margin-block-start: 7px; margin-inline-end: -2px; }
+.rq-came .rq-change { font-size: var(--text-base); line-height: 23px; }
+.rq-came .pill-status { max-inline-size: 46%; line-height: 23px; white-space: normal; }
+.rq-came .pill-status[data-tone="critical"] { color: var(--sev-critical); }
+.side-sec .rq-of { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 0; color: var(--t3); line-height: 1.55; }
+.rq-of > b { color: var(--t1); font-weight: 500; }
+.rq-of > [data-wanting] { color: var(--sev-warning); }
+.side-sec .rq-same { color: var(--sev-critical); }
+.side-sec .rq-came ~ p { margin-block-start: 8px; }
+/* Another section, where the one asked for is full. */
+.rq-others { margin-block-end: 6px; }
+.rq-others > :is(.rq-rest, .quiet) { margin-inline-start: 18px; }
+.rq-fits { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-block-start: 3px; padding: 9px 12px; border: 1px solid var(--edge-ok); border-radius: var(--radius-md); background: var(--sel); }
+.side-sec .rq-fits > p { flex: 1 1 190px; min-inline-size: 0; color: var(--t1); line-height: 1.55; }
+.rq-fits > p > b { color: var(--t0); font-weight: 600; }
+.rq-fits > p > span { display: block; color: var(--t2); }
+.rq-rest > summary { display: inline-flex; align-items: center; gap: 5px; min-block-size: 32px; color: var(--t2); font-weight: 500; list-style: none; cursor: pointer; }
+.rq-rest > summary::-webkit-details-marker { display: none; }
+.rq-rest > summary:hover { color: var(--text-brand); }
+.rq-rest > summary > svg { flex: none; color: var(--t4); }
+.rq-rest[open] > summary > svg { transform: rotate(180deg); }
+@media (min-width: 1025px) { .rq-last-day:not([data-alone]) { display: none; } }
+/* An address that ends with the field shows its name and the line under that as well; and the field
+   is as high as what is written in it. */
+.asked .fbk-field > textarea { field-sizing: content; min-block-size: calc(3lh + 20px); scroll-margin-block-start: 130px; }
+/* The question has a line of its own where its two answers do not fit beside it. */
+#ttrCheck > .asked-question { flex: 1 1 calc((390px - 100%) * 999); max-inline-size: 100%; }
+/* While the problem is written down, the answer is not taken for good. */
+.asked-question[hidden] ~ [form="ttrConfirmForm"] { display: none; }
+
+/* The week beside it: as high as the page, where it has a column of its own. */
+.rq-side { --wk-lines-inset: 16px var(--page-pad); }
+.rq-side > .rq-room { padding-inline-start: 0; }
+.rq-side .rq-wk > .wk-lg { min-block-size: 48px; margin: 0; padding-block: 9px; padding-inline: 16px var(--page-pad); box-sizing: border-box; }
+.rq-side .rq-wk > .wk-lg { border-block-end: 1px solid var(--line); }
+.rq-wk > .wk-lg > h3 > span { margin-inline-start: 6px; color: var(--t2); font-weight: 400; }
+.rq-wk > [data-week] { padding-inline-start: 10px; }
+.rq-under { padding-block: 8px 14px; padding-inline: 16px var(--page-pad); }
+.rq-under > .quiet { margin: 0; }
+.rq-under > .facts { margin-block-start: 6px; }
+.rq-under > .facts > div { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.rq-where > div { grid-template-columns: minmax(0, 140px) minmax(0, 1fr); }
+.rq-where dd > small { display: block; color: var(--t2); font-size: inherit; line-height: 1.5; }
+.rq-under dd > small { margin-inline-start: 6px; color: var(--text-brand); font-size: inherit; font-weight: 500; }
+.rq-where > [data-fact="late_since"] > dd { color: var(--sev-warning); font-weight: 600; }
+@media (min-width: 1280px) and (min-height: 640px) {
+  .rq-side { display: flex; flex-direction: column; }
+  .rq-side > .rq-room:has(> .rq-wk > [data-week]:not([hidden])) { flex: 1 1 auto; container: wk-room / size; min-height: 420px; }
+}
+@media (max-width: 768px) {
+  .rq-side .rq-wk > .wk-lg { padding-inline-start: var(--page-pad); }
+  .rq-under { padding-inline-start: var(--page-pad); }
+  .rq-where > div { grid-template-columns: minmax(0, 1fr); }
+  .rq-came .rq-row { flex-wrap: wrap; gap: 0 10px; }
+  .rq-came .pill-status { flex: 1 1 100%; max-inline-size: none; padding-inline-start: 17px; }
+  .rq-rest > summary { min-block-size: 44px; }
+  /* A link in a sentence is as easy to hit as a button. */
+  .rq-need > a { position: relative; white-space: nowrap; }
+  .rq-need > a::after { content: ''; position: absolute; inset: -14px 0; }
+}
+
+/* ── the last day to change registration ── */
+.rq-day-set { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 2px 8px; }
+.rq-day-set > .form-control { inline-size: 180px; }
+.rq-day .ux-field-error { margin-block: 0 8px; font-size: var(--text-sm); }
+@media (max-width: 640px) { .rq-day-set > * { flex: 1 1 auto; } .rq-day-set > .form-control { inline-size: 100%; } }

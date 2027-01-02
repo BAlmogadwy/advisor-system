@@ -1,13 +1,16 @@
 """The Virtual Advisor page and its endpoints speak Arabic in Arabic mode.
 
-English mode must stay exactly as it was; Arabic mode must show no English UI
-label. The endpoints keep their English ``error`` and, in Arabic mode only, add
+Arabic mode must show no English word of the page's own, and English mode no Arabic
+one. What the script writes is read in a browser (test_virtual_advisor_browser.py).
+The endpoints keep their English ``error`` and, in Arabic mode only, add
 ``error_display`` (and ``error_detail``, a Latin technical name) for the page.
 """
 
 import json
 import re
+from html.parser import HTMLParser
 from pathlib import Path
+from typing import Any
 
 import pytest
 from django.contrib.auth.models import Group, User
@@ -27,51 +30,28 @@ pytestmark = pytest.mark.django_db
 ROOT = Path(__file__).resolve().parents[1]
 VIEWS = ROOT / "core" / "virtual_advisor_views.py"
 
-#: Every English UI label of the page body (markup only; data is never here).
-ENGLISH_LABELS = (
-    "Local LLM",
-    "Scoped student data",
-    "A private academic advisor powered by the local model",
-    "Local Model",
-    "Runtime",
-    ">Check<",
-    "Checking local server...",
-    "Endpoint",
-    "Auto from LM Studio",
-    ">Model<",
-    "Auto loaded model",
-    "Verified Context",
-    ">Student<",
-    "Student ID",
-    ">Year<",
-    ">Term<",
-    "Optional",
-    "Add a student ID when you want",
-    "Verified Tools",
-    "Result Evidence",
-    "Ask a dataset question",
-    ">Conversation<",
-    "Ask the Local Advisor",
-    ">Clear<",
-    "I am connected to the local advisor layer",
-    ">Question<",
-    "Ask about graduation readiness",
-    ">Ask<",
-    ">Prompts<",
-    "Fast Tests",
-    "Graduation risk",
-    "Next courses",
-    "Prerequisite gaps",
-    "Explain this student",
-    "Which courses should this student",
-    "Summarize the student",
-    "Virtual advisor workspace",
-    "Advisor context",
-    "Local model",
-    "Verified advisor results",
-    "Advisor conversation",
-    "Fast advisor prompts",
-)
+#: Latin words that belong in the Arabic page: names of programs, and the one question that
+#: what reads it knows in English only.
+LATIN = ("Find students with 90+ hours and CS323 passed.", "LM Studio", "JavaScript", "CSV")
+#: The attributes that are read out, shown, or put into the question.
+SPOKEN = ("aria-label", "title", "placeholder", "data-short-placeholder", "data-va-example")
+
+
+class _Words(HTMLParser):
+    """What a reader meets of a piece of markup: its text, and the words in its attributes."""
+
+    def __init__(self, markup: str) -> None:
+        super().__init__()
+        self.words: list[str] = []
+        self.feed(markup)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.words += [value or "" for name, value in attrs if name in SPOKEN]
+
+    def handle_data(self, data: str) -> None:
+        # Inside a <script> nobody reads.
+        if not self.cdata_elem:
+            self.words.append(data)
 
 
 def _login(client: Client, *, language: str) -> None:
@@ -86,10 +66,10 @@ def _login(client: Client, *, language: str) -> None:
 
 
 def _body(html: str) -> str:
-    """The page's own markup: from the workspace to the page config script."""
-    start = html.index('<section class="va-shell"')
-    end = html.index("window.virtualAdvisorConfig")
-    return html[start:end]
+    """The page's own markup: from its bar to the script with its addresses."""
+    return html[
+        html.index('<header class="page-header') : html.index("window.virtualAdvisorConfig")
+    ]
 
 
 def _page(client: Client, language: str) -> str:
@@ -99,45 +79,45 @@ def _page(client: Client, language: str) -> str:
     return response.content.decode("utf-8")
 
 
-def test_arabic_page_has_arabic_title_and_headings_and_no_english_label(client: Client) -> None:
+def test_arabic_page_has_arabic_title_and_no_english_words(client: Client, settings: Any) -> None:
+    settings.LOCAL_LLM_BASE_URL, settings.LOCAL_LLM_MODEL = "http://127.0.0.1:1234/v1", ""
     html = _page(client, "ar")
     assert re.search(r"<title>[^<]*المرشد الأكاديمي الافتراضي", html)
-    for arabic in (
-        "بيئة التشغيل",
-        "أدلة النتائج",
-        "طرح سؤال على المرشد المحلي",
-        "اختبارات سريعة",
-        "الرقم الجامعي",
-        'aria-label="مساحة عمل المرشد الافتراضي"',
-        'placeholder="اختياري"',
-    ):
-        assert arabic in html, arabic
     body = _body(html)
-    leaked = [label for label in ENGLISH_LABELS if label in body]
-    assert leaked == []
-    # The dataset example stays English on purpose (the tool planner reads English
-    # only), isolated left-to-right inside the Arabic sentence.
-    assert '<bdi dir="ltr">“Find students with 90+ hours and CS323 passed.”</bdi>' in body
-    # A prompt button puts its question in the box: Arabic in Arabic mode.
-    assert 'data-va-example="ما مخاطر تخرج هذا الطالب؟' in body
+    for arabic in (
+        "جلسة جديدة",
+        "الطالب والأدلة",
+        "الأدلة المستخدمة",
+        "النموذج المستخدم",
+        "الرقم الجامعي",
+        'placeholder="اختياري"',
+        # A question to start with is put in the box: Arabic in Arabic mode.
+        'data-va-example="ما مخاطر تخرج هذا الطالب؟',
+    ):
+        assert arabic in body, arabic
+    read = " ".join(_Words(body.replace(settings.LOCAL_LLM_BASE_URL, "")).words)
+    for known in LATIN:
+        assert known in read, known
+        read = read.replace(known, "")
+    assert re.findall(r"[A-Za-z]{2,}", read) == []
 
 
-def test_english_page_is_unchanged(client: Client) -> None:
+def test_english_page_has_its_words_and_no_arabic(client: Client) -> None:
     html = _page(client, "en")
     assert re.search(r"<title>[^<]*Virtual Advisor", html)
     body = _body(html)
     for english in (
-        "<h2>Runtime</h2>",
-        "<span>Checking local server...</span>",
-        "<h2>Ask the Local Advisor</h2>",
-        'id="vaSend">Ask</button>',
+        "New session",
+        "Student and evidence",
+        "Evidence used",
+        "Model in use",
         'placeholder="Optional"',
-        'aria-label="Virtual advisor workspace"',
+        'id="vaSend" aria-label="Send question"',
         "data-va-example=\"Explain this student's graduation risk using only verified "
         'credits and missing requirements.">Graduation risk</button>',
-        "Ask a dataset question, for example: “Find students with 90+ hours and CS323 passed.”",
+        'data-va-example="Find students with 90+ hours and CS323 passed.">Find students</button>',
     ):
-        assert english in html, english
+        assert english in body, english
     assert not re.search(r"[؀-ۿ]", body)
 
 

@@ -15,6 +15,7 @@ from django.views.decorators.http import require_GET
 
 from core.authz import role_required
 from core.models import ProgrammeRequirement, Student
+from core.services import graduation_board
 from core.services.access import guards
 from core.services.access.catalogue import STUDENTS_VIEW
 from core.services.access.resolver import enabled
@@ -230,6 +231,8 @@ def _graduation_workspace_context(
         export_url=export_url,
         baseline_kind=active_baseline,
     )
+    arabic = _request_prefers_arabic(request)
+    now = running()
 
     return {
         **get_sidebar_context(request),
@@ -243,7 +246,18 @@ def _graduation_workspace_context(
         "baseline_kind": payload.get("baseline") if payload else active_baseline,
         "grad": payload.get("report") if payload else None,
         "graduation_presentation": payload.get("presentation") if payload else {},
+        "graduation_board": (
+            graduation_board.board(
+                payload["report"],
+                payload.get("presentation"),
+                now=(int(now.year), int(now.term)),
+                arabic=arabic,
+            )
+            if payload
+            else None
+        ),
         "graduation_error": error,
+        "graduation_problem": graduation_board.problem(error, arabic=arabic),
         "graduation_admin_mode": admin_mode,
         "graduation_page_url": page_url,
         "graduation_export_url": export_url,
@@ -453,9 +467,10 @@ def _admin_graduation_plan_options(
             "selectable": status == "available",
         }
         options.append(option)
-    options = name_electives({"plan": options}, int(student.student_id), *when, arabic=arabic)[
-        "plan"
-    ]
+    plan = {"program": student.program, "plan": options}
+    if arabic:
+        plan = prefer_arabic_course_names_in_payload(plan)
+    options = name_electives(plan, int(student.student_id), *when, arabic=arabic)["plan"]
     by_code = {option["code"]: option for option in options}
 
     errors: list[dict] = []
@@ -590,6 +605,14 @@ def _admin_graduation_scenario(
         "graduation_scenario_valid": bool(what_if.get("valid") is True),
         "graduation_scenario_errors": errors,
         "graduation_scenario_what_if": what_if,
+        "graduation_beside": (
+            {
+                "now": graduation_board.sums(baseline_report),
+                "then": graduation_board.sums(scenario_report),
+            }
+            if baseline_report and scenario_report and what_if.get("valid") is True
+            else None
+        ),
         "graduation_must_have_courses": must_have_courses,
         "graduation_must_have_csv": ", ".join(must_have_courses),
         "graduation_selected_plan_courses": selected_rows,

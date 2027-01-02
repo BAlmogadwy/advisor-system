@@ -1,10 +1,9 @@
-{# A line for each section: when it meets, whether it goes with the student's week, its free seats, and what can be done with it. #}
+{# A line for each section: when it meets, its free seats, whether it goes with the student's week, and what can be done with it. #}
 <ul class="cs-list" role="list">
   {% for line in lines %}
-  <li class="cs-line"{% if line.own %} data-own="true"{% endif %}{% if line.full %} data-full="true"{% endif %}>
+  <li class="cs-line"{% if line.own %} data-own="true"{% endif %}{% if line.full %} data-full="true"{% endif %}{% if line.clash %} data-clash="true"{% endif %}>
     <strong class="cs-label"><bdi dir="ltr">{{ line.label }}</bdi></strong>
-    <span class="cs-when">{{ line.times }}{% if line.beside %} <small>{{ line.beside }}</small>{% endif %}</span>
-    {% if line.seats %}<span class="cs-seats">{{ line.seats }}</span>{% endif %}
+    <span class="cs-when">{{ line.times }} <span class="cs-under">{% if line.seats %}<span class="cs-seats">{{ line.seats }}</span>{% endif %}{% if line.beside %} <small>{{ line.beside }}</small>{% endif %}</span></span>
     {% if line.says %}<button type="submit" form="{{ write.form }}" formaction="{{ write.to }}" name="section" value="{{ line.id }}" class="btn btn-sm btn-outline-secondary">{{ line.act }}</button>
     {% elif to_planner and not line.own %}<form method="post" action="{{ to_planner }}">{% csrf_token %}<input type="hidden" name="section" value="{{ line.id }}"><button type="submit" class="btn btn-sm btn-outline-secondary">{{ line.act }}</button></form>{% endif %}
   </li>

@@ -20,7 +20,14 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core import views
-from core.models import CourseNeed, Student, TermSection, TimetableRequest
+from core.models import (
+    CourseNeed,
+    ProgrammeRequirement,
+    Student,
+    TermSection,
+    TimetableRequest,
+    TimetableRequestChange,
+)
 from core.services import timetable_request_demand as demand
 from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN
 from tests import timetable_request_support as tr
@@ -103,7 +110,7 @@ def figures(part: Part) -> dict[str, tuple[str, str, str]]:
     found = {}
     for one in part.all():
         if "data-key" in one.attributes:
-            (value,), (note,) = one.all("strong"), one.all("span", class_="dcc-kpi-note")
+            (value,), (note,) = one.all("strong"), one.all("span", class_="db-fig-n")
             found[one.attributes["data-key"]] = (
                 value.words,
                 note.words,
@@ -145,9 +152,10 @@ def test_whoever_is_in_charge_of_programmes_reads_it_first(settings, sent, advis
     for user in read_it:
         html = html_of(tr.client_of(user))
         assert band(tr.client_of(user)) is not None, user
-        # Above everything else of that page.
-        overview = html.index('id="overview"')
-        assert overview < html.index('id="dccAsks"') < html.index('class="dcc-kpis" aria-label')
+        # Under what waits today, and before what stands beside the work.
+        places = ['id="overview"', 'class="ov-needs"', 'id="dccAsks"', 'class="work-side"']
+        found = [html.index(place) for place in places]
+        assert found == sorted(found)
     for user in without:
         # An advisor's own requests are on their list, which the menu counts.
         assert band(tr.client_of(user)) is None, user
@@ -188,7 +196,7 @@ def test_the_numbers_of_a_head_as_somebody_counted_them(sent):
     }
     assert list(figures(found)) == KEYS
     assert "Our students waiting" in found.words and "Seats short in our courses" in found.words
-    assert "Computer Science · Term 2, 1448 What students ask for" in found.words
+    assert found.words.startswith("What students ask for Computer Science Term 2, 1448 ")
     assert found.links["Open the full page"] == SUMS
 
 
@@ -203,11 +211,17 @@ def test_they_are_the_numbers_of_the_page_of_sums(settings, advisors, who, langu
         client = tr.client_of(tr.staff_user(who, ROLE_GENERAL_ADVISOR, departments="CS,CS2,IS"))
     page = read_page(client, SUMS, language)
     found = band(client, language)
-    ours = {key: (value, note) for key, (value, note, _link) in figures(found).items()}
-    assert ours == page.figures and int(ours["waiting"][0]) > 3
-    # And they are called the same.
-    labels = [one.words for one in page.part("rqdFigures").all("dt")]
-    assert labels == [one.words for one in found.all("span", class_="dcc-kpi-label")]
+    ours = {key: value for key, (value, _note, _link) in figures(found).items()}
+    there = {key: value for key, (value, _note) in page.figures.items()}
+    assert ours == {key: there[key] for key in KEYS} and int(ours["waiting"]) > 3
+    # That page has one more, which takes a check of each request.
+    assert list(there) == [*KEYS, "ready"]
+    # Those of the requests are called the same and open the same list.
+    called = [one.words for one in found.all("span", class_="db-fig-k")]
+    assert [one.words for one in page.part("rqdFigures").all("dt")][:3] == called[:3]
+    links = [link for _value, _note, link in figures(found).values()][:3]
+    opened = page.part("rqdFigures").links
+    assert [opened.get(label, "") for label in called[:3]] == links
 
 
 @pytest.mark.parametrize("who", [*READERS, "older-general-advisor"])
@@ -273,6 +287,38 @@ def test_a_number_of_nobody_opens_nothing(advisors):
     }
 
 
+def test_the_courses_asked_for_are_those_of_the_page_of_sums(sent):
+    """The same courses in the same order with the same numbers, and each opens its sections."""
+    for client in (head(), vice_dean()):
+        page = read_page(client, SUMS)
+        (table,) = band(client).all("table")
+        rows = [
+            [cell.words for cell in row.all() if cell.tag in ("th", "td")]
+            for row in table.all("tr", class_="db-go")
+        ]
+        there = page.cells("rqdCourses")[: len(rows)]
+        assert rows and [[row[0], *row[2:]] for row in rows] == [
+            # Its page also parts the number into who wants in and who wants another section.
+            [code, asking.split()[0], *rest]
+            for code, _name, asking, *rest in there
+        ]
+        code = rows[0][0]
+        opened = read_page(client, table.links[code])
+        assert opened.says("rqdCourseName").startswith(code)
+
+
+@pytest.mark.parametrize(
+    ("language", "name"), (("en", "Data & Ethics"), ("ar", "البيانات & الأخلاقيات"))
+)
+def test_a_course_is_named_with_its_own_signs(sent, language, name):
+    ProgrammeRequirement.objects.update(course_name="DATA & ETHICS")
+    TimetableRequestChange.objects.update(
+        course_name="DATA & ETHICS", course_name_ar="البيانات & الأخلاقيات"
+    )
+    found = band(head(), language).all("td", class_="ov-c-name")
+    assert {one.words for one in found} == {name}
+
+
 def test_it_names_no_student(sent):
     for client in (head(), vice_dean()):
         words = band(client).words
@@ -305,7 +351,7 @@ def test_the_most_is_the_most_of_the_page_of_sums_and_one_side_is_named_for_a_ne
     for number in (21, 22, 23):
         student(NO + number)
         send(NO + number, add("CS211", "M2"))
-    short = {row[0].split()[0]: row[3] for row in read_page(head(), SUMS).cells("rqdCourses")}
+    short = {row[0]: row[4] for row in read_page(head(), SUMS).cells("rqdCourses")}
     assert short == {"CS323": "4", "CS211": "3"}
     line = "Most seats short: CS323, 4 seats in 2 sections."
     assert says(band(head()), "dccAsksFirst") == line
@@ -335,6 +381,18 @@ def test_two_courses_that_need_as_many_seats_leave_the_line_to_the_one_asked_for
     assert says(band(vice_dean()), "dccAsksFirst") == (
         "Most in open requests: CS323, 6 students, 2 of them in their final term."
     )
+
+
+def test_among_equals_no_course_is_named(advisors):
+    """What is said of one holds only where it has more than every other."""
+    for number, code in ((1, "CS211"), (2, "CS323")):
+        section(code, "M1", programmes=("CS",))
+        student(NO + number)
+        send(NO + number, add(code, "M1"))
+    assert says(band(head()), "dccAsksFirst") == ""
+    student(NO + 3)
+    send(NO + 3, add("CS323", "M1"))
+    assert says(band(head()), "dccAsksFirst") == "Most in open requests: CS323, 2 students."
 
 
 def test_the_course_in_which_most_find_no_seat_is_named_too(sent):
@@ -379,7 +437,7 @@ def test_the_seats_line_says_from_which_day_the_numbers_are(sent):
     uploaded("M", "2026-12-20T08:00:00+00:00")
     uploaded("F", "2026-12-20T09:00:00+00:00")
     said = says(band(head()), "dccAsksSeats")
-    assert said.startswith("Seats: the college page uploaded on ") and "2026" in said
+    assert said.startswith("Seats: the college page uploaded on 20 December.")
     # And the page of sums says the same of them.
     assert said in read_page(head(), SUMS).root.words
     # There is nothing to upload then, also for whoever could.
@@ -409,9 +467,10 @@ def test_before_the_first_request_there_is_one_quiet_line(advisors):
     for client in (head(), vice_dean()):
         found = band(client)
         assert figures(found) == {}
+        assert found.words.startswith("What students ask for ")
         assert found.words.endswith(
-            "What students ask for Open the full page No student has sent a timetable request for"
-            " this term yet. What they ask for is added up here as it comes."
+            " Open the full page No student has sent a timetable request for this term yet."
+            " What they ask for is added up here as it comes."
         )
 
 
@@ -479,7 +538,7 @@ def test_it_costs_the_same_for_a_few_requests_and_for_many(settings, advisors):
         without.append(len(captured))
     # Two are asked only where somebody finds no section of a course.
     assert all(b <= a + 2 for a, b in zip(few, many, strict=True)), (few, many)
-    assert all(n - bare <= 28 for n, bare in zip(many, without, strict=True)), (many, without)
+    assert all(n - bare <= 29 for n, bare in zip(many, without, strict=True)), (many, without)
 
 
 @pytest.mark.parametrize("numbers", ["known", "unknown", "nothing"])
@@ -490,9 +549,13 @@ def test_in_arabic_it_is_arabic(sent, numbers):
         TimetableRequest.objects.all().delete()
     superuser = tr.client_of(User.objects.get(username="the-superuser"))
     for client in (head(), vice_dean(), superuser):
-        words = band(client, "ar").words
-        # Codes stay as they are written; every other word is Arabic.
-        assert set(re.findall(r"[A-Za-z][A-Za-z0-9]*", words)) <= {"CS211", "CS323"}, words
+        found = band(client, "ar")
+        words = found.words
+        # Codes stay as they are written, and the name of a course as it is on file; every other
+        # word is Arabic.
+        on_file = " ".join(one.words for one in found.all("td", class_="ov-c-name"))
+        latin = {"CS211", "CS323", *re.findall(r"[A-Za-z]+[0-9]*", on_file)}
+        assert set(re.findall(r"[A-Za-z][A-Za-z0-9]*", words)) <= latin, words
         assert "ما يطلبه الطلاب" in words and "فتح الصفحة كاملة" in words
     if numbers == "known":
         assert says(band(head(), "ar"), "dccAsksFirst") == (

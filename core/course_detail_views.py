@@ -23,12 +23,12 @@ from django.views.decorators.http import require_GET, require_POST
 from .advisor_http import forbidden as _forbidden
 from .advisor_http import over_budget as _over_budget
 from .advisor_http import student_principal as _principal
-from .services import course_need_page, course_needs, course_sections
+from .services import course_need_page, course_needs
 from .services.access.refusals import in_language
-from .services.course_detail import KIND_COURSE, CourseDetailUnavailable, build_course_detail
+from .services.course_detail import CourseDetailUnavailable, build_course_detail
+from .services.course_facts import facts_of
 from .services.planner_drafts import DraftRejected
 from .services.rate_limit import CONVERSATION, HISTORY
-from .services.real_sections import Term
 from .services.student_planner import PlannerUnavailable
 from .sidebar_context import get_sidebar_context
 
@@ -150,12 +150,7 @@ def course_detail_page(request: HttpRequest, course_code: str):
         return _throttled_page(request, over)
 
     try:
-        detail = build_course_detail(
-            principal.student_id,
-            course_code,
-            prefer_arabic_names=_prefer_arabic_course_names(request),
-            named_electives=True,
-        )
+        facts = facts_of(principal.student_id, course_code, language=_language(request))
     except CourseDetailUnavailable as exc:
         return render(
             request,
@@ -163,21 +158,8 @@ def course_detail_page(request: HttpRequest, course_code: str):
             {**get_sidebar_context(request), "refusal": in_language(request, exc.words)},
             status=409,
         )
-    sections = need = None
-    if detail["kind"] == KIND_COURSE and detail["your_status"] != "passed":
-        language = _language(request)
-        look = course_sections.look_at(
-            principal.student_id,
-            detail["program"],
-            detail["course_code"],
-            Term(detail["academic_year"], detail["term"]),
-        )
-        sections = course_sections.of_course(look, language=language, status=detail["your_status"])
-        need = course_need_page.on_course_page(look, language)
     return render(
-        request,
-        "core/student_course_detail.html",
-        {**get_sidebar_context(request), "detail": detail, "sections": sections, "need": need},
+        request, "core/student_course_detail.html", {**get_sidebar_context(request), **facts}
     )
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.db import connection
@@ -19,6 +20,7 @@ from django.utils import timezone
 from django.utils.html import escape
 
 from core.models import (
+    AcademicAdvisor,
     AuditLog,
     Student,
     StudentTermSection,
@@ -35,6 +37,7 @@ from core.services.rbac import (
     ROLE_SUPER_ADMIN,
 )
 from core.services.student_term_timetable import TimetableUnavailable
+from core.services.timetable_request_staff_copy import person
 from tests.test_timetable_feedback_staff import case_for, point, staff_user
 from tests.test_timetable_feedback_student_views import (
     OTHER_SID,
@@ -63,7 +66,7 @@ TA = scopy.strings("ar")
 SENTINEL_NOTE = "INTERNAL-SENTINEL-7Q"
 SENTINEL_FORWARD = "FORWARD-SENTINEL-8R"
 #: The student list's own "something new" mark on a case.
-UNREAD_MARK = '<span class="ttf-unread">'
+UNREAD_MARK = " data-unread"
 
 
 @pytest.fixture(autouse=True)
@@ -233,6 +236,11 @@ def _listed(html):
     return set(re.findall(r'href="/ops/timetable-feedback/(TTF-\d{4}-\d{5})/"', html))
 
 
+def _rows(html):
+    """Each row of the list by the reference of its case."""
+    return dict(re.findall(r'<tr role="row" data-ref="([^"]+)">(.*?)</tr>', html, flags=re.S))
+
+
 def _case(sid, status="SUBMITTED", **fields):
     return case_for(sid, status, **fields)
 
@@ -257,7 +265,7 @@ def test_the_tabs_count_their_cases_and_mark_the_current_one(world, staff):
     _case(SID, "CLOSED")
     html = _queue(_as(staff["advisor"]))
     counts = dict(
-        re.findall(r'id="ttfsTab-(\w+)">[^<]*<span class="ttfs-count"><bdi dir="ltr">(\d+)', html)
+        re.findall(r'id="ttfsTab-(\w+)">[^<]*<span class="ux-tab-count"><bdi dir="ltr">(\d+)', html)
     )
     assert counts == {
         "action": "1",
@@ -322,13 +330,14 @@ def test_the_departments_catch_all_is_its_own_filter(world, staff):
     routed, unrouted = _case(SID), _case(OTHER_SID)
     department = _queue(_as(staff["department"]), tab="all", unrouted="1")
     assert _listed(department) == {unrouted.reference}
-    assert department.count("ttfs-unrouted") == 1 and T["marker_unrouted"] in department
+    marked = f'data-tag="unrouted">{T["marker_unrouted"]}<'
+    assert department.count(marked) == 1
     # An advisor is offered no such filter, and sending it filters nothing.
     advisor = _queue(_as(staff["advisor"]), tab="all", unrouted="1")
     assert 'name="unrouted"' not in advisor
     assert _listed(advisor) == {routed.reference}
     # Nor is any of the advisor's own cases marked as without an advisor.
-    assert "ttfs-unrouted" not in advisor
+    assert 'data-tag="unrouted"' not in advisor
 
 
 def test_a_page_holds_fifty_cases_and_its_links_keep_the_filters(world, staff):
@@ -366,17 +375,13 @@ def test_the_queue_costs_the_same_however_many_cases_it_shows(world, staff):
     ("who", "key"), [("no_id", "empty_NO_ADVISOR_ID"), ("department_empty", "empty_NO_DEPARTMENTS")]
 )
 def test_an_empty_scope_says_why_instead_of_showing_an_empty_table(world, staff, who, key):
-    html = _queue(_as(staff[who]))
-    assert 'id="ttfsScopeEmpty"' in html and escape(T[key]) in html
-    # The list's own line says no more than the notice: no case can reach them,
-    # so "nothing is waiting on you" would be untrue.
-    row = html.split('id="ttfsEmpty">')[1].split("</td>")[0]
-    assert escape(T["empty_tab_unreachable"]) in row
-    assert escape(T["empty_tab_action"]) not in row
-    # Nor do filters explain it, so clearing them is not offered.
-    filtered = _queue(_as(staff[who]), reason="TIME_CLASH")
-    row = filtered.split('id="ttfsEmpty">')[1].split("</td>")[0]
-    assert escape(T["empty_tab_unreachable"]) in row and "<a " not in row
+    """No case can reach them, whatever they search for, so the page says why and offers nothing
+    that would look for one."""
+    for html in (_queue(_as(staff[who])), _queue(_as(staff[who]), reason="TIME_CLASH")):
+        said = html.split('id="ttfsScopeEmpty"')[1].split("</div>")[0]
+        assert escape(T[key]) in said
+        for part in ("ttfsEmpty", "ttfsQueue", "ttfsFind", "ttfsFiltersBox", "ttfsTab-action"):
+            assert f'id="{part}"' not in html, part
     assert 'id="ttfsScopeEmpty"' not in _queue(_as(staff["advisor"]))
 
 
@@ -386,27 +391,33 @@ def test_a_row_says_who_the_student_is_now_and_what_was_raised(world, staff):
         SID,
         anchors=("SECTION", "TIMETABLE"),
         has_registration_at_submission=True,
-        handled_by_username="adv-one",
+        handled_by=staff["advisor"],
     )
     gone = _case(4994999, program_at_submission="OLDPROG")
-    html = _queue(_as(staff["admin"]), tab="all")
-    assert "Live Name" in html
-    assert f'<span class="ttf-tag">{T["marker_graduating"]}</span>' in html
-    assert f'<span class="ttf-tag">{T["marker_registered"]}</span>' in html
-    assert "SA101 M1 — Clashes with another course" in html
-    assert 'and <bdi dir="ltr">1</bdi> more' in html
-    assert T["student_unavailable"] in html and "OLDPROG" in html
-    assert f'value="{case.reference}@0"' in html and f'value="{gone.reference}@0"' in html
-    assert html.count(T["nobody"]) == 1
+    rows = _rows(_queue(_as(staff["admin"]), tab="all"))
+    row = rows[case.reference]
+    assert "Live Name" in row
+    for key in ("marker_graduating", "marker_registered"):
+        assert f"<span>{T[key]}</span>" in row, key
+    assert "Clashes with another course" in row and "<bdi>SA101 M1</bdi>" in row
+    assert 'and <bdi dir="ltr">1</bdi> more' in row
+    assert f'value="{case.reference}@0"' in row
+    # Who has it, by the name of their account; where nobody has, the row says nothing of it.
+    assert f"{T['col_handler']}: </span><bdi>Adv-One Staff</bdi>" in row
+    assert T["student_unavailable"] in rows[gone.reference] and "OLDPROG" in rows[gone.reference]
+    assert f'value="{gone.reference}@0"' in rows[gone.reference]
+    assert T["col_handler"] not in rows[gone.reference]
 
 
 @pytest.mark.parametrize(
     ("student_minutes_ago", "staff_minutes_ago", "marked"),
-    [(5, None, True), (5, 10, True), (10, 5, False), (5, 5, False)],
+    [(5, 10, True), (10, 5, False), (5, 5, False), (5, None, False)],
 )
 def test_a_row_says_when_the_student_wrote_since_staff_last_acted(
     world, staff, student_minutes_ago, staff_minutes_ago, marked
 ):
+    """A case nobody has acted on says so by its state, which is New: the mark is for the one that
+    came back."""
     now = timezone.now()
     _case(
         SID,
@@ -416,7 +427,7 @@ def test_a_row_says_when_the_student_wrote_since_staff_last_acted(
         ),
     )
     html = _queue(_as(staff["advisor"]), tab="all")
-    assert html.count('class="ttf-tag ttfs-new"') == (1 if marked else 0)
+    assert html.count('data-tag="new"') == (1 if marked else 0)
 
 
 def test_the_queue_reads_in_arabic(world, staff):
@@ -437,16 +448,69 @@ def _page(client, case, language="en"):
     return _html(client.get(_case_url(case), headers={"accept-language": language}))
 
 
+def _text(html):
+    return " ".join(re.sub(r"<[^>]+>", "", html).split())
+
+
+def _facts(html):
+    """What the page lists about a case: the name of each fact and its value."""
+    listed = html.split('<dl class="facts">')[1].split("</dl>")[0]
+    pairs = re.findall(r"<dt>(.*?)</dt><dd[^>]*>(.*?)</dd>", listed, flags=re.S)
+    return {_text(name.split("<button")[0]): _text(value) for name, value in pairs}
+
+
+def _week(html):
+    """The sections drawn in the student's week."""
+    drawn = html.split('id="ttfsCurrent"')[1].split("</section>")[0]
+    classes = re.findall(r'class="wk-in">.*?</(?:div|span|li)>', drawn, flags=re.S) or [drawn]
+    return {
+        f"{code} {section}"
+        for one in classes
+        for code, section in re.findall(r"(S[AC]\d{3}).*?\b(M\d)\b", one, flags=re.S)
+    }
+
+
+def _said(html):
+    """The messages of the conversation, each as its own piece of the page."""
+    talk = html.split('<ol class="talk"')[1].split("</ol>")[0]
+    return [f"<li{one}" for one in talk.split("<li")[1:]]
+
+
+def _history_of(html):
+    """What the history says: (what was done, by whom)."""
+    entries = html.split('<ol class="history"')[1].split("</ol>")[0].split("<li>")[1:]
+    return {
+        (
+            _text(re.search(r"<p>(.*?)</p>", one)[1]),
+            _text(re.search(r"<small><span[^>]*>(.*?)</span>", one)[1]),
+        )
+        for one in entries
+    }
+
+
 def test_the_case_page_shows_the_student_now_and_what_they_sent(world, staff):
-    _student, case = _sent_case(world, handled_by_username="adv-one-b", routed_advisor_id="ADV-OLD")
+    AcademicAdvisor.objects.create(advisor_id=ADV, full_name="Dr Salma Nasser")
+    _student, case = _sent_case(
+        world,
+        handled_by=staff["twin"],
+        handled_by_username="adv-one-b",
+        routed_advisor_id="ADV-OLD",
+    )
     html = _page(_as(staff["advisor"]), case)
-    assert f"Student {SID}" in html and f'<bdi dir="ltr">{PROG}</bdi>' in html
-    assert T["cohort_M"] in html and "منتظم" in html
+    who = html.split('id="ttfsStudent"')[1].split("</section>")[0]
+    assert f'<bdi dir="ltr">{SID}</bdi>' in who and f'<bdi dir="ltr">{PROG}</bdi>' in who
+    assert T["cohort_M"] in who and "منتظم" in who
     assert "It clashes with my lab." in html and "Clashes with another course" in html
-    assert '<bdi dir="ltr">adv-one-b</bdi>' in html
-    assert '<bdi dir="ltr">ADV-OLD</bdi>' in html and f'<bdi dir="ltr">{ADV}</bdi>' in html
+    assert f'{T["case_handler"]}: <b dir="auto">Adv-One-B Staff</b>' in html
+    # The advisors by name: the one they have, and the one they had, who is not on the list any more.
+    facts = _facts(html)
+    assert facts[T["case_advisor_now"]] == "Dr Salma Nasser"
+    assert facts[T["case_advisor_then"]] == "ADV-OLD"
     # Two accounts hold the advisor id; both see the case.
-    assert re.search(r'id="ttfsVisibleTo"[^>]*>.*?<bdi dir="ltr">2</bdi>', html)
+    assert re.search(
+        r'id="ttfsVisibleTo" hidden>Accounts of <bdi>Dr Salma Nasser</bdi>: <bdi dir="ltr">2</bdi>',
+        html,
+    )
     assert 'id="ttfsUnrouted"' not in html
 
 
@@ -483,7 +547,7 @@ def test_the_current_timetable_is_shown_and_a_changed_one_is_marked(world, staff
     _student, case = _sent_case(world)
     client = _as(staff["advisor"])
     html = _page(client, case)
-    assert '<bdi dir="ltr">SA101 M1</bdi>' in html and escape(T["point_changed"]) not in html
+    assert _week(html) == {"SA101 M1"} and escape(T["point_changed"]) not in html
     StudentTermSection.objects.create(
         student_id=SID,
         academic_year="1448",
@@ -492,7 +556,7 @@ def test_the_current_timetable_is_shown_and_a_changed_one_is_marked(world, staff
         source="registration_plan_1448_t1",
     )
     html = _page(client, case)
-    assert '<bdi dir="ltr">SC201 M1</bdi>' in html and escape(T["point_changed"]) in html
+    assert _week(html) == {"SA101 M1", "SC201 M1"} and escape(T["point_changed"]) in html
 
 
 def test_a_case_about_another_term_shows_only_what_was_sent(world, staff, monkeypatch):
@@ -502,7 +566,7 @@ def test_a_case_about_another_term_shows_only_what_was_sent(world, staff, monkey
     def never(*_args, **_kwargs):
         raise AssertionError("the timetable must not be read for another term")
 
-    monkeypatch.setattr("core.staff_timetable_feedback_views.read_student_term_timetable", never)
+    monkeypatch.setattr("core.services.timetable_feedback_week.read_student_term_timetable", never)
     html = _page(_as(staff["advisor"]), case)
     assert "no longer the term being planned" in html and escape(T["point_changed"]) not in html
 
@@ -513,7 +577,7 @@ def test_a_timetable_that_cannot_be_read_is_said_so(world, staff, monkeypatch):
     def fail(*_args, **_kwargs):
         raise TimetableUnavailable("down")
 
-    monkeypatch.setattr("core.staff_timetable_feedback_views.read_student_term_timetable", fail)
+    monkeypatch.setattr("core.services.timetable_feedback_week.read_student_term_timetable", fail)
     html = _page(_as(staff["advisor"]), case)
     assert escape(T["current_unavailable"]) in html and case.reference in html
 
@@ -584,11 +648,18 @@ def test_the_thread_says_who_wrote_and_who_can_read_each_message(world, staff):
         body="Which section?",
     )
     html = _page(_as(staff["advisor"]), case)
-    internal = html.index("For colleagues.")
-    asked = html.index("Which section?")
-    assert T["thread_internal"] in html[html.rindex("ttfs-internal", 0, internal) : internal]
-    assert "Shown to the student as: The department" in html[:asked]
-    assert '(<bdi dir="ltr">dept-one</bdi>)' in html
+    said = {
+        words: one
+        for one in _said(html)
+        for words in ("For colleagues.", "Which section?")
+        if words in one
+    }
+    comment, asked = said["For colleagues."], said["Which section?"]
+    assert 'data-for="staff"' in comment and f"<span>{T['thread_internal']}</span>" in comment
+    # Who wrote, and as whom the student sees them, which the page's sign explains.
+    assert 'data-for="staff"' not in asked and f"<span>{T['part_DEPARTMENT']}</span>" in asked
+    assert 'title="dept-one">Dept-One Staff</b>' in asked
+    assert escape(T["thread_about"]) in html
 
 
 def test_the_history_names_staff_and_says_the_student_and_the_system(world, staff):
@@ -597,20 +668,10 @@ def test_the_history_names_staff_and_says_the_student_and_the_system(world, staf
     staff_service.take(
         staff_service.staff_of(staff["advisor"]), case.reference, version=case.version
     )
-    html = _page(_as(staff["advisor"]), case)
-    history = html[html.index('id="ttfsHistoryTitle"') :]
-    assert (
-        f'{T["history_student"]}</span>: <span dir="auto">{scopy.event_label("SUBMITTED", "en")}'
-        in history
-    )
-    assert (
-        f'{T["history_system"]}</span>: <span dir="auto">{scopy.event_label("AUTO_CLOSED", "en")}'
-        in history
-    )
-    assert (
-        'Adv-One Staff</span>: <span dir="auto">Took the case</span> (<span dir="auto">New → In review</span>)'
-        in history
-    )
+    entries = _history_of(_page(_as(staff["advisor"]), case))
+    assert (scopy.event_label("SUBMITTED", "en"), T["history_student"]) in entries
+    assert (scopy.event_label("AUTO_CLOSED", "en"), T["history_system"]) in entries
+    assert ("Took the case: New → In review", "Adv-One Staff") in entries
 
 
 def test_opening_a_case_is_audited_every_time_and_kept_in_its_history_once_an_hour(world, staff):
@@ -661,22 +722,38 @@ def test_an_action_is_taken_said_once_and_audited(world, staff, action, fields, 
     case.refresh_from_db()
     assert (case.status, case.version) == (status, start + 1)
     page = _html(client.get(response.url))
-    assert re.search(
-        r'id="ttfsNotice"[^>]*><span dir="auto">' + re.escape(str(scopy.notice(notice, "en"))), page
-    )
+    notice_line = page.split('id="ttfsNotice"')[1].split("</div>")[0]
+    assert f'<p dir="auto">{scopy.notice(notice, "en")}</p>' in notice_line
     # Said once: a reload does not repeat it.
     assert 'id="ttfsNotice"' not in _page(client, case)
     audit = AuditLog.objects.filter(action=f"timetable_feedback.{action}").latest("id")
     assert audit.status == "success" and case.reference in audit.details_json
 
 
-def test_the_department_assigns_through_the_page(world, staff):
+@pytest.mark.parametrize("beside_the_list", [False, True])
+def test_the_department_assigns_through_the_page(world, staff, beside_the_list):
+    """From the case's own page, and from the panel beside the list, which comes back to the list
+    as it was narrowed."""
+    AcademicAdvisor.objects.create(advisor_id="ADV-9", full_name="Dr Huda Saleh")
     _student, case = _sent_case(world)
     client = _as(staff["department"])
-    response = _act(client, case, "assign", advisor_id="ADV-9")
+    # Chosen by name, among the advisors whom somebody signs in as.
+    offered = _page(client, case).split('id="ttfsAssignAdvisor"')[1].split("</select>")[0]
+    assert re.findall(r'<option value="([^"]+)">([^<]+)', offered) == [
+        ("ADV-7", "Adv-One Staff"),
+        ("ADV-9", "Dr Huda Saleh"),
+    ]
+    fields = {"list": "?tab=open&reason=TIME_CLASH"} if beside_the_list else {}
+    response = _act(client, case, "assign", advisor_id="ADV-9", **fields)
     assert response.status_code == 302
+    where = urlsplit(response.url)
+    if beside_the_list:
+        assert where.path == QUEUE
+        assert parse_qs(where.query).items() >= {"tab": ["open"], "reason": ["TIME_CLASH"]}.items()
+    else:
+        assert where.path == _case_url(case)
     page = _html(client.get(response.url))
-    assert str(scopy.notice("ASSIGNED", "en", advisor=copy.bdi("ADV-9"))) in page
+    assert str(scopy.notice("ASSIGNED", "en", advisor=person("Dr Huda Saleh"))) in page
     case.refresh_from_db()
     assert case.assigned_advisor_id == "ADV-9"
 
@@ -729,8 +806,7 @@ def test_a_case_changed_since_the_page_was_drawn_says_who_changed_it(world, staf
     assert response.status_code == 409
     html = _html(response)
     assert str(scopy.refusal("CASE_CHANGED", "en")) in html
-    # When, as a date and time kept on one line.
-    assert 'Last changed by Adv-One-B Staff on <bdi dir="ltr" class="ttf-date">' in html
+    assert re.search(r"Last changed by Adv-One-B Staff, [^<.]*\d{2}:\d{2}\.", html)
     assert "My answer, kept." in html
     # The page drawn again names the case as it is now.
     assert f'name="version" value="{case.version + 1}"' in html
@@ -823,21 +899,21 @@ def test_a_question_reaches_the_student_as_new_from_their_advisor(world, staff):
     _act(_as(staff["advisor"]), case, "ask", body="Which section suits you?")
     home = _html(_get(student, "/student/"))
     assert copy.STRINGS["banner_reply_title"][0] in home
-    listing = _html(_get(student, "/student/timetable-feedback/"))
+    listing = _html(_get(student, "/student/requests/"))
     assert UNREAD_MARK in listing
     page = _student_page(student, case)
     assert "Which section suits you?" in page
-    assert re.search(r"<span>Your academic advisor</span> — ", page)
+    assert "<b>Your academic advisor</b>" in page
     assert 'id="ttfReplyForm"' in page
     # Seen now: the mark clears, and the next answer is new again.
-    assert UNREAD_MARK not in _html(_get(student, "/student/timetable-feedback/"))
+    assert UNREAD_MARK not in _html(_get(student, "/student/requests/"))
 
 
 def test_an_answer_from_the_department_is_labelled_the_department(world, staff):
     student, case = _sent_case(world)
     _act(_as(staff["department"]), case, "answer", body="The department's answer.")
     page = _student_page(student, case)
-    assert re.search(r"<span>The department</span> — ", page)
+    assert "<b>The department</b>" in page
     assert 'id="ttfConfirmForm"' in page and 'id="ttfReopenForm"' in page
     home = _html(_get(student, "/student/"))
     # The page above marked it seen; the banner still asks for a verdict.
@@ -884,7 +960,7 @@ def test_staff_only_words_and_staff_names_never_reach_the_student(world, staff):
 def test_a_closing_reaches_the_student_with_its_reason(world, staff):
     student, case = _sent_case(world)
     _act(_as(staff["advisor"]), case, "close", reason="NOT_APPLICABLE", body=SENTINEL_NOTE)
-    listing = _html(_get(student, "/student/timetable-feedback/"))
+    listing = _html(_get(student, "/student/requests/"))
     assert UNREAD_MARK in listing
     page = _student_page(student, case)
     assert copy.CLOSE_REASON["NOT_APPLICABLE"][0] in page and SENTINEL_NOTE not in page
@@ -908,7 +984,7 @@ def test_forwarding_and_comments_are_not_news_to_the_student(world, staff):
     _act(client, case, "note", body="A comment.")
     case.refresh_from_db()
     _act(client, case, "forward", body="To the department.")
-    assert UNREAD_MARK not in _html(_get(student, "/student/timetable-feedback/"))
+    assert UNREAD_MARK not in _html(_get(student, "/student/requests/"))
     page = _student_page(student, case)
     assert copy.STATUS["FORWARDED"][0] in page
 

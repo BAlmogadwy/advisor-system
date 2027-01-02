@@ -19,8 +19,9 @@
      lecture period, longer a lab period), the days with no period at all,
      and the state any / none / narrow / limited, tested in that order.
 
-   THE EDITOR. Opened from a roster row (page-instructor-management.js) with
-   the instructor's saved rules read fresh (GET ops/instructors/time-rules/).
+   THE EDITOR. Opened from a roster row or the person's panel
+   (page-instructor-management.js) with the instructor's saved rules read
+   fresh (GET ops/instructors/time-rules/).
    Every change redraws the preview of the default periods at once. Closing
    (Cancel, the close button, Escape) never loses work: an unsaved draft is
    kept per instructor for the life of the page and offered again at the next
@@ -276,11 +277,7 @@
     : `${n} ${n === 1 ? 'rule' : 'rules'}`);
   const W = {
     title: pick('Teaching times', 'أوقات التدريس'),
-    // Said in place of the template's sentence while the builder does not apply
-    // the rules yet (the dialog carries data-rules-enforced="0").
-    helpPending: pick(
-      'The timetable builder does not apply these rules yet. They are saved here and take effect once teaching-time rules are switched on for the builder.',
-      'لا يطبّق منشئ الجدول هذه القواعد بعد. تُحفظ هنا، ويبدأ العمل بها عند تفعيل قواعد أوقات التدريس في المنشئ.'),
+    days: pick(['Sun', 'Mon', 'Tue', 'Wed', 'Thu'], ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس']),
     ruleN: n => pick(`Rule ${n}`, `القاعدة ${n}`),
     kindOf: n => pick(`What rule ${n} does`, `نوع القاعدة ${n}`),
     daysOf: n => pick(`Days of rule ${n}`, `أيام القاعدة ${n}`),
@@ -293,15 +290,13 @@
     from: pick('From', 'من'),
     to: pick('To', 'إلى'),
     note: pick('Note (optional)', 'ملاحظة (اختيارية)'),
-    notePlaceholder: pick('e.g. council meeting', 'مثل: اجتماع المجلس'),
-    open: pick('Open', 'متاحة'),
-    blocked: pick('Blocked', 'محجوبة'),
-    day: pick('Day', 'اليوم'),
-    lectureCaption: pick('Lecture periods (75 minutes): the default teaching periods', 'فترات المحاضرات (75 دقيقة): فترات التدريس الافتراضية'),
-    labCaption: pick('Lab periods (100 minutes): the default teaching periods', 'فترات المعامل (100 دقيقة): فترات التدريس الافتراضية'),
-    counts: (lecture, lab) => (AR
-      ? safeHtml`فترات المحاضرات المتاحة: <bdi dir="ltr">${lecture.open}</bdi> من <bdi dir="ltr">${lecture.total}</bdi> · فترات المعامل المتاحة: <bdi dir="ltr">${lab.open}</bdi> من <bdi dir="ltr">${lab.total}</bdi>`
-      : safeHtml`Lecture periods open: <bdi dir="ltr">${lecture.open}</bdi> of <bdi dir="ltr">${lecture.total}</bdi> · Lab periods open: <bdi dir="ltr">${lab.open}</bdi> of <bdi dir="ltr">${lab.total}</bdi>`),
+    notePlaceholder: pick('Note, e.g. council meeting', 'ملاحظة، مثل: اجتماع المجلس'),
+    period: pick('Period', 'الفترة'),
+    available: pick('Available', 'متاح'),
+    notAvailable: pick('Not available', 'غير متاح'),
+    lecture: pick('Lectures, 75 minutes', 'المحاضرات، 75 دقيقة'),
+    lab: pick('Labs, 100 minutes', 'المعامل، 100 دقيقة'),
+    outOf: periods => safeHtml`<bdi dir="ltr">${periods.open}</bdi> ${pick('of', 'من')} <bdi dir="ltr">${periods.total}</bdi>`,
     noTeachingOn: names => pick(`No teaching on: ${names.join(', ')}`, `لا تدريس في: ${names.join('، ')}`),
     shape: {
       '1x75': pick('1-credit course (one 75-minute meeting)', 'مقرر بساعة معتمدة واحدة (لقاء واحد مدته 75 دقيقة)'),
@@ -371,18 +366,19 @@
     theirsLoaded: pick('Your colleague’s version is loaded.', 'حُمِّلت نسخة الزميل.'),
   };
 
-  /* The roster's pill (and the dialog's): what the rules leave, in words. */
-  function pill(timeRules) {
+  /* The roster's pill (and the dialog's, whose grids say the ratio themselves): what the rules
+     leave, in words. */
+  function pill(timeRules, { withRatio = true } = {}) {
     const open = timeRules && timeRules.open;
     const state = open && open.state;
     if (!STATES.includes(state)) return safeHtml`<span class="im-none" aria-label="—">—</span>`;
     const count = Number(timeRules.count) || 0;
     const meaning = W.pillMeaning(state, count, open.lecture || { open: 0, total: 0 });
     const tone = { any: 'pill-muted', limited: 'pill-a', narrow: 'pill-r', none: 'pill-r' }[state];
-    const ratio = state === 'limited' && open.lecture
+    const ratio = withRatio && state === 'limited' && open.lecture
       ? safeHtml` <bdi dir="ltr">${open.lecture.open}/${open.lecture.total}</bdi>`
       : '';
-    return safeHtml`<span class="pill-status ${tone} im-times-pill" data-state="${state}" title="${meaning}"><span aria-hidden="true">${W.pill[state]}${ratio}</span><span class="sr-only">${meaning}</span></span>`;
+    return safeHtml`<span class="pill-status ${tone} im-times-pill" data-state="${state}" title="${meaning}"><span aria-hidden="true">${W.pill[state]}${ratio}</span><span class="visually-hidden">${meaning}</span></span>`;
   }
 
   // ── The editor ────────────────────────────────────────────────
@@ -391,7 +387,6 @@
   const ALL_DAYS = DAY_CODES.map(() => true);
   const NO_DAYS = DAY_CODES.map(() => false);
   const FIELD_ORDER = ['rule', 'kind', 'days', 'start', 'end', 'note'];
-  const CLOSE_ICON = safeHtml`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
 
   /* Each quick add appends one rule, filled in and editable, and says where
      the keyboard goes next. */
@@ -417,7 +412,6 @@
     closingSaved: false,
     saving: false,
     onSaved: null,
-    dayNames: DAY_CODES.slice(),
   };
   /* Unsaved drafts by instructor id, for the life of the page. */
   const drafts = new Map();
@@ -425,7 +419,6 @@
 
   const el = id => document.getElementById(id);
   const dialog = () => el('imRulesDialog');
-  const dayName = index => S.dayNames[index] || DAY_CODES[index];
   const instructorName = instructor => (AR && instructor.full_name_ar ? instructor.full_name_ar : instructor.full_name) || '';
 
   function newRow(fields = {}) {
@@ -502,18 +495,20 @@
     return safeHtml`<li class="im-rule" role="group" aria-labelledby="${id}-num" data-rule-key="${row.key}">
   <div class="im-rule-line">
     <span class="im-rule-num" id="${id}-num">${W.ruleN(n)}</span>
-    <select class="form-select im-rule-kind" id="${id}-kind" data-field="kind" aria-label="${W.kindOf(n)}">
+    <select class="form-select form-select-sm im-rule-kind" id="${id}-kind" data-field="kind" aria-label="${W.kindOf(n)}">
       <option value="unavailable">${W.kind.unavailable}</option>
       <option value="available_only">${W.kind.available_only}</option>
     </select>
-    <div class="ux-seg im-days" role="group" id="${id}-days" data-field="days" aria-label="${W.daysOf(n)}">${DAY_CODES.map((code, day) => safeHtml`<button type="button" class="ux-seg-item im-day" data-day="${day}" aria-pressed="${row.days[day] ? 'true' : 'false'}"><span class="im-day-mark" aria-hidden="true"></span>${dayName(day)}</button>`)}</div>
-    <button type="button" class="btn btn-sm btn-neutral btn-icon im-rule-remove" data-itr-remove="${row.key}" data-focus-key="itr-remove" aria-label="${W.removeN(n)}">${CLOSE_ICON}</button>
+    <button type="button" class="btn-circle im-rule-remove" data-itr-remove="${row.key}" data-focus-key="itr-remove" aria-label="${W.removeN(n)}">${uiIcon('close', 16)}</button>
+  </div>
+  <div class="im-rule-line">
+    <div class="ux-seg im-days" role="group" id="${id}-days" data-field="days" aria-label="${W.daysOf(n)}">${W.days.map((name, day) => safeHtml`<button type="button" class="ux-seg-item im-day" data-day="${day}" aria-pressed="${row.days[day] ? 'true' : 'false'}">${name}</button>`)}</div>
+    <label class="tick im-rule-allday"><input type="checkbox" data-field="all_day"><span>${W.allDay}</span></label>
   </div>
   <div class="im-rule-line im-rule-times">
-    <label class="im-form-check im-rule-allday"><input type="checkbox" data-field="all_day"><span>${W.allDay}</span></label>
-    <div class="im-rule-field"><label for="${id}-start">${W.from}</label><input type="text" class="form-control ux-rows-time" id="${id}-start" data-field="start" inputmode="numeric" dir="ltr" autocomplete="off" placeholder="09:00" value="${row.allDay ? '00:00' : row.start}"></div>
-    <div class="im-rule-field"><label for="${id}-end">${W.to}</label><input type="text" class="form-control ux-rows-time" id="${id}-end" data-field="end" inputmode="numeric" dir="ltr" autocomplete="off" placeholder="13:00" value="${row.allDay ? '24:00' : row.end}"></div>
-    <div class="im-rule-field im-rule-note"><label for="${id}-note">${W.note}</label><input type="text" class="form-control" id="${id}-note" data-field="note" maxlength="${MAX_NOTE}" autocomplete="off" placeholder="${W.notePlaceholder}" value="${row.note}"></div>
+    <div class="im-rule-field"><label for="${id}-start">${W.from}</label><input type="text" class="form-control form-control-sm ux-rows-time" id="${id}-start" data-field="start" inputmode="numeric" dir="ltr" autocomplete="off" placeholder="09:00" value="${row.allDay ? '00:00' : row.start}"></div>
+    <div class="im-rule-field"><label for="${id}-end">${W.to}</label><input type="text" class="form-control form-control-sm ux-rows-time" id="${id}-end" data-field="end" inputmode="numeric" dir="ltr" autocomplete="off" placeholder="13:00" value="${row.allDay ? '24:00' : row.end}"></div>
+    <div class="im-rule-field im-rule-note"><input type="text" class="form-control form-control-sm" id="${id}-note" data-field="note" maxlength="${MAX_NOTE}" autocomplete="off" aria-label="${W.note}" placeholder="${W.notePlaceholder}" value="${row.note}"></div>
   </div>
   <p class="ux-field-error" id="${id}-err" hidden></p>
 </li>`;
@@ -531,13 +526,18 @@
     el('imRulesEmpty').hidden = S.rows.length > 0;
   }
 
-  function periodTable(caption, slots, table) {
-    return safeHtml`<table class="im-grid">
-  <caption class="sr-only">${caption}</caption>
-  <thead><tr><th scope="col"><span class="sr-only">${W.day}</span></th>${slots.map(slot => safeHtml`<th scope="col"><bdi dir="ltr">${slot.start}–<wbr>${slot.end}</bdi></th>`)}</tr></thead>
-  <tbody>${table.map((row, day) => safeHtml`<tr><th scope="row">${dayName(day)}</th>${row.map(open => safeHtml`<td data-open="${open ? 'true' : 'false'}"><span class="ux-tone-icon" data-tone="${open ? 'ok' : 'critical'}" aria-hidden="true"></span><span class="sr-only">${open ? W.open : W.blocked}</span></td>`)}</tr>`)}</tbody>
+  /* A week of periods: the days across it, and what the rules leave of each. */
+  function weekTable(caption, slots, table) {
+    return safeHtml`<table class="im-week">
+  <caption class="visually-hidden">${caption}</caption>
+  <thead><tr><th scope="col"><span class="visually-hidden">${W.period}</span></th>${W.days.map(name => safeHtml`<th scope="col">${name}</th>`)}</tr></thead>
+  <tbody>${slots.map((slot, period) => safeHtml`<tr><th scope="row"><bdi dir="ltr">${slot.start}<span class="visually-hidden">–${slot.end}</span></bdi></th>${table.map(day => safeHtml`<td data-open="${day[period] ? 'true' : 'false'}"><span class="visually-hidden">${day[period] ? W.available : W.notAvailable}</span></td>`)}</tr>`)}</tbody>
 </table>`;
   }
+  const weekKey = () => safeHtml`<p class="im-week-key" aria-hidden="true"><span><i data-open="true"></i>${W.available}</span><span><i data-open="false"></i>${W.notAvailable}</span></p>`;
+
+  /* The lecture periods that these rules leave, for a place that shows them and no more. */
+  const week = (rules, slots) => safeHtml`${weekTable(W.lecture, slots, openPeriods(compile(rules), slots))}${weekKey()}`;
 
   function setText(node, text) {
     if (node.textContent !== text) node.textContent = text;
@@ -550,34 +550,25 @@
     const compiled = compile(wire);
     const result = summary(compiled, S.grid);
     const count = wire.length;
-    el('imRulesState').innerHTML = String(pill({ count, open: result }));
-    el('imRulesCounts').innerHTML = String(W.counts(result.lecture, result.lab));
+    el('imRulesState').innerHTML = String(pill({ count, open: result }, { withRatio: false }));
     const noDays = el('imRulesNoDays');
     setText(noDays, result.no_teaching_days.length
-      ? W.noTeachingOn(result.no_teaching_days.map(code => dayName(DAY_CODES.indexOf(code)))) : '');
+      ? W.noTeachingOn(result.no_teaching_days.map(code => W.days[DAY_CODES.indexOf(code)])) : '');
     noDays.hidden = !result.no_teaching_days.length;
     const skipped = el('imRulesSkipped');
     setText(skipped, compiled.skipped ? W.skipped : '');
     skipped.hidden = !compiled.skipped;
-    el('imRulesShapes').innerHTML = String(safeHtml`${result.shapes.map(shape => safeHtml`<li class="im-shape" data-shape="${shape.key}" data-feasible="${shape.feasible ? 'true' : 'false'}"><span class="ux-tone-icon" data-tone="${shape.feasible ? 'ok' : 'critical'}" aria-hidden="true"></span><span class="im-shape-name">${W.shape[shape.key]}</span><span class="im-shape-verdict">${shape.feasible ? W.possible : W.notPossible}</span></li>`)}`);
-    // The warning is a live region: written only when what it says changes.
+    el('imRulesShapes').innerHTML = String(safeHtml`${result.shapes.map(shape => safeHtml`<li data-shape="${shape.key}" data-feasible="${shape.feasible ? 'true' : 'false'}"><span>${W.shape[shape.key]}</span><span class="pill-status ${shape.feasible ? 'pill-g' : 'pill-r'}">${shape.feasible ? W.possible : W.notPossible}</span></li>`)}`);
+    // A live region: written only when what it says changes.
     const warning = el('imRulesWarning');
-    const tone = result.state === 'none' ? 'critical' : result.state === 'narrow' ? 'warning' : '';
-    const words = tone === 'critical' ? W.warnNone : tone === 'warning' ? W.warnNarrow : '';
-    if (warning.dataset.words !== words) {
-      warning.dataset.words = words;
-      warning.dataset.tone = tone;
-      warning.innerHTML = words ? String(safeHtml`<span class="ux-tone-icon" data-tone="${tone}" aria-hidden="true"></span><span>${words}</span>`) : '';
+    warning.dataset.tone = result.state === 'none' ? 'critical' : 'warning';
+    setText(warning, { none: W.warnNone, narrow: W.warnNarrow }[result.state] || '');
+    for (const [kind, grid, name] of [['lecture', 'Lecture', W.lecture], ['lab', 'Lab', W.lab]]) {
+      const slots = S.grid[kind];
+      el(`imRules${grid}Label`).innerHTML = String(safeHtml`<span>${name}</span><span class="im-week-count">${W.outOf(result[kind])}</span>`);
+      el(`imRules${grid}Grid`).innerHTML = String(weekTable(name, slots, openPeriods(compiled, slots)));
     }
-    const lecture = openPeriods(compiled, S.grid.lecture);
-    const lab = openPeriods(compiled, S.grid.lab);
-    // The table's title is shown above its scroller (a caption would scroll
-    // away with a table wider than a phone); the caption names it for a
-    // screen reader.
-    setText(el('imRulesLectureLabel'), W.lectureCaption);
-    setText(el('imRulesLabLabel'), W.labCaption);
-    el('imRulesLectureGrid').innerHTML = String(periodTable(W.lectureCaption, S.grid.lecture, lecture));
-    el('imRulesLabGrid').innerHTML = String(periodTable(W.labCaption, S.grid.lab, lab));
+    el('imRulesKey').innerHTML = String(weekKey());
   }
 
   function renderTitle() {
@@ -919,9 +910,8 @@
 
   /* Open the editor for one roster instructor ({id, full_name, ...}).
      `returnFocus` names the control the keyboard goes back to at close;
-     `onSaved(id, {count, open})` lets the page redraw that row's pill;
-     `dayNames` are the page's own day words, Sun..Thu. */
-  async function open(instructor, { returnFocus, onSaved, dayNames } = {}) {
+     `onSaved(id, {count, open})` lets the page redraw that row's pill. */
+  async function open(instructor, { returnFocus, onSaved } = {}) {
     const box = dialog();
     if (!box || !instructor) return false;
     if (S.saving) {
@@ -931,8 +921,6 @@
     }
     if (S.busy || window.UXControls.dialog.isOpen(box)) return false;
     wire();
-    if (box.dataset.rulesEnforced === '0') el('imRulesHelp').textContent = W.helpPending;
-    if (Array.isArray(dayNames) && dayNames.length === DAY_CODES.length) S.dayNames = dayNames.slice();
     S.busy = true;
     const res = await request(`${API_GET}?instructor_id=${encodeURIComponent(instructor.id)}`);
     S.busy = false;
@@ -975,6 +963,7 @@
     summary,
     validate,
     pill,
+    week,
     open,
     hasDraft: id => drafts.has(id),
   });

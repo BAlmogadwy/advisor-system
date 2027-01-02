@@ -9,7 +9,8 @@ there and something invisible lies over it.
 # is whole and inside the window, no word is broken in the middle, and no two lines lie on each
 # other; that every control is inside it and is what a press at its middle meets. A list may scroll
 # alone, where the keyboard can reach it and as long as it shows more than a line, and what it keeps
-# back is no fault: `scrolls` names each such list and how many pixels of it are out of sight.
+# back is no fault: `scrolls` names each such list and how many pixels of it are out of sight. An
+# open menu is another thing: it was asked for just now, so it stands whole in the list it opens in.
 SIGHT = r"""() => {
   const main = document.querySelector('main'), frame = main.getBoundingClientRect();
   const PRESSED = 'button:not(:disabled), a[href], input:not(:disabled), summary';
@@ -23,15 +24,24 @@ SIGHT = r"""() => {
   });
   const within = (box) => box.left >= frame.left - 1 && box.right <= frame.right + 1 && box.bottom <= frame.bottom + 1;
   const above = (node) => { const all = []; for (let up = node; up && up !== main; up = up.parentElement) all.push(up); return all; };
-  const alone = (node) => ['auto', 'scroll'].includes(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1;
+  const alone = (node) => ['auto', 'scroll'].includes(getComputedStyle(node).overflowY) && getComputedStyle(node).display !== 'contents' && node.scrollHeight > node.clientHeight + 1;
+  // Where the head of a table ends that stays while its rows scroll: what has gone under it is out
+  // of sight, like what a list keeps back.
+  const under = (node) => {
+    const head = node.closest('tbody')?.parentElement.tHead?.querySelector('th');
+    return head && getComputedStyle(head).position === 'sticky' ? head.getBoundingClientRect().bottom : -Infinity;
+  };
   // Words for a screen reader alone.
   const unseen = (node) => above(node).some((up) => getComputedStyle(up).clipPath.startsWith('inset(50%'));
-  // What is drawn of a line: the box of a font is a good deal taller.
+  // What is drawn of a line: the box of a font is a good deal taller. On an
+  // Arabic page Latin letters are drawn smaller than their size says (font-size-adjust).
   const pen = document.createElement('canvas').getContext('2d');
   const ink = (line, words, style) => {
     pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    const drawn = pen.measureText(words), base = line.top + drawn.fontBoundingBoxAscent;
-    return { left: line.left, right: line.right, top: base - drawn.actualBoundingBoxAscent, bottom: base + drawn.actualBoundingBoxDescent };
+    const drawn = pen.measureText(words), ascent = drawn.fontBoundingBoxAscent;
+    const scale = Math.min(1, (line.bottom - line.top) / (ascent + drawn.fontBoundingBoxDescent));
+    const base = line.top + ascent * scale, own = /[\u0600-\u06FF]/.test(words) ? 1 : scale;
+    return { left: line.left, right: line.right, top: base - drawn.actualBoundingBoxAscent * own, bottom: base + drawn.actualBoundingBoxDescent * own };
   };
 
   const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
@@ -39,8 +49,11 @@ SIGHT = r"""() => {
     const node = walker.currentNode, parent = node.parentElement, says = `"${node.textContent.trim().slice(0, 40)}"`;
     if (!node.textContent.trim() || !parent.checkVisibility({ visibilityProperty: true })) continue;
     if (parent.closest('.sr-only, .visually-hidden, dialog:not([open])') || unseen(parent)) continue;
+    // A dashed class is where something was, or could be: a real one may stand in front of it.
+    if (parent.closest('.wk-b[data-kind="alt"]')) continue;
     const range = document.createRange();
-    for (const word of node.textContent.matchAll(/[\p{L}\p{N}]+/gu)) {
+    // What a class of the week has no room for is a question for WEEK_FAULTS (tests/week_support.py).
+    if (!parent.closest('.wk-b')) for (const word of node.textContent.matchAll(/[\p{L}\p{N}]+/gu)) {
       range.setStart(node, word.index);
       range.setEnd(node, word.index + word[0].length);
       const parts = [...range.getClientRects()].filter((part) => part.width);
@@ -53,7 +66,8 @@ SIGHT = r"""() => {
       let seen = text, kept = false, gone = false;
       for (const up of above(parent)) {
         const style = getComputedStyle(up);
-        if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+        // What has no box of its own clips nothing.
+        if (style.display === 'contents' || (style.overflowX === 'visible' && style.overflowY === 'visible')) continue;
         if (alone(up)) {
           kept = true;
           scrolls[up.id || up.className] = up.scrollHeight - up.clientHeight;
@@ -69,8 +83,9 @@ SIGHT = r"""() => {
         if (cut && !kept && !parent.closest('.wk-rm')) faults.add(`${says} is cut in ${up.id || up.className}`);
         seen = { left: Math.max(seen.left, box.left), right: Math.min(seen.right, box.right), top: Math.max(seen.top, box.top), bottom: Math.min(seen.bottom, box.bottom) };
       }
-      // What a class of the week has no room for is a question for WEEK_FAULTS (tests/week_support.py).
       if (gone) { if (!kept && !parent.closest('.wk-b')) faults.add(`${says} is not shown`); continue; }
+      seen.top = Math.max(seen.top, under(parent));
+      if (seen.top >= seen.bottom) continue;
       if (higher <= 0 && !within(seen)) faults.add(`${says} is outside the window`);
       lines.push({ parent, says, box: seen });
     }
@@ -88,6 +103,11 @@ SIGHT = r"""() => {
   });
 
   const menu = main.querySelector('[role="menu"]');
+  for (const list of menu ? above(menu.parentElement).filter(alone) : []) {
+    const box = menu.getBoundingClientRect(), room = list.getBoundingClientRect();
+    const out = Math.round(Math.max(room.top - box.top, box.bottom - room.bottom));
+    if (out > 1) faults.add(`${out}px of the open menu are out of ${list.id || list.className}`);
+  }
   for (const control of main.querySelectorAll(PRESSED)) {
     if (!control.checkVisibility({ visibilityProperty: true }) || unseen(control)) continue;
     const box = control.getBoundingClientRect(), name = control.dataset.key || control.id || control.textContent.trim();
@@ -97,7 +117,7 @@ SIGHT = r"""() => {
     const list = above(control.parentElement).find(alone);
     const room = list ? list.getBoundingClientRect() : frame;
     // At the very edge of a list a press meets the edge.
-    if (y < room.top + 2 || y > room.bottom - 2 || (menu && !menu.contains(control))) continue;
+    if (y < Math.max(room.top, under(control)) + 2 || y > room.bottom - 2 || (menu && !menu.contains(control))) continue;
     const met = document.elementFromPoint(x, y);
     if (!met || !(control.contains(met) || met.closest('label')?.contains(control))) faults.add(`${name} is there, and a press meets ${met ? met.id || met.className || met.tagName : 'nothing'}`);
   }

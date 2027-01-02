@@ -1,331 +1,206 @@
 {% extends "core/base.html" %}
-{% load static i18n %}{% get_current_language as LANGUAGE_CODE %}
+{% load static i18n icons terms %}{% get_current_language as LANGUAGE_CODE %}
 
-{% block title %}{% if LANGUAGE_CODE == 'ar' %}بوابة الطالب{% else %}Student Portal{% endif %}{% endblock %}
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}ملخصي الأكاديمي{% else %}My Academic Record{% endif %}{% endblock %}
+{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}ملخصي الأكاديمي{% else %}My Academic Record{% endif %}{% endblock %}
+{% block page_chips %}{% if not unlinked %}<span class="ph-chip">{% term_name running_year running_term %}</span>{% endif %}{% endblock %}
+{% block page_header_right %}{% if not unlinked %}<a class="btn btn-primary ph-desk" href="{% url 'student_timetable_start' %}">{% if LANGUAGE_CODE == 'ar' %}إنشاء جدول مقترح{% else %}Build a timetable{% endif %}</a>{% endif %}{% endblock %}
+{% block content_fill %}{% if not unlinked %} data-fill="viewport"{% endif %}{% endblock %}
 
-{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}بوابة الطالب{% else %}Student Portal{% endif %}{% endblock %}
-
-{% block extra_css %}{% if feedback_entry or request_entry or need_entry or service_entries %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=8">{% endif %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-home.css' %}?v=1">
 {% include "core/partials/week_files.html" %}{% endblock %}
 
-{% block page_chips %}
-  <span class="ph-chip ph-chip-page">{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}University ID{% endif %}: <bdi dir="ltr">{{ student_id }}</bdi></span>
-  {% if student and student.program %}<span class="ph-chip ph-chip-context student-program-chip"><bdi dir="ltr">{{ student.program }}</bdi></span>{% endif %}
-  <span class="ph-chip ph-chip-context student-term-chip"><bdi dir="ltr">{{ running_year }}</bdi> — {% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Term{% endif %} <bdi dir="ltr">{{ running_term }}</bdi></span>
-{% endblock %}
-
-{% block page_intro %}
-  <p class="student-home-intro mb-0">
-    {% if student %}<bdi class="student-home-name" dir="auto">{{ student.name }}</bdi><span aria-hidden="true">—</span>{% endif %}
-    {% if LANGUAGE_CODE == 'ar' %}استعرض سجلك الأكاديمي، وقارن الجدول المسجّل فعليًا بالجدول المتوقع، واطّلع على المقررات المقترحة بناءً على خطتك.{% else %}Review your academic record, compare your registered and expected timetables, and see your suggested courses.{% endif %}
-  </p>
-{% endblock %}
-
 {% block content %}
-
 {% if unlinked %}
   {% comment %}STUDENT group account with no student binding: terminal state, never a
   redirect (bouncing to the login view would loop straight back here).{% endcomment %}
-  <div class="card p-3">
-    <h6 class="mb-2">{% if LANGUAGE_CODE == 'ar' %}الحساب غير مرتبط{% else %}Account not linked{% endif %}</h6>
-    <p class="mb-2">{% if LANGUAGE_CODE == 'ar' %}هذا الحساب غير مرتبط بسجل أكاديمي لطالب. يرجى التواصل مع عمادة القبول والتسجيل.{% else %}This account is not linked to a student record. Please contact the registrar.{% endif %}</p>
+  <div class="empty-state">
+    {% icon "alert" 28 %}
+    <h2 class="empty-title">{% if LANGUAGE_CODE == 'ar' %}الحساب غير مرتبط{% else %}Account not linked{% endif %}</h2>
+    <p>{% if LANGUAGE_CODE == 'ar' %}هذا الحساب غير مرتبط بسجل أكاديمي لطالب. يرجى التواصل مع عمادة القبول والتسجيل.{% else %}This account is not linked to a student record. Please contact the registrar.{% endif %}</p>
     <form method="post" action="/logout/">{% csrf_token %}
-      <button type="submit" class="btn btn-sm btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}تسجيل الخروج{% else %}Log out{% endif %}</button>
+      <button type="submit" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}تسجيل الخروج{% else %}Sign out{% endif %}</button>
     </form>
   </div>
 {% else %}
 
-{# The timetable they sent to their advisor waits on them, or has an answer they have not read. #}
-{% if request_entry and request_entry.kind != 'open' %}{% include "core/partials/ttr_home_banner.html" with entry=request_entry place="request" %}{% endif %}
-
-{% if feedback_entry and feedback_entry.banner %}
+{# What waits on the student first, each on its tint; then what waits on somebody else. #}
+{% if request_entry and request_entry.kind != 'open' %}{% include "core/partials/page_note.html" with entry=request_entry place="request" sign="send" %}{% endif %}
 {% comment %}What this term's feedback waits on the student for, or has that they have
 not seen: a request for information, an answer, or anything new. It offers no new
 feedback, so it shows whatever the flags say about sending more.{% endcomment %}
-<section class="ttf-banner mb-3" id="student-home-feedback-banner" aria-labelledby="student-feedback-banner-title" data-kind="{{ feedback_entry.banner.kind }}">
-  <h2 class="ttf-banner-title" id="student-feedback-banner-title">{{ feedback_entry.banner.title }}</h2>
-  <p class="mb-2" dir="auto">{{ feedback_entry.banner.body }}</p>
-  <div class="student-page-actions ttf-actions">
-    <a class="btn {% if request_entry and request_entry.kind != 'open' %} btn-outline-secondary {% else %} btn-primary {% endif %}" href="{{ feedback_entry.banner.url }}">{{ feedback_entry.banner.link }}</a>
-  </div>
-</section>
-{% endif %}
-
+{% if feedback_entry.banner %}{% include "core/partials/page_note.html" with entry=feedback_entry.banner place="feedback" sign="message" %}{% endif %}
 {# There is a section now for a course they said they need. #}
-{% if need_entry %}{% if feedback_entry.banner or request_entry and request_entry.kind != 'open' %}{% include "core/partials/ttr_home_banner.html" with entry=need_entry place="need" quiet=True %}{% else %}{% include "core/partials/ttr_home_banner.html" with entry=need_entry place="need" %}{% endif %}{% endif %}
-
+{% if need_entry %}{% include "core/partials/page_note.html" with entry=need_entry place="need" sign="book" %}{% endif %}
 {# A student service has an answer for them: a training letter is ready, or needs a correction. #}
-{% for entry in service_entries %}{% if not forloop.first or feedback_entry.banner or need_entry or request_entry and request_entry.kind != 'open' %}{% include "core/partials/ttr_home_banner.html" with place=entry.place quiet=True %}{% else %}{% include "core/partials/ttr_home_banner.html" with place=entry.place quiet=False %}{% endif %}{% endfor %}
-
-{# It waits on somebody else: where it stands, after what waits on the student. #}
-{% if request_entry.kind == 'open' %}{% include "core/partials/ttr_home_banner.html" with entry=request_entry place="request" quiet=True %}{% endif %}
-
-<nav class="student-course-jumps student-home-jumps mb-3" aria-label="{% if LANGUAGE_CODE == 'ar' %}أقسام الصفحة{% else %}Page sections{% endif %}">
-  <a href="#student-home-summary">{% if LANGUAGE_CODE == 'ar' %}الملخص الأكاديمي{% else %}Academic summary{% endif %}</a>
-  {% if has_registered_timetable and has_expected_timetable %}<a href="#student-home-comparison">{% if LANGUAGE_CODE == 'ar' %}مقارنة الجدولين{% else %}Compare timetables{% endif %}</a>{% endif %}
-  {% for panel in timetable_panels %}<a href="#student-home-timetable-{{ panel.place }}">{% if panel.kind == 'expected' %}{% if LANGUAGE_CODE == 'ar' %}الجدول المتوقع{% else %}Expected timetable{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}الجدول المسجّل فعليًا{% else %}Registered timetable{% endif %}{% endif %}{% if two_terms %} <bdi dir="ltr">{{ panel.academic_year }}/{{ panel.term }}</bdi>{% endif %}</a>
-  {% endfor %}
-  <a href="#student-home-recommendations">{% if LANGUAGE_CODE == 'ar' %}المقررات المقترحة{% else %}Suggested courses{% endif %}</a>
-</nav>
-
-{# ── Academic summary ── #}
-<section class="card student-summary-card p-3 mb-3" id="student-home-summary" aria-labelledby="student-summary-title">
-  <div class="student-summary-header mb-2">
-    <h2 class="student-section-title mb-0" id="student-summary-title">{% if LANGUAGE_CODE == 'ar' %}الملخص الأكاديمي{% else %}Academic summary{% endif %}</h2>
-    <a class="student-summary-advisor" href="{% url 'student_advisor' %}">{% if LANGUAGE_CODE == 'ar' %}اسأل مرشد التخطيط الأكاديمي{% else %}Ask the planning adviser{% endif %} <span aria-hidden="true">↗</span></a>
-  </div>
-  {% comment %}
-    One fact appears once. The raw Student fields for GPA and registered credits
-    used to sit above richer cards for those same concepts, producing two GPAs and
-    the contradictory-looking «0 registered» beside 18 hours derived from stored
-    term sections. The configured-term service is the evidence source for current
-    hours; the student record remains the source for cumulative earned credits.
-  {% endcomment %}
-  <div class="student-kpi-grid">
-
-    <div class="kpi">
-      <div class="k">{% if LANGUAGE_CODE == 'ar' %}المعدل التراكمي{% else %}Cumulative GPA{% endif %}</div>
-      <div class="v"><bdi dir="ltr">{% if home_cards %}{{ home_cards.gpa.value|default:"—" }}{% else %}{{ student.gpa|default_if_none:"—" }}{% endif %}</bdi>{% if home_cards.gpa.value %} <span class="small text-secondary">{% if LANGUAGE_CODE == 'ar' %}من{% else %}/{% endif %} {{ home_cards.gpa.scale }}</span>{% endif %}{% if home_cards.gpa.classified %} <span class="student-kpi-said">{% if LANGUAGE_CODE == 'ar' %}التقدير العام: {{ home_cards.gpa.band_ar }}{% else %}General estimate: {{ home_cards.gpa.band_en }}{% endif %}</span>{% endif %}</div>
-      {% if home_cards and home_cards.gpa.note_ar %}
-        <div class="small text-secondary" dir="auto">{% if LANGUAGE_CODE == 'ar' %}{{ home_cards.gpa.note_ar }}{% else %}{{ home_cards.gpa.note_en }}{% endif %}</div>
-      {% endif %}
-    </div>
-
-    <div class="kpi">
-      <div class="k">{% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة المكتسبة{% else %}Earned credits{% endif %}</div>
-      <div class="v">{% if student %}{{ student.total_earned_credits|default_if_none:"—" }}{% else %}—{% endif %}</div>
-    </div>
-
-    <div class="kpi">
-      <div class="k">{% if LANGUAGE_CODE == 'ar' %}الساعات المسجّلة في هذا الفصل{% else %}Registered timetable hours{% endif %}</div>
-      <div class="v">{% if home_cards and home_cards.registered_hours.known %}{{ home_cards.registered_hours.value }}{% else %}—{% endif %}</div>
-    </div>
-
-    <div class="kpi">
-      <div class="k">{% if LANGUAGE_CODE == 'ar' %}المقررات المجتازة{% else %}Passed plan courses{% endif %}</div>
-      <div class="v">{% if home_cards %}{{ home_cards.plan_state.passed }}{% else %}—{% endif %}</div>
-    </div>
-  </div>
-
-  {% if home_cards and home_cards.unlock %}
-    <div class="student-next-step mt-2" dir="auto">
-      <span class="student-next-step-label">{% if LANGUAGE_CODE == 'ar' %}مقرر مؤثر في تقدمك{% else %}A course that opens new options{% endif %}</span>
-      <span>{% if LANGUAGE_CODE == 'ar' %}اجتياز <strong dir="ltr">{{ home_cards.unlock.course_code }}</strong> يستوفي آخر متطلب سابق متبقٍ لمقررات إضافية. عددها: <strong>{{ home_cards.unlock.frees_now_count }}</strong>.{% else %}Passing <strong dir="ltr">{{ home_cards.unlock.course_code }}</strong> opens {{ home_cards.unlock.frees_now_count }} additional course{{ home_cards.unlock.frees_now_count|pluralize }} waiting on this prerequisite alone.{% endif %}</span>
-    </div>
-  {% endif %}
-</section>
-
-{# Compare course membership before the two long grids. Section and time changes remain visible in the detailed timetables below. #}
-{% if has_registered_timetable and has_expected_timetable %}
-<section class="card student-timetable-comparison-card p-3 mb-3" id="student-home-comparison" aria-labelledby="student-timetable-diff-title">
-  <div class="student-home-section-head mb-2">
-    <h2 class="student-section-title mb-0" id="student-timetable-diff-title">{% if LANGUAGE_CODE == 'ar' %}مقارنة المقررات بين الجدول المتوقع والجدول المسجّل فعليًا{% else %}Expected versus registered course lists{% endif %}</h2>
-    <span class="student-timetable-comparison-scope">{% if LANGUAGE_CODE == 'ar' %}المقررات فقط{% else %}Courses only{% endif %}</span>
-  </div>
-  {% if expected_not_registered %}
-    <p class="mb-2" dir="auto">
-      {% if LANGUAGE_CODE == 'ar' %}مقررات تظهر في الجدول المتوقع ولا تظهر في الجدول المسجّل فعليًا:{% else %}In the expected timetable, but not in your registered timetable:{% endif %}
-      {% for code in expected_not_registered %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %}<span>، </span>{% endif %}{% endfor %}
-    </p>
-  {% endif %}
-  {% if registered_not_expected %}
-    <p class="mb-2" dir="auto">
-      {% if LANGUAGE_CODE == 'ar' %}مقررات تظهر في الجدول المسجّل فعليًا ولا تظهر في الجدول المتوقع:{% else %}In your registered timetable, but not in the expected timetable:{% endif %}
-      {% for code in registered_not_expected %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %}<span>، </span>{% endif %}{% endfor %}
-    </p>
-  {% endif %}
-  {% if not expected_not_registered and not registered_not_expected %}
-    <p class="mb-2" dir="auto">{% if LANGUAGE_CODE == 'ar' %}المقررات متطابقة في الجدولين، لكن قد تختلف الشُعب أو أوقات المحاضرات؛ راجع تفاصيل كل جدول أدناه.{% else %}The course lists match. Sections or meeting times may still differ; review both timetables below.{% endif %}</p>
-  {% endif %}
-  <p class="student-guidance-note mb-0 mt-2" dir="auto">{% if LANGUAGE_CODE == 'ar' %}هذه المقارنة للإرشاد فقط ولا تغيّر تسجيلك. أي تعديل يتم عبر بوابة الجامعة.{% else %}This comparison is guidance only and does not change your registration. Make any changes in the university portal.{% endif %}</p>
+{% for entry in service_entries %}{% include "core/partials/page_note.html" with place=entry.place sign="file" %}{% endfor %}
+{% if request_entry.kind == 'open' %}{% include "core/partials/page_note.html" with entry=request_entry place="request" sign="send" quiet=True %}{% endif %}
+{% if feedback_entry.open_case and feedback_entry.open_case.url != feedback_entry.banner.url %}
+<section class="page-note" id="student-home-feedback-case" aria-labelledby="student-feedback-case-title">
+  {% icon "message" 18 %}
+  <div class="page-note-words"><h2 class="page-note-title" id="student-feedback-case-title">{{ feedback_entry.t.home_case_title }}</h2> <p dir="auto">{{ feedback_entry.open_case.status }}</p></div>
+  <a class="btn btn-sm btn-outline-secondary" href="{{ feedback_entry.open_case.url }}"><span>{{ feedback_entry.open_case.label }}</span>{% icon "chevron-forward" 18 %}</a>
 </section>
 {% endif %}
 
-{% comment %}My timetables.
-
-  TWO CARDS, NEVER ONE MERGED GRID. A term may now hold the registrar's snapshot
-  and an imported expected plan at the same time. They are different claims — one
-  is what the university recorded, the other is what a plan forecast — so each gets
-  its own card, its own heading and its own provenance line. A single grid could
-  only carry one heading, and that heading would misdescribe half its cells.
-
-  While the next term is being planned, the running term has a card of its own before them.
-{% endcomment %}
-{% for panel in timetable_panels %}
-<section class="card student-home-timetable-card student-home-timetable-card--{{ panel.kind }} p-3 mb-3" id="student-home-timetable-{{ panel.place }}" aria-labelledby="student-timetable-title-{{ panel.place }}">
-  <div class="student-home-section-head mb-2">
-    <div class="student-timetable-card-title">
-      <h2 class="student-section-title mb-0" id="student-timetable-title-{{ panel.place }}">
+<div class="work app-fill hm">
+  <div class="work-main hm-main">
+    {% if timetable_panels %}
+    {% comment %}
+      ONE TIMETABLE AT A TIME, NEVER ONE MERGED GRID. A term may hold the registrar's snapshot
+      and an imported expected plan at once. They are different claims: one is what the university
+      recorded, the other what a plan forecast. So each has its own tab, its own name and its own
+      word about where it comes from. While the next term is being planned, the running term comes
+      first.
+    {% endcomment %}
+    <div class="tab-line">
+      <div class="ux-tabs" role="tablist" aria-label="{% if LANGUAGE_CODE == 'ar' %}الجداول{% else %}Timetables{% endif %}">
+        {% for panel in timetable_panels %}<button type="button" role="tab" class="ux-tab{% if forloop.first %} active{% endif %}" id="student-timetable-tab-{{ panel.place }}" aria-controls="student-home-timetable-{{ panel.place }}" aria-selected="{% if forloop.first %}true{% else %}false{% endif %}" data-show="{{ panel.place }}">{% if panel.kind == 'expected' %}{% if LANGUAGE_CODE == 'ar' %}الجدول المتوقع{% else %}Expected timetable{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}الجدول المسجّل{% else %}Registered timetable{% endif %}{% endif %}<span class="ux-tab-count">{% if two_terms %}{% term_name panel.academic_year panel.term %}{% else %}{{ panel.course_count }}{% endif %}</span></button>{% endfor %}
+        {% if next_term_empty %}<button type="button" role="tab" class="ux-tab" id="student-timetable-tab-next" aria-controls="student-home-timetable-next" aria-selected="false" data-show="next">{% if LANGUAGE_CODE == 'ar' %}جدول الفصل القادم{% else %}Next term's timetable{% endif %}<span class="ux-tab-count">{% term_name academic_year term %}</span></button>{% endif %}
+      </div>
+      {% for panel in timetable_panels %}
+      <div class="tab-line-end hm-of{% if panel.kind != 'expected' %} hm-source{% endif %}" data-of="{{ panel.place }}" data-name="{% if panel.kind == 'expected' %}{% if LANGUAGE_CODE == 'ar' %}الجدول المتوقع{% else %}Expected timetable{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}الجدول المسجّل{% else %}Registered timetable{% endif %}{% endif %}"{% if not forloop.first %} hidden{% endif %}{% if panel.kind == 'expected' and feedback_entry %} id="student-home-feedback"{% endif %}>
         {% if panel.kind == 'expected' %}
-          {% if LANGUAGE_CODE == 'ar' %}الجدول المتوقع{% else %}My expected timetable{% endif %}
+          <span>{% if LANGUAGE_CODE == 'ar' %}للتخطيط فقط، وليس تسجيلًا{% else %}A plan, not a registration{% endif %}</span>
+          {% info "homeExpectedAbout" %}{% if LANGUAGE_CODE == 'ar' %}يعرض هذا الجدول المقررات المتوقع دراستها وفق بيانات الخطة. يتم التسجيل الفعلي عبر بوابة الجامعة.{% else %}The courses your plan data expects you to study. Register the courses you choose yourself in the university portal.{% endif %}{% if feedback_entry.registered_notice %} {{ feedback_entry.registered_notice }} {{ feedback_entry.t.registered_still }}{% endif %}{% endinfo %}
+          {% if feedback_entry.open_case.can_add %}<a class="btn btn-sm btn-outline-secondary" href="{{ feedback_entry.new_url }}">{{ feedback_entry.t.home_add_point }}</a>
+          {% elif feedback_entry.can_send or feedback_entry.open_case.can_send_new %}<a class="btn btn-sm btn-outline-secondary" href="{{ feedback_entry.new_url }}">{{ feedback_entry.t.home_send }}</a>{% endif %}
         {% else %}
-          {% if LANGUAGE_CODE == 'ar' %}الجدول المسجّل فعليًا{% else %}My registered timetable{% endif %}
+          <span>{% if LANGUAGE_CODE == 'ar' %}وفق بيانات بوابة الجامعة{% else %}As recorded in the university portal{% endif %}</span>
         {% endif %}
-      </h2>
-      <span class="student-timetable-state student-timetable-state--{{ panel.kind }}">
-        {% if panel.kind == 'expected' %}{% if LANGUAGE_CODE == 'ar' %}للتخطيط فقط{% else %}Planning only{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}وفق بيانات بوابة الجامعة{% else %}University registration{% endif %}{% endif %}
-      </span>
-    </div>
-    <span class="badge {% if panel.kind == 'expected' %}text-bg-secondary{% else %}text-bg-primary{% endif %}">{% if two_terms %}{% if panel.place == 'current' %}{% if LANGUAGE_CODE == 'ar' %}الفصل الحالي{% else %}This term{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}الفصل القادم{% else %}Next term{% endif %}{% endif %} {% endif %}<bdi dir="ltr">{{ panel.academic_year }}/{{ panel.term }}</bdi></span>
-  </div>
-  {% if panel.kind == 'expected' %}
-    <p class="small text-secondary" dir="auto">
-      {% if LANGUAGE_CODE == 'ar' %}يعرض هذا الجدول المقررات المتوقع دراستها وفق بيانات الخطة، ولا يُعدّ تسجيلًا رسميًا. يتم التسجيل الفعلي عبر بوابة الجامعة.{% else %}This is an expected plan, not an actual registration. Review it here, then register the courses you choose yourself in the university's main portal.{% endif %}
-    </p>
-    {% if feedback_entry %}
-      <div class="student-feedback-entry" id="student-home-feedback">
-        {% if feedback_entry.registered_notice %}<p class="student-guidance-note" dir="auto">{{ feedback_entry.registered_notice }}</p>{% endif %}
-        {% if feedback_entry.open_case %}
-          <p class="small text-secondary mb-2" dir="auto">{{ feedback_entry.open_case.status }}{% if feedback_entry.open_case.unread %} <span class="ttf-unread"><span class="ttf-unread-dot" aria-hidden="true"></span>{{ feedback_entry.t.unread }}</span>{% endif %}</p>
-          <div class="student-page-actions">
-            <a class="btn btn-outline-secondary" href="{{ feedback_entry.open_case.url }}">{{ feedback_entry.open_case.label }}</a>
-            {% if feedback_entry.open_case.can_add %}<a class="btn btn-outline-secondary" href="{{ feedback_entry.new_url }}">{{ feedback_entry.t.home_add_point }}</a>
-            {% elif feedback_entry.open_case.can_send_new %}<a class="btn btn-outline-secondary" href="{{ feedback_entry.new_url }}">{{ feedback_entry.t.home_send }}</a>{% endif %}
-          </div>
-        {% elif feedback_entry.can_send %}
-          <div class="student-page-actions">
-            <a class="btn btn-outline-secondary" href="{{ feedback_entry.new_url }}">{{ feedback_entry.t.home_send }}</a>
-          </div>
-        {% endif %}
-        {% if feedback_entry.send_refused %}<p class="student-guidance-note mt-2 mb-0" id="student-home-feedback-refused" dir="auto">{{ feedback_entry.send_refused }}</p>{% endif %}
       </div>
-    {% endif %}
-  {% else %}
-    <p class="small text-secondary" dir="auto">
-      {% if LANGUAGE_CODE == 'ar' %}يعرض هذا الجدول المقررات المسجّلة فعليًا وفق آخر بيانات مستوردة من بوابة الجامعة.{% else %}This is what the university has actually recorded for you.{% endif %}
-    </p>
-  {% endif %}
-  {% if panel.courses %}
-    <div class="wk-pair">
-      {% include "core/partials/week.html" with week=panel.week %}
-      <div class="wk-list">
-        <h3>{% if LANGUAGE_CODE == 'ar' %}مقرراتك وقاعاتها{% else %}Your courses and rooms{% endif %} <span>{{ panel.course_count }}</span></h3>
-        <ul role="list">
-          {% for course in panel.courses %}
-            <li>
-              <i class="wk-sw" data-hue="{{ course.hue }}" aria-hidden="true"></i>
-              <strong><bdi dir="ltr">{{ course.code }} {{ course.section }}</bdi></strong>
-              {% if course.name %}<span><bdi>{{ course.name }}</bdi></span>{% endif %}
-              {% for teacher in course.teachers %}<span><bdi>{{ teacher }}</bdi></span>{% endfor %}
-              {% for class in course.classes %}
-                <span class="wk-when"><span>{{ class.day }} <bdi dir="ltr">{{ class.start }}–{{ class.end }}</bdi></span> <b>{% if class.online %}{% if LANGUAGE_CODE == 'ar' %}عن بُعد{% else %}Online{% endif %}{% else %}<bdi>{{ class.room|default:"—" }}</bdi>{% endif %}</b></span>
-              {% endfor %}
-            </li>
-          {% endfor %}
-        </ul>
-      </div>
+      {% endfor %}
     </div>
-  {% endif %}
 
-  {% if panel.unscheduled %}
-    <h3 class="student-home-subtitle mt-3">{% if LANGUAGE_CODE == 'ar' %}مقررات لا تتوفر مواعيدها في البيانات{% else %}Courses without a scheduled time{% endif %}</h3>
-    <p class="small text-secondary mb-2">{% if LANGUAGE_CODE == 'ar' %}هذه المقررات مدرجة في الجدول، لكن أوقات محاضراتها غير متوفرة في البيانات الحالية.{% else %}The course is in the timetable, but its meeting time is not available in the current data.{% endif %}</p>
-    <ul class="student-home-unscheduled">
-      {% for r in panel.unscheduled %}
-        <li><bdi dir="ltr">{{ r.course_code }}</bdi>{% if r.section %}<span aria-hidden="true"> — </span><bdi dir="ltr">{{ r.section }}</bdi>{% endif %}</li>
-      {% endfor %}
-    </ul>
-  {% endif %}
-</section>
-{% empty %}
-<section class="card student-home-timetable-card p-3 mb-3" aria-labelledby="student-timetable-title-empty">
-  <div class="student-home-section-head mb-2">
-    <h2 class="student-section-title mb-0" id="student-timetable-title-empty">{% if LANGUAGE_CODE == 'ar' %}الجداول الدراسية{% else %}My timetable{% endif %}</h2>
-  </div>
-  <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}لا تتوفر حاليًا بيانات للجدول المسجّل فعليًا أو الجدول المتوقع لهذا الفصل.{% else %}We do not yet have registered or expected timetable data for this term.{% endif %}</p>
-</section>
-{% endfor %}
-
-{% if two_terms and timetable_panels and not has_registered_timetable and not has_expected_timetable %}
-<section class="card student-home-timetable-card p-3 mb-3" id="student-home-timetable-next" aria-labelledby="student-timetable-title-next">
-  <div class="student-home-section-head mb-2">
-    <h2 class="student-section-title mb-0" id="student-timetable-title-next">{% if LANGUAGE_CODE == 'ar' %}جدول الفصل القادم{% else %}Next term's timetable{% endif %}</h2>
-    <span class="badge text-bg-secondary"><bdi dir="ltr">{{ academic_year }}/{{ term }}</bdi></span>
-  </div>
-  <p class="mb-0" dir="auto">{% if LANGUAGE_CODE == 'ar' %}لا يوجد في بياناتنا بعد تسجيل أو جدول متوقع لهذا الفصل. سيظهر هنا بعد قراءته من بوابة الجامعة.{% else %}We have no registration or expected timetable for this term yet. It appears here once it has been read from the university portal.{% endif %}</p>
-</section>
-{% endif %}
-
-{% if feedback_entry and feedback_entry.open_case and not feedback_entry.on_expected_card %}
-{% comment %}An open case for this term with no expected card to sit on: the student
-who said no timetable was prepared, or one whose expected timetable has gone.{% endcomment %}
-<section class="card p-3 mb-3" id="student-home-feedback-case" aria-labelledby="student-feedback-case-title">
-  <div class="student-home-section-head mb-2">
-    <h2 class="student-section-title mb-0" id="student-feedback-case-title">{{ feedback_entry.t.home_case_title }}</h2>
-  </div>
-  <p class="small text-secondary mb-2" dir="auto">{{ feedback_entry.open_case.status }}{% if feedback_entry.open_case.unread %} <span class="ttf-unread"><span class="ttf-unread-dot" aria-hidden="true"></span>{{ feedback_entry.t.unread }}</span>{% endif %}</p>
-  <div class="student-page-actions student-feedback-entry">
-    <a class="btn btn-outline-secondary" href="{{ feedback_entry.open_case.url }}">{{ feedback_entry.open_case.label }}</a>
-  </div>
-</section>
-{% endif %}
-
-{% if feedback_entry and feedback_entry.no_forecast and not request_entry %}
-{% comment %}Only with neither an expected nor a registered timetable for the
-configured term, and only when that term was read without error. A student who has sent
-a timetable of their own has already told their advisor what they want.{% endcomment %}
-<section class="card p-3 mb-3" id="student-home-feedback-no-forecast" aria-labelledby="student-feedback-no-forecast-title">
-  <div class="student-home-section-head mb-2">
-    <h2 class="student-section-title mb-0" id="student-feedback-no-forecast-title">{{ feedback_entry.t.no_forecast_title }}</h2>
-  </div>
-  <p dir="auto">{{ feedback_entry.no_forecast_body }}</p>
-  <div class="student-page-actions student-feedback-entry">
-    <a class="btn btn-outline-secondary" href="{{ feedback_entry.new_url }}">{{ feedback_entry.t.no_forecast_button }}</a>
-  </div>
-</section>
-{% endif %}
-
-{# ── Recommended courses ── #}
-<section class="card p-3" id="student-home-recommendations" aria-labelledby="student-recommendations-title">
-  {% comment %}
-    NOT «للفصل القادم». The recommender ranks the student's own remaining plan
-    against prerequisites and a credit cap. It does not know which courses are
-    offered in any particular term, so naming one is a claim the data does not
-    carry. OWNER, 2026-12-26: they are for the term being planned, by the rule of the
-    student planner. A course being studied counts as passed only where the planned
-    term is a later one than the running term, and the text says which it is.
-  {% endcomment %}
-  <div class="student-home-section-head mb-2">
-    <h2 class="student-section-title mb-0" id="student-recommendations-title">{% if LANGUAGE_CODE == 'ar' %}المقررات المقترحة لك{% else %}Suggested for you{% endif %}</h2>
-    <span class="badge text-bg-primary">{{ recommendations|length }}</span>
-  </div>
-  <p class="small text-secondary mb-2" dir="auto">{% if LANGUAGE_CODE == 'ar' %}اقتراحات إرشادية مبنية على المقررات المتبقية في خطتك والمتطلبات السابقة المستوفاة. {% if recommendations_count_current %}وهي تفترض اجتياز المقررات الجاري دراستها الآن، ولا تراعي الشعب المطروحة.{% else %}ولا يظهر فيها مقرر يعتمد على مقرر ما زلت تدرسه الآن، وهي لا تراعي الشعب المطروحة.{% endif %}{% else %}Suggestions based on the courses and prerequisites in your plan data. {% if recommendations_count_current %}They count the courses you are taking now as passed, and do not check which sections are open.{% else %}A course that needs one you are still taking is not suggested. The suggestions do not check which sections are open.{% endif %}{% endif %}</p>
-  {% if recommendations %}
-    <ul class="student-course-list">
-      {% for r in recommendations %}
-        <li>
-          <a class="student-course-row" href="{% url 'student_course_detail_page' r.code %}">
-            <span class="student-course-code"><bdi dir="ltr">{{ r.code }}</bdi></span>
-            <span class="student-course-name" dir="auto">{{ r.name|default:"—" }}</span>
-            {% if r.credits is not None %}<span class="student-course-credits">{% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة: <strong dir="ltr">{{ r.credits }}</strong>{% else %}<strong dir="ltr">{{ r.credits }}</strong> credit{{ r.credits|pluralize }}{% endif %}</span>{% endif %}
-            <span class="badge text-bg-secondary student-course-status">{% if LANGUAGE_CODE == 'ar' %}عرض التفاصيل{% else %}View details{% endif %}</span>
-          </a>
-        </li>
-      {% endfor %}
-    </ul>
-  {% elif recommendations_already_current or recommendations_already_expected %}
-  {% comment %}
-    BOTH statements, not an either/or. This was an `elif` chain, so a student
-    holding one registered recommendation and one planned-only recommendation
-    was told everything was "already in your timetable" and never saw the
-    sentence that says a planned course is not a registration -- on the same
-    page as a card that names the difference between the two. The courses are
-    named rather than described as "the current recommended courses", because
-    the student cannot otherwise tell which of them they still have to act on.
-  {% endcomment %}
-    {% if recommendations_already_current %}
-    <p class="student-home-empty mb-0" dir="auto">{% if LANGUAGE_CODE == 'ar' %}المقررات المقترحة الآتية موجودة بالفعل في الجدول المسجّل فعليًا، لذلك لم تُعرض مرة أخرى ضمن الاقتراحات:{% else %}These recommended courses are already registered, so the system does not repeat them:{% endif %}
-      {% for code in recommendations_already_current %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %}<span>، </span>{% endif %}{% endfor %}</p>
+    {% for panel in timetable_panels %}
+    <section class="hm-of hm-week" id="student-home-timetable-{{ panel.place }}" data-of="{{ panel.place }}" role="tabpanel" aria-labelledby="student-timetable-title-{{ panel.place }}"{% if not forloop.first %} hidden{% endif %}>
+      <h2 class="hm-title" id="student-timetable-title-{{ panel.place }}">{% if panel.kind == 'expected' %}{% if LANGUAGE_CODE == 'ar' %}الجدول المتوقع{% else %}My expected timetable{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}الجدول المسجّل فعليًا{% else %}My registered timetable{% endif %}{% endif %}</h2>
+      {% if panel.kind == 'expected' and feedback_entry.send_refused %}<p class="hm-line" id="student-home-feedback-refused" dir="auto">{{ feedback_entry.send_refused }}</p>{% endif %}
+      {% if panel.unscheduled %}
+      <div class="hm-line"><span>{% if LANGUAGE_CODE == 'ar' %}مقررات بلا موعد حتى الآن{% else %}Courses without a scheduled time{% endif %}</span>
+        <ul class="hm-untimed" role="list">{% for r in panel.unscheduled %}<li><bdi dir="ltr"><b>{{ r.course_code }}</b>{% if r.section %} {{ r.section }}{% endif %}</bdi></li>{% endfor %}</ul>
+        {% info panel.untimed_about %}{% if LANGUAGE_CODE == 'ar' %}هذه المقررات مدرجة في الجدول، لكن أوقات محاضراتها غير متوفرة في البيانات الحالية.{% else %}The course is in the timetable, but its meeting time is not available in the current data.{% endif %}{% endinfo %}
+      </div>
+      {% endif %}
+      {% if panel.courses %}
+      <div class="wk-both">
+        <div class="wk-week hm-room"><div class="wk">{% include "core/partials/week.html" with week=panel.week %}</div></div>
+        {% if panel.kind != 'expected' %}{% if LANGUAGE_CODE == 'ar' %}{% include "core/partials/week_days.html" with days=panel.days key=panel.week.key source="وفق بيانات بوابة الجامعة" %}{% else %}{% include "core/partials/week_days.html" with days=panel.days key=panel.week.key source="As recorded in the university portal" %}{% endif %}{% else %}{% include "core/partials/week_days.html" with days=panel.days key=panel.week.key %}{% endif %}
+      </div>
+      {% endif %}
+    </section>
+    {% endfor %}
+    {% if next_term_empty %}
+    <section class="hm-of hm-week" id="student-home-timetable-next" data-of="next" role="tabpanel" aria-labelledby="student-timetable-title-next" hidden>
+      <div class="empty-state">
+        {% icon "calendar" 28 %}
+        <h2 class="empty-title" id="student-timetable-title-next">{% if LANGUAGE_CODE == 'ar' %}لا يوجد جدول لهذا الفصل بعد{% else %}No timetable for this term yet{% endif %}</h2>
+        {% if feedback_entry.no_forecast and not request_entry %}{% include "core/partials/home_tell_advisor.html" %}{% else %}<p dir="auto">{% if LANGUAGE_CODE == 'ar' %}سيظهر هنا بعد قراءته من بوابة الجامعة.{% else %}It appears here once it has been read from the university portal.{% endif %}</p>{% endif %}
+      </div>
+    </section>
     {% endif %}
-    {% if recommendations_already_expected %}
-    <p class="student-home-empty mb-0 mt-2" dir="auto">{% if LANGUAGE_CODE == 'ar' %}المقررات المقترحة الآتية موجودة في الجدول المتوقع فقط، لذلك لم تُعرض مرة أخرى ضمن الاقتراحات. ظهورها في الجدول المتوقع لا يعني أنها مسجّلة في بوابة الجامعة:{% else %}These recommended courses are in your expected timetable only, so the system does not repeat them. Being there does not mean they are registered in the university portal:{% endif %}
-      {% for code in recommendations_already_expected %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %}<span>، </span>{% endif %}{% endfor %}</p>
+    {% else %}
+    <section class="empty-state" id="student-home-timetable-none" aria-labelledby="student-timetable-title-none">
+      {% icon "calendar" 28 %}
+      <h2 class="empty-title" id="student-timetable-title-none">{% if LANGUAGE_CODE == 'ar' %}لا يوجد جدول لهذا الفصل بعد{% else %}No timetable for this term yet{% endif %}</h2>
+      {% if feedback_entry.no_forecast and not request_entry %}{% include "core/partials/home_tell_advisor.html" %}
+      {% else %}
+      <p>{% if LANGUAGE_CODE == 'ar' %}لا تتوفر حاليًا بيانات للجدول المسجّل أو الجدول المتوقع.{% else %}There is no registered or expected timetable in the data.{% endif %}</p>
+      {% endif %}
+    </section>
     {% endif %}
-  {% else %}
-    <p class="student-home-empty mb-0">{% if LANGUAGE_CODE == 'ar' %}لا توجد مقررات إضافية مقترحة حاليًا.{% else %}There are no additional suggested courses at the moment.{% endif %}</p>
-  {% endif %}
-  <p class="student-guidance-note mb-0 mt-3" dir="auto">{% if LANGUAGE_CODE == 'ar' %}هذه الاقتراحات للإرشاد فقط؛ لا تحفظ جدولًا ولا تسجّل أي مقرر. تحقّق من الشُعب المطروحة وشروط التسجيل، ثم أكمل التسجيل عبر بوابة الجامعة.{% else %}These suggestions are read-only guidance. This portal does not save a timetable and does not register courses; verify available sections and complete registration in the university's main portal.{% endif %}</p>
-</section>
+  </div>
 
+  <aside class="work-side" aria-label="{% if LANGUAGE_CODE == 'ar' %}ملخصك ومقرراتك{% else %}Your figures and courses{% endif %}">
+    {% comment %}
+      One fact appears once. The raw Student fields for GPA and registered credits
+      used to sit above richer cards for those same concepts, producing two GPAs and
+      the contradictory-looking «0 registered» beside 18 hours derived from stored
+      term sections. The configured-term service is the evidence source for current
+      hours; the student record remains the source for cumulative earned credits.
+    {% endcomment %}
+    <section class="side-sec" id="student-home-summary" aria-label="{% if LANGUAGE_CODE == 'ar' %}الملخص الأكاديمي{% else %}Academic summary{% endif %}">
+      <div class="figures">
+        <div class="kpi">
+          <div class="k">{% if LANGUAGE_CODE == 'ar' %}المعدل التراكمي{% else %}GPA{% endif %}</div>
+          <div class="v"><bdi dir="ltr">{% if home_cards %}{{ home_cards.gpa.value|default:"—" }}{% else %}{{ student.gpa|default_if_none:"—" }}{% endif %}</bdi>{% if home_cards.gpa.value %} <small>{% if LANGUAGE_CODE == 'ar' %}من {{ home_cards.gpa.scale }}{% if home_cards.gpa.classified %}، {{ home_cards.gpa.band_ar }}{% endif %}{% else %}of {{ home_cards.gpa.scale }}{% if home_cards.gpa.classified %}, {{ home_cards.gpa.band_en }}{% endif %}{% endif %}</small>{% endif %}</div>
+        </div>
+        <div class="kpi">
+          <div class="k">{% if LANGUAGE_CODE == 'ar' %}الساعات المكتسبة{% else %}Earned hours{% endif %}</div>
+          <div class="v">{% if student %}{{ student.total_earned_credits|default_if_none:"—" }}{% else %}—{% endif %}</div>
+        </div>
+        <div class="kpi">
+          <div class="k">{% if LANGUAGE_CODE == 'ar' %}الساعات المسجّلة{% else %}Registered hours{% endif %}</div>
+          <div class="v">{% if home_cards.registered_hours.known %}{{ home_cards.registered_hours.value }}{% else %}—{% endif %}</div>
+        </div>
+        <div class="kpi">
+          <div class="k">{% if LANGUAGE_CODE == 'ar' %}المقررات المجتازة{% else %}Passed courses{% endif %}</div>
+          <div class="v">{% if home_cards %}{{ home_cards.plan_state.passed }}{% else %}—{% endif %}</div>
+        </div>
+      </div>
+      {% if home_cards.gpa.note_ar %}<p class="hm-said" dir="auto">{% if LANGUAGE_CODE == 'ar' %}{{ home_cards.gpa.note_ar }}{% else %}{{ home_cards.gpa.note_en }}{% endif %}</p>{% endif %}
+      {% if home_cards.glance %}<a class="plan-mini hm-map" href="{% url 'student_plan_map' %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}خريطة الخطة{% else %}Plan map{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}خريطة الخطة{% else %}Plan map{% endif %}">{% for column in home_cards.glance %}<span aria-hidden="true">{% for state in column.states %}<i class="is-{{ state }}"></i>{% endfor %}</span>{% endfor %}</a>{% endif %}
+    </section>
+
+    {% if home_cards.unlock %}
+    <section class="side-sec" id="student-home-unlock">
+      <h2 class="side-h">{% if LANGUAGE_CODE == 'ar' %}الأكثر تأثيرًا في تقدمك{% else %}Opens the most{% endif %}{% info "homeUnlockAbout" %}{% if LANGUAGE_CODE == 'ar' %}اجتياز هذا المقرر يستوفي آخر متطلب سابق متبقٍ لهذه المقررات.{% else %}These courses wait for this one alone.{% endif %}{% endinfo %}</h2>
+      <p class="hm-opens"><a class="row-code" href="{% url 'student_course_detail_page' home_cards.unlock.course_code %}"><bdi dir="ltr">{{ home_cards.unlock.course_code }}</bdi></a>{% icon "arrow-forward" 15 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}يفتح{% else %}opens{% endif %}</span>{% for code in home_cards.unlock.named_codes %}<a class="row-code" href="{% url 'student_course_detail_page' code %}"><bdi dir="ltr">{{ code }}</bdi></a>{% endfor %}{% if home_cards.unlock.more_said %}<span>{{ home_cards.unlock.more_said }}</span>{% endif %}</p>
+    </section>
+    {% endif %}
+
+    <section class="side-sec" id="student-home-recommendations" aria-labelledby="student-recommendations-title">
+      {% comment %}
+        NOT «للفصل القادم». The recommender ranks the student's own remaining plan
+        against prerequisites and a credit cap. It does not know which courses are
+        offered in any particular term, so naming one is a claim the data does not
+        carry. OWNER, 2026-12-26: they are for the term being planned, by the rule of the
+        student planner. A course being studied counts as passed only where the planned
+        term is a later one than the running term, and the text says which it is.
+      {% endcomment %}
+      <h2 class="side-h"><span id="student-recommendations-title">{% if LANGUAGE_CODE == 'ar' %}المقررات المقترحة لك{% else %}Suggested courses{% endif %}</span>{% if recommendations %}<span class="n">{{ recommendations|length }}</span>{% endif %}{% info "homeSuggestedAbout" %}{% if LANGUAGE_CODE == 'ar' %}اقتراحات إرشادية مبنية على المقررات المتبقية في خطتك والمتطلبات السابقة المستوفاة. {% if recommendations_count_current %}وهي تفترض اجتياز المقررات الجاري دراستها الآن، ولا تراعي الشعب المطروحة.{% else %}ولا يظهر فيها مقرر يعتمد على مقرر ما زلت تدرسه الآن، وهي لا تراعي الشعب المطروحة.{% endif %} يتم التسجيل عبر بوابة الجامعة.{% else %}Based on the remaining courses and prerequisites in your plan. {% if recommendations_count_current %}They count the courses you are taking now as passed, and do not check which sections are open.{% else %}A course that needs one you are still taking is not suggested. They do not check which sections are open.{% endif %} Registration is in the university portal.{% endif %}{% endinfo %}<a href="{% url 'student_courses' %}">{% if LANGUAGE_CODE == 'ar' %}كل المقررات{% else %}All courses{% endif %}</a></h2>
+      {% if recommendations %}
+      <ul class="rows" role="list">
+        {% for r in recommendations %}<li><a class="row-in" href="{% url 'student_course_detail_page' r.code %}"><bdi dir="ltr" class="row-code">{{ r.code }}</bdi><span class="row-name" dir="auto">{{ r.name|course_name|default:"—" }}</span>{% if r.credits is not None %}<span class="row-end">{% hours_name r.credits %}</span>{% endif %}{% icon "chevron-forward" 18 %}</a></li>{% endfor %}
+      </ul>
+      {% elif recommendations_already_current or recommendations_already_expected %}
+      {% comment %}
+        BOTH statements, not an either/or. This was an `elif` chain, so a student
+        holding one registered recommendation and one planned-only recommendation
+        was told everything was "already in your timetable" and never saw the
+        sentence that says a planned course is not a registration -- on the same
+        page as a tab that names the difference between the two. The courses are
+        named rather than described as "the current recommended courses", because
+        the student cannot otherwise tell which of them they still have to act on.
+      {% endcomment %}
+        {% if recommendations_already_current %}<p dir="auto">{% if LANGUAGE_CODE == 'ar' %}مسجّلة بالفعل:{% else %}Already registered:{% endif %} {% include "core/partials/codes.html" with codes=recommendations_already_current %}</p>{% endif %}
+        {% if recommendations_already_expected %}<p dir="auto">{% if LANGUAGE_CODE == 'ar' %}في الجدول المتوقع فقط، وليست مسجّلة:{% else %}In your expected timetable only, not registered:{% endif %} {% include "core/partials/codes.html" with codes=recommendations_already_expected %}</p>{% endif %}
+      {% else %}
+      <p>{% if LANGUAGE_CODE == 'ar' %}لا توجد مقررات إضافية مقترحة حاليًا.{% else %}There are no additional suggested courses at the moment.{% endif %}</p>
+      {% endif %}
+    </section>
+
+    {% for panel in timetable_panels %}{% if panel.courses %}
+    <section class="side-sec hm-of hm-courses" data-of="{{ panel.place }}"{% if not forloop.first %} hidden{% endif %}>
+      <h2 class="side-h">{% if panel.kind == 'expected' %}{% if LANGUAGE_CODE == 'ar' %}مقررات الجدول المتوقع{% else %}Expected courses{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}مقرراتك المسجّلة{% else %}Registered courses{% endif %}{% endif %}</h2>
+      <ul class="rows" role="list">
+        {% for course in panel.courses %}<li><i class="wk-sw" data-hue="{{ course.hue }}" aria-hidden="true"></i><span><bdi dir="ltr" class="row-code">{{ course.code }}</bdi> <bdi dir="ltr">{{ course.section }}</bdi>{% if course.name %} <span class="row-name"><bdi>{{ course.name }}</bdi></span>{% endif %}{% for teacher in course.teachers %}<small><bdi>{{ teacher }}</bdi></small>{% endfor %}</span></li>{% endfor %}
+      </ul>
+    </section>
+    {% endif %}{% endfor %}
+
+    {# Which courses are in one of the two timetables alone. A section or a time that differs shows in the weeks. #}
+    {% if has_registered_timetable and has_expected_timetable %}
+    <section class="side-sec" id="student-home-comparison" aria-labelledby="student-timetable-diff-title">
+      <h2 class="side-h"><span id="student-timetable-diff-title">{% if LANGUAGE_CODE == 'ar' %}المسجّل والمتوقع{% else %}Registered and expected{% endif %}</span>{% info "homeDifferenceAbout" %}{% if LANGUAGE_CODE == 'ar' %}هذه المقارنة للإرشاد فقط ولا تغيّر تسجيلك. أي تعديل يتم عبر بوابة الجامعة.{% else %}This comparison is guidance only and does not change your registration. Make any changes in the university portal.{% endif %}{% endinfo %}</h2>
+      {% if expected_not_registered %}<p dir="auto">{% if LANGUAGE_CODE == 'ar' %}في الجدول المتوقع فقط:{% else %}Only in the expected timetable:{% endif %} {% include "core/partials/codes.html" with codes=expected_not_registered %}</p>{% endif %}
+      {% if registered_not_expected %}<p dir="auto">{% if LANGUAGE_CODE == 'ar' %}في الجدول المسجّل فقط:{% else %}Only in the registered timetable:{% endif %} {% include "core/partials/codes.html" with codes=registered_not_expected %}</p>{% endif %}
+      {% if not expected_not_registered and not registered_not_expected %}<p dir="auto">{% if LANGUAGE_CODE == 'ar' %}المقررات متطابقة في الجدولين، لكن قد تختلف الشُعب أو أوقات المحاضرات.{% else %}The same courses. Sections or times may still differ.{% endif %}</p>{% endif %}
+    </section>
+    {% endif %}
+  </aside>
+</div>
 {% endif %}{# /unlinked #}
 {% endblock %}
+
+{% block extra_js %}{% if not unlinked %}<script src="{% static 'js/page-student-home.js' %}?v=1" defer></script>{% endif %}{% endblock %}

@@ -6,12 +6,12 @@ renders a template including the sidebar partial.
 """
 
 import logging
-from typing import Any
+from typing import Any, cast
 
 from django.conf import settings
 from django.http import HttpRequest
 
-from core.models import AdvisorEscalation, TimetableFeedback
+from core.models import AdvisorEscalation, Student, TimetableFeedback
 from core.services.access import menu
 from core.services.access.catalogue import (
     EXTENSIONS_VIEW,
@@ -21,7 +21,7 @@ from core.services.access.catalogue import (
 )
 from core.services.access.display import role_list
 from core.services.access.refusals import is_arabic
-from core.services.access.resolver import access_of, enabled
+from core.services.access.resolver import access_of, enabled, is_named_superuser
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_EXAM_COMMITTEE,
@@ -32,6 +32,7 @@ from core.services.rbac import (
     ensure_scope_schema,
     get_user_scope,
 )
+from core.services.readable_names import person_name
 from core.services.timetable_feedback_workflow import unread_q
 
 logger = logging.getLogger(__name__)
@@ -51,8 +52,6 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
     is_student = role == ROLE_STUDENT
     # Who may do everything where the roles are switched off.
     runs_the_site = role == ROLE_SUPER_ADMIN
-    # A setting, not a query: staff pages pay nothing.
-    timetable_feedback = is_student and bool(settings.TIMETABLE_FEEDBACK_ENABLED)
     # Who answers students: by the abilities, or by the older single role.
     access = access_of(request.user) if enabled() else None
     answers_students = role in _FEEDBACK_STAFF_ROLES
@@ -61,7 +60,11 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
     # Somebody who reads requests and answers none has the sums in the place of the list, which
     # nothing waits in for them. The page of the sums leads to it.
     only_reads = False
+    # An advisor who sees the students they advise and no other: the list of them is their own
+    # page, beside the dashboard, and not one of the reports on a department.
+    own_students_only = role == ROLE_ADVISOR
     if access is not None:
+        own_students_only = access.has(STUDENTS_VIEW) and not access.has_area(STUDENTS_VIEW)
         answers_students = reads_cases = access.has(REQUESTS_VIEW)
         moves_students = access.has_area(STUDENTS_VIEW)
         adds_requests_up = access.has_area(REQUESTS_VIEW)
@@ -78,32 +81,29 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
     requests_waiting = _requests_waiting_on(request, scope) if requests_staff else 0
     feedback_waiting = _feedback_waiting_on(request, scope) if feedback_staff else 0
     cases_waiting = _escalations_waiting(request, scope) if advisor_inbox else 0
+    services = (
+        _student_services(request, is_student, scope.get("student_id"))
+        if settings.EXTENSIONS_ENABLED
+        else {}
+    )
 
+    match = request.resolver_match
     return {
         "role": role,
+        "narrow_menu": match is not None and match.url_name in _TOOL_PAGES,
         "user_advisor_id": str(scope.get("advisor_id", "")),
-        "can_admin_advisors": role == ROLE_SUPER_ADMIN,
+        "can_admin_advisors": runs_the_site,
+        "own_students_only": own_students_only,
         "can_view_portfolio": role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR, ROLE_ADVISOR},
-        "can_graduation_planning": role == ROLE_SUPER_ADMIN,
+        "can_graduation_planning": runs_the_site,
         "can_db_admin": runs_the_site,
         "can_set_registration_day": runs_the_site,
         "can_exam_timetable": role in {ROLE_SUPER_ADMIN, ROLE_EXAM_COMMITTEE},
-        "can_delete_exam_timetable": role == ROLE_SUPER_ADMIN,
+        "can_delete_exam_timetable": runs_the_site,
         "can_section_planning": role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR},
         "can_section_moves": moves_students,
-        "can_timetable_feedback": timetable_feedback,
-        # One indexed query, for that student only, behind the same setting.
-        "timetable_feedback_unread": (
-            _unread_feedback(scope.get("student_id")) if timetable_feedback else 0
-        ),
         "can_timetable_feedback_staff": feedback_staff,
         "timetable_feedback_staff_count": feedback_waiting,
-        # The student's own page of the timetables they sent.
-        "can_timetable_requests": is_student and requests_on,
-        # Requests with something new for this student: one indexed query, for them only.
-        "timetable_requests_unread": (
-            _unread_requests(scope.get("student_id")) if is_student and requests_on else 0
-        ),
         "can_timetable_requests_staff": requests_staff,
         "can_request_demand": adds_requests_up and requests_on,
         "only_reads_requests": only_reads,
@@ -116,12 +116,55 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         **({} if access is None else menu.flags(access)),
         # Only for the accounts a setting names; no query while it is empty.
         "can_open_as_student": _may_open_as_student(request),
+        "can_read_portal": is_named_superuser(request.user, settings.PORTAL_HELPER_USERS),
         "my_roles": [] if access is None else role_list(access, arabic=is_arabic(request)),
-        **(
-            _student_services(request, is_student, scope.get("student_id"))
-            if settings.EXTENSIONS_ENABLED
-            else {}
-        ),
+        # Who the account is of: a student signs in with a number, and is a person with a name.
+        "account_name": _student_name(scope.get("student_id")) if is_student else "",
+        # A setting decides, not a query: staff pages pay nothing.
+        **(_my_requests(request, scope.get("student_id"), services) if is_student else {}),
+        **services,
+    }
+
+
+#: The tools that use the whole window: their pages start with the narrow menu of icons. Whoever
+#: opens the menu there has it open on all of them (the first script of base.html).
+_TOOL_PAGES = frozenset(
+    {
+        "exam_rosters_page",
+        "exam_timetable_page",
+        "timetable_workspace_graph_page",
+        "timetable_workspace_page",
+        "timetable_workspace_split_page",
+    }
+)
+
+#: The pages of what a student asked for: one entry of the menu stands for them all.
+_ASKED_PAGES = (
+    "/student/requests/",
+    "/student/timetable-requests/",
+    "/student/timetable-feedback/",
+)
+
+
+def _my_requests(
+    request: HttpRequest, student_id: object, services: dict[str, object]
+) -> dict[str, object]:
+    """The one entry a student has for everything they asked for: whether there is anything to ask
+    for, how many hold something they have not seen (one indexed query for each kind, for that
+    student only), and whether one of its pages is open."""
+    from core.services import student_asks
+
+    links = cast(list[dict[str, Any]], services.get("service_links") or [])
+    unread = int(str(services.get("services_waiting") or 0))
+    if settings.TIMETABLE_REQUESTS_ENABLED:
+        unread += _unread_requests(student_id)
+    if settings.TIMETABLE_FEEDBACK_ENABLED:
+        unread += _unread_feedback(student_id)
+    return {
+        "can_my_requests": student_asks.any_on() or bool(links),
+        "my_requests_unread": unread,
+        "my_requests_open": request.path.startswith(_ASKED_PAGES)
+        or any(link["active"] for link in links),
     }
 
 
@@ -162,6 +205,13 @@ def _may_open_as_student(request: HttpRequest) -> bool:
     from core.student_test_sign_in_views import tester_of
 
     return tester_of(request) is not None
+
+
+def _student_name(student_id: object) -> str:
+    if student_id is None:
+        return ""
+    found = Student.objects.filter(student_id=int(str(student_id)))
+    return person_name(found.values_list("name", flat=True).first())
 
 
 def _unread_feedback(student_id: object) -> int:

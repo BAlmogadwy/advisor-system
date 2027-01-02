@@ -20,8 +20,8 @@ from core.services.student_delta import StudentDeltaError, build_database_baseli
 class Command(BaseCommand):
     help = (
         "Read every student of THIS database and write one SHA-256 fingerprint per "
-        "student, for export_student_delta. Read-only. The file holds student ids and "
-        "fingerprints only: no names, grades or advisors."
+        "student, for export_student_delta. Read-only. The file holds student ids, "
+        "fingerprints and when each was last read from the portal: no names, grades or advisors."
     )
 
     def add_arguments(self, parser: ArgumentParser) -> None:

@@ -195,7 +195,7 @@ AS_A_JOB = {"HTTP_X_EXAM_JOBS": "1"}
 
 #: Which row it is, when it was read, and which term is running by now.
 _BESIDE = {"run_id", "run_revision", "running_term", "source_run_id"}
-_WHEN = {"saved_at", "created_at", "snapshot_timestamp", "checked_at"}
+_WHEN = {"saved_at", "saved_said", "created_at", "snapshot_timestamp", "checked_at"}
 
 
 def _said(value):
@@ -297,12 +297,10 @@ def test_a_new_timetable_of_the_next_term_is_built_beside_the_one_that_is_open(c
 def test_the_panel_that_loads_the_courses_names_the_running_term(client_, language, running):
     save_defaults(1448, 2, 1448, running)
     page = client_.get(reverse("exam_timetable_page"), HTTP_ACCEPT_LANGUAGE=language)
-    named = f'<bdi id="examCoursesTerm" dir="ltr">1448/{running}</bdi>'
-    words = {
-        "en": f"actual enrollments of term {named} from imported student timetables.",
-        "ar": f"التسجيلات الفعلية للفصل {named} في الجداول الدراسية المستوردة للطلاب.",
-    }
-    assert words[language] in page.content.decode()
+    word = {"en": "Term", "ar": "الفصل"}[language]
+    assert (
+        f'{word} <bdi id="examCoursesTerm" dir="ltr">1448/{running}</bdi>' in page.content.decode()
+    )
 
 
 # ── which term each one is of ────────────────────────────────────────────────

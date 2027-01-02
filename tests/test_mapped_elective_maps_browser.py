@@ -12,14 +12,14 @@ from django.contrib.auth.models import Group, User
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import Client
 
-from core.models import Prerequisite, UserScope
+from core.models import Course, Prerequisite, UserScope
 from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_STUDENT, ROLE_SUPER_ADMIN, ensure_role_groups
 from tests.test_mapped_electives import SID, _take, make_plan
 
 playwright = pytest.importorskip("playwright.sync_api")
 
-DRAWN = "()=>[...document.querySelectorAll('svg.prereq-svg g[data-c] text')].map(t=>t.textContent)"
+DRAWN = "()=>[...document.querySelectorAll('.pg-node .pg-code')].map(t=>t.textContent)"
 
 
 class MappedElectiveMaps(StaticLiveServerTestCase):
@@ -67,50 +67,54 @@ class MappedElectiveMaps(StaticLiveServerTestCase):
         return page
 
     def _drawn(self, page) -> list[str]:
-        page.wait_for_function("()=>document.querySelector('svg.prereq-svg g[data-c]')")
+        page.wait_for_selector(".pg-node .pg-code")
         return page.evaluate(DRAWN)
 
     def test_the_plan_map(self) -> None:
         drawn = self._drawn(self._open(ROLE_STUDENT, "/student/plan-map/"))
         assert "Q7 +1" in drawn and "M2" in drawn and "M1" not in drawn
 
-    def test_the_plan_as_a_list_on_a_phone(self) -> None:
-        page = self._open(ROLE_STUDENT, "/student/plan-map/", width=390)
-        page.wait_for_selector("#scGraph [role=listitem]")
-        listed = [one.strip() for one in page.locator("#scGraph [role=listitem]").all_inner_texts()]
-        assert "Q7 +1" in listed and "M2" in listed and "M1" not in listed
+    def test_the_plan_map_on_a_phone(self) -> None:
+        drawn = self._drawn(self._open(ROLE_STUDENT, "/student/plan-map/", width=390))
+        assert "Q7 +1" in drawn and "M2" in drawn and "M1" not in drawn
 
     def test_the_graduation_map_of_the_staff(self) -> None:
         path = f"/graduation-planning/students/{SID}/?baseline=recommended_current_term"
         drawn = self._drawn(self._open(ROLE_SUPER_ADMIN, path))
         assert "Q7 +1" in drawn and "M2" in drawn and "M1" not in drawn
 
-    def _plan_tracker(self) -> tuple[dict[str, str], list[str]]:
-        """The rows of the plan with what the dashboard says of each, and its "Action Plan"."""
+    def _plan_tracker(self) -> tuple[object, list[list[str]], list[str]]:
+        """The page, the rows of the plan (code, name, state), and what is to be taken next."""
         page = self._open(ROLE_SUPER_ADMIN, "/#student")
         page.wait_for_function("()=>document.getElementById('loadStudentPlan')?.offsetParent")
-        page.locator("#student .fb-search input").first.fill(str(SID))
+        page.fill("#studentIdInput", str(SID))
         page.click("#loadStudentPlan")
-        page.wait_for_selector("#student .cr-id", state="attached")
+        page.click("#sdTab-all")
         rows = page.evaluate(
-            "()=>Object.fromEntries([...document.querySelectorAll('#student .course-row')].map("
-            "r=>[r.querySelector('.cr-id').textContent, r.querySelector('.pill-status').textContent]))"
+            "()=>[...document.querySelectorAll('#sdRows tr')]"
+            ".map(r=>['.sd-code','.sd-name','.sd-state'].map(c=>r.querySelector(c).textContent))"
         )
-        picked = page.locator("#studentPlanActionPlan .title").all_text_contents()
-        return rows, picked
+        page.select_option("#spTargetStrategy", "max")
+        return page, rows, page.locator("#sdNext .row-code").all_text_contents()
 
     def test_the_plan_tracker_of_the_dashboard(self) -> None:
-        rows, picked = self._plan_tracker()
-        assert "Q7 / Q8 (M1)" in rows
-        assert "M2: not named by the department yet" in rows
-        assert "FE1" in rows  # not an elective of the programme: the registrar names it
-        assert set(picked) == {"CORE1", "Q7 / Q8 (M1)", "M2: not named by the department yet"}
+        page, rows, picked = self._plan_tracker()
+        assert ["Q7 / Q8 M1", "Q7 name / Q8 name"] in [row[:2] for row in rows]
+        assert ["M2", "M2 not named by the department yet"] in [row[:2] for row in rows]
+        # Not an elective of the programme: the registrar names it.
+        assert ["FE1", "FE1"] in [row[:2] for row in rows]
+        assert set(picked) == {"CORE1", "Q7 / Q8", "M2"}
+        map_says = page.evaluate(
+            "()=>[...document.querySelectorAll('#sdMap .sd-chip')].map(e=>e.textContent)"
+        )
+        assert "Q7 +1" in map_says and "M2" in map_says and "M1" not in map_says
 
     def test_the_dashboard_plans_no_elective_that_is_being_taken(self) -> None:
         """Q7 counts for M1 now, and the next term is being planned."""
         save_defaults(1448, 2, 1448, 1)
         _take("Q7", "studying")
-        rows, picked = self._plan_tracker()
-        assert rows["Q7 (M1)"] == "Studying"
-        assert rows["CORE1"] == "Can register"
-        assert set(picked) == {"CORE1", "M2: not named by the department yet"}
+        Course.objects.filter(course_code="Q7").update(description="COMPILER DESIGN")
+        _page, rows, picked = self._plan_tracker()
+        assert ["Q7 M1", "Compiler Design", "Studying"] in rows
+        assert next(row[2] for row in rows if row[0] == "CORE1") == "Can register"
+        assert set(picked) == {"CORE1", "M2"}

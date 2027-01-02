@@ -3,7 +3,7 @@
  * is retried after Retry-After, a superseded or failed answer never clears a
  * lens that is already loaded, and neither a scenario load nor a write waits
  * for it. Full split script and template; controlled HTTP; no server. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -466,7 +466,7 @@ test('a double-click opens the drawer of the card the first click selected, wher
     fire(h, target, 'dblclick', 2);
     await settle();
     assert.equal(h.w.__splitAudit.DRAWER.placementId, 11, `landing on the ${landing}`);
-    assert.match(h.d.getElementById('twsDrawerSub').textContent, /MON/);
+    assert.match(h.d.getElementById('twsDrawerSub').textContent, /Mon/);
     assert.equal(h.d.getElementById('twsDrawerProgrammeSelect').value, 'AI2');
     assert.equal(h.state.selectedPlacementId, 11, 'the second click selected nothing else');
     assert.deepEqual(h.requests.slice(before).map(row => row.url), [], 'the second click re-ran no analysis');

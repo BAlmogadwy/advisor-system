@@ -8,7 +8,7 @@
    the windows and the optimiser are in timetable-split-panels-arabic, the repair panel
    in timetable-split-repair-arabic. Every text the server can send is in
    tests/test_timetable_split_page_arabic.py. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { BOARD_SCREENS, open, walk, shown, english, miscounted, inArabic } = require('./split-page-harness.cjs');
 
@@ -37,6 +37,13 @@ test('a number before the wrong form of its word is found, in one piece or in tw
   const wrong = ['1 طلاب', '2 لوحات', '7 طالب', '12 طلاب', '25 طالب', '1,000 شعب', '<b>31</b> طالب', '<b>1</b><span>شعب لم توضع</span>'];
   h.d.body.insertAdjacentHTML('beforeend', [...right, ...wrong].map(line => `<p>${line}</p>`).join(''));
   assert.deepEqual(miscounted(h).sort(), ['1 طلاب', '2 لوحات', '7 طالب', '12 طلاب', '25 طالب', '1,000 شعب', '31 طالب', '1 شعب'].map(said => `the wrong form: «${said}»`).sort());
+  h.w.close();
+});
+
+test('a name in one language runs its own way in the title, one in both languages as the page', async () => {
+  const h = await open('ar');
+  const way = h.own(`name => { S.scenarios[0].name = name; nameSplitScenario(); return $('twsScenario').selectedOptions[0].dir; }`);
+  assert.deepEqual(['Term two', 'المستوى الثاني', 'AI رجال', '1448'].map(name => way(name)), ['auto', 'auto', '', 'auto']);
   h.w.close();
 });
 

@@ -2,7 +2,7 @@
  * timetable-split-groups.test.cjs): two boards on the owner's own lecture and lab
  * times, a lab, a three-hour English class, a class on the other board, a course not
  * placed and a section in no group, with the server's answers for its groups and lanes. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.join(__dirname, '../..');

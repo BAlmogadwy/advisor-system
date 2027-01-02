@@ -4,8 +4,8 @@ static/js/plan-week.js draws the week on every page (tests/test_plan_week_browse
 drawing by itself). Asked here is what this page gives it and where it puts it.
 
 One colour per course. Registered courses are coloured too, and there are ten hues, assigned
-first-free; past ten the least-used hue is shared. A course has its colour in the plan, in the week
-and in the rows of "at a glance".
+first-free; past ten the least-used hue is shared. A course has its colour in the plan and in the
+week.
 
 The board fakes answer every request (tests/planner_board_support.py).
 """
@@ -81,18 +81,18 @@ class PlannerBoardWeekColourTests(PlannerBoardCase):
         self.assertEqual(sorted(week), sorted(SIX_CODES))
         self._plan_recommended(page)
         self._add(page, "STAT305")
-        rows = self._hues(page, "#plbPlanList .plb-prow .plb-code .wk-sw")
+        rows = self._hues(page, "#plbPlanList .plb-prow .wk-sw")
         colours = {**week, **rows}
         self.assertEqual(len(colours), 9)
         self.assertEqual(len(set(colours.values())), 9, colours)  # IS482 and STAT301 included
         self.assertNotIn(None, colours.values())
 
-    def test_the_registered_rows_at_a_glance_carry_their_week_colour(self) -> None:
+    def test_the_registered_rows_of_the_plan_carry_their_week_colour(self) -> None:
         page = self._open(six_fake())
         week = self._hues(page, "#plbWeek .wk-b")
-        glance = self._hues(page, "#plbSecs .plb-sr--kept .wk-sw")
-        self.assertEqual(glance, week)
-        expect(page.locator("#plbSecs .plb-sr--kept .wk-sw[data-hue]")).to_have_count(6)
+        rows = self._hues(page, "#plbPlanList .plb-prow--kept .wk-sw")
+        self.assertEqual(rows, week)
+        expect(page.locator("#plbPlanList .plb-prow--kept .wk-sw[data-hue]")).to_have_count(6)
 
     def test_past_ten_courses_the_least_used_hue_is_shared(self) -> None:
         plan = copy.deepcopy(STUDENT_PLAN)
@@ -113,7 +113,7 @@ class PlannerBoardWeekColourTests(PlannerBoardCase):
         for n in range(1, 13):
             page.check(f"#plbAvailList .plb-arow[data-code='EL{n:03d}'] input[data-act='tick']")
         page.click("#plbXAdd")
-        hues = self._hues(page, "#plbPlanList .plb-prow .plb-code .wk-sw")
+        hues = self._hues(page, "#plbPlanList .plb-prow .wk-sw")
         # Ten distinct, first-free; the eleventh and twelfth share the least-used ones.
         self.assertEqual(
             [hues[f"EL{n:03d}"] for n in range(1, 13)], [*map(str, range(1, 11)), "1", "2"]
@@ -123,7 +123,7 @@ class PlannerBoardWeekColourTests(PlannerBoardCase):
         self._remove(page, "EL001")
         page.select_option("#plbSource", "plan")
         self._add(page, "EL013", source="plan")
-        self.assertEqual(self._hues(page, "#plbPlanList .plb-prow .plb-code .wk-sw")["EL013"], "1")
+        self.assertEqual(self._hues(page, "#plbPlanList .plb-prow .wk-sw")["EL013"], "1")
 
 
 class PlannerBoardWeekLayoutTests(PlannerBoardCase):
@@ -138,7 +138,7 @@ class PlannerBoardWeekLayoutTests(PlannerBoardCase):
         expect(page.locator(f"#plbPlanList .plb-prow[data-code='{code}']")).to_be_attached()
 
     def test_no_class_is_cut_at_three_widths_in_both_languages(self) -> None:
-        """In an option's week and in the current timetable, also in fonts as wide as CI's."""
+        """In an option's week and in the registered one, also in fonts as wide as CI's."""
         for language in ("en", "ar"):
             for fonts in ("", WIDE_FONTS):
                 page, _ = self._built(six_fake([SHORT_WEEK]), language=language)
@@ -146,16 +146,21 @@ class PlannerBoardWeekLayoutTests(PlannerBoardCase):
                 self._add_any(page, "STAT305")  # the option places it
                 page.click("#plbBuild")
                 expect(page.locator("#plbBuild")).to_be_enabled()
-                self._start(page)
-                page.click("#plbCurTT > summary")
-                expect(page.locator("#plbCurTTWeek .wk-b")).to_have_count(6)
-                for width in (1440, 1152, 390):
-                    with self.subTest(language=language, wide=bool(fonts), width=width):
-                        page.set_viewport_size({"width": width, "height": 900})
-                        page.wait_for_function(SETTLED, arg=width)
-                        self.assertEqual(
-                            page.evaluate(WEEK_FAULTS, "#plbRoot"), {"weeks": 2, "faults": []}
-                        )
+                for tab in ("B1", "registered"):
+                    if tab == "registered":
+                        page.click("#plbTabRegistered")
+                        expect(page.locator("#plbWeek .wk-b")).to_have_count(6)
+                    else:
+                        self._start(page)
+                    for width in (1440, 1152, 390):
+                        with self.subTest(
+                            language=language, wide=bool(fonts), tab=tab, width=width
+                        ):
+                            page.set_viewport_size({"width": width, "height": 900})
+                            page.wait_for_function(SETTLED, arg=width)
+                            self.assertEqual(
+                                page.evaluate(WEEK_FAULTS, "#plbRoot"), {"weeks": 1, "faults": []}
+                            )
                 page.context.close()
 
     def test_an_online_class_has_a_row_of_its_own_and_makes_no_campus_day(self) -> None:
@@ -177,10 +182,10 @@ class PlannerBoardWeekLayoutTests(PlannerBoardCase):
         self.assertEqual(
             [" ".join(foot.split()) for foot in feet],
             [
-                "2 classes ends 11:15",
-                "1 class ends 14:00",
-                "2 classes ends 11:15",
-                "1 class ends 14:00",
+                "ends 11:15",
+                "ends 14:00",
+                "ends 11:15",
+                "ends 14:00",
                 "Online only",
             ],
         )

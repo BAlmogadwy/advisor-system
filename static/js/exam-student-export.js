@@ -22,6 +22,7 @@
  *   X-Export-Reference.
  * - Every sentence is rendered by the template (#examStudentExportCopy) in the
  *   page language; codes, times, counts and file names sit in <bdi dir="ltr">.
+ *   Days are said by static/js/exam-roster.js, which both pages load.
  *
  * Two pages lend it a host: the Timetable page (the whole saved run) and the
  * Student lists page, whose run is `partial` - its exams, periods, rooms and
@@ -92,6 +93,10 @@
 
   const count = n => ltr(NUMBER.format(n));
   const rowsCopy = n => copy(n === 1 ? 'rows-one' : 'rows', { n: count(n) });
+
+  const dayName = day => window.ExamRoster.day(day);
+  // An option holds plain text: U+2066/U+2069 keep the time in its order in Arabic.
+  const slotOption = ({ day, period }) => `${dayName(day).textContent} \u2066${period}\u2069`;
 
   // ── State ───────────────────────────────────────────────────
 
@@ -391,8 +396,8 @@
     [$('examStudentCourse'), $('examStudentSectionExam')].forEach(select => fill(select, facts.exams,
       exam => exam.code, examLabel, keep.exam));
     [$('examStudentPeriod'), $('examStudentRoomPeriod')].forEach(select => fill(select, facts.periods,
-      period => String(period.slot_index), period => `${period.day} ${period.period}`, keep.slot));
-    fill($('examStudentDay'), facts.days, day => day, day => day, keep.day);
+      period => String(period.slot_index), slotOption, keep.slot));
+    fill($('examStudentDay'), facts.days, day => day, day => dayName(day).textContent, keep.day);
     fillSections(keep.section);
     fillRooms(keep.room);
     renderPrograms();
@@ -414,12 +419,12 @@
     all.disabled = false;
     list.replaceChildren(...facts.programs.map(program => {
       const label = document.createElement('label');
-      label.className = 'et-export-check-option';
+      label.className = 'tick';
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.value = program;
       box.checked = true;
-      label.append(box, isolated(program));
+      label.append(box, ' ', isolated(program));
       return label;
     }));
     const arabic = raw('locale').startsWith('ar');
@@ -427,7 +432,7 @@
       .map(department => {
         const button = document.createElement('button');
         button.type = 'button';
-        button.className = 'et-export-shortcut';
+        button.className = 'btn btn-sm btn-outline-secondary';
         button.dataset.programs = JSON.stringify(department.programs);
         button.setAttribute('aria-pressed', 'false');
         button.textContent = arabic ? department.name_ar : department.name_en;
@@ -470,7 +475,9 @@
       input.type = 'date';
       input.dataset.day = day;
       input.className = 'form-control form-control-sm';
-      label.append(isolated(day), input);
+      const name = document.createElement('span');
+      name.append(dayName(day));
+      label.append(name, input);
       return label;
     }));
     $('examStudentDatesDetails').open = false;
@@ -533,7 +540,6 @@
     if (said === lastCheck) return;
     lastCheck = said;
     $('examStudentExportCheck').dataset.state = state;
-    $('examStudentExportCheckMark').textContent = { matches: '✓', changed: '≠', refused: '✕' }[state] || '';
     const detail = $('examStudentExportCheckDetail');
     const changes = $('examStudentExportChanges');
     const note = $('examStudentExportCheckNote');
@@ -628,7 +634,7 @@
     const why = $('examStudentExportReason');
     why.replaceChildren(reason === 'refused' ? refusalContent() : reason ? copy(reason) : '');
     why.hidden = !reason;
-    dialog.querySelectorAll('.et-export-step').forEach(fieldset => { fieldset.disabled = busy; });
+    dialog.querySelectorAll('.sx-step').forEach(fieldset => { fieldset.disabled = busy; });
 
     // Files and rows for the options last priced: dimmed while re-pricing,
     // and gone once these options cannot be priced or pricing them failed.
@@ -640,11 +646,11 @@
     list.replaceChildren(...files.map(file => {
       const li = document.createElement('li');
       const name = isolated(String(file.name).replace('<REF>', '…'));
-      name.className = 'et-export-file-name';
+      name.className = 'sx-file-name';
       const rows = document.createElement('span');
-      rows.className = 'et-export-file-rows';
+      rows.className = 'sx-file-rows';
       rows.append(rowsCopy(file.rows));
-      li.append(name, rows);
+      li.append(name, ' ', rows);
       return li;
     }));
     list.hidden = !files.length;
@@ -729,7 +735,7 @@
       const day = typeof data.day === 'string' ? data.day : '';
       markDate(day, focus);
       failure = {
-        content: () => (day ? copy('error-date-day', { day: ltr(day) }) : copy('error-dates')),
+        content: () => (day ? copy('error-date-day', { day: dayName(day) }) : copy('error-dates')),
         retry: null, blocks: true, reason: 'reason-dates',
       };
       return;
@@ -850,7 +856,7 @@
     if (!context || blockReason() || !isCurrent()) return;
     // The options lock while the file is made: focus in them (Enter in a
     // field submits) would fall to the page, so it waits on Download.
-    if (document.activeElement?.closest?.('.et-export-step')) $('examStudentExportDownload').focus({ preventScroll: true });
+    if (document.activeElement?.closest?.('.sx-step')) $('examStudentExportDownload').focus({ preventScroll: true });
     const mine = ++downloadToken;
     const controller = new AbortController();
     downloadController = controller;
@@ -903,18 +909,11 @@
 
   // ── Open and close ──────────────────────────────────────────
 
-  function savedAt(iso) {
-    const date = new Date(iso);
-    if (!iso || Number.isNaN(date.getTime())) return '';
-    const pad = n => String(n).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  }
-
   function renderSource(run) {
     const source = $('examStudentExportSource');
     const label = document.createElement('bdi');
     label.textContent = run.label || '';
-    source.replaceChildren(copy('source', { id: ltr(context.runId), label, saved: ltr(savedAt(run.saved_at || run.created_at)) }));
+    source.replaceChildren(copy('source', { id: ltr(context.runId), label, saved: window.ExamRoster.savedAt(run.saved_at || run.created_at) }));
     // Its term as the server says it: in one word with a board, in two with the lists.
     const [year, term] = run.exam_term ? run.exam_term.split('/') : [run.academic_year, run.term];
     if (year && term) source.append(copy('source-term', { year: ltr(year), term: ltr(term) }));

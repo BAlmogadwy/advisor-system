@@ -5,7 +5,7 @@
  * manual edit in the split workspace; it is saved and the clash is reported.
  * A misfit room (type, gender, seats) is still refused. Full split script and
  * template; controlled HTTP responses; no server. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -92,7 +92,7 @@ test('an occupied room that fits is assignable by hand; the clash is kept, shown
   await wait(() => h.notices.some(row => row.kind === 'warning'));
   assert.equal(h.posts('/move/').length, 1);
   assert.equal(JSON.parse(h.posts('/move/')[0].options.body).room, 'R9');
-  assert.deepEqual(h.notices.map(row => row.message), ['Assigned room R9 with 1 conflict(s)']);
+  assert.deepEqual(h.notices.map(row => row.message), ['Assigned room R9 with 1 clash']);
   assert.equal(h.state.undoStack.at(-1).new_room, 'R9');
 });
 
@@ -107,11 +107,11 @@ test('a misfit room is refused before any request, occupied or not', async t => 
   assert.equal(h.posts('/move/').length, 0);
 });
 
-test('a manual move that keeps a room double-booking reports it as a conflict', async t => {
+test('a manual move that keeps a room double-booking reports it as a clash', async t => {
   const h = await splitHarness(t);
   await h.w.movePlacementToSlot({ placementId: 10, targetPaneIdx: 0, sourcePaneIdx: 0, day: 'MON', start: '09:00', end: '10:15' });
   assert.equal(h.posts('/move/').length, 1);
-  assert.deepEqual(h.notices.map(row => row.message), ['Moved with 1 conflict(s)']);
+  assert.deepEqual(h.notices.map(row => row.message), ['Moved with 1 clash']);
 });
 
 test('a critical create-assist target stays clickable and places the section with its conflicts', async t => {
@@ -125,9 +125,9 @@ test('a critical create-assist target stays clickable and places the section wit
   assert.equal(target.disabled, false);
   target.click();
   await wait(() => h.posts('/create-planned/').length === 1);
-  await wait(() => h.notices.some(row => /conflict/.test(row.message)));
+  await wait(() => h.notices.some(row => /clash/.test(row.message)));
   assert.deepEqual(JSON.parse(h.posts('/create-planned/')[0].options.body).meetings, [{ day: 'MON', start_time: '09:00', end_time: '10:15' }]);
-  assert.ok(h.notices.some(row => row.kind === 'warning' && row.message === 'Placed with 2 conflict(s)'));
+  assert.ok(h.notices.some(row => row.kind === 'warning' && row.message === 'Placed with 2 clashes'));
 });
 
 test('a section dropped on a filled cell is placed there with its clash', async t => {
@@ -139,7 +139,7 @@ test('a section dropped on a filled cell is placed there with its clash', async 
   assert.equal(h.posts('/create-planned/').length, 1);
   assert.deepEqual(JSON.parse(h.posts('/create-planned/')[0].options.body).meetings, [{ day: 'SUN', start_time: '09:00', end_time: '10:15' }]);
   assert.ok(!h.notices.some(row => /empty slot/.test(row.message)));
-  assert.ok(h.notices.some(row => row.message === 'Placed with 2 conflict(s)'));
+  assert.ok(h.notices.some(row => row.message === 'Placed with 2 clashes'));
 });
 
 test('a slot whose analysed repair is not apply-ready is still a plain two-click move', async t => {
@@ -157,10 +157,10 @@ test('a slot whose analysed repair is not apply-ready is still a plain two-click
   assert.equal(h.posts('/move/').length, 0, 'the first click previews');
   assert.equal(h.w.previewSelectedMoveToSlot(0, target), true);
   await wait(() => h.posts('/move/').length === 1);
-  await wait(() => h.notices.some(row => row.message === 'Moved with 1 conflict(s)'));
+  await wait(() => h.notices.some(row => row.message === 'Moved with 1 clash'));
   await wait(() => !h.state.slotAssist.active);
   for (let i = 0; i < 5; i++) await settle();
-  assert.ok(!h.notices.some(row => /not an apply-ready repair/.test(row.message)));
+  assert.ok(!h.notices.some(row => /not ready to apply/.test(row.message)));
   assert.equal(h.requests.filter(row => row.url.includes('/repair/runs/')).length, 0);
 });
 
@@ -256,8 +256,8 @@ for (const arabic of [false, true]) test(`J-S1 a teaching-time row tones the cel
   assert.equal(head.className, 'section-head warn');
   assert.equal(head.querySelector('.n').textContent, '1');
   assert.ok(head.nextElementSibling.querySelector('.title').textContent.includes('Dr A'));
-  const meta = head.nextElementSibling.querySelector('.meta');
-  assert.ok(arabic ? [...meta.querySelectorAll('bdi')].some(node => node.textContent === '09:00–10:15') : meta.textContent.includes('⁦09:00–10:15⁩'), 'the time is isolated');
+  const meta = head.nextElementSibling.querySelector('.tws-detail');
+  assert.ok(arabic ? [...meta.querySelectorAll('bdi')].some(node => node.textContent === '09:00–10:15') : meta.textContent.includes('Sun 09:00–10:15'), 'the time is isolated');
   assert.equal(h.d.getElementById('twsRpCountIssues').textContent, '1');
   h.state.selectedPlacementId = 10; h.state.selectedPaneIdx = 0; h.panel.tab = 'selection'; h.w.renderRpanel();
   assert.ok(h.d.getElementById('twsRpanelBody').textContent.includes(kind), 'Selection shows the evidence');

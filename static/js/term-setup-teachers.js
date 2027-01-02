@@ -41,8 +41,7 @@
   const isolate = text => `\u2066${text}\u2069`;
   const nameOf = one => (AR && one.full_name_ar) || one.full_name;
   const total = (rows, number) => rows.reduce((sum, row) => sum + number(row), 0);
-  const icon = path => safeHtml`<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
-  const CROSS = icon(safeHtml`<path d="M7 7l10 10M17 7L7 17"/>`), PLUS = icon(safeHtml`<path d="M12 5v14M5 12h14"/>`), CHECK = icon(safeHtml`<path d="M5 12.5l4.5 4.5L19 7.5"/>`);
+  const CROSS = uiIcon('close', 14), PLUS = uiIcon('plus', 14), CHECK = uiIcon('check', 16);
 
   /* ── The lists on file, and what is being changed in them ────── */
 
@@ -121,13 +120,13 @@
     function cellsHtml(row) {
       const isOpen = open === row.name;
       return safeHtml`<th scope="row" role="rowheader"><bdi class="el-code">${row.course_code}</bdi></th>
-        <td role="cell"><bdi>${courseDisplayName(row.title)}</bdi></td>
-        <td role="cell" class="n" data-label="${WORDS.sections}">${row.num_sections}</td>
-        ${!row.keys ? safeHtml`<td role="cell" colspan="${row.ours ? 2 : 1}">${row.choose ? safeHtml`<button type="button" class="ts-link" data-choose>${WORDS.first}</button>` : safeHtml`<span class="ts-pill">${page.noCourse(row)}</span>`}</td>`
-          : safeHtml`<td role="cell"><ul class="ts-names">${named(row).map(id => chipHtml(row, id))}
-            ${may && row.keys.length > 0 && safeHtml`<li><button type="button" class="ts-add" data-open aria-expanded="${isOpen ? 'true' : 'false'}" aria-label="${isOpen ? WORDS.close : WORDS.add(row.course_code)}">${!isOpen && PLUS}${isOpen ? WORDS.close : WORDS.teacher}</button></li>`}</ul></td>
-          ${row.ours && safeHtml`<td role="cell" class="n" data-label="${row.without ? WORDS.without : WORDS.covered}">${row.without ? safeHtml`<span class="ts-pill">${row.without}</span>`
-            : safeHtml`<span class="ts-ok">${CHECK}<span class="visually-hidden">${WORDS.covered}</span></span>`}</td>`}`}`;
+        <td role="cell" class="ts-c-name"><bdi>${courseDisplayName(row.title)}</bdi></td>
+        <td role="cell" class="num" data-label="${WORDS.sections}">${row.num_sections}</td>
+        ${!row.keys ? safeHtml`<td role="cell" class="ts-c-who" colspan="${row.ours ? 2 : 1}">${row.choose ? safeHtml`<button type="button" class="btn btn-sm btn-link ts-link" data-choose>${WORDS.first}</button>` : safeHtml`<span class="ts-pill">${page.noCourse(row)}</span>`}</td>`
+          : safeHtml`<td role="cell" class="ts-c-who"><ul class="ts-names">${named(row).map(id => chipHtml(row, id))}
+            ${may && row.keys.length > 0 && safeHtml`<li><button type="button" class="btn btn-sm btn-ghost ts-add" data-open aria-expanded="${isOpen ? 'true' : 'false'}" aria-label="${isOpen ? WORDS.close : WORDS.add(row.course_code)}">${!isOpen && PLUS}<span>${isOpen ? WORDS.close : WORDS.teacher}</span></button></li>`}</ul></td>
+          ${row.ours && safeHtml`<td role="cell" class="num ts-c-left" data-label="${row.without ? WORDS.without : WORDS.covered}">${row.without ? safeHtml`<span class="ts-pill">${row.without}</span>`
+            : safeHtml`<span class="ts-ok"><span class="visually-hidden">${WORDS.covered}</span>${CHECK}</span>`}</td>`}`}`;
     }
 
     const written = new WeakMap();   // by row, its cells as they stand
@@ -157,7 +156,7 @@
       q('tsGiven').hidden = !own.length;
       q('tsNoneOurs').hidden = own.length > 0;
       q('tsElsewhere').hidden = !others.length;
-      q('tsElsewhere').querySelector('summary').textContent = WORDS.others(others.length);
+      q('tsElsewhere').querySelector('summary > span').textContent = WORDS.others(others.length);
       q('tsNamesOnly').hidden = may;
 
       const weeks = [...new Set(ours().flatMap(named))].map(id => known.get(id)).filter(one => one.is_active)

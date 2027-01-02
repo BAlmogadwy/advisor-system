@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
 
@@ -188,7 +189,7 @@ def test_export_is_scoped_deterministic_and_uses_complete_touched_student_sets(
     assert hashlib.sha256(baseline.read_bytes()).hexdigest() == baseline_hash
     assert hashlib.sha256(target.read_bytes()).hexdigest() == target_hash
     artifact = json.loads(payload)
-    assert artifact["schema_version"] == "academic_timetable_delta.v2"
+    assert artifact["schema_version"] == "academic_timetable_delta.v3"
     assert (artifact["scope"]["academic_year"], artifact["scope"]["term"]) == term
     assert artifact["scope"]["source"] == "scraper_timetable"
     assert artifact["scope"]["untouched_students"] == "preserve"
@@ -355,7 +356,13 @@ def test_the_same_on_both_sides_is_nothing_to_publish(tmp_path, state, term):
 # ---------------------------------------------------------------- who is left out, and why
 
 
-def _change(**fields: str) -> Callable[[Student], object]:
+#: Two readings of the portal, both before the baseline of ``file_for`` was written. SQLite
+#: writes the first without a fraction of a second.
+EARLIER = datetime(2026, 12, 3, 8, 0, tzinfo=UTC)
+LATER = datetime(2026, 12, 20, 21, 30, 5, 120000, tzinfo=UTC)
+
+
+def _change(**fields: object) -> Callable[[Student], object]:
     return lambda one: Student.objects.filter(pk=one.pk).update(**fields)
 
 
@@ -368,6 +375,11 @@ def _change(**fields: str) -> Callable[[Student], object]:
         ("students_programme_differs", None, _change(program="DS")),
         ("students_side_differs", None, _change(section="F")),
         ("students_status_differs", None, _change(status="graduated")),
+        (
+            "students_read_later_online",
+            _change(portal_read_at=EARLIER),
+            _change(portal_read_at=None),
+        ),
     ],
 )
 def test_who_differs_on_the_two_sides_stays_as_they_are_online(tmp_path, reason, online, local):
@@ -407,6 +419,111 @@ def test_who_differs_on_the_two_sides_stays_as_they_are_online(tmp_path, reason,
     file.apply()
     theirs = [row for row in rows_of(SECOND)["links"] if row["student_id"] == one.student_id]
     assert theirs == [row for row in before if row["student_id"] == one.student_id]
+
+
+@pytest.mark.parametrize(
+    ("online", "here", "travels"),
+    [
+        (None, None, True),
+        (None, EARLIER, True),
+        (EARLIER, EARLIER, True),
+        (EARLIER, LATER, True),
+        (LATER, EARLIER, False),
+        (EARLIER, None, False),
+    ],
+)
+def test_the_later_reading_of_a_student_stays(tmp_path, online, here, travels):
+    """State B. The live site reads students from the portal too: what it has is then the newer."""
+    in_state("B")
+    old, new = section(SECOND, "AI 101", "M1"), section(SECOND, "AI 102", "M1")
+    one = student(700001)
+    Student.objects.update(portal_read_at=online)
+    register(one, old)
+
+    def local_copy() -> None:
+        Student.objects.update(portal_read_at=here)
+        leave(one, old)
+        register(one, new)
+
+    document = file_for(tmp_path, SECOND, local_copy).document
+    assert document["expected_operations"]["students_replaced"] == (1 if travels else 0)
+    assert document["metadata"]["left_out"]["students_read_later_online"] == (0 if travels else 1)
+
+
+@pytest.mark.parametrize(
+    ("online", "here", "travels"),
+    [
+        ((None, None), (None, None), True),
+        ((EARLIER, None), (LATER, None), True),
+        # Whoever of them was read last says when the class is.
+        ((LATER, EARLIER), (EARLIER, LATER), True),
+        ((EARLIER, LATER), (EARLIER, EARLIER), False),
+        ((None, EARLIER), (None, None), False),
+    ],
+)
+def test_a_class_has_the_time_of_its_latest_reading(tmp_path, online, here, travels):
+    """State B. Nobody changes sections; the class is at another time here than online."""
+    in_state("B")
+    at = section(SECOND, "AI 101", "M1", "SUN 09:00 10:00")
+    both = student(700001), student(700002)
+
+    def read(*times: datetime | None) -> None:
+        for one, when in zip(both, times, strict=True):
+            Student.objects.filter(pk=one.pk).update(portal_read_at=when)
+
+    read(*online)
+    register(both[0], at)
+    register(both[1], at)
+    # A student of another class, read last of all, says nothing about this one.
+    register(student(700003), section(SECOND, "AI 102", "M1"))
+    Student.objects.filter(pk=700003).update(portal_read_at=LATER + timedelta(days=1))
+
+    def local_copy() -> None:
+        read(*here)
+        at.meetings.update(start_time="11:00", end_time="12:00")
+
+    file = file_for(tmp_path, SECOND, local_copy)
+    left = file.document["metadata"]["left_out"]["sections_read_later_online"]
+    assert (len(file.document["sections"]["upserts"]), left) == ((1, 0) if travels else (0, 1))
+    if travels:
+        file.apply()
+    assert at.meetings.get().start_time == ("11:00" if travels else "09:00")
+
+
+def test_a_new_class_travels_whoever_was_read_later(tmp_path):
+    """State B. It is not online, so nothing there is newer than it."""
+    in_state("B")
+    one, mate = student(700001), student(700002)
+    register(one, section(SECOND, "AI 101", "M1", "SUN 09:00 10:00"))
+    Student.objects.filter(pk=mate.pk).update(portal_read_at=LATER)
+
+    def local_copy() -> None:
+        Student.objects.filter(pk=mate.pk).update(portal_read_at=EARLIER)
+        new = section(SECOND, "AI 102", "M1", "MON 09:00 10:00")
+        register(one, new)
+        register(mate, new)
+
+    file = file_for(tmp_path, SECOND, local_copy)
+    touched = file.document["student_term_sections"]["touched_students"]
+    assert [row["student_id"] for row in touched] == [one.student_id]
+    file.apply()
+    assert TermSection.objects.get(course_key="AI102").meetings.get().day == "MON"
+
+
+def test_a_time_is_the_same_text_from_either_database():
+    """They are compared as text."""
+    assert timetable_delta.read_at(None) == timetable_delta.read_at("") == ""
+    for same in (
+        "2026-12-03 08:00:00",
+        "2026-12-03 08:00:00.000000",
+        "2026-12-03T08:00:00Z",
+        "2026-12-03T11:00:00+03:00",
+        EARLIER,
+    ):
+        assert timetable_delta.read_at(same) == "2026-12-03T08:00:00.000000+00:00"
+    assert timetable_delta.read_at(EARLIER) < timetable_delta.read_at(LATER)
+    with pytest.raises(timetable_delta.TimetableDeltaError, match="'yesterday' is no time"):
+        timetable_delta.read_at("yesterday")
 
 
 # ---------------------------------------------------------------- what the export refuses to read or write

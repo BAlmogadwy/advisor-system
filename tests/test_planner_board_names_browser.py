@@ -81,8 +81,8 @@ class PlannerBoardNamesTests(PlannerBoardCase):
         expect(page.locator("#plbPlanList .plb-prow--kept")).to_have_count(2)
         # The catalogue has arrived (its sections carry the registrar's name for AI331).
         expect(
-            page.locator("#plbAvailList .plb-arow[data-code='STAT305'] .plb-meta")
-        ).to_contain_text("1 section" if language == "en" else "شعبة واحدة")
+            page.locator("#plbAvailList .plb-arow[data-code='STAT305'] .plb-secsbtn")
+        ).to_have_text("1 section" if language == "en" else "شعبة واحدة")
         return page
 
     def test_every_list_of_the_board_uses_the_screens_language(self) -> None:
@@ -93,9 +93,12 @@ class PlannerBoardNamesTests(PlannerBoardCase):
                 plan = self._names(page, "#plbPlanList .plb-prow[data-code]")
                 self.assertEqual(plan, {code: want[code] for code in plan})
                 self.assertEqual(sorted(plan), ["AI331", "AI342", "CS301", "GS311"])
-                # At a glance (the registered week).
-                glance = self._names(page, "#plbSecs .plb-sr")
-                self.assertEqual(glance, {"CS301": want["CS301"], "GS311": want["GS311"]})
+                # The registered week: the name of each class, as its block says it.
+                week = page.evaluate(
+                    "() => Object.fromEntries([...document.querySelectorAll('#plbWeek .wk-b')]"
+                    ".map(b => [b.dataset.code, b.querySelector('.wk-nm').textContent]))"
+                )
+                self.assertEqual(week, {"CS301": want["CS301"], "GS311": want["GS311"]})
                 # Available: a course of the plan whose sections carry the registrar's name.
                 self._remove(page, "AI331")
                 page.select_option("#plbSource", "eligible")

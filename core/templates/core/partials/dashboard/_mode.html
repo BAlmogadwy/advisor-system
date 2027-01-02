@@ -1,0 +1,7 @@
+{% load icons %}{% comment %}
+  What opens a course: what is passed, or the courses of this term as well. Takes mode_id and
+  mode_now; with `form` the choice is the field `mode` of that form.
+{% endcomment %}{% with info_id=mode_id|add:"Info" %}<span class="ux-seg" id="{{ mode_id }}" role="radiogroup" aria-label="{% if LANGUAGE_CODE == 'ar' %}ما الذي يتيح المقرر{% else %}What opens a course{% endif %}">
+  <label class="ux-seg-item"><input type="radio" name="{% if form %}mode{% else %}{{ mode_id }}{% endif %}" value="strict"{% if form %} form="{{ form }}"{% endif %}{% if mode_now != "relaxed" %} checked{% endif %}>{% if LANGUAGE_CODE == 'ar' %}المجتازة فقط{% else %}Passed only{% endif %}</label>
+  <label class="ux-seg-item"><input type="radio" name="{% if form %}mode{% else %}{{ mode_id }}{% endif %}" value="relaxed"{% if form %} form="{{ form }}"{% endif %}{% if mode_now == "relaxed" %} checked{% endif %}>{% if LANGUAGE_CODE == 'ar' %}المجتازة والمسجّلة{% else %}Passed and studying{% endif %}</label>
+</span>{% info info_id %}{% if LANGUAGE_CODE == 'ar' %}ما الذي يتيح المقرر: المقررات المجتازة والساعات المكتسبة فقط، أو معها أيضًا مقررات هذا الفصل وساعاته.{% else %}What opens a course: only what is passed and the hours earned, or this term's courses and hours as well.{% endif %}{% endinfo %}{% endwith %}

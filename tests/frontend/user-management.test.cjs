@@ -1,5 +1,5 @@
 /* Real rendered user-management forms and production JavaScript, in EN and AR. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -10,7 +10,7 @@ const template = fs.readFileSync(process.env.USER_TEST_HTML, 'utf8');
 const language = process.env.USER_TEST_LANGUAGE;
 const roleLabel = language === 'ar' ? 'لجنة الاختبارات' : 'Exam Committee';
 const source = name => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8');
-const settle = () => new Promise(resolve => setImmediate(resolve));
+const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)); };
 const users = [
   { username: 'administrator', role: 'SUPER_ADMIN', is_active: true },
   { username: 'advisor', role: 'ADVISOR', advisor_id: 'A001', is_active: true },
@@ -41,16 +41,8 @@ async function page(t, { failedUpdate = false, items = users } = {}) {
     const fail = failedUpdate && url === '/ops/users/update-role/';
     return { ok: !fail, status: fail ? 403 : 200, json: async () => fail ? { error: 'Permission denied' } : { ok: true } };
   };
-  vm.runInContext(source('shared-utils.js'), dom.getInternalVMContext());
-  vm.runInContext(source('shared-ux.js'), dom.getInternalVMContext());
-  vm.runInContext(source('page-user-management.js'), dom.getInternalVMContext());
-  // The outside-only DOM does not execute inline handlers automatically. Bind
-  // the rendered handlers so interactions still follow the production forms.
-  for (const element of window.document.querySelectorAll('[onchange], [onclick]')) {
-    for (const event of ['change', 'click']) {
-      const handler = element.getAttribute(`on${event}`);
-      if (handler) element.addEventListener(event, new window.Function('event', handler));
-    }
+  for (const name of ['shared-utils.js', 'icons.js', 'shared-ux.js', 'page-user-management.js']) {
+    vm.runInContext(source(name), dom.getInternalVMContext());
   }
   t.after(() => { window.close(); assert.deepEqual(errors, []); });
   const $ = id => window.document.getElementById(id);
@@ -85,7 +77,7 @@ test('Exam Committee is localized in create/edit/filter controls, its badge and 
   const rows = ui.$('umTable').querySelectorAll('tbody tr');
   assert.equal(rows.length, 1);
   assert.equal(rows[0].dataset.username, 'exam-member');
-  assert.equal(rows[0].querySelector('.um-role-badge').textContent, roleLabel);
+  assert.equal(rows[0].querySelector('.um-role').textContent, roleLabel);
   assert.equal(rows[0].cells[3].textContent, '—');
   assert.equal(rows[0].cells[4].textContent, '—');
   ui.select('umRoleFilter', 'ADVISOR');
@@ -94,14 +86,18 @@ test('Exam Committee is localized in create/edit/filter controls, its badge and 
 
 test('creating a committee account hides scopes and sends none after changing roles', async t => {
   const ui = await page(t);
-  assert.equal(ui.$('cAdvisorWrap').classList.contains('hidden'), false);
+  assert.equal(ui.$('createPanel').hidden, true);
+  ui.$('umNew').click();
+  assert.equal(ui.$('createPanel').hidden, false);
+  assert.equal(ui.$('umNew').getAttribute('aria-expanded'), 'true');
+  assert.equal(ui.$('cAdvisorWrap').hidden, false);
   ui.$('cAdvisorId').value = 'A001';
   ui.select('cRole', 'GENERAL_ACADEMIC_ADVISOR');
-  assert.equal(ui.$('cDeptWrap').classList.contains('hidden'), false);
+  assert.equal(ui.$('cDeptWrap').hidden, false);
   ui.$('cDepartments').value = 'AI, CS';
   ui.select('cRole', 'EXAM_COMMITTEE');
-  assert.equal(ui.$('cAdvisorWrap').classList.contains('hidden'), true);
-  assert.equal(ui.$('cDeptWrap').classList.contains('hidden'), true);
+  assert.equal(ui.$('cAdvisorWrap').hidden, true);
+  assert.equal(ui.$('cDeptWrap').hidden, true);
   ui.$('cUsername').value = 'new-committee';
   ui.$('cPassword').value = 'test-password';
   ui.$('cCreateBtn').click();
@@ -114,35 +110,36 @@ test('creating a committee account hides scopes and sends none after changing ro
 test('editing a user to committee clears scope payload and existing roles keep their scope controls', async t => {
   const ui = await page(t);
   ui.window.selectUser('general-advisor');
-  assert.equal(ui.$('eDeptWrap').classList.contains('hidden'), false);
+  assert.equal(ui.$('editPanel').hidden, false);
+  assert.equal(ui.$('eDeptWrap').hidden, false);
   assert.equal(ui.$('eDepartments').value, 'AI, CS');
   ui.select('eRole', 'EXAM_COMMITTEE');
-  assert.equal(ui.$('eAdvisorWrap').classList.contains('hidden'), true);
-  assert.equal(ui.$('eDeptWrap').classList.contains('hidden'), true);
-  ui.$('editPanel').querySelector('.um-act-save').click();
+  assert.equal(ui.$('eAdvisorWrap').hidden, true);
+  assert.equal(ui.$('eDeptWrap').hidden, true);
+  ui.$('eSave').click();
   await settle();
   const request = ui.requests.find(item => item.url === '/ops/users/update-role/');
   assert.deepEqual(JSON.parse(request.body), { username: 'general-advisor', role: 'EXAM_COMMITTEE', advisor_id: '', departments: '' });
   ui.window.selectUser('exam-member');
   assert.equal(ui.$('eRole').value, 'EXAM_COMMITTEE');
-  assert.equal(ui.$('eAdvisorWrap').classList.contains('hidden'), true);
-  assert.equal(ui.$('eDeptWrap').classList.contains('hidden'), true);
+  assert.equal(ui.$('eAdvisorWrap').hidden, true);
+  assert.equal(ui.$('eDeptWrap').hidden, true);
   ui.select('eRole', 'ADVISOR');
-  assert.equal(ui.$('eAdvisorWrap').classList.contains('hidden'), false);
-  assert.equal(ui.$('eDeptWrap').classList.contains('hidden'), true);
+  assert.equal(ui.$('eAdvisorWrap').hidden, false);
+  assert.equal(ui.$('eDeptWrap').hidden, true);
   ui.select('eRole', 'SUPER_ADMIN');
-  assert.equal(ui.$('eAdvisorWrap').classList.contains('hidden'), true);
-  assert.equal(ui.$('eDeptWrap').classList.contains('hidden'), true);
+  assert.equal(ui.$('eAdvisorWrap').hidden, true);
+  assert.equal(ui.$('eDeptWrap').hidden, true);
 });
 
 test('failed committee role updates preserve the edit selection and show the server error', async t => {
   const ui = await page(t, { failedUpdate: true });
   ui.window.selectUser('advisor');
   ui.select('eRole', 'EXAM_COMMITTEE');
-  ui.$('editPanel').querySelector('.um-act-save').click();
+  ui.$('eSave').click();
   await settle();
   assert.equal(ui.$('eRole').value, 'EXAM_COMMITTEE');
-  assert.equal(ui.$('editPanel').classList.contains('d-none'), false);
+  assert.equal(ui.$('editPanel').hidden, false);
   assert.match(ui.$('editingLabel').textContent, /advisor/);
   assert.ok(ui.notices.some(notice => notice.name === 'error' && notice.args[0].includes('Permission denied [HTTP 403]')));
   assert.equal(ui.requests.filter(request => request.url === '/ops/users/list/').length, 1);
@@ -152,37 +149,39 @@ test('quoted and HTML-shaped usernames stay literal in row actions, dialogs and 
   for (const username of ['"><img src=x onerror="window.__committeeXss=1">', "x');window.__committeeXss=1;//"]) {
     const ui = await page(t, { items: [{ username, role: 'EXAM_COMMITTEE', is_active: true }] });
     const row = () => ui.$('umTable').querySelector('tbody tr');
+    const act = name => row().querySelector(`[data-user-action="${name}"]`);
     assert.equal(row().dataset.username, username);
     assert.equal(row().cells[1].textContent, username);
     assert.equal(row().querySelectorAll('img, [onclick], [onchange], [onkeydown]').length, 0);
-    row().querySelector('.um-btn-edit svg').dispatchEvent(new ui.window.MouseEvent('click', { bubbles: true }));
+    act('edit').querySelector('svg').dispatchEvent(new ui.window.MouseEvent('click', { bubbles: true }));
     assert.ok(ui.$('editingLabel').textContent.includes(username));
     assert.equal(ui.$('editingLabel').querySelector('img'), null);
-    ui.$('editPanel').querySelector('.um-act-save').click();
+    ui.$('eSave').click();
     await settle();
-    row().querySelector('.um-active-badge').click();
-    await settle();
-    const status = row().querySelector('.um-active-badge');
-    status.dispatchEvent(new ui.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-    await settle();
-    row().querySelector('.um-btn-key').click();
-    await settle();
-    row().querySelector('.um-btn-del').click();
-    await settle();
-    row().querySelector('.um-check').click();
-    assert.match(ui.$('bulkCount').textContent, /1/);
-    await ui.window.bulkDisable();
-    await settle();
-    row().querySelector('.um-check').click();
-    await ui.window.bulkEnable();
-    await settle();
+    // Real buttons: the keyboard presses them without a word of script.
+    for (const name of ['edit', 'toggle-active', 'reset-password', 'delete']) assert.equal(act(name).tagName, 'BUTTON');
+    for (const name of ['toggle-active', 'reset-password', 'delete']) {
+      act(name).click();
+      await settle();
+    }
+    for (const button of ['bulkDisable', 'bulkEnable']) {
+      assert.equal(ui.$('bulkBar').hidden, true);
+      row().querySelector('.um-check').click();
+      assert.equal(ui.$('bulkBar').hidden, false);
+      assert.match(ui.$('bulkCount').textContent, /1/);
+      ui.$(button).click();
+      await settle();
+    }
     for (const request of ui.requests.filter(request => request.method === 'POST')) {
       assert.equal(JSON.parse(request.body).username, username, request.url);
     }
     assert.ok(ui.requests.some(request => request.url === '/ops/users/update-role/'));
     assert.ok(ui.requests.some(request => request.url === '/ops/users/set-password/'));
     assert.ok(ui.requests.some(request => request.url === '/ops/users/delete/'));
-    assert.equal(ui.requests.filter(request => request.url === '/ops/users/set-active/').length, 4);
+    assert.deepEqual(
+      ui.requests.filter(request => request.url === '/ops/users/set-active/').map(request => JSON.parse(request.body).is_active),
+      [false, false, true],
+    );
     for (const dialog of ui.dialogs) {
       const body = ui.window.document.createElement('div');
       body.innerHTML = dialog.body;

@@ -5,7 +5,7 @@
    again after a pause; a refusal stops at once; a scenario switch stops the
    loop. A finished plan's cards name every new time, and a two-section item
    says both sections move together. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -61,7 +61,7 @@ test('the progress line names the section and the way it is moved', () => {
   const w = load();
   const plan = building(2, 12, { course_key: 'AI352', section: 'S1', move_scope: 'lectures_only' });
   assert.equal(w.globalRepairPlanProgressText(plan), 'Checking AI352 S1, all lectures together (3 of 12)…');
-  plan.build.current = { course_key: 'ENGL104', section: 'S3', move_scope: 'single_session' };
+  plan.build.current = { course_key: 'ENGL104::ENGLISH_FOR_WORK', section: 'S3', move_scope: 'single_session' };
   assert.equal(w.globalRepairPlanProgressText(plan), 'Checking ENGL104 S3, the meeting alone (3 of 12)…');
   assert.equal(w.globalRepairPlanProgressText(building(12, 12, null)), 'Checking the chosen repairs together…');
   assert.equal(w.globalRepairPlanProgressText(null), 'Choosing the sections to check…');
@@ -183,6 +183,43 @@ test('Build plan shows the progress, then the finished plan', async () => {
   assert.deepEqual(w.notices.map(([kind]) => kind), ['success']);
 });
 
+test('a course is asked for by its code: every course of the timetable that has it is meant', async () => {
+  const w = load(`${PAGE_HOOKS}
+    globalThis.__open = placements => { S.panes[0].boardData = { placements }; }; globalThis.__sb = () => SB;`);
+  w.__setScenario(7);
+  w.globalRepairWait = () => Promise.resolve();
+  const sent = [];
+  w.fetch = async (url, options) => {
+    sent.push([url, options?.body && JSON.parse(options.body).course_keys]);
+    const body = url.endsWith('/budget/') ? { ok: true, budget: [
+      { course_code: 'CS112', course_key: 'CS112::PROGRAMMING_I' },
+      { course_code: 'CS112', course_key: 'CS112::PROGRAMMING_II' },
+      { course_code: 'AI352', course_key: 'AI352::MACHINE_LEARNING' },
+    ] } : DONE;
+    return { ok: true, status: 200, json: async () => body, headers: { get: () => null } };
+  };
+  const ask = async courses => {
+    w.__rp().globalRepair.plan = null;
+    w.openGlobalRepairPlanModal();
+    const modal = w.document.getElementById('twsModal');
+    modal.querySelector('#twsGlobalRepairCourseKeys').value = courses;
+    await w.createGlobalRepairPlanFromModal(modal);
+    return sent.splice(0);
+  };
+
+  // Of the open boards only one of the two is known: the list of the timetable is read first.
+  w.__open([{ id: 1, course_code: 'CS112', course_key: 'CS112::PROGRAMMING_II' }]);
+  const plans = '/ops/tw/repair/global-plans/';
+  assert.deepEqual(await ask('cs 112، AI999,AI352::MACHINE_LEARNING'), [
+    ['/ops/tw/scenarios/7/budget/', undefined],
+    [plans, ['CS112::PROGRAMMING_I', 'CS112::PROGRAMMING_II', 'AI999', 'AI352::MACHINE_LEARNING']],
+  ]);
+  // It is there now. Without a course nothing is read for it.
+  assert.deepEqual(await ask('AI352'), [[plans, ['AI352::MACHINE_LEARNING']]]);
+  w.__sb().budgetFor = null;
+  assert.deepEqual(await ask(''), [[plans, []]]);
+});
+
 test('a finished plan names each item\'s new times, and a two-section item says so', () => {
   const w = load();
   const moves = [
@@ -211,7 +248,7 @@ test('a finished plan names each item\'s new times, and a two-section item says 
     course_key: 'ENGL104',
     placement_id: 9,
     metrics: {
-      section_label: 'ENGL104 S3',
+      section_label: 'ENGL104::ENGLISH_FOR_WORK S3',
       destination: { day: 'SUN', start_time: '08:00', end_time: '09:15', room: 'B1' },
       moves: [{ placement_id: 9, term_section_id: 30, day: 'SUN', start: '08:00', end: '09:15', room: 'B1' }],
       partner: null,
@@ -221,14 +258,14 @@ test('a finished plan names each item\'s new times, and a two-section item says 
   };
   const html = String(w.globalRepairPlanItemsHtml({ items: [pair, single] }));
 
-  assert.match(html, /<b>AI352 S1<\/b><span>AI352 S1: MON 10:00-11:15 · WED 10:00-11:15 \| DS201 S1: THU 09:00-10:15 · ready<\/span>/);
+  assert.match(html, /<b>AI352 S1<\/b><span>AI352 S1: Mon 10:00–11:15 · Wed 10:00–11:15; DS201 S1: Thu 09:00–10:15 · ready<\/span>/);
   assert.match(html, /Moves DS201 S1 too<\/span><span>Both sections move together, and Rollback restores both\.<\/span>/);
   assert.match(html, /<b>14<\/b><span>Recovered<\/span>/);
   assert.match(html, /data-global-repair-report="\/ops\/tw\/repair\/runs\/r1\/report\/"/);
-  assert.match(html, /<b>ENGL104 S3<\/b><span>SUN 08:00-09:15 · ready<\/span>/);
+  assert.match(html, /<b>ENGL104 S3<\/b><span>Sun 08:00–09:15 · ready<\/span>/);
   assert.equal((html.match(/Both sections move together/g) || []).length, 1);
   // An item from before 2026-12-21 carries no moves: it still reads as before.
-  const old = String(w.globalRepairPlanItemsHtml({ items: [{ status: 'ready', course_key: 'AI101', placement_id: 4, metrics: {}, impact: {}, links: {} }] }));
+  const old = String(w.globalRepairPlanItemsHtml({ items: [{ status: 'ready', course_key: 'AI101::INTRODUCTION_TO_AI', placement_id: 4, metrics: {}, impact: {}, links: {} }] }));
   assert.match(old, /<b>AI101<\/b><span>Placement 4 · ready<\/span>/);
 });
 

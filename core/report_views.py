@@ -1,6 +1,6 @@
 import csv
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from functools import wraps
 from io import StringIO
 from typing import Any
@@ -9,12 +9,13 @@ from django.http import FileResponse, HttpRequest, HttpResponse, HttpResponseBas
 from django.views.decorators.http import require_GET
 
 from core.authz import role_required
-from core.models import Course, Prerequisite, ProgrammeRequirement, Student
-from core.services import real_sections
+from core.models import Course, ElectiveCourse, Prerequisite, ProgrammeRequirement, Student
+from core.services import readable_names, real_sections
 from core.services.academic_settings import load_defaults
+from core.services.access.refusals import is_arabic
 from core.services.advisors import list_students_by_advisor, resolve_roster_scope
 from core.services.conflict_matrix import build_conflict_matrix_report, export_conflict_matrix_xlsx
-from core.services.course_identity import programme_course_names
+from core.services.course_identity import name_in_arabic, programme_course_names
 from core.services.course_priority import program_downstream_importance_scores
 from core.services.debug_reporting import build_recommendation_debug_report
 from core.services.elective_rows_taken import elective_rows_taken_now
@@ -30,6 +31,7 @@ from core.services.high_priority_missing import (
 from core.services.mapped_electives import (
     courses_of_lists,
     electives_of_plan,
+    mapped_electives,
 )
 from core.services.planner_drafts import planning_term
 from core.services.policy import (
@@ -41,15 +43,19 @@ from core.services.policy import (
 from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR
 from core.services.recommender import recommend_next_courses
 from core.services.reporting import build_aggregate_counts
+from core.services.section_moves_copy import standing
 from core.services.student_helpers import (
     get_program_prerequisites,
     get_student_course_status_sets,
     get_student_program,
     normalize_code,
 )
-from core.services.student_sections import cohort_of_student_section
+from core.services.student_sections import (
+    arabic_term_section_course_names,
+    cohort_of_student_section,
+)
 from core.services.temp_files import read_and_remove, save_to_temp
-from core.services.term_electives import sides_of
+from core.services.term_electives import SIDES, sides_of
 
 #: A workbook, a file name and PostgreSQL each refuse some of them.
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
@@ -234,6 +240,17 @@ def _build_batch_course_rows(
     if limit is not None:
         rows = rows[:limit]
     return student_count, rows
+
+
+def _called_on_a_page(rows: list[dict[str, Any]], *, arabic: bool) -> None:
+    """How a page calls these courses, in the reader's language. What a plan calls each of them
+    stays beside it."""
+    codes = [row["course_code"] for row in rows]
+    in_arabic = arabic_term_section_course_names(codes) if arabic else {}
+    for row in rows:
+        name, code = row["course_name"], row["course_code"]
+        said = (name_in_arabic(name) or in_arabic.get(code, "")) if arabic else ""
+        row["name"] = readable_names.course_name(said or name)
 
 
 def _program_importance_scores(program: str) -> dict[str, float]:
@@ -469,6 +486,7 @@ def report_summary_view(request: HttpRequest) -> JsonResponse:
         strict_passed_only=mode == "strict",
         limit=20,
     )
+    _called_on_a_page(rows, arabic=is_arabic(request))
 
     return JsonResponse(
         {
@@ -670,6 +688,52 @@ def _elective_term(request: HttpRequest) -> tuple[tuple[int, int] | None, JsonRe
     return (asked[0], asked[1]), None
 
 
+def _names_in_plan(program: object, codes: Iterable[object], *, arabic: bool) -> dict[str, str]:
+    """How a programme calls these courses, in the reader's language."""
+    wanted = [normalize_code(code) for code in codes]
+    names = programme_course_names(program, wanted)
+    in_arabic = arabic_term_section_course_names(wanted, program=program) if arabic else {}
+    return {
+        code: readable_names.course_name(in_arabic.get(code) or names.get(code, ""))
+        for code in wanted
+    }
+
+
+def _named_for_a_page(payload: dict[str, Any], *, arabic: bool) -> None:
+    """Give a student's plan what a page says beside it: who the student is, and how each
+    course is called in the reader's language. Nothing of the plan itself changes."""
+    student = Student.objects.only(
+        "name", "gpa", "status", "total_earned_credits", "current_registered_credits"
+    ).get(pk=payload["student_id"])
+    payload["student"] = {
+        "name": readable_names.person_name(student.name),
+        "gpa": None if student.gpa is None else f"{student.gpa:.2f}",
+        "earned": int(student.total_earned_credits or 0),
+        "registered": int(student.current_registered_credits or 0),
+        "standing": standing(student.status, "ar" if arabic else "en"),
+    }
+    courses = [course for term in payload["terms"] for course in term["courses"]]
+    options = [one for course in courses for one in course.get("electives", ())]
+    # The course that is being taken for an elective of the plan has a name too.
+    being_taken = [course for course in courses if "taken_as" in course]
+    names_taken = dict(
+        Course.objects.filter(
+            course_code__in=[course["taken_as"] for course in being_taken]
+        ).values_list("course_code", "description")
+    )
+    for course in being_taken:
+        name = names_taken.get(course["taken_as"]) or ""
+        course["taken"] = {"course_code": course["taken_as"], "course_name": name}
+        options.append(course["taken"])
+    names = _names_in_plan(
+        payload["program"], [one["course_code"] for one in (*courses, *options)], arabic=arabic
+    )
+    for one in (*courses, *options):
+        one["course_name"] = names[
+            normalize_code(one["course_code"])
+        ] or readable_names.course_name(one.get("course_name"))
+
+
 @role_required(ROLE_ADVISOR)
 @require_GET
 @_plain_query
@@ -703,6 +767,7 @@ def student_plan_view(request: HttpRequest) -> JsonResponse:
     if payload is None:
         return JsonResponse({"error": "Failed to build student plan"}, status=500)
 
+    _named_for_a_page(payload, arabic=is_arabic(request))
     return JsonResponse(payload)
 
 
@@ -1601,6 +1666,14 @@ def program_plan_view(request: HttpRequest) -> JsonResponse:
     if scope_err:
         return scope_err
 
+    defaults = load_defaults()
+    year, err = _parse_int(request.GET.get("year") or str(defaults["academic_year"]), "year")
+    if err:
+        return err
+    term, err = _parse_int(request.GET.get("term") or str(defaults["term"]), "term")
+    if err:
+        return err
+
     pp_rows = (
         ProgrammeRequirement.objects.filter(
             program=program,
@@ -1611,18 +1684,38 @@ def program_plan_view(request: HttpRequest) -> JsonResponse:
             "course_name",
             "programme_term",
             "credit_hours",
+            "type",
         )
     )
+    # An elective is shown as the courses its department named for it in that term, each with the
+    # sides it is for: men and women can have different ones.
+    named: dict[str, dict[str, dict[str, Any]]] = {}
+    for side in SIDES:
+        for slot, options in mapped_electives(program, year, term, side=side).items():
+            for option in options:
+                courses = named.setdefault(slot, {})
+                courses.setdefault(option["course_code"], {**option, "sides": []})
+                courses[option["course_code"]]["sides"].append(side)
 
-    items = [
+    items: list[dict[str, Any]] = [
         {
             "course_code": str(r[0]),
             "course_name": str(r[1] or ""),
             "programme_term": int(r[2]) if r[2] is not None else None,
             "credit_hours": int(r[3]) if r[3] is not None else None,
+            "elective": "elective" in str(r[4] or "").lower(),
+            "electives": [
+                {
+                    part: one[part]
+                    for part in ("course_code", "course_name", "prerequisites", "sides")
+                }
+                for _code, one in sorted(named.get(normalize_code(r[0]), {}).items())
+            ],
         }
         for r in pp_rows
     ]
+    electives = [one for item in items for one in item["electives"]]
+    _called_on_a_page([*items, *electives], arabic=is_arabic(request))
     return JsonResponse({"program": program, "count": len(items), "items": items})
 
 
@@ -1668,6 +1761,7 @@ def recommendation_debug_view(request: HttpRequest) -> JsonResponse:
         strict_passed_only=strict_mode,
         advisor_id=advisor_filter_for_request(request),
     )
+    _with_names(payload["items"])
     return JsonResponse(payload)
 
 
@@ -1710,6 +1804,7 @@ def conflict_matrix_view(request: HttpRequest) -> JsonResponse:
         limit=limit,
         advisor_id=advisor_filter_for_request(request),
     )
+    _with_names(payload["students"])
     return JsonResponse(payload)
 
 
@@ -1758,6 +1853,85 @@ def export_conflict_matrix_xlsx_view(request: HttpRequest) -> HttpResponseBase:
         return JsonResponse({"error": str(exc)}, status=500)
 
 
+#: What a list has in the place of somebody who has left since it was made.
+_NOBODY = {"name": "", "gpa": None, "earned": 0}
+
+
+def _people(numbers: Iterable[int]) -> dict[int, dict[str, Any]]:
+    """Who these students are, as a page says it: the name, the average, the hours earned."""
+    return {
+        number: {
+            "name": readable_names.person_name(name),
+            "gpa": None if gpa is None else f"{gpa:.2f}",
+            "earned": int(earned or 0),
+        }
+        for number, name, gpa, earned in Student.objects.filter(
+            student_id__in=list(numbers)
+        ).values_list("student_id", "name", "gpa", "total_earned_credits")
+    }
+
+
+def _with_names(students: list[dict[str, Any]]) -> None:
+    """The name of each of these students, beside the number."""
+    people = _people(one["student_id"] for one in students)
+    for one in students:
+        one["name"] = people.get(one["student_id"], _NOBODY)["name"]
+
+
+def _eligible_for_a_page(report: dict[str, Any], *, arabic: bool) -> None:
+    """Beside the numbers of who may take a course: who they are, and what the course is in each
+    plan that has it. Where one plan has it, also what it needs there and what it opens."""
+    code = normalize_code(report.get("course_code"))
+    found: list[dict[str, Any]] = report.get("per_program") or []
+    programs = [str(one["program"]) for one in found]
+    people = _people(number for one in found for number in one["eligible_student_ids"])
+    report["eligible"] = [
+        {"student_id": number, "program": one["program"], **people.get(number, _NOBODY)}
+        for one in found
+        for number in one["eligible_student_ids"]
+    ]
+
+    # The plan's own row of the course; an elective that is in no plan has one in its list.
+    rows: dict[tuple[str, str], tuple[str, int | None, int | None]] = {
+        (program, code): (name, hours, None)
+        for program, name, hours in ElectiveCourse.objects.filter(
+            programme__in=programs, course_code__iexact=code
+        ).values_list("programme", "course_name", "credit_hours")
+    }
+    for program, course, name, hours, term in ProgrammeRequirement.objects.filter(
+        program__in=programs
+    ).values_list("program", "course_code", "course_name", "credit_hours", "programme_term"):
+        rows[program, normalize_code(course)] = (str(name or ""), hours, term)
+
+    in_arabic = arabic_term_section_course_names([code]) if arabic else {}
+    for one in found:
+        name, hours, term = rows.get((str(one["program"]), code), ("", None, None))
+        said = (name_in_arabic(name) or in_arabic.get(code, "")) if arabic else ""
+        one["course"] = {
+            "name": readable_names.course_name(said or name),
+            "hours": hours,
+            "term": term,
+        }
+    if len(found) != 1:
+        return
+    program = programs[0]
+    needs, needs_hours = split_hour_prereqs(found[0]["prerequisites"])
+    opens = [
+        course for course, needed in get_program_prerequisites(program).items() if code in needed
+    ]
+    names = _names_in_plan(program, [*needs, *opens], arabic=arabic)
+
+    def told(course: str) -> dict[str, Any]:
+        term = rows.get((program, course), ("", None, None))[2]
+        return {"course_code": course, "name": names[course], "term": term}
+
+    found[0]["course"] |= {
+        "needs": [told(course) for course in needs],
+        "needs_hours": needs_hours,
+        "opens": sorted((told(course) for course in opens), key=lambda one: one["term"] or 99),
+    }
+
+
 @role_required(ROLE_ADVISOR)
 @require_GET
 @_plain_query
@@ -1791,6 +1965,7 @@ def course_eligibility_view(request: HttpRequest) -> JsonResponse:
         strict_passed_only=strict_mode,
         advisor_id=advisor_filter_for_request(request),
     )
+    _eligible_for_a_page(payload, arabic=is_arabic(request))
     return JsonResponse(payload)
 
 
@@ -2073,6 +2248,9 @@ def missing_high_priority_view(request: HttpRequest) -> JsonResponse:
         leave_out_who_left=True,
         other_only_if_sooner=only_sooner,
     )
+    people = _people(one["student_id"] for one in payload["items"])
+    for one in payload["items"]:
+        one.update(people.get(one["student_id"], _NOBODY))
     return JsonResponse(payload)
 
 

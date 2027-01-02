@@ -66,6 +66,7 @@ from core.services.exam_run_store import (
     RunTarget,
     audit_overwrite,
     overwrite_run,
+    when_saved,
 )
 from core.services.exam_sections import terms_to_show
 from core.services.job_runtime import HOLDER_EXAM_JOB, SolverBusy, solver_holder, solver_slot
@@ -813,7 +814,7 @@ def result(job_id, *, user) -> tuple[int, dict]:
     # it was saved. A Save rewrites its run in place, so this is the run as it
     # stands now: a colleague's later Save of it is what the page is shown.
     body["run_revision"] = run.revision
-    body["saved_at"] = run.saved_at.isoformat()
+    body.update(when_saved(run.saved_at))
     body.update(terms_to_show(body))
     return 200, body
 

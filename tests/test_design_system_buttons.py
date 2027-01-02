@@ -1,26 +1,20 @@
 """The design system must decide what a button looks like — not the browser.
 
-`html body .btn` shapes every button in the app (font, radius, padding,
-`border: none !important`) and never gave one a background. A `.btn` carrying no
-variant therefore had nothing of its own to render and fell through to
-`ButtonFace`, a USER-AGENT system colour: `rgb(240,240,240)` with black text in a
-light UA, `rgb(107,107,107)` with white text in a dark one. Flat grey slabs chosen
-by the browser and the operating system, ignoring the theme and reading as
-disabled.
+`html body .btn` once shaped every button (font, radius, padding) and gave none a
+background, so a `.btn` with no variant rendered the browser's own `ButtonFace`:
+a flat grey slab that ignored the theme and read as disabled. A class,
+`btn-neutral`, was the answer, and a list of some 130 controls in this file saw to
+it that each of them carried it.
 
-AN EXPLICIT CLASS, NOT A FALLTHROUGH
+Since 2027-01-01 the base rule IS the neutral button: white, a hairline round it,
+its own word inside. No control can be forgotten any more, so the list is gone;
+`btn-neutral` says on purpose what `btn` is anyway. What the first attempt at such
+a base rule broke is held here instead: a link and a ghost stay without a surface,
+and a filled button keeps its own.
 
-The first attempt put the surface on the base rule. `html body .btn` (0,1,2)
-outranks `.btn-link` (0,1,0), so link-buttons lost their colour in dark mode; and
-buttons carrying an inline background gained a grey hairline inside their own
-fill. `.btn-neutral` cannot interact with Bootstrap variants, link and close
-controls, or the screen-specific button systems.
-
-The scope that justified the global approach was also wrong. `\\bbtn\\b` matches
-INSIDE `btn-circle` — `\\b` fires at the hyphen — so "130 controls across 30
-templates" was about 5x too many. The current screen has eleven explicit neutral
-template sites and four generated control types. Starter cards and failed-turn
-retry buttons keep their dedicated surfaces; prominent escalation stays primary.
+A button is known by its word, so its edge may be quiet (WCAG 1.4.11 asks 3:1 only
+of what nothing else shows). It has to be there all the same: at rest, under the
+pointer, with the focus, and when the button cannot be pressed.
 """
 
 from __future__ import annotations
@@ -50,14 +44,13 @@ ROOT = pathlib.Path(settings.BASE_DIR)
 #: defect produced.
 USER_AGENT_BUTTON_FACES = {"rgb(240, 240, 240)", "rgb(107, 107, 107)"}
 
-#: WCAG 1.4.11 requires 3:1 for a non-text component boundary. Asserted at 3.25,
-#: because sitting on the threshold is fragile against alpha rounding, slightly
-#: different rendered backdrops, device-pixel anti-aliasing and any future token
-#: change. The chosen alphas measure 3.4–4.5, so the assertion has headroom and it
-#: is the THRESHOLD that is pinned here, never the alpha.
-MIN_BOUNDARY = 3.25
+#: The hairline round a button against what the button stands on: quiet on purpose,
+#: and still to be seen.
+MIN_EDGE = 1.25
 #: WCAG 1.4.3 for normal text.
 MIN_TEXT = 4.5
+#: A button that cannot be pressed: WCAG asks nothing of its words, its readers do.
+MIN_OFF = 3
 
 
 def _class_attributes(path: pathlib.Path):
@@ -69,240 +62,12 @@ def _class_attributes(path: pathlib.Path):
         yield match, text, match.group(2).split()
 
 
-#: Every control that must carry `btn-neutral`, by file and by a STABLE identifier
-#: — never by line number, which moves whenever anything above it is edited.
-NEUTRAL_TEMPLATE_SITES = {
-    ("core/templates/core/advisor_inbox_case.html", "assign_to_me"),
-    ("core/templates/core/advisor_inbox_case.html", "set_status"),
-    ("core/templates/core/advisor_inbox_case.html", "add_note"),
-    ("core/templates/core/db_admin.html", "elecRefreshBtn"),
-    ("core/templates/core/instructor_management.html", "imModalCancel"),
-    # The new planner screen (planner_board.html): the term button and the eligibility confirm's
-    # Go. (Fetch is the start panel's one filled button in the template; the board's script makes
-    # it neutral when the load form moves to the page header, which
-    # tests/test_planner_board_start_browser.py checks.)
-    ("core/templates/core/planner_board.html", "plbTermBtn"),
-    ("core/templates/core/planner_board.html", "plbEligGo"),
-    # ... and the Go of the notice bar's own confirm (Back to Keep with changes, S7).
-    ("core/templates/core/planner_board.html", "plbConvGo"),
-    # ... and "Review and apply", neutral in the template (no build exists yet; the board's
-    # script makes it the filled button once a build can be applied, which its own browser
-    # test checks by computed colour), and the review dialog's Cancel.
-    ("core/templates/core/planner_board.html", "plbReview"),
-    ("core/templates/core/planner_board.html", "plbApplyCancel"),
-    ("core/templates/core/section_planning.html", "spDeptFilterClear"),
-    ("core/templates/core/student_advisor.html", "saHistoryToggle"),
-    # The people screens: the list's filters and pages, the new account's dialog ...
-    ("core/templates/core/people.html", "ppApply"),
-    ("core/templates/core/people.html", "link:user_management_page"),
-    ("core/templates/core/people.html", "ppPrevious"),
-    ("core/templates/core/people.html", "ppNext"),
-    ("core/templates/core/people.html", "data-dialog-close"),
-    ("core/templates/core/partials/people_first_password.html", "ppMake"),
-    # ... and one person: the way back, Discard, the account's own actions, and the
-    # controls of a role's fields, which the page's script builds.
-    ("core/templates/core/person.html", "link:user_management_page"),
-    ("core/templates/core/person.html", "ppUndo"),
-    ("core/templates/core/person.html", "ppNewPassword"),
-    ("core/templates/core/person.html", "ppSwitchOff"),
-    ("core/templates/core/person.html", "ppSwitchOn"),
-    ("core/templates/core/person.html", "data-dialog-close"),
-    # The student services: the way back from a request, and from a department's settings.
-    ("core/templates/core/training_request.html", "link:training_letters"),
-    ("core/templates/core/training_settings.html", "link:extensions_page"),
-    ("core/templates/core/training_example.html", "link:extensions_page"),
-    ("static/js/page-person.js", '<button type="button" class="btn btn-neutral btn-icon" data-'),
-    ("static/js/page-person.js", '<button type="button" class="btn btn-sm btn-neutral" data-pa'),
-    # ... and one person's names: the ways there and back, "Take apart", the dialog's Back,
-    # and "Same person" beside each entry that was found.
-    ("core/templates/core/person.html", "link:person_names"),
-    ("core/templates/core/person_names.html", "link:person_page"),
-    ("core/templates/core/person_names.html", "link:user_management_page"),
-    ("core/templates/core/person_names.html", "pnApartGo"),
-    ("core/templates/core/person_names.html", "pnBack"),
-    (
-        "static/js/page-person-names.js",
-        '<button type="button" class="btn btn-sm btn-neutral" data-pe',
-    ),
-    # The planner job card's controls (shared partial; Cancel is outline-danger).
-    ("core/templates/core/partials/pr8_async_job_card.html", "data-pr8-dismiss"),
-    ("core/templates/core/partials/pr8_async_job_card.html", "submit"),
-    ("core/templates/core/partials/pr8_async_job_card.html", "view-result"),
-    ("core/templates/core/partials/pr8_async_job_card.html", "rerun"),
-    # The Timetable Workspace's toolbar, pane and dialog controls.
-    ("core/templates/core/timetable_workspace.html", "twNewMenu"),
-    ("core/templates/core/timetable_workspace.html", "twMoreMenu"),
-    ("core/templates/core/timetable_workspace.html", "twBlockDone"),
-    ("core/templates/core/timetable_workspace.html", "twOptimise"),
-    ("core/templates/core/timetable_workspace.html", "twOptimiseMenu"),
-    ("core/templates/core/timetable_workspace.html", "twExport"),
-    ("core/templates/core/timetable_workspace.html", "twExportMenu"),
-    ("core/templates/core/timetable_workspace.html", "twPublish"),
-    # Sections by department (2026-12-30): the window of the departments' figures.
-    ("core/templates/core/timetable_workspace.html", "twDepartments"),
-    ("core/templates/core/timetable_workspace.html", "twNewBoard"),
-    ("core/templates/core/timetable_workspace.html", "twAddCourse"),
-    ("core/templates/core/timetable_workspace.html", "twUndo"),
-    ("core/templates/core/timetable_workspace.html", "twRedo"),
-    ("core/templates/core/timetable_workspace.html", "twOpenMenu"),
-    ("core/templates/core/timetable_workspace.html", "twToggleLeft"),
-    ("core/templates/core/timetable_workspace.html", "twToggleRight"),
-    ("core/templates/core/timetable_workspace.html", "left"),
-    ("core/templates/core/timetable_workspace.html", "right"),
-    ("core/templates/core/timetable_workspace.html", "data-dialog-close"),
-    # The editor of saved class times in the Generate window (2026-12-30).
-    ("core/templates/core/timetable_workspace.html", "twGenTimesBack"),
-    ("core/templates/core/timetable_workspace.html", "twGenTimesOnce"),
-    # The lane bar's Re-sort (programme lanes, 2026-12-01).
-    ("core/templates/core/timetable_workspace.html", "twLaneResort"),
-    # Built by the workspace script: the inspector's Lock, and "Open board" in
-    # the publish-readiness list.
-    ("static/js/page-timetable-workspace.js", "toggleLock"),
-    ("static/js/page-timetable-workspace.js", "tw-readiness-go"),
-    # Selection's Refresh of the programme mix.
-    ("static/js/page-timetable-workspace.js", "lens-refresh"),
-    # Selection's "Move to lane…" (programme lanes by hand, PR 2).
-    ("static/js/page-timetable-workspace.js", "sel-lane"),
-    # Groups inside lanes (PR 3): Selection's "Move to group…" and the lane bar's Reset groups.
-    ("static/js/page-timetable-workspace.js", "sel-group"),
-    ("static/js/page-timetable-workspace.js", "group-reset"),
-    # Student groups: Selection's "Open Term 8" for a class of another board.
-    ("static/js/page-timetable-workspace.js", "open-board"),
-    # Max students for one section: Selection's Change….
-    ("static/js/page-timetable-workspace.js", "capacity"),
-    # Selection's Change…/Choose… beside the room and beside the time.
-    ("static/js/page-timetable-workspace.js", "${kind}"),
-    # Change room: the dialog's Check again and Try again (its × and Cancel are
-    # the template's data-dialog-close).
-    ("static/js/page-timetable-workspace.js", "room-recheck"),
-    ("static/js/page-timetable-workspace.js", "room-retry"),
-    # Change time, one dialog for the workspace and split view: its × and Cancel,
-    # and Try again.
-    ("core/templates/core/partials/timetable_own_time.html", "data-dialog-close"),
-    ("static/js/timetable-own-time.js", "data-own-time-retry"),
-    # Change teacher: its × and Cancel, and Try again.
-    ("core/templates/core/partials/timetable_teacher_change.html", "data-dialog-close"),
-    ("static/js/timetable-teacher-change.js", "data-teacher-change-retry"),
-    # Elective courses: its × and Cancel, the two answers to "Leave?"; an elective's Add a
-    # course and Copy, a course's Remove, and Try again.
-    ("core/templates/core/partials/timetable_electives.html", "data-dialog-close"),
-    ("core/templates/core/partials/timetable_electives.html", "electivesLeave"),
-    ("core/templates/core/partials/timetable_electives.html", "electivesStay"),
-    ("static/js/timetable-electives.js", "data-elective-open"),
-    ("static/js/timetable-electives.js", "data-elective-copy"),
-    ("static/js/timetable-electives.js", "data-elective-drop"),
-    ("static/js/timetable-electives.js", "data-electives-retry"),
-    # Term setup: Back and Undo beside the one primary button, and Try again for the teachers.
-    ("core/templates/core/term_setup.html", "tsBack"),
-    ("core/templates/core/term_setup.html", "tsUndo"),
-    ("static/js/term-setup-teachers.js", "data-teachers-retry"),
-    # Move: Selection's Move…, and the dialog's Check again and Try again (its
-    # × and Cancel are the template's data-dialog-close).
-    ("static/js/page-timetable-workspace.js", "move"),
-    ("static/js/page-timetable-workspace.js", "move-recheck"),
-    ("static/js/page-timetable-workspace.js", "move-retry"),
-    # Place: the dialog's Check again and Try again (its × and Cancel are the
-    # template's data-dialog-close).
-    ("static/js/page-timetable-workspace.js", "place-recheck"),
-    ("static/js/page-timetable-workspace.js", "place-retry"),
-    # Suggested moves (Optimise ▾ → Suggest moves…): the dialog's Check again
-    # (its × and Close are the template's data-dialog-close), and each row's
-    # Move…/Show on the board (built by the page script).
-    ("core/templates/core/timetable_workspace.html", "twSuggestAgain"),
-    ("static/js/page-timetable-workspace.js", "suggest-go:${group}:${list}:${index}"),
-    # Edit time slots (§7.2 item 6, 6f): each list's Add, the draft's "Start
-    # from the saved columns", the review's Back (its × and Cancel are the
-    # template's data-dialog-close), and each row's Up, Down and Remove.
-    ("core/templates/core/timetable_workspace.html", "slot-add:slot_config"),
-    ("core/templates/core/timetable_workspace.html", "slot-add:lab_slot_config"),
-    ("core/templates/core/timetable_workspace.html", "twSlotFromSaved"),
-    ("core/templates/core/timetable_workspace.html", "twSlotBack"),
-    ("static/js/page-timetable-workspace.js", "slot:${key}:${kind}"),
-    # Instructor management: the roster's Refresh, the dialog's ×, and each
-    # row's Edit, Times and Deactivate/Activate (built by the page script).
-    ("core/templates/core/instructor_management.html", "imRefresh"),
-    ("core/templates/core/instructor_management.html", "data-dialog-close"),
-    ("static/js/page-instructor-management.js", "data-im-edit"),
-    ("static/js/page-instructor-management.js", "data-im-rules"),
-    ("static/js/page-instructor-management.js", "data-im-active"),
-    # Teaching times (#imRulesDialog): the quick adds, the restored draft's
-    # Discard, the stale save's two answers and Cancel (its × is the
-    # template's data-dialog-close), and each rule's Remove (built by
-    # instructor-time-rules.js).
-    ("core/templates/core/instructor_management.html", "imRulesAddNoMornings"),
-    ("core/templates/core/instructor_management.html", "imRulesAddNoAfternoons"),
-    ("core/templates/core/instructor_management.html", "imRulesAddDayOff"),
-    ("core/templates/core/instructor_management.html", "imRulesAddOnlyDays"),
-    ("core/templates/core/instructor_management.html", "imRulesAddOnlyBetween"),
-    ("core/templates/core/instructor_management.html", "imRulesAddRule"),
-    ("core/templates/core/instructor_management.html", "imRulesDiscard"),
-    ("core/templates/core/instructor_management.html", "imRulesLoadTheirs"),
-    ("core/templates/core/instructor_management.html", "imRulesSaveMine"),
-    ("core/templates/core/instructor_management.html", "imRulesCancel"),
-    ("static/js/instructor-time-rules.js", "itr-remove"),
-}
-
-#: The one that styles itself inline. It was never `ButtonFace`, and the neutral
-#: ring would draw a hairline inside a fill it already owns. (The workspace's two
-#: inline-styled buttons went with its redesign: Electives is a menu item, and
-#: "Focus" became the Split view link.)
-INLINE_SURFACE_SITES = {
-    ("core/templates/core/section_planning.html", "spAdvSaveDb"),
-}
-
 #: `btn-*` tokens that shape a control without giving it a surface: a size
 #: (`btn-sm`), a square icon shape (`btn-icon`) and the caret half of a split
 #: button (`btn-split-caret`). They have CSS rules, so without this list a
 #: `btn btn-icon` would count as a variant that brings its own fill and pass
 #: while rendering the browser's ButtonFace grey.
 SURFACELESS_MODIFIERS = ("btn-sm", "btn-neutral", "btn-icon", "btn-split-caret")
-
-#: Unconditional neutral constructors. Escalation chooses neutral or primary.
-NEUTRAL_JS_CONTROLS = {"sa-fb-btn", "sa-fb-reason", "sa-retry"}
-
-#: Arabic question text is the only stable handle the example chips have, so they
-#: are keyed by intent rather than by the sentence.
-_EXAMPLE_KEYS = {
-    "وش باقي": "example:graduate-ar",
-    "ما المقررات": "example:register-ar",
-    "كم مرة": "example:withdraw-ar",
-    "How many credits": "example:graduate-en",
-    "Which courses": "example:register-en",
-    "How many times": "example:withdraw-en",
-}
-
-
-def _identify(path: pathlib.Path, tag: str) -> tuple[str, str]:
-    """(file, stable identifier) for one control."""
-    rel = path.relative_to(ROOT).as_posix()
-    for probe in (
-        # An id of its own, never a data-*-id (a placement's id is no identifier).
-        r'(?<![\w-])id="([^"]+)"',
-        r'data-ai-action="([^"]+)"',
-        r'onclick="([^"(]+)',
-        r'data-pr8-action="([^"]+)"',
-        r"(data-pr8-dismiss)",
-        r'data-pane-toggle="([^"]+)"',
-        r"(data-dialog-close)",
-        r'class="[^"]*\b(tw-readiness-go)\b',
-        r'data-focus-key="([^"]+)"',
-        r"(data-im-(?:edit|active|rules)|data-sl-remove|data-(?:own-time|teacher-change)-retry)",
-        r"(data-elective-(?:open|copy|drop)|data-(?:electives|teachers)-retry)",
-        r'data-pl-action="([^"]+)"',
-    ):
-        found = re.search(probe, tag)
-        if found:
-            return rel, found.group(1)
-    example = re.search(r'data-sa-example="([^"]+)"', tag)
-    if example:
-        for prefix, key in _EXAMPLE_KEYS.items():
-            if example.group(1).startswith(prefix):
-                return rel, key
-    href = re.search(r"""href="\{%\s*url\s*'([^']+)'""", tag)
-    if href:
-        return rel, f"link:{href.group(1)}"
-    return rel, tag[:60]
-
 
 #: Every colour function a computed `box-shadow` can contain, with its alpha.
 #: Chromium serialises this project's `color-mix` results as `color(srgb r g b / a)`
@@ -347,9 +112,25 @@ def _ring_alpha(box_shadow: str) -> float:
     return max(outset, key=lambda layer: layer["spread"])["alpha"]
 
 
-def _has_boundary(box_shadow: str) -> bool:
-    """An inset ring of at least 1px is still present."""
-    return any(layer["inset"] and layer["spread"] >= 1 for layer in _layers(box_shadow))
+#: Whether a control has an edge of its own, in the page.
+EDGE = """(node) => {
+  const cs = getComputedStyle(node);
+  const colour = (cs.borderTopColor.match(/[\\d.]+/g) || []).map(Number);
+  return cs.borderTopStyle === 'solid' && parseFloat(cs.borderTopWidth) >= 1
+    && (colour.length < 4 || colour[3] > 0);
+}"""
+
+
+def _contrast(one: str, other: str) -> float:
+    """Two opaque `rgb()` colours, as the browser writes them."""
+
+    def luminance(colour: str) -> float:
+        channels = [float(n) / 255 for n in re.findall(r"[\d.]+", colour)[:3]]
+        r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    light, dark = sorted((luminance(one), luminance(other)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
 
 
 def _stylesheet() -> str:
@@ -359,91 +140,10 @@ def _stylesheet() -> str:
     )
 
 
-class ButtonInventoryTests:
-    """Structural, no browser: which controls carry the class."""
-
-
-@pytest.mark.parametrize("_", [0])
-def test_every_affected_control_carries_btn_neutral(_):
-    """The guard against the class being added to a screen and forgotten on the
-    next one.
-
-    A control is AFFECTED when it carries the exact token `btn`, none of its other
-    `btn-*` tokens has a CSS rule anywhere, and it has no inline background of its
-    own. That last clause matters: three sites style themselves inline, so they
-    never fell through to `ButtonFace` and the neutral ring would draw a hairline
-    inside a fill they already own.
-    """
-    css = _stylesheet()
-
-    def has_rule(cls: str) -> bool:
-        return re.search(r"\." + re.escape(cls) + r"(?![\w-])", css) is not None
-
-    missing, covered, inline = [], [], []
-    for root in ("core/templates", "static/js"):
-        for path in sorted((ROOT / root).rglob("*")):
-            if path.suffix not in {".html", ".js"} or not path.is_file():
-                continue
-            for match, text, classes in _class_attributes(path):
-                if "btn" not in classes:
-                    continue
-                variants = [
-                    c for c in classes if c.startswith("btn-") and c not in SURFACELESS_MODIFIERS
-                ]
-                if [c for c in variants if has_rule(c)]:
-                    continue  # a real variant: it brings its own surface
-                tag = text[text.rfind("<", 0, match.start()) : text.find(">", match.end()) + 1]
-                where = f"{path.relative_to(ROOT).as_posix()}:{text[: match.start()].count(chr(10)) + 1}"
-                entry = (_identify(path, tag), where)
-                if re.search(r"""style=["'][^"']*background""", tag):
-                    inline.append(entry)
-                elif "btn-neutral" in classes:
-                    covered.append(entry)
-                else:
-                    missing.append(where)
-
-    assert not missing, f"controls with no surface and no btn-neutral: {missing}"
-    # THE EXACT SITES, not the count. A count stays at 16 while one correct control
-    # loses the class and an unrelated one gains it, so each is pinned by file and
-    # by a stable identifier — an id, a data attribute, or the href it points at.
-    assert {c for c, _ in covered} == set(NEUTRAL_TEMPLATE_SITES), (
-        f"the set of neutral controls changed.\n"
-        f"  unexpected: {sorted({c for c, _ in covered} - set(NEUTRAL_TEMPLATE_SITES))}\n"
-        f"  missing:    {sorted(set(NEUTRAL_TEMPLATE_SITES) - {c for c, _ in covered})}"
-    )
-    assert {c for c, _ in inline} == set(INLINE_SURFACE_SITES), (
-        f"the set of inline-surface controls changed.\n"
-        f"  unexpected: {sorted({c for c, _ in inline} - set(INLINE_SURFACE_SITES))}\n"
-        f"  missing:    {sorted(set(INLINE_SURFACE_SITES) - {c for c, _ in inline})}"
-    )
-
-
-def test_the_javascript_built_adviser_controls_carry_it_too():
-    """Four of the affected controls exist only at runtime, so no template scan can
-    see them — and they are the rating, escalate and retry buttons the screen
-    review was about."""
+def test_an_answer_that_could_not_help_offers_the_adviser_first():
+    """The button that passes a question on is the filled one only when the answer itself says
+    that somebody should look at it."""
     js = (ROOT / "static/js/page-student-advisor.js").read_text(encoding="utf-8")
-    built_neutral = set(re.findall(r"""el\(\s*['"]button['"]\s*,\s*['"]([^'"]*)['"]""", js))
-    carrying = {
-        cls
-        for line in built_neutral
-        if "btn-neutral" in line.split()
-        for cls in line.split()
-        if cls.startswith("sa-")
-    }
-    assert carrying == NEUTRAL_JS_CONTROLS, (
-        f"the set of generated neutral controls changed: {carrying} != {NEUTRAL_JS_CONTROLS}"
-    )
-    for name in sorted(NEUTRAL_JS_CONTROLS):
-        built = re.findall(
-            r"""el\(\s*['"]button['"]\s*,\s*['"]([^'"]*""" + re.escape(name) + r"""[^'"]*)['"]""",
-            js,
-        )
-        assert built, f"{name} is no longer built with el('button', …); the guard is blind"
-        for classes in built:
-            if classes == "sa-retry":
-                continue  # failed turns use the dedicated danger retry surface
-            assert "btn-neutral" in classes.split(), f"{name}: {classes!r}"
     assert "'btn btn-sm sa-escalate-btn' + (wanted ? ' btn-primary' : ' btn-neutral')" in js
 
 
@@ -477,29 +177,27 @@ def test_no_btn_neutral_reached_a_control_that_owns_a_surface():
     assert not wrong, f"btn-neutral on controls that already have a surface: {wrong}"
 
 
-def test_the_base_button_rule_still_declares_no_surface():
-    """The global fallthrough must stay removed. Re-adding a background to
-    `html body .btn` is the rejected design, and it is one edit away."""
+def test_the_base_button_rule_is_the_neutral_button():
     css = (ROOT / "static/css/global.css").read_text(encoding="utf-8")
     base = re.search(r"html body \.btn \{(.*?)\n\}", css, re.S)
     assert base, "the base rule moved; this guard is blind"
-    body = base.group(1)
-    assert "background" not in body, (
-        "the base .btn rule declares a background again — that is the design that "
-        "outranked .btn-link and hairlined inline-styled buttons"
-    )
+    body = re.sub(r"\s+", " ", base.group(1))
+    assert "background: var(--btn-neutral-bg);" in body, body
+    assert "color: var(--btn-neutral-text);" in body, body
+    assert "border: 1px solid var(--btn-neutral-border) !important;" in body, body
+    # Not `!important`: what owns a surface, or has none, says so in a rule of its own.
+    assert "var(--btn-neutral-bg) !important" not in body, body
 
 
 # ── the browser acceptance matrix ────────────────────────────────
 
-#: The four surfaces a neutral button actually sits on. Opaque palette colours
-#: cannot serve all four — `.va-bubble` IS `var(--surface)`, so a button painted
-#: `var(--surface)` is 1.00:1 on the screen this was written for.
+#: What a button stands on: the page, an answer of the assistant, a pressed or chosen
+#: part, and what floats over the page (a menu, a dialog).
 SURFACES = {
-    "card": "var(--card)",
-    "va-bubble": "var(--surface)",
-    "modal footer": "var(--surface)",
-    "glass toolbar": "var(--glass-bg)",
+    "page": "var(--bg)",
+    "surface": "var(--surface)",
+    "second surface": "var(--surface-2)",
+    "floating": "var(--float)",
 }
 
 PROBE = """
@@ -541,12 +239,12 @@ PROBE = """
       const cs = getComputedStyle(b);
       const fill = over(parse(cs.backgroundColor), backdrop);
       const text = over(parse(cs.color), fill);
-      const ringColour = (cs.boxShadow.match(/(rgba?\\([^)]*\\))[^,]*inset/) || [])[1];
+      const edge = parse(cs.borderTopColor);
+      const drawn = cs.borderTopStyle === 'solid' && parseFloat(cs.borderTopWidth) >= 1 && edge[3] > 0;
       out.surfaces[label][cls] = {
-        background: cs.backgroundColor,
-        boundary: ringColour ? ratio(over(parse(ringColour), fill), backdrop) : null,
+        background: cs.backgroundColor, ink: cs.color, border: cs.borderTopColor,
+        edge: drawn ? ratio(over(edge, fill), backdrop) : null,
         textOnFill: ratio(text, fill),
-        fillVsBackdrop: ratio(fill, backdrop),
       };
       b.remove();
     }
@@ -622,7 +320,7 @@ class ButtonSurfaceTests(StaticLiveServerTestCase):
             assert reached, "the probe was never reached by keyboard; this asserts nothing"
         else:
             page.locator("button.btn-neutral", has_text="focus probe").click()
-        page.wait_for_timeout(350)  # `.btn` transitions box-shadow over .20s
+        page.wait_for_timeout(350)  # a button's shadow and colours change over .12s
         state = page.evaluate(
             """() => {
               const el = document.activeElement;
@@ -631,55 +329,45 @@ class ButtonSurfaceTests(StaticLiveServerTestCase):
                       shadow: getComputedStyle(el).boxShadow};
             }"""
         )
+        state["edge"] = page.locator("button.btn-neutral", has_text="focus probe").evaluate(EDGE)
         assert state["isProbe"], f"the {via} did not leave focus on the probe"
         return state
 
     # ── the matrix: four surfaces x two themes ──────────────────
-    def test_the_neutral_button_holds_its_contrast_on_every_surface(self):
-        """The property an opaque token cannot have. `.va-bubble` is
-        `var(--surface)`, so a `var(--surface)` button is invisible on the screen
-        this was written for; a translucent tint composites over whatever is
-        behind it, so its contrast is a property of the tint."""
+    def test_the_neutral_button_is_seen_and_read_on_every_surface(self):
         page = self._page()
         for theme in ("light", "dark"):
-            seen = self._probe(page, theme, ["btn btn-neutral"])
+            seen = self._probe(page, theme, ["btn", "btn btn-neutral"])
             for surface, shapes in seen["surfaces"].items():
-                m = shapes["btn btn-neutral"]
-                assert m["background"] not in USER_AGENT_BUTTON_FACES, (theme, surface, m)
-                assert m["fillVsBackdrop"] > 1.1, f"{theme}/{surface}: invisible fill {m}"
-                assert m["boundary"] is not None, f"{theme}/{surface}: no boundary {m}"
-                assert m["boundary"] >= MIN_BOUNDARY, (
-                    f"{theme}/{surface}: boundary {m['boundary']} < {MIN_BOUNDARY} (WCAG 1.4.11)"
-                )
-                assert m["textOnFill"] >= MIN_TEXT, f"{theme}/{surface}: text {m}"
+                plain, named = shapes["btn"], shapes["btn btn-neutral"]
+                assert plain == named, f"{theme}/{surface}: btn {plain}, btn-neutral {named}"
+                assert named["background"] not in USER_AGENT_BUTTON_FACES, (theme, surface, named)
+                assert named["edge"] is not None, f"{theme}/{surface}: no edge {named}"
+                assert named["edge"] >= MIN_EDGE, f"{theme}/{surface}: edge {named}"
+                assert named["textOnFill"] >= MIN_TEXT, f"{theme}/{surface}: text {named}"
 
     def test_every_control_type_gets_the_same_neutral_treatment(self):
-        """A fix that reached the probe's class shape and missed the adviser
-        screen's own controls would otherwise pass — those are `btn btn-neutral
-        btn-sm sa-fb-btn` and friends, and `.sa-fb-btn` declares no background."""
+        """The other names of the neutral button (an outline, an export) and its small size
+        are drawn as it is."""
         shapes = [
             "btn btn-neutral",
             "btn btn-neutral btn-sm",
             "btn btn-neutral btn-sm sa-fb-btn",
-            "btn btn-neutral btn-sm sa-fb-reason",
-            "btn btn-neutral btn-sm sa-retry",
-            "btn btn-neutral btn-sm sa-escalate-btn",
-            "btn btn-neutral btn-secondary",
-            "btn btn-neutral btn-outline btn-sm",
+            "btn btn-outline-secondary",
+            "btn btn-outline-secondary btn-sm",
+            "btn btn-export",
         ]
         page = self._page()
         for theme in ("light", "dark"):
             seen = self._probe(page, theme, shapes)
             for surface, measured in seen["surfaces"].items():
-                fills = {m["background"] for m in measured.values()}
-                assert len(fills) == 1, f"{theme}/{surface}: {len(fills)} different fills {fills}"
-                for cls, m in measured.items():
-                    assert m["boundary"] >= MIN_BOUNDARY, (theme, surface, cls, m)
+                looks = {(m["background"], m["ink"], m["border"]) for m in measured.values()}
+                assert len(looks) == 1, f"{theme}/{surface}: {len(looks)} looks {measured}"
 
     def test_the_variants_that_own_a_surface_are_untouched(self):
         """`.btn-link` and `.btn-close` are deliberately surface-less; the filled
-        variants bring their own. Under the rejected base-rule design the link
-        variant lost its colour in dark mode."""
+        variants bring their own. The first base rule with a surface took the link
+        variant's colour away in dark mode."""
         page = self._page()
         for theme in ("light", "dark"):
             seen = self._probe(
@@ -715,7 +403,7 @@ class ButtonSurfaceTests(StaticLiveServerTestCase):
               const out = {
                 bubble: getComputedStyle(bubble).backgroundColor,
                 button: cs.backgroundColor,
-                shadow: cs.boxShadow,
+                edge: [cs.borderTopStyle, cs.borderTopWidth, cs.borderTopColor],
               };
               bubble.remove();
               return out;
@@ -724,7 +412,7 @@ class ButtonSurfaceTests(StaticLiveServerTestCase):
         assert measured["button"] != measured["bubble"], (
             f"the control is the same colour as its bubble: {measured}"
         )
-        assert "inset" in measured["shadow"], measured
+        assert measured["edge"][:2] == ["solid", "1px"], measured
 
     def test_the_generated_controls_still_carry_the_class_once_rendered(self):
         """The structural guard reads the CONSTRUCTOR. That is not the same claim:
@@ -773,8 +461,7 @@ class ButtonSurfaceTests(StaticLiveServerTestCase):
               const seen = {};
               for (const name of ['sa-fb-btn', 'sa-fb-reason', 'sa-retry', 'sa-escalate-btn']) {
                 const el = document.querySelector('.' + name);
-                seen[name] = el ? {classes: Array.from(el.classList),
-                                   shadow: getComputedStyle(el).boxShadow} : null;
+                seen[name] = el ? {classes: Array.from(el.classList)} : null;
               }
               return seen;
             }"""
@@ -787,7 +474,7 @@ class ButtonSurfaceTests(StaticLiveServerTestCase):
             assert "btn-neutral" in state["classes"], (
                 f"{name} lost btn-neutral between its constructor and the DOM: {state}"
             )
-            assert _has_boundary(state["shadow"]), f"{name} rendered with no boundary: {state}"
+            assert page.locator("." + name).first.evaluate(EDGE), f"{name} has no edge: {state}"
         assert rendered["sa-fb-btn"] is not None, "no rating button rendered; this asserts nothing"
         assert rendered["sa-escalate-btn"] is not None, "no escalate button rendered"
 
@@ -813,15 +500,8 @@ class ButtonSurfaceTests(StaticLiveServerTestCase):
         # the contract says is that the keyboard ring is the stronger of the two, so
         # measure the ring's own alpha: `var(--teal)` is opaque, the mouse ring's
         # `color-mix(… 65%, transparent)` is not.
-        # THE BOUNDARY SURVIVES FOCUS. box-shadow is not additive, so any rule that
-        # sets it replaces the whole list — and `html body .btn:focus` carries
-        # `!important` at the SAME specificity as the neutral override, so before
-        # the neutral rules were moved after it the focused control rendered two
-        # layers instead of three and lost the only boundary it has.
         for label, state in (("keyboard", keyboard), ("mouse", mouse)):
-            assert _has_boundary(state["shadow"]), (
-                f"{label} focus erased the inset boundary: {state['shadow']!r}"
-            )
+            assert state["edge"], f"{label} focus took the button's edge away: {state}"
 
         mouse_max, keyboard_max = (
             _ring_alpha(mouse["shadow"]),
@@ -833,11 +513,7 @@ class ButtonSurfaceTests(StaticLiveServerTestCase):
         )
         assert keyboard_max == 1, f"the keyboard ring is not fully opaque: {keyboard['shadow']!r}"
 
-    def test_hover_keeps_the_boundary_too(self):
-        """The hover rule sets `box-shadow`, and box-shadow is not additive — so it
-        replaces the resting ring rather than adding to it. Every state has to
-        restate the boundary, and hover was the one state no assertion covered
-        until an attempt to photograph it went looking."""
+    def test_the_pointer_is_answered_and_the_edge_stays(self):
         page = self._page()
         page.evaluate(
             """() => {
@@ -848,13 +524,13 @@ class ButtonSurfaceTests(StaticLiveServerTestCase):
               document.body.insertBefore(b, document.body.firstChild);
             }"""
         )
-        resting = page.eval_on_selector("#hover-probe", "n => getComputedStyle(n).boxShadow")
-        page.hover("#hover-probe")
+        probe = page.locator("#hover-probe")
+        fill = "n => getComputedStyle(n).backgroundColor"
+        resting = probe.evaluate(fill)
+        probe.hover()
         page.wait_for_timeout(350)
-        hovered = page.eval_on_selector("#hover-probe", "n => getComputedStyle(n).boxShadow")
-
-        assert hovered != resting, "hover changed nothing; the probe was never hovered"
-        assert _has_boundary(hovered), f"hover erased the inset boundary: {hovered!r}"
+        assert probe.evaluate(fill) != resting, "the button does not answer the pointer"
+        assert probe.evaluate(EDGE), "the pointer took the button's edge away"
 
     def test_a_control_disabled_BY_CLASS_does_not_look_focused(self):
         """The `disabled` ATTRIBUTE is not the case worth testing: HTML makes such
@@ -871,61 +547,64 @@ class ButtonSurfaceTests(StaticLiveServerTestCase):
               b.className = 'btn btn-neutral disabled';
               b.textContent = 'off';
               document.body.insertBefore(b, document.body.firstChild);
-              const resting = getComputedStyle(b).boxShadow;
+              const look = () => { const cs = getComputedStyle(b);
+                return [cs.boxShadow, cs.backgroundColor, cs.borderTopStyle, cs.borderTopColor, cs.color]; };
+              const resting = look();
               b.focus();
               const focusable = document.activeElement === b;
-              const focused = getComputedStyle(b).boxShadow;
-              const opacity = getComputedStyle(b).opacity;
+              const focused = look();
               b.remove();
-              return {resting, focused, opacity, focusable};
+              const live = document.createElement('button');
+              live.className = 'btn btn-neutral';
+              document.body.insertBefore(live, document.body.firstChild);
+              const on = [getComputedStyle(live).backgroundColor, getComputedStyle(live).color];
+              live.remove();
+              return {resting, focused, on, focusable};
             }"""
         )
         assert measured["focusable"], (
             "a .disabled control could not take focus, so this proves nothing"
         )
-        # Three named properties, because "does not look focused" is three claims.
-        # It stays visibly DISABLED …
-        assert float(measured["opacity"]) < 1, f"not visibly disabled: {measured}"
-        # … it keeps its BOUNDARY, so it is still recognisably a control …
-        assert _has_boundary(measured["focused"]), (
-            f"a disabled control lost its boundary when focused: {measured}"
-        )
+        _, fill, edge, _, ink = measured["resting"]
+        # It is seen to be off, its words weaker than a live button's and still to be read …
+        assert [fill, ink] != measured["on"] and ink != measured["on"][1], measured
+        assert _contrast(ink, fill) >= MIN_OFF, measured
+        # … it is still recognisably a button …
+        assert edge == "solid", measured
         # … and it does not put on the keyboard-focus presentation.
-        assert _ring_alpha(measured["focused"]) == 0.0, (
-            f"a disabled control gained an outer focus ring: {measured}"
-        )
         assert measured["focused"] == measured["resting"], (
             f"focusing a disabled control changed how it looks: {measured}"
         )
+        assert _ring_alpha(measured["focused"][0]) == 0.0, measured
 
-    def test_disabled_buttons_keep_their_boundary_in_both_themes(self):
-        # The outline variants draw their edge as an inset ring, which the
-        # disabled rule's shadow used to replace: a disabled "Insert sections"
-        # was borderless red text beside a solid button (UI review 3).
+    def test_disabled_buttons_keep_their_edge_in_both_themes(self):
+        # A disabled "Insert sections" was once borderless red text beside a solid
+        # button (UI review 3).
         page = self._page()
         for theme in ("light", "dark"):
             states = page.evaluate(
-                """theme => {
+                """([theme, edge]) => {
+                  const hasEdge = eval(edge);
                   document.documentElement.setAttribute('data-theme', theme);
-                  return ['btn-neutral', 'btn-outline-primary', 'btn-outline-danger'].flatMap(variant =>
+                  return ['btn-neutral', 'btn-outline-secondary', 'btn-outline-danger'].flatMap(variant =>
                     [false, true].map(byClass => {
                       const b = document.createElement('button');
                       b.className = 'btn ' + variant + (byClass ? ' disabled' : '');
                       b.disabled = !byClass;
                       b.textContent = 'disabled';
                       document.body.appendChild(b);
-                      const resting = getComputedStyle(b).boxShadow;
+                      const resting = [hasEdge(b), getComputedStyle(b).boxShadow];
                       b.focus();
-                      const focused = getComputedStyle(b).boxShadow;
+                      const focused = [hasEdge(b), getComputedStyle(b).boxShadow];
                       b.remove();
                       return {variant, byClass, resting, focused};
                     }));
                 }""",
-                theme,
+                [theme, EDGE],
             )
             assert len(states) == 6, states
             for state in states:
-                assert _has_boundary(state["resting"]), (theme, state)
+                assert state["resting"][0], (theme, state)
                 assert state["focused"] == state["resting"], (theme, state)
 
     def test_the_primary_button_still_shows_a_ring(self):

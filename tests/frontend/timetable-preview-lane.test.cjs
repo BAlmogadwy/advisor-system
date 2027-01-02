@@ -3,11 +3,12 @@
  * state meanwhile, superseded requests are aborted, and a drag that ends at
  * once sends no outcome preview. Full split script and template; controlled
  * HTTP responses; no server. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
+const { loadSharedUtils } = require('./shared-utils-harness.cjs');
 const root = path.join(__dirname, '../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)); };
@@ -272,7 +273,7 @@ for (const pauseAt of ['preview', 'choice']) {
   });
 }
 
-for (const navigation of ['scenario', 'board', 'hide pane']) {
+for (const navigation of ['scenario', 'board', 'emptied place']) {
   test(`a section preview loses its placement targets after changing the ${navigation}`, async t => {
     const late = deferred();
     const h = await splitHarness(t, url => url.includes('/planned-slot-candidates/') ? late.promise : secondScenario(url));
@@ -284,7 +285,7 @@ for (const navigation of ['scenario', 'board', 'hide pane']) {
     } else if (navigation === 'board') {
       await h.w.setPaneBoard(0, 22);
     } else {
-      await h.w.togglePaneOff(0);
+      await h.w.setPaneBoard(0, null);
     }
     late.resolve({ candidates: [{ kind: 'lect', day: 'MON', start: '09:00', end: '10:15' }] });
     await settle();
@@ -432,6 +433,7 @@ test('classic workspace retries a busy read and never retries a write', async ()
   w.LANGUAGE_CODE = 'en';
   w._injectCsrf = x => x;
   w.esc = x => String(x ?? '');
+  ({ takeBegun: w.takeBegun, leaveBegun: w.leaveBegun } = loadSharedUtils());
   w.debounce = fn => fn;
   w.notify = Object.fromEntries(['error', 'warning', 'success'].map(type => [type, text => notices.push({ type, text })]));
   w.dlg = { confirm: async () => false };

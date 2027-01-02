@@ -454,6 +454,55 @@ def test_a_target_with_something_of_a_student_service_is_left_alone(
         assert kept.objects.using(alias).count() == 1
 
 
+@pytest.mark.parametrize(
+    ("seed", "target", "refused"),
+    [
+        (None, None, False),
+        (0, None, False),
+        (0, 0, False),
+        (1, 0, False),
+        (0, 1, True),
+        (None, 0, True),
+    ],
+)
+def test_a_target_with_students_read_later_is_left_alone(
+    tmp_path, monkeypatch, seed, target, refused
+):
+    """The live site reads students from the portal too, and nothing brings its readings back."""
+
+    def read(days: int | None) -> datetime | None:
+        return None if days is None else datetime(2026, 12, 3 + days, 8, 0, 0, 120_000, tzinfo=UTC)
+
+    student, _course = _source_records()
+    Student.objects.filter(pk=student.pk).update(portal_read_at=read(seed))
+    fixture, manifest = _export(tmp_path)
+    Student.objects.filter(pk=student.pk).update(name="Online", portal_read_at=read(target))
+    monkeypatch.setenv(KILL_SWITCH_ENV, KILL_SWITCH_VALUE)
+
+    with _sqlite_rehearsal_target(tmp_path / "target.sqlite3") as alias:
+        there = Student.objects.using(alias)
+        if refused:
+            with pytest.raises(CommandError, match="holds 1 student.s. read from the portal later"):
+                _replace(fixture, manifest, database=alias)
+            assert there.get(pk=student.pk).name == "Online"
+        else:
+            _replace(fixture, manifest, database=alias)
+            assert there.get(pk=student.pk).name != "Online"
+            assert there.get(pk=student.pk).portal_read_at == read(seed)
+
+
+def test_a_student_of_the_target_alone_who_was_read_there_is_not_erased(tmp_path, monkeypatch):
+    _source_records()
+    fixture, manifest = _export(tmp_path)
+    alone = _target_sentinel()
+    Student.objects.filter(pk=alone.pk).update(portal_read_at=datetime(2026, 12, 3, tzinfo=UTC))
+    monkeypatch.setenv(KILL_SWITCH_ENV, KILL_SWITCH_VALUE)
+    with _sqlite_rehearsal_target(tmp_path / "target.sqlite3") as alias:
+        with pytest.raises(CommandError, match="holds 1 student.s. read from the portal later"):
+            _replace(fixture, manifest, database=alias)
+        assert Student.objects.using(alias).filter(pk=alone.pk).exists()
+
+
 def test_success_round_trips_timestamp_microseconds_exactly(tmp_path, monkeypatch):
     _source_records()
     stamp = datetime(2026, 8, 14, 9, 10, 11, 123456, tzinfo=UTC)

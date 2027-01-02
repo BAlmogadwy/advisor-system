@@ -33,9 +33,8 @@ _render = copy._render
 
 STRINGS: Mapping[str, tuple[str, str]] = {
     # The sidebar and the queue
-    "nav": ("Timetable feedback", "ملاحظات الطلاب على الجداول"),
-    "nav_count": ("Waiting on you: {count}", "بانتظار إجرائك: {count}"),
-    "queue_title": ("Timetable feedback from students", "ملاحظات الطلاب على الجداول"),
+    "nav": ("Timetable feedback", "ملاحظات الجداول"),
+    "queue_title": ("Timetable feedback", "ملاحظات الجداول"),
     "queue_intro": (
         "Feedback students sent about the expected timetable they were shown. Advisors see"
         " their own students' cases and any the department assigns them; the department sees"
@@ -43,16 +42,15 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "ملاحظات أرسلها الطلاب على الجدول المتوقع المعروض لهم. يرى المرشد حالات طلابه وما"
         " يسنده إليه القسم، ويرى القسم جميع حالات برامجه.",
     ),
-    "guide_link": ("How to handle timetable feedback", "دليل التعامل مع ملاحظات الطلاب"),
     "tabs_label": ("Groups of cases", "مجموعات الحالات"),
     "tab_action": ("Waiting on you", "بانتظار إجرائك"),
-    "tab_open": ("All open", "جميع الحالات المفتوحة"),
-    "tab_student": ("Waiting for the student", "بانتظار الطالب"),
-    "tab_department": ("With the department", "لدى القسم"),
+    "tab_open": ("Open", "المفتوحة"),
+    "tab_student": ("With student", "لدى الطالب"),
+    "tab_department": ("With department", "لدى القسم"),
     "tab_closed": ("Closed", "المغلقة"),
     "tab_all": ("All", "الكل"),
-    "filters_title": ("Filter the cases", "تصفية الحالات"),
-    "filter_search": ("Student ID or reference", "الرقم الجامعي أو الرقم المرجعي"),
+    "filters_title": ("Filters", "عوامل التصفية"),
+    "filter_search": ("Name, ID or reference", "الاسم أو الرقم أو المرجع"),
     "filter_reason": ("Issue", "المشكلة"),
     "filter_programme": ("Programme", "البرنامج"),
     "filter_registered": ("Registration recorded", "التسجيل مسجّل"),
@@ -60,19 +58,17 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "filter_yes": ("Yes", "نعم"),
     "filter_no": ("No", "لا"),
     "filter_new": (
-        "Only where the student wrote since staff last acted",
-        "ما كتب فيه الطالب بعد آخر إجراء من الموظفين فقط",
+        "The student wrote since staff last acted",
+        "كتب الطالب بعد آخر إجراء من الموظفين",
     ),
-    "filter_graduating": ("Only students expected to graduate", "المتوقع تخرجهم فقط"),
-    "filter_unrouted": (
-        "Only students with no advisor account",
-        "الطلاب الذين ليس لمرشدهم حساب فقط",
-    ),
+    "filter_graduating": ("Graduation expected", "تخرج متوقع"),
+    "filter_unrouted": ("No advisor account", "لا حساب للمرشد"),
     "filter_apply": ("Apply", "تطبيق"),
     "filter_clear": ("Clear the filters", "مسح عوامل التصفية"),
     "col_select": ("Select", "تحديد"),
     "col_reference": ("Reference", "الرقم المرجعي"),
-    "col_days": ("Days open", "عدد الأيام"),
+    "col_days": ("Open", "مفتوحة منذ"),
+    "today": ("Today", "اليوم"),
     "col_student": ("Student", "الطالب"),
     "col_points": ("What was raised", "ما أُثير"),
     "col_status": ("Status", "الحالة"),
@@ -84,6 +80,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "marker_new": ("The student wrote", "كتب الطالب"),
     "marker_unrouted": ("No advisor account", "لا حساب للمرشد"),
     "marker_registered": ("Registration recorded", "التسجيل مسجّل"),
+    "marker_not_registered": ("No registration recorded", "لا تسجيل مسجّل"),
     "marker_graduating": ("Graduation expected", "تخرج متوقع"),
     "student_unavailable": ("Student record unavailable", "سجل الطالب غير متاح"),
     "more_points": ("and {count} more", "و{count} أخرى"),
@@ -111,6 +108,10 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         " system administrator.",
         "لم تُحدَّد أي برامج لحسابك، لذا لا تصل إليك أي حالة. يُرجى التواصل مع مدير النظام.",
     ),
+    "chip_off": ("Take this filter off", "إزالة هذه التصفية"),
+    "beside_label": ("The chosen case", "الحالة المختارة"),
+    "close": ("Close", "إغلاق"),
+    "cancel": ("Cancel", "إلغاء"),
     "pages_label": ("Pages", "الصفحات"),
     "page_of": ("Page {page} of {pages}", "الصفحة {page} من {pages}"),
     "page_previous": ("Previous page", "الصفحة السابقة"),
@@ -125,9 +126,9 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     "bulk_template": ("Ready-made answer", "الرد الجاهز"),
     "bulk_selected_label": ("Selected:", "المحددة:"),
-    "bulk_answer": ("Answer the selected cases", "الرد على الحالات المحددة"),
+    "bulk_answer": ("Send the answer", "إرسال الرد"),
     "bulk_close_note": ("Comment for colleagues", "تعليق للزملاء"),
-    "bulk_close": ("Close the selected cases as duplicates", "إغلاق الحالات المحددة لتكرارها"),
+    "bulk_close": ("Close as duplicates", "إغلاق لتكرارها"),
     "bulk_result_title": ("What was done", "ما تم تنفيذه"),
     "bulk_done": ("Done: {count}", "تم تنفيذها: {count}"),
     "bulk_skipped": ("Skipped: {count}", "تم تخطيها: {count}"),
@@ -135,24 +136,22 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "back_to_queue": ("Back to the cases", "العودة إلى الحالات"),
     # One case
     "case_title": ("Feedback {reference}", "الملاحظة {reference}"),
+    "sent_ago": ("Sent {ago}", "أُرسلت {ago}"),
+    "open_case": ("Open the case", "فتح الحالة"),
     "case_facts": ("About this case", "بيانات الحالة"),
-    "case_student": ("Student", "الطالب"),
-    "case_programme": ("Programme", "البرنامج"),
-    "case_cohort": ("Cohort", "الفئة"),
     "cohort_M": ("Male — M", "طلاب — M"),
     "cohort_F": ("Female — F", "طالبات — F"),
-    "case_standing": ("Standing", "الوضع الأكاديمي"),
     "case_term": ("Term", "الفصل الدراسي"),
     "case_sent": ("Sent", "تاريخ الإرسال"),
-    "case_status": ("Status", "الحالة"),
     "case_language": ("Wrote in", "لغة الكتابة"),
     "language_ar": ("Arabic", "العربية"),
     "language_en": ("English", "الإنجليزية"),
     "case_registered": ("Registration recorded when sent", "التسجيل مسجّل عند الإرسال"),
     "case_handler": ("Handled by", "يتابعها"),
-    "case_advisor_now": ("Student's advisor id now", "معرّف مرشد الطالب حاليًا"),
-    "case_advisor_then": ("Advisor id when sent", "معرّف المرشد عند الإرسال"),
+    "case_advisor_now": ("Academic advisor", "المرشد الأكاديمي"),
+    "case_advisor_then": ("Advisor when sent", "المرشد عند الإرسال"),
     "case_assigned": ("Assigned by the department to", "أسندها القسم إلى"),
+    "you": ("You", "أنت"),
     "case_none": ("None", "لا يوجد"),
     "case_frozen_note": (
         "The student record is unavailable, so the programme, cohort and standing are shown"
@@ -161,10 +160,10 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         " إرسال الملاحظة.",
     ),
     "case_visible_to": (
-        "Accounts holding advisor id {advisor}: {count}. Each of them can open this case, as"
-        " can the department for the student's programme and the system administrators.",
-        "عدد الحسابات التي تحمل معرّف المرشد {advisor}: {count}. ويمكن لكل منها فتح هذه"
-        " الحالة، وكذلك القسم المسؤول عن برنامج الطالب ومديرو النظام.",
+        "Accounts of {advisor}: {count}. Each of them can open this case, as can the"
+        " department for the student's programme and the system administrators.",
+        "عدد حسابات {advisor}: {count}. ويمكن لكل منها فتح هذه الحالة، وكذلك القسم المسؤول"
+        " عن برنامج الطالب ومديرو النظام.",
     ),
     "case_unrouted": (
         "No active account holds the student's advisor id, so this case is the department's"
@@ -172,17 +171,15 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "لا يوجد حساب نشط يحمل معرّف مرشد الطالب، لذا تبقى هذه الحالة لدى القسم إلى أن تُسند"
         " إلى مرشد.",
     ),
-    "case_record_link": ("The student's graduation report", "تقرير تخرج الطالب"),
+    "case_record_link": ("Graduation report", "تقرير التخرج"),
     "points_title": ("What the student sent", "ما أرسله الطالب"),
+    "point_whole_short": ("The whole timetable", "الجدول كاملًا"),
     "point_whole_timetable": ("The expected timetable as a whole", "الجدول المتوقع كاملًا"),
     "point_no_forecast": ("No expected timetable was prepared", "لم يُعدّ جدول متوقع"),
     "point_section": ("{course}, section {section}", "{course}، الشعبة {section}"),
     "point_seen": ("As the student was shown it:", "كما ظهرت للطالب:"),
-    "point_issue": ("Issue", "المشكلة"),
     "point_requested_section": ("Section asked for", "الشعبة المطلوبة"),
     "point_requested_course": ("Missing course", "المقرر غير الموجود"),
-    "point_note": ("Details", "التفاصيل"),
-    "point_sent": ("Sent", "تاريخ الإرسال"),
     "point_withdrawn": ("Withdrawn by the student", "سحبها الطالب"),
     "point_changed": (
         "The student's expected timetable has changed since this was sent.",
@@ -192,7 +189,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "Words were removed from these details.",
         "حُذفت كلمات من هذه التفاصيل.",
     ),
-    "current_title": ("The student's expected timetable now", "الجدول المتوقع للطالب حاليًا"),
+    "current_title": ("Expected timetable now", "الجدول المتوقع حاليًا"),
     "current_other_term": (
         "This case is about term {term}, which is no longer the term being planned, so only"
         " what the student sent is shown.",
@@ -204,21 +201,19 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "تعذّرت قراءة جدول الطالب حاليًا.",
     ),
     "current_empty": ("No expected timetable now.", "لا يوجد جدول متوقع حاليًا."),
-    "current_registered": (
-        "The registration for this term is recorded.",
-        "التسجيل في هذا الفصل الدراسي مسجّل.",
-    ),
+    "current_untimed": ("Without a time", "بلا موعد"),
     "thread_title": ("Messages", "الرسائل"),
     "thread_empty": ("No messages yet.", "لا توجد رسائل بعد."),
-    "thread_internal": (
-        "Staff only, never shown to the student",
-        "للموظفين فقط، ولا تظهر للطالب",
+    "thread_about": (
+        "The student reads the part, academic advisor or department, and never the name.",
+        "تظهر للطالب الصفة، المرشد الأكاديمي أو القسم، ولا يظهر له الاسم.",
     ),
-    "thread_shown_as": ("Shown to the student as: {label}", "تظهر للطالب باسم: {label}"),
+    "thread_internal": ("Staff only", "للموظفين فقط"),
+    "part_ADVISOR": ("Academic advisor", "المرشد الأكاديمي"),
+    "part_DEPARTMENT": ("Department", "القسم"),
     "thread_from_student": ("The student", "الطالب"),
     "message_redacted": ("Words were removed from this message.", "حُذفت كلمات من هذه الرسالة."),
     "redact_link": ("Remove words", "حذف كلمات"),
-    "redact_link_named": ("Remove words from {what}", "حذف كلمات من {what}"),
     # Between items of a list, and from one value to the next, in the page's direction.
     "list_separator": (", ", "، "),
     "change_arrow": ("→", "←"),
@@ -231,18 +226,20 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "Write to the student or to colleagues",
         "الكتابة إلى الطالب أو إلى الزملاء",
     ),
-    "more_actions": ("Other actions", "إجراءات أخرى"),
-    "actions_none": (
-        "Nothing more can be done on this case.",
-        "لا يوجد إجراء آخر متاح على هذه الحالة.",
-    ),
     "language_hint": (
         "The student wrote in {name}; please answer in it.",
         "كتب الطالب باللغة {name}، ويُرجى الرد بها.",
     ),
     "text_hint": ("At most {max} characters.", "الحد الأقصى لعدد الأحرف: {max}."),
     "action_take": ("Take this case", "تولّي هذه الحالة"),
-    "action_take_over": ("Take this case over", "تولّي هذه الحالة بدلًا من متابعها الحالي"),
+    "action_take_over": ("Take it over", "تولّيها بدلًا منه"),
+    # The tabs of the place to write, and the buttons beside it.
+    "short_answer": ("Answer", "الرد"),
+    "short_ask": ("Question", "السؤال"),
+    "short_note": ("Comment", "التعليق"),
+    "short_forward": ("Forward", "الإحالة"),
+    "short_assign": ("Assign", "الإسناد"),
+    "short_close": ("Close case", "إغلاق الحالة"),
     "action_ask_title": ("Ask the student", "سؤال الطالب"),
     "action_ask_label": ("Your question to the student", "السؤال الموجّه إلى الطالب"),
     "action_ask": ("Send the question", "إرسال السؤال"),
@@ -272,16 +269,16 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "action_note_label": ("Comment (staff only)", "التعليق (للموظفين فقط)"),
     "action_note": ("Add the comment", "إضافة التعليق"),
     "action_assign_title": ("Assign to an advisor", "الإسناد إلى مرشد"),
-    "action_assign_label": ("Advisor id", "معرّف المرشد"),
+    "action_assign_label": ("Advisor", "المرشد"),
     "action_assign_hint": (
-        "The advisor holding this id will see the case and can take it.",
-        "سيرى المرشد الذي يحمل هذا المعرّف الحالة ويمكنه تولّيها.",
+        "The advisor then sees the case and can take it.",
+        "تظهر الحالة بعد ذلك لدى المرشد ويمكنه تولّيها.",
     ),
     "action_assign": ("Assign the case", "إسناد الحالة"),
     "errors_title": ("Nothing was changed", "لم يُجرَ أي تغيير"),
     "changed_by": (
-        "Last changed by {name} on {time}.",
-        "آخر من غيّرها: {name}، بتاريخ {time}.",
+        "Last changed by {name}, {time}.",
+        "آخر من غيّرها: {name}، {time}.",
     ),
     # Removing words
     "redact_title": ("Remove words from {reference}", "حذف كلمات من {reference}"),
@@ -293,7 +290,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         " بالعلامة {marker} أينما ظهر، ويبقى الباقي كما هو، ولا تُحفظ الكلمات المحذوفة في أي"
         " مكان.",
     ),
-    "redact_current": ("The text now", "النص الحالي"),
     "redact_label": ("Words to remove", "الكلمات المراد حذفها"),
     "redact_submit": ("Remove these words", "حذف هذه الكلمات"),
     "redact_cancel": ("Back to the case", "العودة إلى الحالة"),
@@ -306,7 +302,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "هذه الصفحة غير متاحة، وربما أُوقفت ميزة ملاحظات الطلاب على الجداول.",
     ),
     # The guide
-    "guide_title": ("Handling timetable feedback", "دليل التعامل مع ملاحظات الطلاب على الجداول"),
+    "guide_title": ("Feedback guide", "دليل الملاحظات"),
     "guide_intro": (
         "Students send feedback on the expected timetable they are shown. Sending it never"
         " changes a registration or a timetable: it reaches the student's academic advisor,"
@@ -340,11 +336,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     "report_part_section": ("{course}, section {section}", "{course}، الشعبة {section}"),
     # The report
-    "report_title": ("Timetable feedback report", "تقرير ملاحظات الطلاب على الجداول"),
-    "report_intro": (
-        "What students ask of their expected timetables, and how the work on it stands.",
-        "ما يطلبه الطلاب في جداولهم المتوقعة، وما وصل إليه العمل على ملاحظاتهم.",
-    ),
+    "report_title": ("Feedback report", "تقرير الملاحظات"),
     "report_scope_advisor": (
         "Counted over your students' cases and the cases the department assigned you.",
         "محسوب من حالات طلابك والحالات التي أسندها القسم إليك.",
@@ -361,7 +353,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "report_filters_title": ("Narrow the report", "تخصيص التقرير"),
     "report_term": ("Term", "الفصل الدراسي"),
     "report_every_term": ("Every term", "جميع الفصول الدراسية"),
-    "report_programme": ("Programme when sent", "البرنامج عند الإرسال"),
+    "report_programme": ("Programme", "البرنامج"),
     "report_issue": ("Issue", "المشكلة"),
     "report_window": ("Sent", "وقت الإرسال"),
     "report_window_all": ("At any time", "في أي وقت"),
@@ -375,35 +367,15 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "لا توجد ملاحظات تطابق هذه الاختيارات.",
     ),
     "report_figures": ("Key figures", "أبرز الأرقام"),
-    "kpi_students": ("Students who sent feedback", "الطلاب الذين أرسلوا ملاحظات"),
-    "kpi_students_hint": (
-        "Cases: {cases} · Points: {points}",
-        "الحالات: {cases} · النقاط: {points}",
-    ),
+    "kpi_students": ("Students", "الطلاب"),
     "kpi_open": ("Open cases", "الحالات المفتوحة"),
-    "kpi_open_hint": (
-        "Waiting on staff: {staff} · Waiting for the student: {student}",
-        "بانتظار الموظفين: {staff} · بانتظار الطالب: {student}",
-    ),
     "kpi_untouched": ("Untouched for over two days", "دون أي إجراء لأكثر من يومين"),
-    "kpi_untouched_hint": (
-        "Sent more than two days ago, and nobody has acted on them yet.",
-        "أُرسلت قبل أكثر من يومين، ولم يُتخذ فيها أي إجراء بعد.",
-    ),
-    "kpi_first_action": ("Median time to the first action", "الوسيط لزمن أول إجراء"),
-    "kpi_in_hours": ("in hours", "بالساعات"),
-    "kpi_in_days": ("in days", "بالأيام"),
-    "kpi_first_action_hint": (
-        "Acted on: {acted} · Within two days: {prompt}",
-        "اتُّخذ فيها إجراء: {acted} · خلال يومين: {prompt}",
-    ),
-    "kpi_helpful": ("Answers students found helpful", "الردود التي عدّها الطلاب مفيدة"),
-    "kpi_helpful_hint": ("Helpful: {yes} · Not helpful: {no}", "مفيدة: {yes} · غير مفيدة: {no}"),
-    "kpi_with_department": ("With the department", "لدى القسم"),
-    "kpi_with_department_hint": (
-        "Already registered when they wrote: {registered} · Expected to graduate: {graduating}",
-        "سبق تسجيلهم عند الإرسال: {registered} · المتوقع تخرجهم: {graduating}",
-    ),
+    "kpi_first_action": ("Typical wait for the first action", "المدة المعتادة حتى أول إجراء"),
+    "kpi_in_hours": ("hours", "ساعة"),
+    "kpi_in_days": ("days", "يوم"),
+    "kpi_helpful": ("Answers found helpful", "ردود عدّها الطلاب مفيدة"),
+    "kpi_registered": ("Registered when they wrote", "مسجّلون عند الإرسال"),
+    "kpi_graduating": ("Expected to graduate", "المتوقع تخرجهم"),
     "kpi_no_data": ("No data yet", "لا توجد بيانات بعد"),
     "kpi_less_than_one": ("under 1", "أقل من 1"),
     "report_reasons_title": ("What students raise", "ما يثيره الطلاب"),
@@ -466,10 +438,8 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "report_col_share": ("Share of the students", "النسبة من الطلاب"),
     "report_none_listed": ("Nothing to list.", "لا يوجد ما يُعرض."),
     "report_see_cases": ("See the cases", "عرض الحالات"),
-    "report_see_cases_about": ("See the cases: {what}", "عرض الحالات: {what}"),
-    "report_link": ("See the report", "عرض التقرير"),
     # The report as a workbook
-    "export_button": ("Download as Excel", "تنزيل بصيغة إكسل"),
+    "export_button": ("Export Excel", "تصدير إكسل"),
     "export_hint": (
         "Each part of the report on its own sheet, and one row per point. Students appear"
         " by university ID only; what they wrote stays on each case.",
@@ -632,11 +602,32 @@ GUIDE_REASONS: Mapping[str, tuple[str, str]] = {
     ),
 }
 
+#: What a figure of the report is made of: small words under it, each with its number.
+MADE_OF: Mapping[str, Mapping[str, tuple[str, str]]] = {
+    "students": {
+        "cases": ("Cases: {n}", "الحالات: {n}"),
+        "points": ("Points: {n}", "النقاط: {n}"),
+    },
+    "open": {
+        "staff": ("Waiting on staff: {n}", "بانتظار الموظفين: {n}"),
+        "student": ("With the student: {n}", "لدى الطالب: {n}"),
+        "department": ("With the department: {n}", "لدى القسم: {n}"),
+    },
+    "first_action": {
+        "acted": ("Acted on: {n}", "اتُّخذ فيها إجراء: {n}"),
+        "prompt": ("Within two days: {n}", "خلال يومين: {n}"),
+    },
+    "helpful": {
+        "yes": ("Helpful: {n}", "مفيدة: {n}"),
+        "no": ("Not helpful: {n}", "غير مفيدة: {n}"),
+    },
+}
+
 #: A case's status, in the workflow's own terms.
 STATUS: Mapping[str, tuple[str, str]] = {
     "SUBMITTED": ("New", "جديدة"),
     "IN_REVIEW": ("In review", "قيد المراجعة"),
-    "NEEDS_INFORMATION": ("Waiting for the student's reply", "بانتظار رد الطالب"),
+    "NEEDS_INFORMATION": ("With the student", "لدى الطالب"),
     "FORWARDED": ("With the department", "لدى القسم"),
     "ANSWERED": ("Answered", "تم الرد"),
     "CLOSED": ("Closed", "مغلقة"),
@@ -646,7 +637,7 @@ STATUS: Mapping[str, tuple[str, str]] = {
 #: The issue a student picked, said about them rather than in their voice.
 REASON: Mapping[str, tuple[str, str]] = {
     "TIME_CLASH": ("Clashes with another course", "يتعارض مع مقرر آخر"),
-    "TIME_UNSUITABLE": ("The time does not suit the student", "الوقت لا يناسب الطالب"),
+    "TIME_UNSUITABLE": ("Unsuitable time", "الوقت غير مناسب"),
     "PREFER_OTHER_SECTION": ("Needs a different section", "يحتاج إلى شعبة أخرى"),
     "ALREADY_PASSED": ("Course already passed", "المقرر مجتاز سابقًا"),
     "PREREQUISITE_NOT_MET": ("Prerequisite not met", "المتطلب السابق غير مستوفى"),
@@ -706,8 +697,8 @@ NOTICE: Mapping[str, tuple[str, str]] = {
     "FORWARDED": ("The case was forwarded to the department.", "أُحيلت الحالة إلى القسم."),
     "CLOSED": ("The case was closed.", "أُغلقت الحالة."),
     "ASSIGNED": (
-        "The case was assigned to advisor id {advisor}.",
-        "أُسندت الحالة إلى المرشد ذي المعرّف {advisor}.",
+        "The case was assigned to {advisor}.",
+        "أُسندت الحالة إلى {advisor}.",
     ),
     "REDACTED": ("The words were removed.", "حُذفت الكلمات."),
 }
@@ -752,12 +743,12 @@ REFUSAL: Mapping[str, tuple[str, str]] = {
         "أدوارك تتيح لك الاطلاع على هذه الحالة دون الرد عليها.",
     ),
     "UNKNOWN_ADVISOR": (
-        "No active account holds that advisor id.",
-        "لا يوجد حساب نشط يحمل معرّف المرشد هذا.",
+        "Please choose an advisor who has an account.",
+        "يُرجى تحديد مرشد لديه حساب.",
     ),
     "ALREADY_ASSIGNED": (
-        "The case is already assigned to that advisor id.",
-        "الحالة مسندة بالفعل إلى معرّف المرشد هذا.",
+        "The case is already assigned to that advisor.",
+        "الحالة مسندة بالفعل إلى هذا المرشد.",
     ),
     "TEMPLATE_UNKNOWN": (
         "Please choose one of the ready-made answers.",

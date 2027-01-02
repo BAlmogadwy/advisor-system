@@ -5,7 +5,7 @@
    sections the same person has; the publish check says how many more people a course
    needs; and the generator that does not know the rule is not offered. The server's
    side: tests/test_same_time_teachers_pages.py. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const classic = require('./timetable-classic-harness.cjs');
 const split = require('./split-page-harness.cjs');
@@ -134,10 +134,10 @@ for (const [language, at] of LANGUAGES) {
       const item = { code: 'too_few_teachers', count, board_id: null, board_label: null, params: { course_code: 'CS163', course_key: 'CS163::DISCRETE_STRUCTURES' } };
       assert.equal(plain(h.w.readinessItemText({ ...item, message: 'the server' })), words[at]);
     }
-    // Split shows the server's own sentence, in the page's language.
+    // Split shows the server's own sentence, in the page's words.
     const own = await page(t, split, language);
     const sentence = 'CS163: 2 more teacher(s) needed than one for each two sections without a teacher';
-    assert.equal(plain(own.own('serverSaid')(sentence)), at ? 'CS163، مدرّسون مطلوبون أكثر من مدرّس لكل شعبتين بلا مدرّس: 2' : sentence);
+    assert.equal(plain(own.own('serverSaid')(sentence)), at ? 'CS163، مدرّسون مطلوبون أكثر من مدرّس لكل شعبتين بلا مدرّس: 2' : 'CS163: 2 more teachers needed than one for each two sections without a teacher');
   });
 
   test(`the generator that does not know the rule is not offered, and its refusal is said (${language})`, async t => {
@@ -155,7 +155,7 @@ for (const [language, at] of LANGUAGES) {
 
     const own = await page(t, classic, language);
     await own.click('#twGenerate');
-    own.$('input[name="twGenEngine"]').closest('fieldset').remove(); // as the template leaves it out
+    own.$('input[name="twGenEngine"]').closest('.gen-method').remove(); // as the template leaves it out
     own.on(/\/generate-workspace\/$/, refusal(REFUSED, 400, 'SAME_TIME_NEEDS_CLASSIC'));
     Object.assign(own.$('input[name="twGenProgramme"]'), { value: 'AI', checked: true });
     own.$('#twGenerateForm').dispatchEvent(new own.w.Event('submit', { cancelable: true }));

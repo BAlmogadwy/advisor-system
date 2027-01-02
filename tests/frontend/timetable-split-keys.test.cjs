@@ -12,7 +12,7 @@
  * The real page, its template, the shared controls and the timetable of the
  * student groups' suites (student-groups-harness.cjs); controlled HTTP. The
  * drawn page: tests/test_timetable_split_keyboard_browser.py. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const { read, settle, plain, LECTURES, LABS, scenario, BOARDS, PLACEMENTS, GROUPS, LANES } = require('./student-groups-harness.cjs');
@@ -139,7 +139,7 @@ test('each pane’s timetables are one Tab stop, and every class and time has a 
     'AI201 S1, Wednesday 16:00–17:15, room R1, on Term 8, clash',
   ]);
   assert.equal(cellAt(h, 'THU', '10:30').getAttribute('aria-label'), 'Thursday 10:30–11:45, free');
-  // Grid > row > heading or cell; a class that shares its place is a button in the cell.
+  // Grid > row > heading or cell; a class is a button in the cell of its time.
   const headed = () => {
     const roles = [...week(h).querySelectorAll('[role="row"]')].map(row => [...row.children].map(node => node.getAttribute('role')).join());
     assert.equal(roles[0], Array(6).fill('columnheader').join());
@@ -147,7 +147,7 @@ test('each pane’s timetables are one Tab stop, and every class and time has a 
     assert.deepEqual([...new Set(roles.slice(1).flatMap(row => row.split(',').slice(1)))], ['gridcell']);
   };
   headed();
-  assert.deepEqual([card(h, 15).getAttribute('role'), card(h, 15).parentElement.getAttribute('role'), card(h, 10).getAttribute('role')], ['button', 'gridcell', 'gridcell']);
+  assert.deepEqual([15, 10].flatMap(id => [card(h, id).getAttribute('role'), card(h, id).parentElement.getAttribute('role')]), ['button', 'gridcell', 'button', 'gridcell']);
   // Block mode makes buttons of the days and the periods, inside their headings, and leaves them headings again.
   const heads = () => [...week(h).querySelectorAll('.dh, .slbl')].map(head => head.getAttribute('role'));
   const before = heads();
@@ -209,7 +209,7 @@ test('the arrow keys go through days and times, and Enter selects a class as a c
   assert.equal(h.d.activeElement, card(h, 15), 'the keyboard stays on the class');
   // The time the keyboard goes on to is explained below, as one under the mouse is.
   press(h, 'ArrowRight');
-  assert.match(h.d.getElementById('twsStatusHover').textContent, / TUE 13:00-14:15: /);
+  assert.match(h.d.getElementById('twsStatusHover').textContent, /^Tue 13:00–14:15 · /);
   press(h, 'ArrowLeft');
   // Escape ends it, as before, and nothing says it is selected any more.
   press(h, 'Escape');
@@ -230,9 +230,9 @@ test('L locks and Delete removes the class that has the keyboard, and the keyboa
   assert.deepEqual(await sent(h, () => press(h, 'م', { code: 'KeyL' })), ['POST placements/10/lock/ {}']);
   assert.deepEqual(await sent(h, () => press(h, 'م', { code: 'KeyL' })), ['POST placements/10/lock/ {}']);
   assert.deepEqual(await sent(h, () => press(h, 'م', { code: 'KeyL', ctrlKey: true })), []);
-  const layout = h.d.getElementById('twsStatusLayout').textContent;
+  const layout = [h.state.cols, h.state.rows];
   assert.deepEqual(await sent(h, () => press(h, 'L', { code: 'KeyL', shiftKey: true })), []);
-  assert.notEqual(h.d.getElementById('twsStatusLayout').textContent, layout);
+  assert.notDeepEqual([h.state.cols, h.state.rows], layout);
   h.agrees = false;
   assert.deepEqual(await sent(h, () => press(h, 'Delete')), []);
   assert.equal(h.d.activeElement, card(h, 10));
@@ -523,7 +523,7 @@ test('a redraw gives the keyboard back to what had it: a class, a time, a tab, a
   assert.equal(h.d.activeElement, twin());
   // Whoever clicked elsewhere is not brought back.
   tabTo(h, card(h, 10));
-  click(h, h.d.querySelector('.tws-topbar h1'));
+  click(h, h.d.querySelector('.tws-fact'));
   h.w.renderPane(0);
   await settle();
   assert.equal(h.d.activeElement, h.d.body);
@@ -545,32 +545,32 @@ const WAY = {
   en: {
     lines: [
       'Selected CS112 S1',
-      'Selected CS112 S1 | solving actual student repair | exact repair running for 28 slots | wait for exact repair results',
-      'Selected CS112 S1 | 24 clean | recommended manual review SUN 10:30-11:45 | pair S2 before 09:00-10:15 | student-aware 0 total pressure | Click a highlighted empty slot to preview; click again to move',
-      'Hovered THU/09:00',
-      'Bundle THU 09:00-10:15: STAT103 S3 already uses THU 09:00-10:15 | signals: Bundle; S2 after 10:30-11:45 (1 pair conflicts)',
-      'Preview move CS112 S1 -> THU 09:00-10:15: STAT103 S3 already uses THU 09:00-10:15 | signals: Bundle; S2 after 10:30-11:45 (1 pair conflicts). Click same slot again to apply.',
-      'Moving to THU 09:00-10:15...',
-      'Dragging CS112 S1 | 25 clean | recommended manual review TUE 10:30-11:45 | pair S2 before 09:00-10:15 | drop on a highlighted slot',
+      'Selected CS112 S1. Checking 28 times for the students. Please wait.',
+      'Selected CS112 S1. 24 clean times. Best: Sun 10:30–11:45 with S2 before it, 09:00–10:15. Check it first. No student affected at any of these times. Press a coloured time to try it, and again to move.',
+      'Thu 09:00–10:15. STAT103 S3 already uses Thu 09:00–10:15. Back to back with S2 after it, 10:30–11:45 (1 clash).',
+      'Trying CS112 S1: Thu 09:00–10:15. STAT103 S3 already uses Thu 09:00–10:15. Back to back with S2 after it, 10:30–11:45 (1 clash). Press the same time again to move it.',
+      'Moving to Thu 09:00–10:15…',
+      'Dragging CS112 S1. 25 clean times. Best: Tue 10:30–11:45 with S2 before it, 09:00–10:15. Check it first. Drop it on a coloured time.',
+      '',
     ],
-    marks: ['+1', 'Block', 'OK'],
-    ribbon: ['SUN 10:30-11:45 · + CS112 S2', 'OK', 'Risk', 'Block'],
-    title: 'MON 10:50-12:05 | 1 conflict | CS112 S2 already uses MON 10:30-11:45 | signals: 1 issue',
+    marks: ['+1', 'Clash', 'OK'],
+    ribbon: ['Sun 10:30–11:45 · + CS112 S2', 'OK', 'Risk', 'Clash'],
+    title: 'Mon 10:50–12:05. CS112 S2 already uses Mon 10:30–11:45. 1 clash.',
   },
   ar: {
     lines: [
       'تم تحديد <CS112 S1>',
-      'تم تحديد <CS112 S1> | يُحسب الإصلاح الفعلي للطلاب | يُحسب الإصلاح الدقيق، الخانات: 28 | انتظر نتائج الإصلاح الدقيق',
-      'تم تحديد <CS112 S1> | الخانات السليمة: 24 | الموصى به: الأحد <10:30–11:45> (يحتاج إلى مراجعة) | المرافقة <S2> قبلها <09:00–10:15> | مجموع الطلاب المتأثرين في الخانات كلها: 0 | انقر خانة فارغة مضاءة للمعاينة، ثم انقرها مرة أخرى للنقل',
-      'المؤشر: الخميس 09:00',
-      'الخميس <09:00–10:15> | حزمة متتالية | <STAT103 S3> تشغل الخميس <09:00–10:15> | إشارات: حزمة متتالية؛ المرافقة <S2> بعدها <10:30–11:45> (تعارضاتها 1)',
-      'معاينة نقل <CS112 S1> إلى الخميس <09:00–10:15>: <STAT103 S3> تشغل الخميس <09:00–10:15> | إشارات: حزمة متتالية؛ المرافقة <S2> بعدها <10:30–11:45> (تعارضاتها 1). انقر الخانة نفسها مرة أخرى للتطبيق.',
+      'تم تحديد <CS112 S1>. يُحسب الإصلاح الدقيق للطلاب، الخانات: 28. انتظر النتائج.',
+      'تم تحديد <CS112 S1>. الخانات السليمة: 24. الموصى به: الأحد <10:30–11:45> (يحتاج إلى مراجعة)، والمرافقة <S2> قبلها <09:00–10:15>. مجموع الطلاب المتأثرين في الخانات كلها: 0. انقر خانة فارغة مضاءة للمعاينة، ثم انقرها مرة أخرى للنقل.',
+      'الخميس <09:00–10:15>. <STAT103 S3> تشغل الخميس <09:00–10:15>. حزمة متتالية مع المرافقة <S2> بعدها <10:30–11:45> (تعارضاتها 1).',
+      'معاينة نقل <CS112 S1> إلى الخميس <09:00–10:15>. <STAT103 S3> تشغل الخميس <09:00–10:15>. حزمة متتالية مع المرافقة <S2> بعدها <10:30–11:45> (تعارضاتها 1). انقر الخانة نفسها مرة أخرى للتطبيق.',
       'جارٍ النقل إلى الخميس <09:00–10:15>…',
-      'جارٍ سحب <CS112 S1> | الخانات السليمة: 25 | الموصى به: الثلاثاء <10:30–11:45> (يحتاج إلى مراجعة) | المرافقة <S2> قبلها <09:00–10:15> | أفلت الشعبة على خانة مضاءة',
+      'جارٍ سحب <CS112 S1>. الخانات السليمة: 25. الموصى به: الثلاثاء <10:30–11:45> (يحتاج إلى مراجعة)، والمرافقة <S2> قبلها <09:00–10:15>. أفلت الشعبة على خانة مضاءة.',
+      '',
     ],
     marks: ['<+1>', 'تعارض', 'مناسب'],
     ribbon: ['الأحد <10:30–11:45> · + <CS112 S2>', 'مناسبة', 'مخاطرة', 'تعارض'],
-    title: 'الاثنين <10:50–12:05> | التعارضات: 1 | <CS112 S2> تشغل الاثنين <10:30–11:45> | إشارات: مشكلات 1',
+    title: 'الاثنين <10:50–12:05>. <CS112 S2> تشغل الاثنين <10:30–11:45>. التعارضات: 1.',
   },
 };
 
@@ -603,33 +603,33 @@ test('selecting, trying a time and moving are told in the reader’s language', 
 const pair = { companion: { course_code: 'CS112', section: 'S2' }, relation: 'after', start: '10:30', end: '11:45' };
 const exact = more => ({ exact_repair: { enabled: true, solver_status: 'optimal', ...more } });
 const TIMES = [
-  ['clean', { rank: 1 }, 'Best', 'Best', 'No local clash'],
-  ['clean', { rank: 2 }, 'Clean', 'OK', 'No local clash'],
-  ['avoid', { rank: 1, critical: 2 }, 'Least bad', 'Block', '2 conflict | signals: 2 issue'],
-  ['risky', { warning: 1 }, '1 warning', 'Risk', '1 warning | signals: 1 warn'],
-  ['clean', { pair }, 'Bundle', '+1', 'No local clash | signals: Bundle; S2 after 10:30-11:45 (pair clean)'],
-  ['avoid', { pair: { ...pair, relation: 'before', critical: 1 } }, 'Bundle', 'Block', 'No local clash | signals: Bundle; S2 before 10:30-11:45 (1 pair conflicts)'],
-  ['clean', { pair: { ...pair, warning: 2 } }, 'Bundle', '+1', 'No local clash | signals: Bundle; S2 after 10:30-11:45 (2 pair warnings)'],
-  ['risky', { pair: { ...pair, protected: ['…'] } }, 'Clean', 'Pair', 'No local clash | signals: Pair blocked; pair blocked (…)'],
+  ['clean', { rank: 1 }, 'Best', 'Best', 'No clash on this board.'],
+  ['clean', { rank: 2 }, 'Clean', 'OK', 'No clash on this board.'],
+  ['avoid', { rank: 1, critical: 2 }, 'Least bad', 'Clash', '2 clashes.'],
+  ['risky', { warning: 1 }, '1 warning', 'Risk', '1 warning.'],
+  ['clean', { pair }, 'Back to back', '+1', 'No clash on this board. Back to back with S2 after it, 10:30–11:45 (clean).'],
+  ['avoid', { pair: { ...pair, relation: 'before', critical: 1 } }, 'Back to back', 'Clash', 'No clash on this board. Back to back with S2 before it, 10:30–11:45 (1 clash).'],
+  ['clean', { pair: { ...pair, warning: 2 } }, 'Back to back', '+1', 'No clash on this board. Back to back with S2 after it, 10:30–11:45 (2 warnings).'],
+  ['risky', { pair: { ...pair, protected: ['…'] } }, 'Clean', 'Pair', 'No clash on this board. Its pair is protected (…).'],
   ['risky', { badge: '3 students', studentAware: true, student_affected_count: 3, evidence: [{ kind: 'room', title: 'Room clash: B12', detail: 'CS113-S1 already uses this room' }] },
-    '3 students', 'Room', '3 affected students | Room clash: B12 | CS113-S1 already uses this room | signals: Room busy, Students 3'],
-  ['avoid', { badge: 'Avoid', critical: 1, evidence: [{ kind: 'instructor', title: 'Same teacher' }] }, 'Avoid', 'Inst', 'Same teacher | signals: Instructor'],
-  ['avoid', { critical_count: 2, student_outcome: { before: {}, after: {} }, evidence: [{ kind: 'same_course', title: 'Same course' }] }, 'Clean', 'Course', 'No local clash | signals: Same course'],
+    '3 students', 'Room', '3 students affected. Room clash: B12. CS113-S1 already uses this room.'],
+  ['avoid', { badge: 'Avoid', critical: 1, evidence: [{ kind: 'instructor', title: 'Same teacher' }] }, 'Avoid', 'Teacher', 'Same teacher.'],
+  ['avoid', { critical_count: 2, student_outcome: { before: {}, after: {} }, evidence: [{ kind: 'same_course', title: 'Same course' }] }, 'Clean', 'Course', 'No clash on this board. Clash with the same course.'],
   ['clean', { rank: 2, studentAware: true, impact_improvement: 4, student_improvement: 3, current_impact_score: 9, current_student_affected_count: 5, student_affected_count: 2, current_critical_count: 2, critical_count: 1, current_warning_count: 3, warning_count: 1,
     student_outcome: { before: { blocked_students: 6, unresolved_courses: 7, all_clash: 3, mixed_blockers: 2 }, after: { blocked_students: 4, unresolved_courses: 5, all_clash: 1, mixed_blockers: 1 }, all_clash_delta: -2, mixed_blockers_delta: -1, improved_student_count: 4, worsened_student_count: 1 } },
-    'Save 3', 'Ready', 'outcome blocked 6->4 | courses 7->5 | all_clash 3->1 | mixed 2->1 | students 4 better/1 worse | cross risk 5->2 | save 3 | critical 2->1 | warnings 3->1 | 2 affected students | signals: Students 2'],
+    'Helps 3', 'Ready', 'For the students: blocked students 6 → 4, blocked requests 7 → 5, every section clashes 3 → 1, full or clashing 2 → 1, 4 students better off, 1 worse off. Students affected 5 → 2, 3 fewer. Critical clashes 2 → 1. Warnings 3 → 1. 2 students affected.'],
   ['avoid', { studentAware: true, current_impact_score: 1, student_improvement: -2, student_affected_count: 4, critical_count: 3 },
-    '4 students', 'Stu', 'cross risk 0->4 | 2 more | +3 critical | 4 affected students | signals: Students 4'],
+    '4 students', 'Students', 'Students affected 0 → 4, 2 more. 3 more critical clashes. 4 students affected.'],
   ['clean', exact({ blocked_recovered: 2, unresolved_blocked: 1, students_moved: 3, cascade: { requires_multi_course_cascade: true, touched_course_count: 4 } }),
-    '2 blocked students recovered', 'Repair 2', 'exact repair recovered 2 | unresolved 1 | lost 0 | moved 3 | cascade 4 courses | No local clash | signals: 2 blocked students recovered'],
-  ['avoid', exact({ existing_lost: 1 }), 'Would lose 1 existing course', 'Lost 1', 'exact repair recovered 0 | unresolved 0 | lost 1 | moved 0 | No local clash | signals: Would lose 1 existing course'],
-  ['risky', exact({ unresolved_blocked: 5 }), '5 blocked students remain', 'Unres 5', 'exact repair recovered 0 | unresolved 5 | lost 0 | moved 0 | No local clash | signals: 5 blocked students remain'],
-  ['clean', exact({ requested_courses_recovered: 1, students_moved: 2 }), '1 requested course served', 'Move 2', 'exact repair recovered 0 | unresolved 0 | lost 0 | moved 2 | No local clash | signals: 1 requested course served'],
-  ['risky', exact(), 'Exact repair: no change', 'Exact', 'exact repair recovered 0 | unresolved 0 | lost 0 | moved 0 | No local clash | signals: Exact repair: no change'],
-  ['avoid', exact({ solver_status: 'infeasible' }), 'No exact repair solution', 'No solve', 'exact repair recovered 0 | unresolved 0 | lost 0 | moved 0 | No local clash | signals: No exact repair solution'],
-  ['avoid', { deepRepair: true, status: 'rejected_before_solver' }, 'No exact repair solution', 'Reject', 'exact repair rejected_before_solver (not_run) | No local clash | signals: No exact repair solution'],
+    '2 blocked students recovered', 'Repair 2', 'Exact repair: 2 blocked students recovered, 1 still blocked, 0 existing courses lost, 3 students moved, 4 courses changed in turn. No clash on this board.'],
+  ['avoid', exact({ existing_lost: 1 }), '1 existing course lost', 'Lost 1', 'Exact repair: 0 blocked students recovered, 0 still blocked, 1 existing course lost, 0 students moved. No clash on this board.'],
+  ['risky', exact({ unresolved_blocked: 5 }), '5 still blocked', 'Blocked 5', 'Exact repair: 0 blocked students recovered, 5 still blocked, 0 existing courses lost, 0 students moved. No clash on this board.'],
+  ['clean', exact({ requested_courses_recovered: 1, students_moved: 2 }), '1 requested course served', 'Move 2', 'Exact repair: 0 blocked students recovered, 0 still blocked, 0 existing courses lost, 2 students moved. No clash on this board. 1 requested course served.'],
+  ['risky', exact(), 'Exact repair: no change', 'Same', 'Exact repair: 0 blocked students recovered, 0 still blocked, 0 existing courses lost, 0 students moved. No clash on this board. Exact repair: no change.'],
+  ['avoid', exact({ solver_status: 'infeasible' }), 'No exact repair solution', 'No fix', 'No exact repair solution. Exact repair: 0 blocked students recovered, 0 still blocked, 0 existing courses lost, 0 students moved. No clash on this board.'],
+  ['avoid', { deepRepair: true, status: 'rejected_before_solver' }, 'No exact repair solution', 'Ruled out', 'No exact repair solution. Exact repair: ruled out by the basic rules. No clash on this board.'],
   // While the repair is still being solved.
-  ['risky', { solving: true }, 'Exact student repair running', 'Solving', 'exact student repair running | No local clash | signals: Exact student repair running'],
+  ['risky', { solving: true }, 'Exact student repair is running', 'Checking', 'Exact student repair is running. No clash on this board.'],
 ];
 
 test('what a time would mean is said in both languages, with the same numbers', async t => {
@@ -649,7 +649,7 @@ test('what a time would mean is said in both languages, with the same numbers', 
     assert.doesNotMatch(text, /undefined|NaN|\[object|=>/);
   }));
   // The server's evidence is said in Arabic, its codes apart; a text the page has no Arabic for stays as it came.
-  assert.match(apart(words[8][2]), /\| تعارض قاعة: <B12> \| <CS113-S1> في هذه القاعة \|/);
+  assert.match(apart(words[8][2]), /\. تعارض قاعة: <B12>\. <CS113-S1> في هذه القاعة\./);
   for (const badge of ['Best', 'Least bad', 'Clean', 'Risky', 'Avoid', 'Pending', 'No change', '12 students', '+2 clash', '3 unblocked', '4 helped', '+5 blocked', '+6 students']) {
     const word = h.w.splitSlotLabel({ badge });
     assert.deepEqual([/[\u0600-\u06FF]/.test(word), latin(word), numbers(word)], [true, [], numbers(badge)], badge);
@@ -663,7 +663,7 @@ test('what a time would mean is said in both languages, with the same numbers', 
 });
 
 test('the tab of a group of sections counts its courses and students in the reader’s language', async t => {
-  for (const [arabic, says] of [[false, ['G1 3c · 30 st', 'G2 1c · 30 st', 'G3 1c · 30 st']], [true, ['G1 3 مقررات · 30 طالباً', 'G2 مقرر واحد · 30 طالباً', 'G3 مقرر واحد · 30 طالباً']]]) {
+  for (const [arabic, says] of [[false, ['G1 3 courses · 30 students', 'G2 1 course · 30 students', 'G3 1 course · 30 students']], [true, ['G1 3 مقررات · 30 طالباً', 'G2 مقرر واحد · 30 طالباً', 'G3 مقرر واحد · 30 طالباً']]]) {
     const h = await splitView(t, { arabic });
     click(h, h.d.querySelector('[data-group-by="section"]'));
     await idle(h);
@@ -681,9 +681,10 @@ test('the labs’ heading and a lane’s tab are pressed from the keyboard', asy
   press(h, ' ');
   assert.equal(labs().getAttribute('aria-expanded'), 'false');
   const tabs = () => [...pane(h, 1).querySelectorAll('.gtab')];
-  assert.deepEqual(tabs().map(tab => [tab.getAttribute('role'), tab.getAttribute('aria-pressed')].join()), ['button,true', 'button,false']);
+  // (Real buttons: the browser itself presses them with Enter and Space.)
+  assert.deepEqual(tabs().map(tab => [tab.localName, tab.getAttribute('aria-pressed')].join()), ['button,true', 'button,false']);
   tabTo(h, tabs()[1]);
-  press(h, 'Enter');
+  tabs()[1].click();
   assert.deepEqual([tabs().map(tab => tab.getAttribute('aria-pressed')), h.d.activeElement === tabs()[1]], [['false', 'true'], true]);
 });
 

@@ -5,7 +5,7 @@
  * The page's questions must be ones that the real server was asked, and get its real answers
  * (`told`), which a test may change a little. The scripts are the ones that the page names, as
  * they are. Time is played here, and so is leaving for another page. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -289,7 +289,7 @@ test('the electives: who needs each, who can take what, and what the choice come
   const h = await open(t, `${MEN}&step=2`);
   assert.deepEqual([h.panel(), h.wait(), h.text('tsPlans')], [2, [true, COUNTING, false], '']);
   await h.told('the men');
-  assert.deepEqual([h.wait(), [...h.d.querySelectorAll('.ts-plan > h3')].map(one => plain(one.textContent))], [[false, '', false], [say('Programme AI', 'برنامج AI'), say('Programme AI2', 'برنامج AI2')]]);
+  assert.deepEqual([h.wait(), [...h.d.querySelectorAll('.ts-plan-head > h3')].map(one => plain(one.textContent))], [[false, '', false], [say('Programme AI', 'برنامج AI'), say('Programme AI2', 'برنامج AI2')]]);
   const need = n => say(`${n} students need it`, `الطلاب الذين يحتاجونه: ${n}`);
   assert.deepEqual(h.stands('AI', 'AI1'), [need(40), [['AI471', OF(40, 40)]], COVERED]);
   assert.deepEqual(h.stands('AI', 'AI3'), [need(40), [], NONE]);
@@ -664,6 +664,13 @@ test('the sections, with the limit that somebody types, before it is saved', asy
   h.key(h.fields('MATH205')[0], 'ArrowUp');
   assert.ok(h.on(h.fields('AI471')[0]));
   assert.equal(h.key(h.fields('AI471')[0], 'ArrowRight'), true, 'other keys do what they do');
+});
+
+test('thousands have a comma', async t => {
+  const h = await open(t, `${MEN}&step=3`);
+  await h.told('the men', answer => { answer.students = 2285; answer.without_elective = 1040; });
+  const facts = h.facts();
+  assert.deepEqual([facts[say('Students', 'الطلاب')], facts[say('Students without an elective course', 'طلاب بلا مقرر اختياري')]], ['2,285', '1,040']);
 });
 
 test('a number that is no limit is not sent, and the page goes to it', async t => {
@@ -1224,7 +1231,9 @@ test('when the numbers do not come, the page says why and asks again', async t =
 test('who may only look finds nothing to change', async t => {
   const h = await open(t, `${MEN}&step=2`);
   await h.told('for who may only look');
-  assert.deepEqual([...h.d.querySelectorAll('.ts-plan > .ts-only')].map(one => plain(one.textContent)), Array(2).fill(say('You can view this list. Your roles do not include changing it.', 'يمكنك عرض هذه القائمة، ولا تشمل أدوارك تعديلها.')));
+  const only = of => [...of.d.querySelectorAll('#tsPlans .ts-only')].map(one => [plain(one.textContent), plain(one.parentElement.querySelector(':scope > h3')?.textContent ?? '')]);
+  const view = say('You can view this list. Your roles do not include changing it.', 'يمكنك عرض هذه القائمة، ولا تشمل أدوارك تعديلها.');
+  assert.deepEqual(only(h), [[view, '']], 'said once for all lists');
   assert.deepEqual([h.d.querySelectorAll('#tsPlans button:not(.ux-info)').length, h.stands('AI', 'AI1')[1].length, h.bar()], [0, 2, [BACK, NEXT]]);
   await h.press('tsNext');
   assert.deepEqual([h.d.querySelectorAll('#tsLimits input').length, inSight(h.$('tsLimitsOnly')), h.bar()], [0, true, [BACK, NEXT]]);
@@ -1235,6 +1244,12 @@ test('who may only look finds nothing to change', async t => {
   await h.press('tsNext');
   assert.deepEqual([h.panel(), h.d.querySelectorAll('#tsPeople button:not(.ux-info)').length, inSight(h.$('tsNamesOnly')), h.bar(), h.waiting.length], [4, 0, true, [BACK], 0]);
   assert.deepEqual(h.given().slice(0, 2), [['AI3', '1', NONE, ''], ['AI331', '4', [`${DR.dalal} ${INACTIVE}`, `${DR.badr} 2`, `${DR.carim} 2`], COVERS]]);
+
+  // Somebody who can change one of two lists is told so at the name of the other.
+  const other = await open(t, `${MEN}&step=2`);
+  await other.told('the men', answer => { answer.may.electives.AI2 = []; });
+  assert.deepEqual(only(other), [[view, say('Programme AI2', 'برنامج AI2')]]);
+  assert.deepEqual(['AI', 'AI2'].map(one => other.d.querySelectorAll(`[data-board="${one}"] [data-elective-open]`).length > 0), [true, false]);
 
   // Who may save limits and change no electives.
   const part = await open(t, `${MEN}&step=3`);
@@ -1312,8 +1327,11 @@ test('where nobody needs a course, or a plan has no electives, the page says so'
   const h = await open(t, '?year=1448&term=1&section=F&department=AIDS&programs=AI2&step=2');
   await h.told('the women of AI2');
   assert.deepEqual(h.steps().slice(1), [['now', say('None needed', 'غير مطلوبة'), 'ok'], ['done', say('0 sections', '0 شعبة'), 'ok'], ['done', say('None needed', 'لا حاجة إلى مدرسين'), 'ok']]);
-  assert.match(h.text('tsPlans'), new RegExp(say('No student needs an elective in this term.', 'لا يحتاج أي طالب إلى مقرر اختياري في هذا الفصل.')));
-  assert.ok(h.d.querySelector('.ts-plan > h3').classList.contains('visually-hidden'), 'one programme needs no heading');
+  // It is said where the electives are put aside, which can still be read.
+  const aside = [...h.d.querySelectorAll('#tsPlans details')];
+  assert.deepEqual(aside.map(one => plain(one.querySelector('summary').textContent)), [say('No student needs an elective in this term.', 'لا يحتاج أي طالب إلى مقرر اختياري في هذا الفصل.')]);
+  assert.ok(aside[0].querySelector('[data-elective]'));
+  assert.ok(h.d.querySelector('.ts-plan-head > h3').classList.contains('visually-hidden'), 'one programme needs no heading');
   await h.press('tsNext');
   assert.deepEqual([inSight(h.$('tsLimits')), inSight(h.$('tsNobody')), inSight(h.$('tsOff'))], [false, true, false]);
   await h.press('tsNext');
@@ -1322,7 +1340,7 @@ test('where nobody needs a course, or a plan has no electives, the page says so'
   // A programme that needs something stands before one that needs nothing.
   const one = await open(t, `${MEN}&step=2`);
   await one.told('the men', answer => { answer.programmes[0].needs = {}; });
-  assert.deepEqual([...one.d.querySelectorAll('.ts-plan > h3 > bdi')].map(each => each.textContent), ['AI2', 'AI']);
+  assert.deepEqual([...one.d.querySelectorAll('.ts-plan-head > h3 > bdi')].map(each => each.textContent), ['AI2', 'AI']);
 
   const bare = await open(t, `${MEN}&step=2`);
   await bare.told('the men', answer => { answer.programmes.forEach(one => { one.lists.slots = []; one.needs = {}; }); });

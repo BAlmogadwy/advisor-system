@@ -122,7 +122,7 @@ def _summary(data: report.Report, language: str, now: datetime) -> list[list[obj
         [t["kpi_open"], totals.open],
         [t["report_col_waiting"], totals.waiting_on_staff],
         [t["tab_student"], totals.waiting_on_student],
-        [t["kpi_with_department"], totals.with_department],
+        [t["tab_department"], totals.with_department],
         [t["kpi_untouched"], totals.untouched],
         [t["export_median_hours"], median],
         [t["export_prompt"], response.prompt],

@@ -62,12 +62,15 @@ WORDS: Mapping[str, tuple[str, str]] = {
         "إن كانت كل الشُعب ممتلئة في بوابة الجامعة، فيمكن إبداء الحاجة إلى المقرر هنا.",
     ),
     "what_it_does": (
-        "{Department} sees how many students need the course and find no seat. This does not"
-        " register you and keeps no seat for you, and nobody writes back to each student, so"
-        " please keep looking in the university portal.",
-        "يظهر لدى {Department} عدد الطلاب الذين يحتاجون المقرر ولا يجدون فيه مقعدًا. ولا يُعد ذلك"
-        " تسجيلًا ولا حجزًا لمقعد، ولا يصل رد إلى كل طالب، لذا يُرجى الاستمرار في متابعة بوابة"
-        " الجامعة.",
+        "{Department} sees how many students need the course and find no seat. Nobody writes back"
+        " to each student, so please keep looking in the university portal.",
+        "يظهر لدى {Department} عدد الطلاب الذين يحتاجون المقرر ولا يجدون فيه مقعدًا. ولا يصل رد إلى"
+        " كل طالب، لذا يُرجى الاستمرار في متابعة بوابة الجامعة.",
+    ),
+    # Beside the button, where nobody can miss it.
+    "what_it_is_not": (
+        "This does not register you and keeps no seat for you.",
+        "لا يُعد ذلك تسجيلًا ولا حجزًا لمقعد.",
     ),
     "said": (
         "You said on {day} that you need this course. {Department} sees how many students need it.",
@@ -198,7 +201,7 @@ def _most(language: str) -> dict[str, object]:
         "courses": arabic_count(n, _COURSES) if language == "ar" else f"{n} courses",
         "my_requests": format_html(
             '<a href="{}#{}">{}</a>',
-            reverse("student_timetable_request_list"),
+            reverse("student_requests"),
             AMONG_REQUESTS,
             copy.strings(language)["my_requests"],
         ),
@@ -226,7 +229,8 @@ def refusal(code: str, language: str) -> SafeString:
 
 def on_course_page(look: Look, language: str) -> dict[str, Any] | None:
     """What stands there of this course, or what the student can say: its sentences, the ``first``
-    of them where there is news, and the button that goes with them. None for nothing to say."""
+    of them where there is news, and the button that goes with them, with what it does (``about``)
+    and what it does not (``note``). None for nothing to say."""
     if not requests.enabled():
         return None
     needed = course_needs.standing(look.term, look.student_id).get(look.student_id, {})
@@ -255,14 +259,15 @@ def on_course_page(look: Look, language: str) -> dict[str, Any] | None:
     if why or look.wall is None:
         return None
     kind = look.wall.kind
-    does = text("what_it_does", language, **who)
     return {
         "state": "offered",
         # Before anybody knows that there is no seat, the button does not stand out.
         "sure": kind != SEATS_UNKNOWN,
         "first": text("lead_ALL_FULL", language) if kind == ALL_FULL else "",
-        "lines": [text("lead_SEATS_UNKNOWN", language), does] if kind == SEATS_UNKNOWN else [does],
+        "lines": [text("lead_SEATS_UNKNOWN", language)] if kind == SEATS_UNKNOWN else [],
         "button": text("say", language),
+        "about": text("what_it_does", language, **who),
+        "note": text("what_it_is_not", language),
     }
 
 
@@ -438,9 +443,7 @@ def home_entry(student_id: int, language: str) -> dict[str, Any] | None:
         "kind": kind,
         "title": text(f"home_{kind}", language, courses=copy.listed(codes, language)),
         "body": _joined(*said),
-        "url": _course_url(alone)
-        if alone
-        else f"{reverse('student_timetable_request_list')}#{AMONG_REQUESTS}",
+        "url": _course_url(alone) if alone else f"{reverse('student_requests')}#{AMONG_REQUESTS}",
         "link": text("see_course" if alone else "see_courses", language),
     }
 

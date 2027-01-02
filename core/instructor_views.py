@@ -1163,6 +1163,7 @@ def instructor_load_report_view(request: HttpRequest) -> JsonResponse:
                 "section": link.section,
                 "role": link.role,
                 "max_sections": link.max_sections,
+                "credit_hours": credit.get((link.program, normalise_course_code(link.course_code))),
             }
         )
         acc["course_keys"].add(normalise_course_code(link.course_code))

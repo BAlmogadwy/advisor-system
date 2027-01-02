@@ -64,6 +64,9 @@
   written only when the operator names their number. A section takes the programmes
   of the local copy where production has none of its own for it, and one that the
   file creates brings them. Files of the older version are refused.
+- **Addendum (2027-01-02, the later reading stays):** the live site can read students itself
+  (ADR-041). So a file leaves out whoever was read there later than in the local copy, and the
+  sections of these students stay as they are online. The file is now `academic_timetable_delta.v3`.
 
 ## ADR-006: A prerequisite naming a course outside its programme's plan is a defect
 - **Decision:** Treat any `Prerequisite` row whose `course_code` or
@@ -158,6 +161,8 @@
   the whole import. A new advisor gets no account; the dry-run counts the students
   whose advisor no active account holds, and `seed_advisors`, run in production
   after the import, gives each of those advisors one sign-in (ADR-009).
+- **Addendum (2027-01-02, the later reading stays):** as in ADR-005. The file is now
+  `academic_student_delta.v3`.
 - **Addendum (2026-12-25, whose name it is):** an exact full name was not enough.
   One more space in it made a second advisor without a sign-in and moved the
   students there. The file (now v2) also carries the other spellings the local list
@@ -898,3 +903,50 @@
   timetable: it shares the sections out within the limits of the timetable's own pick (sections of one
   course, classes of a week, credit hours). It knows no times, so a timetable can leave more of them
   without one.
+
+## ADR-040: One look for every page, made for people who come back
+- **Decision:** All pages are drawn anew from one set of parts: a white working surface, thin lines
+  instead of cards, one green for the main action and for what is chosen, and other colours for a
+  state or a clash only. Explanations stand behind an information sign. Lists open their rows beside
+  them. A student has one page, "My requests", for everything that was asked of the university. What
+  the pages do, who may see them and how anything is worked out stays as it was. The few places where a
+  page says more than before are named in the changelog.
+- **Status:** Accepted
+- **Date:** 2027-01-01
+- **Rationale:** The owner asked for it: the same people use the program every day for years, and the
+  pages had grown one by one, with three kinds of buttons, cards inside cards, four fonts, and a
+  paragraph under every title. Two other ways were open. A new front end in a framework would have
+  meant writing every page's behaviour again and doubling the tests. A second sheet of styles on top
+  of the old one would have been quick, and every later change would have had to fight both. So the
+  rules were changed in their place, and what nobody used any more was deleted.
+- **Consequences:** [docs/DESIGN-GUIDE.md](docs/DESIGN-GUIDE.md) holds the rules and the parts; a new page is
+  built from them. The fonts are Inter and Noto Naskh Arabic. The addresses of the pages did not change,
+  and the two old lists of a student's requests lead to the new one. Tests that held the old look in
+  place were written again; those that hold what a page does were kept.
+
+## ADR-041: Online the students are read in the Chrome of a person who is signed in to the portal
+- **Decision:** The live site can read the students from the portal without the scraping computer. A
+  small helper in Chrome (`core/chrome_helper/`) fetches the study plan and the timetable of one student,
+  in the browser of the person who has signed in to the portal there, and the page
+  `/ops/portal-helper/` hands them to the site. What is done with them is what every scrape does: the same
+  functions check and store them. The page is off until `PORTAL_HELPER_USERS` names an account, and
+  that account must be a superuser too.
+- **Status:** Accepted
+- **Date:** 2027-01-02
+- **Rationale:** The portal does not let the server in, and only a person can sign in there. Until now
+  that took the scraping computer, its copy of the site and two files carried by hand. To keep a portal
+  session on the server was the other choice. The session is a credential, and the portal refuses the
+  server with it as well. A program on the computer that sends the files by itself would need a key to
+  the live site lying on that computer.
+- **Consequences:** Neither the site nor the helper sees a password. The helper asks the portal for two
+  pages and no others, and takes links, scripts and fields out of them before they leave the browser.
+  It answers only this page, on the live address and on a copy on one's own computer.
+  Nothing is stored online without a backup of last night. Nor once the results of the running term are
+  out, until the next term is the planning term: with one term on file a passed course would stay studied
+  (ADR-024). They are out when three students have shown one on the portal. One or two may be odd cases:
+  they wait, and the others are read.
+  Each student has the time of the last reading (`Student.portal_read_at`), on both sites. A file made
+  from the local copy, and a release seed, never replaces a later one. There is no way from the live site
+  to the local copy: after a reading online the local copy is the older one until the students are read
+  there as well. A change of the helper needs a higher `version` in its `manifest.json`: the page
+  then asks for the new one.

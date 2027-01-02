@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_design_contrast_browser import MEASURE
-from tests.test_student_planner_browser import WIDE_FONTS
+from tests.test_student_planner_browser import LETTERS_CAME, WIDE_FONTS
 from tests.week_support import WEEK_FAULTS
 
 sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
@@ -84,6 +84,52 @@ CLASH = [
 SEVEN = [*WEEK, _class("AI331", "FRI", "09:00", "10:15", section="M6")]
 SEVEN += [_class("AI331", "SAT", "13:10", "14:25", section="M6")]
 
+#: The shortest class a real student has: 40 minutes of an evening.
+SHORTEST = [
+    _class("MATH204", "SUN", "08:00", "08:40", "chg"),
+    _class("CS322", "TUE", "09:00", "10:40", section="M1"),
+    _class("AI342", "THU", "20:00", "20:40", "new", section="F9"),
+]
+#: Where a course was, behind the classes of another timetable: its beginning is covered, or its
+#: end, or all but the ten minutes between two classes, or all of it.
+BEHIND = [
+    _class("CS322", "SUN", "08:00", "09:40", "own"),
+    _class("ENGL214", "SUN", "09:00", "10:40", "alt"),
+    _class("ENGL215", "MON", "09:00", "10:40", "alt"),
+    _class("CS322", "MON", "10:00", "11:15", "own"),
+    _class("CS322", "TUE", "09:00", "09:50", "own"),
+    _class("ENGL216", "TUE", "09:15", "10:40", "alt"),
+    _class("STAT201", "TUE", "10:00", "11:15", "new"),
+    _class("CS322", "WED", "09:00", "10:00", "own"),
+    _class("ENGL217", "WED", "09:50", "11:05", "alt"),
+    _class("STAT201", "WED", "10:00", "11:15", "new"),
+]
+
+#: The classes whose lines do not fit: a line of digits may end a pixel lower than its class.
+TOO_LONG = """() => [...document.querySelectorAll('.wk-b')].flatMap((box) => {
+  const foot = box.getBoundingClientRect().bottom;
+  const lines = [...box.querySelectorAll('.wk-cd, .wk-nm, .wk-b3, .wk-rm')].filter((one) => one.checkVisibility());
+  const over = Math.max(...lines.map((one) => one.getBoundingClientRect().bottom)) - foot;
+  return over > 1.1 ? [`${box.clientHeight} high: ${over.toFixed(1)}`] : [];
+})"""
+
+#: The codes that are broken in two, but for those of a class that has half a day.
+CODES_IN_TWO = """() => [...document.querySelectorAll('.wk-b:not([data-half]) .wk-cd')].flatMap((code) => {
+  const range = document.createRange();
+  range.selectNodeContents(code);
+  const tops = new Set([...range.getClientRects()].map((part) => Math.round(part.top)));
+  return tops.size > 1 ? [`${code.textContent}: ${[...tops]}`] : [];
+})"""
+
+
+def _lengths(**more):
+    """The usual lengths of a class, and a long evening."""
+    ends = {"SUN": "08:50", "MON": "09:15", "TUE": "09:40", "WED": "10:30", "THU": "11:10"}
+    return [
+        {**_class("CS322", day, "08:00", end, section="M1"), **more} for day, end in ends.items()
+    ]
+
+
 DRAW = """(weeks) => document.body.replaceChildren(...weeks.map(([width, classes, options]) => {
   const host = document.createElement('div');
   host.style.cssText = `inline-size: ${width}px; margin-block-end: 24px`;
@@ -115,6 +161,20 @@ FILLED = """() => [...document.querySelectorAll('.place')].map((place) => {
   const [eight, nine] = [...place.querySelectorAll('.wk-hl')].map((node) => node.getBoundingClientRect().top);
   return { size: [place.clientWidth, place.clientHeight], kept: drawing.scrollHeight - drawing.clientHeight,
     aside: drawing.scrollWidth - drawing.clientWidth, over: place.scrollHeight - place.clientHeight, hour: nine - eight };
+})"""
+
+#: The lines of each name, as they are read. A soft hyphen is seen only where a line ends with it.
+NAME_LINES = """() => [...document.querySelectorAll('.wk-nm')].map((name) => {
+  const text = name.firstChild, range = document.createRange(), lines = [];
+  let top = -Infinity;
+  for (let i = 0; i < text.length; i += 1) {
+    range.setStart(text, i);
+    range.setEnd(text, i + 1);
+    const box = [...range.getClientRects()].filter((one) => one.width).pop();
+    if (box && box.top > top + 6) { lines.push(''); top = box.top; }
+    lines[lines.length - 1] += text.data[i];
+  }
+  return lines.map((line) => line.trim());
 })"""
 
 UNREADABLE = (
@@ -209,6 +269,9 @@ def test_every_class_is_whole_at_every_width(open_page, language, wide):
     found = page.evaluate(WEEK_FAULTS)
     assert found["weeks"] == len(weeks)
     assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
+    # A code is one piece, also where another font came after the week was drawn.
+    page.add_style_tag(content=".wk-cd { font-size: 20px !important; }")
+    assert page.evaluate(CODES_IN_TWO) == []
 
 
 @pytest.mark.parametrize("wide", [False, True], ids=["fonts", "wide-fonts"])
@@ -232,6 +295,116 @@ def test_a_week_fills_a_place_of_any_size_and_every_class_is_whole(open_page, la
     assert 19 < hours[814, 359] < hours[814, 520] < hours[814, 765] < hours[814, 900] <= 121
 
 
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_the_shortest_class_says_its_course_in_the_lowest_place(open_page, language):
+    page = open_page(language)
+    page.evaluate(FILL, [[width, height, SHORTEST] for width, height in PLACES])
+    found = page.evaluate(WEEK_FAULTS)
+    assert found["weeks"] == len(PLACES)
+    assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
+
+
+@pytest.mark.parametrize("wide", [False, True], ids=["fonts", "wide-fonts"])
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_where_a_class_has_no_room_to_say_the_line_is_the_names(open_page, language, wide):
+    page = open_page(language, wide=wide)
+    name = {"en": {}, "ar": {"name": "مقدمة في الاحتمالات والإحصاء للمهندسين وعلوم الحاسب"}}[
+        language
+    ]
+    with_rooms = [{**one, **name} for one in WEEK]
+    without = [{**one, "room": ""} for one in with_rooms]
+    page.evaluate(DRAW, [[1100, with_rooms, {}], *[[width, without, {}] for width in WIDTHS]])
+    found = page.evaluate(WEEK_FAULTS)
+    assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
+    lines = """(i) => [...document.querySelectorAll('.wk-grid')[i].querySelectorAll('.wk-nm')]
+      .map((name) => Math.round(name.clientHeight / parseFloat(getComputedStyle(name).lineHeight)))"""
+    some, more = page.evaluate(lines, 0), page.evaluate(lines, 1)
+    assert all(one <= other for one, other in zip(some, more, strict=True)), (some, more)
+    assert sum(more) > sum(some), (some, more)
+    # And at every height: a line is there only where it fits, and keeps clear of its sign.
+    for week in (_lengths(room="", kind="new", **name), _lengths(kind="new", **name)):
+        widths = (556, 620, 1100)
+        every = [[width, height, week] for height in range(300, 760, 9) for width in widths]
+        page.evaluate(FILL, every)
+        found = page.evaluate(WEEK_FAULTS)
+        assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
+        assert page.evaluate(TOO_LONG) == []
+
+
+def test_a_word_too_long_for_its_class_goes_on_like_a_word(open_page):
+    page = open_page("en")
+    page.add_script_tag(url="/js/shared-utils.js")
+    one = _class("MGT405", "SUN", "13:00", "14:40", section="M7", room="")
+    week = [{**one, "name": "Leadership and Entrepreneurship"}]
+    page.evaluate(DRAW, [[600, week, {}]])
+    in_two = ["Leadership and", "Entrepreneur\u00ad", "ship"]
+    page.wait_for_function(f"(lines) => String(({NAME_LINES})()[0]) === String(lines)", arg=in_two)
+    # And as the week gets wider or narrower again, without being drawn again.
+    for width, lines in ((680, ["Leadership and", "Entrepreneurship"]), (600, in_two)):
+        page.evaluate("(w) => { document.body.firstChild.style.inlineSize = `${w}px`; }", width)
+        page.wait_for_function(
+            f"(lines) => String(({NAME_LINES})()[0]) === String(lines)", arg=lines
+        )
+    # Narrower letters that come after the page, in a class that is as large as before.
+    page.add_style_tag(content=".wk-nm { letter-spacing: -1px !important; }")
+    page.evaluate(LETTERS_CAME)
+    assert page.evaluate(NAME_LINES)[0] == ["Leadership and", "Entrepreneurship"]
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_every_day_that_is_not_a_narrow_one_names_its_courses(open_page, language):
+    page = open_page(language)
+    page.evaluate(DRAW, [[width, _lengths(room=""), {}] for width in range(540, 640, 4)])
+    days = """() => [...document.querySelectorAll('.wk-b')].filter((box) => box.clientHeight >= 57).map((box) => {
+      const style = getComputedStyle(box);
+      const sides = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'];
+      const inside = sides.reduce((room, side) => room - parseFloat(style[side]), box.getBoundingClientRect().width);
+      return [Math.round(inside * 100) / 100, box.querySelector('.wk-nm').checkVisibility()];
+    })"""
+    found = page.evaluate(days)
+    assert {inside >= 88 for inside, _ in found} == {True, False}, found
+    assert [one for one in found if one[1] != (one[0] >= 88)] == []
+
+
+def test_a_class_only_just_high_enough_keeps_its_sign_clear_of_its_name(open_page):
+    page = open_page("ar")
+    words = ("مقدمة في الكيمياء", "مقدمة في الرياضيات", "التفسير الموضوعي")
+    weeks = [
+        [width, [{**_class("MATH101", "SUN", "08:00", "09:15", "new", room=""), "name": name}], {}]
+        for name in (" ".join([one] * many) for one in words for many in (1, 2, 3, 4, 5))
+        for width in (546, 556, 600, 640)
+    ]
+    page.evaluate(DRAW, weeks)
+    as_high_as = """(height) => document.querySelectorAll('.wk-b').forEach((box) => {
+      box.style.alignSelf = 'start';
+      box.style.blockSize = `${height}px`;
+    })"""
+    # The lowest class with one line of its name, with two and with three.
+    for lines, height in enumerate((55, 73, 91), 1):
+        page.evaluate(as_high_as, height)
+        clamps = page.evaluate(
+            "() => [...document.querySelectorAll('.wk-nm')].map((n) => +getComputedStyle(n).webkitLineClamp)"
+        )
+        assert set(clamps) == {lines}
+        assert page.evaluate(WEEK_FAULTS)["faults"] == [], height
+        assert page.evaluate(TOO_LONG) == [], height
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_what_is_dashed_is_never_half_behind_a_class(open_page, language):
+    page = open_page(language)
+    widths = (1100, 740, 570, 360, 290)
+    page.evaluate(DRAW, [[width, BEHIND, {}] for width in widths])
+    found = page.evaluate(WEEK_FAULTS)
+    assert found["weeks"] == len(widths)
+    assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
+    # It says its course where there is room for the words, and nothing where there is not.
+    said = """() => [...document.querySelectorAll('.wk-grid')].map((grid) =>
+      [...grid.querySelectorAll('[data-kind="alt"] .wk-cd')].map((code) =>
+        code.checkVisibility({ visibilityProperty: true }) && code.textContent))"""
+    assert page.evaluate(said) == [["ENGL214", "ENGL215", False, False]] * len(widths)
+
+
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_every_word_can_be_read_on_every_colour(open_page, theme):
     page = open_page(theme=theme)
@@ -243,12 +416,46 @@ def test_every_word_can_be_read_on_every_colour(open_page, theme):
     assert found["weak"] == []
 
 
-@pytest.mark.parametrize(("theme", "edges"), [("light", 0.12), ("dark", 0.11)])
+@pytest.mark.parametrize(("theme", "edges"), [("light", 0.09), ("dark", 0.07)])
 def test_the_ten_colours_are_told_apart(open_page, theme, edges):
+    """By their edge. The wash a class stands on is faint, so that its words come first: a course
+    is told by its code, and its colour only ties its classes together (new look, 2027-01)."""
     page = open_page(theme=theme)
-    ten = [f"--wk-c{number}" for number in range(1, 11)]
+    ten = [f"--c{number}" for number in range(1, 11)]
     assert page.evaluate(OKLAB_MIN, ten) >= edges
-    assert page.evaluate(OKLAB_MIN, [f"{token}-t" for token in ten]) >= 0.05
+    # And each from the colour of a clash, which no course has.
+    for token in ten:
+        assert page.evaluate(OKLAB_MIN, [token, "--clash"]) >= edges, token
+
+
+def test_two_classes_at_one_time_have_the_colour_of_a_clash_whatever_their_courses_have(open_page):
+    """On campus side by side, and an online class with the one on campus at its hour."""
+    page = open_page()
+    evening = [
+        _class("AI331", "MON", "18:00", "19:15", "own", section="M6"),
+        _class("GS104", "MON", "19:00", "20:40", "new", online=True),
+    ]
+    free = [_class("STAT201", "WED", "09:00", "10:15", "own")]
+    edges = """() => [...document.querySelectorAll('.wk-b')].map((box) => {
+      const probe = document.createElement('i');
+      const css = (token) => {
+        probe.style.color = `var(${token})`;
+        return getComputedStyle(probe).color;
+      };
+      box.append(probe);
+      const found = [box.dataset.code, css('--wk-h') === css('--clash')];
+      probe.remove();
+      return found;
+    })"""
+    for pair in (CLASH, evening):
+        # As the first two of the ten colours, and as the last two.
+        for before in (0, 8):
+            others = [
+                _class(f"CS{n}", "THU", f"{9 + n:02}:00", f"{9 + n:02}:50") for n in range(before)
+            ]
+            page.evaluate(DRAW, [[1100, [*others, *pair, *free], {}]])
+            found = dict(page.evaluate(edges))
+            assert {code for code, clash in found.items() if clash} == {one["code"] for one in pair}
 
 
 def test_a_class_stands_at_its_hour_and_the_days_run_the_readers_way(open_page):
@@ -281,14 +488,15 @@ def test_a_class_stands_at_its_hour_and_the_days_run_the_readers_way(open_page):
             assert (place["axis"] < min(days)) == (language == "en"), (language, week, place)
 
 
-def test_a_mark_is_a_word_where_a_day_has_room_and_else_a_sign(open_page):
+def test_what_is_new_is_ringed_and_signed_at_every_width(open_page):
     page = open_page()
     page.evaluate(DRAW, [[1100, WEEK, {}], [740, WEEK, {}], [360, WEEK, {}]])
-    marks = """() => [...document.querySelectorAll('.wk-grid')].map((grid) => {
-      const first = grid.querySelector('.wk-b[data-kind="new"] .wk-b1');
-      return [first.querySelector('.wk-mk'), first.querySelector('svg')].map((n) => n.checkVisibility());
-    })"""
-    assert page.evaluate(marks) == [[True, False], [False, True], [False, True]]
+    marks = """() => [...document.querySelectorAll('.wk-grid')].map((grid) =>
+      ['new', 'own'].map((kind) => {
+        const box = grid.querySelector(`.wk-b[data-kind="${kind}"]`);
+        return [getComputedStyle(box).outlineStyle, box.querySelector('.wk-b1 > svg').checkVisibility()];
+      }))"""
+    assert page.evaluate(marks) == [[["solid", True], ["none", True]]] * 3
 
 
 #: Where the sentence begins and ends, and the lines that the class times in it take.

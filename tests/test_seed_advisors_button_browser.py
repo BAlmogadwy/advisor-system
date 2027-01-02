@@ -184,7 +184,7 @@ class SeedAdvisorsButtonTests(StaticLiveServerTestCase):
             expect(page.locator(button)).to_be_disabled()
         held[0].continue_()
         page.unroute("**/ops/advisors/seed/")
-        expect(meta).to_have_text("Advisors seeded successfully")
+        expect(meta).to_have_text("Advisors added")
         expect(confirm).to_be_hidden()
         expect(output).to_contain_text("Done: 3 advisor account(s) created")
         expect(password).to_have_value("")
@@ -218,7 +218,7 @@ class SeedAdvisorsButtonTests(StaticLiveServerTestCase):
 
         answer.select_option(str(same.pk))
         page.click("#advSeedConfirmBtn")
-        expect(meta).to_have_text("Advisors seeded successfully")
+        expect(meta).to_have_text("Advisors added")
         with live_server_paused(self.server_thread):
             advisor = AcademicAdvisor.objects.get()
             assert advisor.person == same

@@ -35,15 +35,15 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "nav": ("Timetable requests", "طلبات الجداول"),
     "list_title": ("Timetable requests", "طلبات الجداول"),
     "list_intro": (
-        "Timetables students would like. Make the changes in the university portal, then answer"
-        " each one here for the student to read.",
-        "جداول يطلبها الطلاب. تُجرى التغييرات في بوابة الجامعة ويُسجَّل الرد على كل تغيير هنا،"
-        " فيظهر للطالب.",
+        "Make the changes in the university portal, then answer each request here for the student"
+        " to read.",
+        "تُجرى التغييرات في بوابة الجامعة، ثم يُسجَّل الرد على كل طلب هنا ليقرأه الطالب.",
     ),
     "list_intro_reader": (
-        "Timetables students would like. Your roles let you read the requests, not answer them.",
-        "جداول يطلبها الطلاب. أدوارك تتيح لك الاطلاع على الطلبات دون الرد عليها.",
+        "Your roles let you read the requests, not answer them.",
+        "أدوارك تتيح لك الاطلاع على الطلبات دون الرد عليها.",
     ),
+    "read_only": ("Read only", "للاطلاع فقط"),
     "tabs_label": ("Groups of requests", "مجموعات الطلبات"),
     "tab_action": ("Waiting on you", "بانتظار إجرائك"),
     "tab_others": ("Waiting for others", "بانتظار غيرك"),
@@ -51,8 +51,11 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "tab_finished": ("Finished", "المنتهية"),
     "tab_all": ("All", "الكل"),
     "filter_search": ("Name, student ID or request number", "الاسم أو الرقم الجامعي أو رقم الطلب"),
-    "filter_placeholder": ("Name or number", "الاسم أو الرقم"),
-    "filter_final": ("Only students in their final term", "الطلاب في فصلهم الأخير فقط"),
+    "filter_placeholder": ("Name, ID or reference", "الاسم أو الرقم أو المرجع"),
+    "filter_label": ("Show only", "عرض ما يلي فقط"),
+    # On its own, and beside other ticks that each have their number.
+    "filter_final": ("Final term only", "الفصل الأخير فقط"),
+    "filter_late": ("Late", "المتأخرة"),
     "filter_apply": ("Search", "بحث"),
     "filter_clear": ("Show all again", "عرض الكل من جديد"),
     "col_student": ("Student", "الطالب"),
@@ -67,11 +70,24 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "col_sent": ("Sent", "تاريخ الإرسال"),
     "col_status": ("Status", "الحالة"),
     "all_clear": ("All clear", "لا مشكلات"),
+    "to_check": ("{n} to check", "للمراجعة: {n}"),
+    "late": ("Late", "متأخر"),
+    # Beside the list
+    "beside_label": ("The chosen request", "الطلب المحدد"),
+    "changes": ("Changes", "التغييرات"),
+    "builder": ("Timetable Builder", "إنشاء الجداول"),
+    "answer_it": ("Answer", "الرد على الطلب"),
+    "open_it": ("Open the request", "فتح الطلب"),
+    "close": ("Close", "إغلاق"),
+    "late_means": (
+        "Late: waiting for {days} working days or more.",
+        "المتأخر: ما مضى على انتظاره {days} أيام عمل أو أكثر.",
+    ),
     "all_marked": ("Marked, not finished yet", "سُجّل الرد ولم يُنهَ الطلب بعد"),
-    "and_more": ("and {count} more", "و{count} غيرها"),
     "done_of": ("{done} of {all} done", "تم {done} من {all}"),
     "final_term": ("Final term", "الفصل الأخير"),
     "sent_back": ("Sent back by the student", "أعاده الطالب"),
+    "sent_back_tag": ("Sent back", "أعاده الطالب"),
     "wrote": ("The student wrote", "كتب الطالب"),
     "unrouted": ("Their advisor has no account", "لا حساب لمرشده"),
     "handled_by": ("by {name}", "بواسطة {name}"),
@@ -102,10 +118,15 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "page_previous": ("Previous page", "الصفحة السابقة"),
     "page_next": ("Next page", "الصفحة التالية"),
     # One request
-    "kicker": ("Request {reference}", "الطلب {reference}"),
     "page_title": ("Timetable request {reference}", "طلب الجدول {reference}"),
-    "facts_line": ("{id} · {programme} · sent {date}", "{id} · {programme} · أُرسل في {date}"),
     "back": ("Timetable requests", "طلبات الجداول"),
+    "sent": ("Sent {ago}", "أُرسل {ago}"),
+    # Its place among those that wait on the reader
+    "queue_label": ("Requests waiting on you", "الطلبات التي بانتظار إجرائك"),
+    "queue": ("{n} of {all}", "{n} من {all}"),
+    "queue_previous": ("Previous request", "الطلب السابق"),
+    "queue_next": ("Next request", "الطلب التالي"),
+    "open_student": ("Open student", "فتح صفحة الطالب"),
     "unknown_student": ("Student record unavailable", "سجل الطالب غير متاح"),
     "other_term": (
         "This request is about term {term}, {year}, which is no longer the term being planned.",
@@ -148,7 +169,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "not_marked": ("Not answered yet", "لم يُسجَّل الرد بعد"),
     "why": ("Why?", "السبب"),
     "why_choose": ("Choose a reason", "اختيار السبب"),
-    "why_hint": ("The student sees this reason.", "يظهر هذا السبب للطالب."),
     "already": (
         "The registration on file already shows it",
         "يظهر بالفعل في التسجيل المحفوظ هنا",
@@ -170,11 +190,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "مطلوبة للسؤال، واختيارية عند الإنهاء.",
     ),
     "message_only_label": ("A message for the student", "رسالة إلى الطالب"),
-    "optional": ("optional", "اختيارية"),
-    "message_placeholder": (
-        "For example, what they can do instead",
-        "مثل: ما يمكن فعله بدلًا من ذلك",
-    ),
     "language_hint": (
         "The student uses the site in {name}.",
         "لغة الموقع لدى الطالب: {name}.",
@@ -192,10 +207,8 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "Please choose why {course} is not possible.",
         "يُرجى اختيار سبب تعذّر {course}.",
     ),
-    "count_all": (
-        "Every change is answered. The student is told when you finish.",
-        "سُجّل الرد على كل التغييرات، ويُبلَّغ الطالب عند الإنهاء.",
-    ),
+    # Once nothing is missing, the words themselves
+    "will_read": ("The student will read", "سيقرأ الطالب"),
     "save": ("Save", "حفظ"),
     "saved": ("Saved", "حُفظ"),
     "saving": ("Saving…", "جارٍ الحفظ…"),
@@ -212,7 +225,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "clear_mark": ("Press again to take the answer off", "الضغط مرة أخرى يزيل الرد"),
     "ask": ("Ask the student first", "سؤال الطالب أولًا"),
     "finish": ("Finish and tell the student", "إنهاء وإبلاغ الطالب"),
-    "forward_title": ("Pass it to the department", "إحالة الطلب إلى القسم"),
     "forward_help": (
         "For what only the department can do, such as opening a full section. The department"
         " then answers the student or gives the request back to you.",
@@ -224,7 +236,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "ما المطلوب من القسم؟ (للموظفين فقط)",
     ),
     "forward": ("Pass to the department", "إحالة إلى القسم"),
-    "give_back_title": ("Give it back to the advisor", "إعادة الطلب إلى المرشد"),
     "give_back_label": (
         "What was done, or decided? (staff only)",
         "ما الذي تم أو تقرر؟ (للموظفين فقط)",
@@ -239,21 +250,25 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "next": ("Open the next request", "فتح الطلب التالي"),
     "none_next": ("No other request is waiting on you.", "لا طلب آخر بانتظار إجرائك."),
     # The checks
-    "checks_title": ("Checked for you just now", "نتيجة الفحص الآن"),
+    "checks_title": ("Checked just now", "نتيجة الفحص الآن"),
+    # The same, and the week, of the answers as the reader has marked them
+    "with_answers": ("With your answers", "مع ردودك"),
+    "clash_one": ("Two classes meet at the same time", "محاضرتان في الوقت نفسه"),
+    "clash_more": ("Classes meet at the same time", "محاضرات في الوقت نفسه"),
+    "clash_where": ("{course} and {other}: {times}", "{course} و{other}: {times}"),
+    "refuse": ("{course} is not possible", "تعذّر {course}"),
+    "refuse_too": ("{course} is not possible either", "تعذّر {course} أيضًا"),
     "check_prerequisites": (
-        "Every prerequisite of {courses} is passed",
-        "اجتاز الطالب كل المتطلبات السابقة لما يلي: {courses}",
+        "Prerequisites passed: {courses}",
+        "المتطلبات السابقة مجتازة: {courses}",
     ),
     # A later term is planned while this one is still being studied.
     "check_this_term": (
         "{course} needs {others}, expected by the end of the current term",
         "يتطلب {course} اجتياز {others}، ويُتوقع ذلك بنهاية الفصل الحالي",
     ),
-    "check_clash": (
-        "No two classes clash in the week with these changes",
-        "لا تعارض بين المحاضرات في الأسبوع بعد هذه التغييرات",
-    ),
-    "check_hours": ("{hours}, within the limit of {limit}", "{hours}، ضمن الحد الأعلى وهو {limit}"),
+    "check_clash": ("No clash", "لا تعارض"),
+    "check_hours": ("{hours}, the limit is {limit}", "{hours}، والحد الأعلى {limit}"),
     "check_hours_over": (
         "{hours}. The limit is {limit}, and {now} are registered already",
         "{hours}. الحد الأعلى {limit}، والمسجّل الآن {now}",
@@ -263,12 +278,12 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "{hours}. لا حد محدد هنا للفصل الصيفي",
     ),
     "check_sections": (
-        "The sections asked for have the times the student chose",
-        "الشعب المطلوبة بالمواعيد نفسها التي اختارها الطالب",
+        "Times of the sections asked for: unchanged",
+        "مواعيد الشعب المطلوبة: لم تتغير",
     ),
     "check_registration": (
-        "The registration on file is as it was when this was sent",
-        "التسجيل المحفوظ كما كان عند إرسال الطلب",
+        "Registration on file: unchanged",
+        "التسجيل المحفوظ: لم يتغير",
     ),
     "check_untimed": (
         "No times on file, so a clash cannot be seen here: {courses}",
@@ -279,31 +294,30 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "لا يشمل الفحص ما تعذّر من التغييرات: {courses}.",
     ),
     "checks_foot": (
-        "Checked against the registration this system has on file. The portal may be newer.",
-        "فُحص مقابل التسجيل المحفوظ في هذا النظام، وقد تكون بوابة الجامعة أحدث.",
+        "Checked against the registration this system has on file. The portal may be newer."
+        " Unchanged: as it was when the student sent the request.",
+        "فُحص مقابل التسجيل المحفوظ في هذا النظام، وقد تكون بوابة الجامعة أحدث."
+        " لم يتغير: أي كما كان عند إرسال الطلب.",
     ),
     # Beside them
     "messages_title": ("Messages", "الرسائل"),
     "messages_empty": ("The student wrote nothing.", "لم يكتب الطالب شيئًا."),
     "from_student": ("The student", "الطالب"),
     "internal": ("Staff only", "للموظفين فقط"),
-    "week_title": ("The week they ask for", "الأسبوع المطلوب"),
-    "stays": ("Stays the same: {courses}", "يبقى كما هو: {courses}"),
+    # The weeks beside it
+    "week_title": ("The week", "الأسبوع"),
+    "week_before": ("Before", "قبل الطلب"),
+    "week_expected": ("Expected", "المتوقع"),
+    "week_asked": ("Asked for", "المطلوب"),
+    "week_after": ("After the answers", "بعد الردود"),
     "not_dropped": (
         "In the expected timetable and not asked for: {courses}",
         "في الجدول المتوقع وغير مطلوب: {courses}",
     ),
-    "open_planner": ("Open the student in the planner", "فتح الطالب في المخطط"),
-    "student_title": ("The student", "الطالب"),
-    "fact_programme": ("Programme", "البرنامج"),
     "fact_gpa": ("GPA", "المعدل التراكمي"),
-    "fact_no_gpa": ("Not yet", "لا يوجد بعد"),
-    "fact_passed": ("Passed", "المجتاز"),
     "fact_passed_of": ("{done} of {total} hours", "{done} من {total} ساعة"),
-    "fact_now": ("Registered now", "المسجّل الآن"),
+    "fact_now": ("{hours} registered", "المسجّل الآن {hours}"),
     "fact_graduates": ("Graduates with this timetable", "التخرّج بهذا الجدول"),
-    "fact_standing": ("Standing", "الوضع الأكاديمي"),
-    "expected_graduate": ("Expected to graduate", "تخرج متوقع"),
     "history_title": ("History", "السجل"),
     "history_student": ("The student", "الطالب"),
     "errors_title": ("Nothing was changed", "لم يُجرَ أي تغيير"),
@@ -312,7 +326,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "unsent_help": copy.STRINGS["unsent_help"],
     "list_separator": (", ", "، "),
     "and": copy.STRINGS["and"],
-    "unavailable_title": ("Timetable requests are not available", "طلبات الجداول غير متاحة"),
     "unavailable_body": (
         "This page is not available. Timetable requests may be switched off.",
         "هذه الصفحة غير متاحة، وربما أُوقفت ميزة طلبات الجداول.",
@@ -482,6 +495,16 @@ BODY_REQUIRED: Mapping[str, tuple[str, str]] = {
     ),
 }
 
+#: Sections asked for that are full: the student is short of a seat in each.
+_SEATS_SHORT = {
+    "zero": "مقاعد",
+    "one": "ينقص مقعد",
+    "two": "ينقص مقعدان",
+    "few": "مقاعد ناقصة",
+    "many": "مقعدًا ناقصًا",
+    "other": "مقعد ناقص",
+}
+
 _AGO: Mapping[int, tuple[str, str]] = {0: ("today", "اليوم"), 1: ("yesterday", "أمس")}
 _AGO_DAYS = {
     "zero": "أيام",
@@ -525,6 +548,12 @@ def ago_text(days: int, language: str) -> str:
     return f"{days} days ago"
 
 
+def seats_short_text(n: int, language: str) -> str:
+    if language == "ar":
+        return shared.arabic_count(n, _SEATS_SHORT)
+    return "1 seat short" if n == 1 else f"{n} seats short"
+
+
 def status_label(status: str, language: str, *, mine: bool = False) -> str:
     if mine and status == S.IN_REVIEW:
         return _pick(STATUS_MINE, language)
@@ -553,7 +582,6 @@ def person(name: object) -> SafeString:
 
 def problem_text(problem: checks.Problem, language: str) -> SafeString:
     """One problem as a sentence."""
-    joined = _pick(STRINGS["and"], language)
     not_on_file = (problem.code == checks.SECTION_MOVED and not problem.times) or (
         problem.code == checks.REGISTERED_SINCE and not problem.section
     )
@@ -563,11 +591,7 @@ def problem_text(problem: checks.Problem, language: str) -> SafeString:
             "course": bdi(problem.course),
             "section": bdi(problem.section),
             "others": copy.still_to_pass(problem.others, language),
-            "days": listed(
-                [format_html("{}", shared.day_label(day, language)) for day in problem.days],
-                language,
-                last=joined,
-            ),
+            "days": copy.days_listed(problem.days, language),
             "times": times_html(problem.times, language),
             "hours": copy.credits_text(problem.hours, language),
             "limit": problem.limit,

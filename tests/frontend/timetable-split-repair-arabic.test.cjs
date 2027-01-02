@@ -6,7 +6,7 @@
    has it. What the panel sends and stores stays English. And a word fits the number
    before it (3 طلاب, 25 طالباً).
    tests/test_timetable_repair_arabic.py has every text the server can send. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { load, run, plan, dialog, runScreens, planScreens } = require('./repair-panel-harness.cjs');
 const { miscounted } = require('./split-page-harness.cjs');
@@ -143,7 +143,7 @@ test('while the plan is built its button waits; a refusal is said in Arabic', as
     return w.document.getElementById('twsGlobalRepairStatus').textContent;
   };
   const text = await build('Scenario not found');
-  assert.match(text, /السبب: السيناريو غير موجود$/);
+  assert.match(text, /السبب: الجدول غير موجود$/);
   assert.deepEqual(english(w, { ...dialog(w), title: text }), []);
   assert.doesNotMatch(await build(''), /السبب/);
   // Approve, apply and rollback of a plan the server refuses

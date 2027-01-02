@@ -1,264 +1,259 @@
-/* The pages of the student services (extensions): what a student asks for, the department's list,
-   one request, the settings, and the public page that checks a letter.
+/* The pages of the student services (extensions): what a student asks for, the department's list, one
+   request, the settings, and the public page that checks a letter.
 
-   Every rule is prefixed .ext- and used by every extension, so a new one needs no style of its
-   own. Colours are tokens, which flip for the dark theme, and distances are logical, so neither
-   the dark theme nor right to left needs a rule of its own. The page's own width decides what
-   stands side by side, because the menu takes a share of the window. */
+   Bars, lists, panels, notes, facts, fields and choices are the shared ones (global.css). What only
+   these pages have is here, prefixed .ext-, and used by every extension, so a new one needs no style
+   of its own: the conditions, the letter on its ground, and the forms that open where they are asked
+   for. */
 
-/* The heading of one request is the name that is printed: on a phone it takes the lines it needs. */
-.page-header-module { overflow: visible; white-space: normal; }
-
-.ext { container: ext / inline-size; }
-/* The plain rules weigh nothing, so every class below them wins. */
-:where(.ext) :is(h2, h3) { margin: 0; color: var(--t0); font-weight: 700; line-height: 1.5; }
-:where(.ext) h2 { font-size: var(--text-md); }
-:where(.ext) h3 { font-size: var(--text-base); }
-:where(.ext) p { margin: 0; }
 .ext-day { white-space: nowrap; }
-.ext-note { color: var(--t3); font-size: var(--text-sm); }
-.ext-link { color: var(--text-brand); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
-.ext-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
-
-/* ── What was done, what went wrong, what to know ── */
-.ext-notice, .ext-problem, .ext-quiet { margin-block-end: 16px; padding: 12px 16px; border-radius: var(--radius); }
-.ext-notice, .ext-problem { border: 1px solid; border-inline-start-width: 4px; color: var(--t0); font-weight: 600; }
-.ext-notice { border-color: var(--sev-ok); background: var(--sev-ok-bg); }
-.ext-problem { border-color: var(--sev-critical); background: var(--sev-critical-bg); }
-.ext-problem[data-kind="warn"] { border-color: var(--sev-warning); background: var(--sev-warning-bg); }
-.ext-problem > a { margin-inline-start: 6px; }
-.ext :is(.ext-notice, .ext-problem):focus { outline: 2px solid var(--text-brand); outline-offset: 2px; }
-.ext-quiet { background: var(--surface); color: var(--t1); font-size: var(--text-sm); }
-
-/* ── Cards ── */
-.ext-card { min-width: 0; margin-block-end: 18px; padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
-.ext-card > :not(summary) + * { margin-block-start: 12px; }
-.ext-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 14px; }
-.ext-head > h2 { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
-.ext-card > .ext-head + .ext-note { margin-block-start: 5px; }
-.ext-list { display: grid; gap: 14px; margin: 0 0 18px; padding: 0; list-style: none; }
-.ext-list > .ext-card { margin: 0; }
-.ext-answer { padding: 10px 14px; border-inline-start: 3px solid var(--line-strong); background: var(--surface); }
-.ext-answer > strong { display: block; color: var(--t0); }
-.ext-card > * + .ext-acts { margin-block-start: 14px; }
-
-/* The state of a request, by colour and by word. */
-.ext-state {
-  display: inline-flex; align-items: center; gap: 6px; padding: 2px 11px; border: 1px solid var(--line-strong); border-radius: var(--radius-pill);
-  color: var(--t1); font-size: var(--text-sm); font-weight: 600;
-}
-.ext-state::before { content: ""; flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--t4); }
-.ext-state[data-tone="wait"]::before { background: var(--sev-info); }
-.ext-state[data-tone="ok"] { border-color: var(--sev-ok); background: var(--sev-ok-bg); }
-.ext-state[data-tone="ok"]::before { background: var(--sev-ok); }
-.ext-state[data-tone="act"] { border-color: var(--sev-warning); background: var(--sev-warning-bg); color: var(--sev-warning-ink); }
-.ext-state[data-tone="act"]::before { background: var(--sev-warning); }
-.ext-state[data-tone="no"]::before { background: var(--sev-critical); }
-.ext-new { padding: 1px 9px; border-radius: var(--radius-pill); background: var(--sev-info-bg); color: var(--sev-info); font-size: var(--text-xs); font-weight: 700; }
-
-/* Something that is there when it is asked for. */
-.ext-fold > summary { color: var(--t0); font-weight: 700; cursor: pointer; }
-.ext-fold > summary:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 3px; }
-.ext-fold[open] > summary { margin-block-end: 14px; }
-.ext-ask > summary { inline-size: fit-content; list-style: none; }
-.ext-ask > summary::-webkit-details-marker { display: none; }
-.ext-ask[open] > summary { margin-block-end: 10px; }
-.ext-ask > div { padding: 14px 16px; border-radius: var(--radius); background: var(--surface); }
-.ext-ask > div > * + * { margin-block-start: 12px; }
+.ext-more { overflow-wrap: anywhere; }
 
 /* ── The conditions ── */
-.ext-conditions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--t1); }
-.ext-conditions > li { display: inline-flex; align-items: flex-start; gap: 6px; }
-.ext-conditions > li > svg { flex: none; margin-block-start: .1em; color: var(--sev-ok); }
+.ext-conditions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 20px; margin: 0; padding: 0; color: var(--t1); list-style: none; }
+.ext-conditions > li { display: inline-flex; align-items: flex-start; gap: 7px; line-height: 1.5; }
+.ext-conditions > li > svg { flex: none; margin-block-start: .15em; color: var(--sev-ok); }
 .ext-conditions > [data-state="soon"] > svg { color: var(--sev-info); }
-.ext-conditions > [data-state="missing"] > svg { color: var(--sev-warning-ink); }
-.ext-conditions > [data-state="missing"] { color: var(--sev-warning-ink); font-weight: 600; }
-.ext-met { margin-block-end: 18px; }
-.ext-met:last-child { margin-block-end: 0; }
-.ext-met > strong { color: var(--t0); }
-.ext-met > .ext-conditions { margin-block-start: 5px; }
-.ext-met > .ext-note { margin-block-start: 6px; }
-
-/* The sign of all pages (global.css) makes the line it stands in no higher. It needs JavaScript:
-   without it the sign is not there, and its words stand in the line. */
-.ext-conditions .ux-info { margin-block: -3px; }
+.ext-conditions > [data-state="missing"] > svg { color: var(--sev-warning); }
+.ext-conditions > [data-state="missing"] { color: var(--sev-warning); font-weight: 600; }
+/* The sign of all pages makes the line it stands in no higher. It needs JavaScript: without it the
+   sign is not there, and its words stand under the line. */
+.ext-conditions .ux-info { margin-block: -3px; margin-inline-start: -6px; }
 @media (max-width: 768px), (pointer: coarse) { .ext-conditions .ux-info { margin: -12px; } }
 .ext-conditions noscript { flex-basis: 100%; color: var(--t2); font-weight: 400; }
 @media (scripting: none) { .ext-conditions > li { flex-wrap: wrap; } .ext-conditions .ux-info { display: none; } }
 
-/* ── A form, with the letter beside it ── */
-.ext-split { display: grid; grid-template: "fields letter" auto "acts letter" 1fr / minmax(0, 1fr) minmax(280px, 440px); gap: 16px 32px; align-items: start; }
-.ext-split > .ext-fields { grid-area: fields; }
-.ext-split > .ext-acts { grid-area: acts; }
-.ext-split > .ext-letter { grid-area: letter; }
-.ext-fields { display: grid; gap: 18px; min-width: 0; }
-.ext-field { min-width: 0; margin: 0; padding: 0; border: 0; }
-.ext-label, .ext-field > legend { display: block; float: none; inline-size: auto; margin: 0 0 5px; padding: 0; color: var(--t0); font-size: var(--text-base); font-weight: 600; }
-.ext-label > small, .ext-field > legend > small { color: var(--t3); font-size: var(--text-sm); font-weight: 400; }
-.ext-hint { margin-block-start: 5px; color: var(--t3); font-size: var(--text-sm); }
-.ext-wrong { margin-block: 5px 0; color: var(--sev-critical); font-size: var(--text-sm); font-weight: 600; }
-.ext-field :is(.form-control, .form-select) { inline-size: 100%; }
-.ext-field textarea.form-control { min-block-size: 84px; padding-block: 8px !important; line-height: 1.6; resize: vertical; }
-.ext-field :is(input, textarea, select)[aria-invalid="true"] { border-color: var(--sev-critical) !important; }
-.ext-field > .ext-short { max-inline-size: 230px !important; }
-.ext-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 14px 18px; }
-
-/* One of two, or of more: the whole box is pressed. */
-.ext-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px; }
-.ext-choice { display: flex; align-items: flex-start; gap: 10px; box-sizing: border-box; min-block-size: 44px; margin: 0; padding: 10px 13px; border: 1px solid var(--control-edge); border-radius: var(--radius); background: var(--card); cursor: pointer; }
-.ext-choice > input, .ext-tick > input { flex: none; inline-size: 18px; block-size: 18px; margin: 3px 0 0; accent-color: var(--btn-primary-bg); }
-.ext-choice strong { display: block; color: var(--t0); font-weight: 600; }
-.ext-choice small { display: block; color: var(--t3); font-size: var(--text-sm); }
-.ext-choice:has(:checked) { border-color: var(--text-brand); box-shadow: inset 0 0 0 1px var(--text-brand); }
-.ext-choice:focus-within { outline: 2px solid var(--text-brand); outline-offset: 2px; }
-.ext-field[aria-invalid="true"] .ext-choice { border-color: var(--sev-critical); }
-.ext-tick { display: flex; align-items: flex-start; gap: 10px; margin: 0; color: var(--t0); cursor: pointer; }
-.ext-tick small { display: block; color: var(--t3); font-size: var(--text-sm); }
-/* Asked only for a letter to one company. Where :has is not known it is always there. */
-.ext-fields:not(:has([name="to"][value="named"]:checked)) > .ext-named { display: none; }
-.ext-named { display: grid; gap: 18px; }
-
-/* The letter, as it is printed. It is white paper in the dark theme too. */
+/* ── The letter, as it is printed ──
+   White paper in the dark theme too. `.ext-ground`: on a ground of its own, with a line over it that
+   says what it is and what can be done with it. */
 .ext-letter { min-width: 0; margin: 0; }
-.ext-letter > figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-block-end: 8px; color: var(--t0); font-size: var(--text-base); font-weight: 600; }
-.ext-letter > img { display: block; inline-size: 100%; block-size: auto; aspect-ratio: 210 / 297; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: #fff; transition: opacity .15s; }
+.ext-letter > img { display: block; box-sizing: border-box; inline-size: 100%; block-size: auto; aspect-ratio: 210 / 297; border: 1px solid var(--line-strong); background: #fff; transition: opacity .15s; }
 .ext-letter[data-drawing] > img { opacity: .55; }
 .ext-letter > img:not([src]) { visibility: hidden; }
-.ext-letter > .ext-wrong { margin-block: 0 8px; }
-.ext-letter > .ext-note { margin-block-start: 6px; }
-.ext-plain { padding: 0; border: 0; background: none; color: var(--text-brand); font: inherit; font-size: var(--text-sm); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.ext-plain:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 3px; }
+.ext-ground { padding: 8px var(--page-pad) 20px; background: var(--surface); }
+.ext-ground > img { max-inline-size: 620px; margin-inline: auto; box-shadow: 0 4px 16px rgba(21, 23, 59, .08); }
+.ext-ground > figcaption { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; min-block-size: 40px; margin-block-end: 6px; color: var(--t0); font-weight: 600; }
+.ext-ground > figcaption > :first-child { flex: 1 1 auto; }
+.ext-ground > figcaption > :last-child { margin-inline-end: -10px; }
+.side-sec + .ext-ground { border-block-start: 1px solid var(--line); }
+.ext-ground + .side-sec { border-block-start: 1px solid var(--line); }
 
-/* ── The department's list ── */
-.ext-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-block-end: 16px; }
-.ext-tabs > ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.ext-tabs a { display: inline-flex; align-items: center; gap: 7px; box-sizing: border-box; min-block-size: var(--control-h); padding: 4px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); color: var(--t1); text-decoration: none; }
-.ext-tabs a:hover { border-color: var(--text-brand); }
-.ext-tabs a[aria-current="page"] { border-color: var(--text-brand); box-shadow: inset 0 0 0 1px var(--text-brand); color: var(--t0); font-weight: 700; }
-.ext-tabs a:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 2px; }
-.ext-tabs b { font-size: var(--text-xs); font-variant-numeric: tabular-nums; font-weight: 600; }
-.ext-find { display: flex; flex: 0 1 600px; align-items: center; gap: 8px; min-inline-size: 0; }
-.ext-find > .form-control { flex: 1 1 0; inline-size: auto; min-width: 0; }
-.ext-find > .form-select { flex: none; inline-size: auto; }
-.ext-table { inline-size: 100%; border-collapse: collapse; color: var(--t1); font-size: var(--text-sm); }
-.ext-table :is(th, td) { padding: 12px 10px; border-block-end: 1px solid var(--line); text-align: start; vertical-align: top; }
-.ext-table thead th { padding-block: 8px; color: var(--t3); font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
-.ext-table tbody th { font-weight: 400; }
-.ext-table thead :is(.ext-who, .ext-wide) { inline-size: 26%; }
-.ext-table tbody tr:last-child > * { border-block-end: 0; }
-.ext-table th > a { color: var(--text-brand); font-size: var(--text-base); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
-.ext-table small { display: block; color: var(--t3); font-size: var(--text-xs); }
-.ext-table .ext-conditions { display: grid; gap: 3px; }
-.ext-table td > strong { color: var(--t0); font-weight: 600; overflow-wrap: anywhere; }
-.ext-near { color: var(--sev-warning-ink); font-weight: 600; }
-.ext-pick { inline-size: 34px; }
-.ext-pick input { display: block; inline-size: 18px; block-size: 18px; margin: 2px 0 0; accent-color: var(--btn-primary-bg); }
-.ext-pick label { display: block; margin: -10px; padding: 10px; cursor: pointer; }
-.ext-card--list { padding: 4px 14px; }
-.ext-empty { padding-block: 26px; color: var(--t2); text-align: center; }
-.ext-picked { position: sticky; z-index: var(--z-sticky); inset-block-end: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 -14px -4px; padding: 11px 14px; border-block-start: 1px solid var(--line); border-end-start-radius: var(--radius); border-end-end-radius: var(--radius); background: var(--card); }
-.ext-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block-end: 18px; color: var(--t2); }
-
-/* ── One request: what it says and what to do, beside its letter ── */
-.ext-case { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 520px); gap: 0 26px; align-items: start; }
-.ext-case > .ext-letter { position: sticky; inset-block-start: 14px; margin-block-end: 18px; }
-.ext-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 13px 22px; margin: 0; }
-.ext-kv dt { color: var(--t3); font-size: var(--text-xs); font-weight: 600; }
-.ext-kv dd { margin: 2px 0 0; color: var(--t0); overflow-wrap: anywhere; }
-.ext-kv dd > small { display: block; color: var(--t3); font-size: var(--text-sm); }
-.ext-kv dd > strong { font-weight: 600; }
-.ext-kv-wide { grid-column: 1 / -1; }
-.ext-do { border-inline-start: 4px solid var(--sev-info); }
-.ext-do > * + * { margin-block-start: 14px; }
-.ext-do > .ext-more { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
-.ext-more > .ext-ask[open] { flex: 1 1 100%; }
-.ext-history { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; color: var(--t1); font-size: var(--text-sm); }
-.ext-history > li { display: grid; grid-template-columns: 138px minmax(0, 1fr); gap: 2px 14px; }
-.ext-history > li > :first-child { color: var(--t3); }
-.ext-history p { overflow-wrap: anywhere; }
-
-/* ── The services of a department, and their settings ── */
-.ext-where { margin: 0; padding: 0; list-style: none; }
-.ext-where > li { padding-block: 16px; border-block-start: 1px solid var(--line); scroll-margin-block-start: 80px; }
-.ext-where > li:last-child { padding-block-end: 0; }
-.ext-where > li > * + * { margin-block-start: 10px; }
-.ext-where > li > .ext-head + .ext-note { margin-block-start: 0; }
-.ext-where .ext-todo > strong { display: block; margin-block-end: 7px; color: var(--t0); }
-.ext-missing { margin: 0; padding-inline-start: 1.2em; }
-.ext-missing > li + li { margin-block-start: 3px; }
-.ext-set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 460px); gap: 0 26px; align-items: start; }
-.ext-set > .ext-letter { position: sticky; inset-block-start: 14px; margin-block-end: 18px; }
-.ext-done { display: inline-flex; align-items: center; gap: 5px; color: var(--sev-ok); font-size: var(--text-sm); font-weight: 600; }
-.ext-done[data-todo] { color: var(--sev-warning-ink); }
-.ext-steps { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
-nav > .ext-steps { margin-block-end: 16px; }
-.ext-steps > li > :is(a, span) { display: inline-flex; align-items: center; gap: 6px; min-block-size: var(--control-h); padding: 3px 13px; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); color: var(--t1); text-decoration: none; }
-.ext-steps a:hover { border-color: var(--text-brand); }
-.ext-steps [data-done] svg { color: var(--sev-ok); }
-.ext-steps > li:not([data-done]) > :is(a, span) { border-color: var(--sev-warning); color: var(--sev-warning-ink); }
-.ext-rule { padding-block: 16px; border-block-start: 1px solid var(--line); }
-.ext-rule > * + * { margin-block-start: 14px; }
-.ext-rule:not(:has([data-ext-offered]:checked)) > :not(.ext-tick) { display: none; }
-.ext-rule .ext-pair { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
-.ext-people { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.ext-people > li { padding: 3px 11px; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); font-size: var(--text-sm); }
-
-/* ── The public page that checks a letter ── */
-.ext-check { inline-size: min(560px, 100% - 32px); margin-inline: auto; padding-block: 40px; }
-.ext-check h1 { margin: 0 0 4px; color: var(--t0); font-size: var(--text-xl); font-weight: 700; }
-.ext-check .ext-by { color: var(--t2); font-size: var(--text-sm); font-weight: 600; }
-.ext-check > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-block-end: 18px; }
-.ext-verdict { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; align-items: center; margin-block-end: 16px; padding: 14px 16px; border: 1px solid var(--sev-critical); border-radius: var(--radius); background: var(--sev-critical-bg); }
-.ext-verdict > svg { grid-row: span 2; color: var(--sev-critical); }
-.ext-verdict > h2 { font-size: var(--text-lg); }
-.ext-verdict[data-state="GENUINE"] { border-color: var(--sev-ok); background: var(--sev-ok-bg); }
-.ext-verdict[data-state="GENUINE"] > svg { color: var(--sev-ok); }
-.ext-verdict[data-state="OVER"] { border-color: var(--sev-warning); background: var(--sev-warning-bg); }
-.ext-verdict[data-state="OVER"] > svg { color: var(--sev-warning-ink); }
-.ext-check .ext-kv { grid-template-columns: minmax(0, 1fr); gap: 0; }
-.ext-check .ext-kv > div { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 12px; padding-block: 9px; border-block-end: 1px solid var(--line); }
-.ext-check .ext-kv > div:last-child { border: 0; }
-.ext-check .ext-kv dd { margin: 0; }
-.ext-check .ext-card > form { display: grid; gap: 14px; }
-
-@container ext (max-width: 900px) {
-  .ext-split { grid-template: "fields" auto "letter" auto "acts" auto / minmax(0, 1fr); }
-  .ext-split > .ext-letter { max-inline-size: 460px; }
-  .ext-case, .ext-set { grid-template-columns: minmax(0, 1fr); }
-  .ext-case > .ext-letter, .ext-set > .ext-letter { position: static; max-inline-size: 560px; }
-  /* A card for each request, each value under its column's name. */
-  .ext-table, .ext-table tbody { display: block; }
-  .ext-table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  .ext-table tbody tr { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; padding-block: 14px; border-block-end: 1px solid var(--line); }
-  .ext-table tbody tr:last-child { border-block-end: 0; }
-  .ext-table tbody tr > :is(th, td) { padding: 0; border: 0; }
-  .ext-table tbody tr > :is(th, .ext-wide) { grid-column: 1 / -1; }
-  .ext-table [data-label]::before { content: attr(data-label); display: block; color: var(--t3); font-size: var(--text-xs); font-weight: 600; }
-  .ext-table tbody tr > .ext-pick { position: absolute; inset-block-start: 14px; inset-inline-end: 0; }
-  .ext-table tbody .ext-pick input { margin-inline-start: auto; }
-  .ext-table tbody tr:has(> .ext-pick) > th { padding-inline-end: 44px; }
+/* ── What is asked first ──
+   `details.ext-ask`: a button that opens the form of what it does. The form floats: at the foot of a
+   page over it, in the line over a letter under it. So nothing moves, and it works without scripts. */
+.ext-ask > summary { inline-size: fit-content; list-style: none; }
+.ext-ask > summary::-webkit-details-marker { display: none; }
+.ext-ask[open] > summary { background: var(--surface-2) !important; }
+html body .ext-no { color: var(--sev-critical) !important; }
+.ext-float {
+  position: absolute; z-index: calc(var(--z-sticky) + 20); inset-inline: 0;
+  display: grid; gap: 12px; box-sizing: border-box; max-block-size: min(460px, 100dvh - 220px); margin: 0; padding: 14px;
+  overflow-y: auto; border-radius: var(--radius-md); background: var(--float); box-shadow: var(--shadow-lift); font-weight: 400;
 }
+.ext-ground .ext-float { inset-block-start: calc(100% + 4px); }
+.ext-do .ext-float { inset-block-end: calc(100% + 8px); inset-inline: var(--page-pad); max-inline-size: 520px; }
+.ext-float > p { margin: 0; color: var(--t2); }
+.ext-float-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.ext-do .ext-answers { display: flex; flex-wrap: wrap; gap: 8px; }
+.ext-do > form { margin: 0; margin-inline-start: auto; }
+/* A word that has to be given first stands over the buttons it is for. */
+.ext-looked { flex: 1 0 100%; white-space: normal; }
+@media (forced-colors: active) { .ext-float { border: 1px solid CanvasText; } }
 
+/* ── The department's list, with one of it beside it ── */
+.ext-work { --side-w: clamp(400px, 43%, 600px); }
+.ext-rows [data-near], .facts [data-near] { color: var(--sev-warning); font-weight: 600; }
+.ext-rows .ext-own { display: none; }
+.ext-who { min-inline-size: 150px; }
+.ext-to { min-inline-size: 130px; color: var(--t1); line-height: 1.4; overflow-wrap: anywhere; }
+.ext-stands { min-inline-size: 130px; line-height: 1.4; }
+.ext-stands > b { color: var(--t0); font-weight: 500; }
+.ext-stands > small { overflow-wrap: anywhere; }
+.ext-file { inline-size: 1%; }
+.ext-none { color: var(--t4); }
+/* With room for them the last day and the waiting have columns of their own. */
+@container list-pane (min-width: 801px) {
+  .ext-rows :is(th, td).ext-own { display: table-cell; white-space: nowrap; }
+  .ext-rows tbody small.ext-own { display: block; white-space: normal; }
+  .ext-rows tbody .ext-too { display: none; }
+}
+@container list-pane (max-width: 640px) {
+  .ext-rows > tbody > tr { grid-template: "who ref" auto "to to" auto "stands file" auto / minmax(0, 1fr) auto; }
+  .ext-rows > tbody > tr:has(> .pick) { grid-template: "pick who ref" auto "pick to to" auto "pick stands file" auto / auto minmax(0, 1fr) auto; }
+  .ext-rows .pick { grid-area: pick; }
+  .ext-who { grid-area: who; }
+  .ext-rows tbody .ext-ref { grid-area: ref; text-align: end; font-size: var(--text-xs); }
+  .ext-to { grid-area: to; }
+  .ext-stands { grid-area: stands; }
+  .ext-rows .ext-file { grid-area: file; position: relative; z-index: 1; }
+}
+.ext-sure { flex: 1 1 240px; margin: 0; color: var(--t2); }
+.ext-left { display: grid; margin: 0; padding: 0; list-style: none; }
+.ext-left > li { display: flex; flex-wrap: wrap; gap: 0 14px; padding-block: 9px; border-block-end: 1px solid var(--line-soft); }
+.ext-left > li:last-child { border: 0; }
+.ext-left > li > :first-child { color: var(--t0); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ext-left > li > p { flex-basis: 100%; }
+
+/* ── One request: what it says, beside its letter ── */
+.ext-case { --side-w: min(48%, 640px); }
+@media (max-width: 1024px) {
+  /* One column at least as tall as the screen: the letter before the history, and what to press at
+     its very foot. */
+  .ext-case { display: flex; flex-direction: column; min-block-size: calc(100dvh - var(--page-head-h)); }
+  .ext-case > .work-main { display: contents; }
+  .ext-case > .work-main > *, .ext-case > .work-side { flex: none; }
+  .ext-case > .work-side { order: 1; border-block-start: 0; }
+  .ext-case > .work-main > .fold { order: 2; border-block-start: 0; }
+  .ext-case > .work-main > .pane-foot { order: 3; }
+}
 @media (max-width: 768px) {
-  .ext-card { margin-block-end: 14px; padding: 14px; }
-  .ext-card--list { padding: 0 14px; }
-  .ext-acts > :is(.btn, form, .ext-ask), .ext-acts > form > .btn, .ext-more > .ext-ask, :is(.ext-acts, .ext-more) > .ext-ask > summary { inline-size: 100%; }
-  .ext-find { flex: 1 1 100%; flex-wrap: wrap; }
-  .ext-find > .form-select { flex: 1 1 40%; }
-  .ext-find > .form-control { flex: 1 1 60%; }
-  .ext-history > li { grid-template-columns: minmax(0, 1fr); }
-  .ext-check { padding-block: 22px; }
-  .ext-check > header > .ext-link { flex: none; min-inline-size: 44px; text-align: center; }
-  .ext-check .ext-kv > div { grid-template-columns: 96px minmax(0, 1fr); }
-  /* A finger's size for words that are pressed on their own: the room around them is pressed
-     too, and nothing moves for it. */
-  .ext-pick label { margin: -13px; padding: 13px; }
-  .ext-tick { align-items: center; min-block-size: 44px; }
-  .ext-tick > input { margin: 0; }
-  .ext-fold > summary { margin-block: -12px; padding-block: 12px; }
-  .ext-fold[open] > summary { margin-block-end: 2px; }
-  .ext-plain, .ext-link, .ext-table th > a { display: inline-block; margin-block: -13px; padding-block: 13px; }
-  .ext-table small > .ext-link { padding-block: 15px; margin-block: -15px; }
+  .ext-case { min-block-size: calc(100dvh - var(--page-head-h) - 61px - env(safe-area-inset-bottom)); }
+  /* What can be done with the letter stands under its name. */
+  .ext-ground > figcaption:has(> .ext-ask) > :first-child { flex: 1 0 100%; }
+  .ext-ground > figcaption > .ext-ask { margin-inline: -10px auto; }
+  /* What answers it is as wide as the screen, and the one that issues a line of its own. */
+  .ext-do > form, .ext-do > .ext-answers { flex: 1 0 100%; }
+  .ext-do > .btn, .ext-do > .ext-ask, .ext-do > form > .btn, .ext-answers > .ext-ask { flex: 1; }
+  .ext-do > form { display: flex; }
+  .ext-do .ext-ask > summary { inline-size: 100%; justify-content: center; }
+  /* The ticked ones are answered from wherever the list stands. */
+  .ext-work .picked { position: sticky; z-index: 1; inset-block-end: 0; }
+  .ext-work .picked > .btn { margin-inline-start: auto; }
+  .ext-file > .btn-circle { margin: -6px -10px; }
 }
 
-@media print { .ext-acts, .ext-picked { display: none; } }
+/* ── The services, a row for each department ── */
+.ext-service { margin: 0; padding: 12px var(--page-pad); border-block-end: 1px solid var(--line); font-size: var(--text-base); }
+.list-pane + .list-pane { border-block-start: 8px solid var(--surface); }
+.ext-services > tbody > tr { scroll-margin-block-start: 100px; }
+.ext-services > tbody > tr:target > * { background: var(--sel); }
+.ext-dept { inline-size: 28%; min-inline-size: 170px; }
+.ext-seen .ext-ask { position: relative; inline-size: fit-content; }
+.ext-seen .ext-float { inset-block-start: calc(100% + 6px); inset-inline: 0 auto; inline-size: 300px; }
+.ext-switch { display: inline-flex; align-items: center; gap: 8px; min-block-size: 32px; color: var(--t1); font-weight: 500; cursor: pointer; }
+.ext-ask[open] > .ext-switch { background: none !important; }
+.ext-switch[data-on="true"] > .sw { background: var(--btn-primary-bg); }
+.ext-switch[data-on="true"] > .sw::after { inset-inline-start: 14px; }
+.ext-todo { min-inline-size: 180px; }
+.ext-todo summary { display: flex; align-items: center; gap: 6px; inline-size: fit-content; list-style: none; cursor: pointer; }
+.ext-todo summary::-webkit-details-marker { display: none; }
+.ext-todo summary > svg { flex: none; color: var(--t4); transition: transform var(--dur-fast) var(--ease); }
+.ext-todo details[open] > summary > svg { transform: rotate(180deg); }
+.ext-todo .ext-steps { display: grid; gap: 4px; margin: 4px 0 2px; padding: 0; padding-inline-start: 15px; list-style: none; color: var(--t2); }
+.ext-todo a { color: var(--text-brand); text-decoration: none; }
+.ext-todo a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ext-waiting { font-variant-numeric: tabular-nums; }
+.ext-ways { inline-size: 1%; }
+.ext-ways > div { display: flex; justify-content: flex-end; gap: 6px; white-space: nowrap; }
+@container list-pane (min-width: 641px) { .ext-waiting > .ext-too { display: none; } }
+/* In a small window the three ways on stand in two lines. */
+@container list-pane (min-width: 641px) and (max-width: 860px) {
+  .ext-ways { inline-size: 25%; min-inline-size: 150px; }
+  .ext-ways > div { flex-wrap: wrap; justify-content: flex-start; }
+}
+@container list-pane (max-width: 640px) {
+  .ext-services > tbody > tr { grid-template: "dept seen" auto "todo todo" auto "waiting waiting" auto "ways ways" auto / minmax(0, 1fr) auto; gap: 8px 10px; }
+  .ext-dept { grid-area: dept; }
+  .ext-seen { grid-area: seen; }
+  .ext-seen .ext-float { inset-inline: auto 0; inline-size: min(300px, 78vw); }
+  .ext-todo { grid-area: todo; }
+  .ext-waiting { grid-area: waiting; color: var(--t2); }
+  .ext-waiting:has(> .ext-none) { display: none; }
+  .ext-ways { grid-area: ways; }
+  .ext-ways > div { flex-wrap: wrap; justify-content: flex-start; }
+}
+
+/* ── The settings, in parts that are saved one by one, beside the letter they print ── */
+.ext-set { --side-w: min(42%, 560px); }
+.ext-set .side-sec { scroll-margin-block-start: 0; }
+.ext-line > .ext-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; margin: 0; padding: 0; list-style: none; }
+.ext-line li > a:not(.btn) { display: inline-flex; align-items: center; gap: 6px; min-block-size: 44px; color: var(--t1); text-decoration: none; }
+.ext-line li > a:not(.btn):hover { color: var(--t0); text-decoration: underline; text-underline-offset: 4px; }
+.ext-line li > a > svg { color: var(--sev-warning); }
+.ext-line li[data-done] > a > svg { color: var(--sev-ok); }
+.ext-then { margin-inline-start: auto; }
+.ext-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+.ext-head > h2 { flex: 1 1 200px; }
+.ext-head > .side-h { margin: 0; }
+.side-sec > .ext-head + * { margin-block-start: 10px; }
+.ext-done { display: inline-flex; align-items: center; gap: 5px; color: var(--t3); font-size: var(--text-xs); }
+.ext-done > svg { color: var(--sev-ok); }
+.ext-done[data-todo] { color: var(--sev-warning); font-weight: 500; }
+.ext-fields { display: grid; gap: 14px; min-width: 0; margin: 0; }
+.ext-fields fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.ext-fields legend { float: none; inline-size: auto; margin: 0 0 6px; }
+.ext-fields .ux-field-hint { line-height: 1.5; }
+.ext-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 12px 16px; }
+.ext-fields .ext-short { max-inline-size: 220px; }
+.ext-saves { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: relative; }
+.ext-saves form { margin: 0; }
+.ext-saves .ext-float { inset-block: auto calc(100% + 6px); max-inline-size: 420px; }
+.ext-saves:not(:first-child) { margin-block-start: 12px; }
+.ext-fields > .ext-saves, .ext-rules > .ext-saves { margin-block-start: 0; }
+#signatureNow { margin-block-end: 12px; }
+.ext-rules { display: grid; gap: 14px; margin: 0; }
+.ext-rule { display: grid; gap: 10px; padding-block-end: 14px; border-block-end: 1px solid var(--line-soft); }
+.ext-rule b { margin-inline-end: 4px; color: var(--t0); font-weight: 600; }
+/* What a programme needs is asked only where its students can ask. */
+.ext-rule:not(:has([data-ext-offered]:checked)) > :not(.tick) { display: none; }
+.ext-rule .ext-pair { grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); align-items: end; }
+.ext-tick { display: flex; align-items: center; }
+.ext-tick > .tick { white-space: normal; }
+.ext-people { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ext-people > li { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 500; }
+#paper > summary small { color: var(--t3); font-size: var(--text-xs); font-weight: 400; }
+
+/* ── A student's letters: each with what can be done now, and the form of a new one ── */
+.ext-mine { display: block; }
+.ext-list { margin: 0; padding: 0; list-style: none; }
+.ext-mine > * + .side-sec { border-block-start: 8px solid var(--surface); }
+.ext-one > .ext-head > h2 { flex: 0 1 auto; padding: 0; }
+.ext-answer { margin-block-start: 10px; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--t1); line-height: 1.55; }
+.ext-answer > b { color: var(--t0); font-weight: 600; }
+.ext-met + :is(.ext-split, .ext-anyway) { margin-block-start: 16px; }
+.ext-met > .quiet { margin-block-start: 6px; }
+.ext-anyway > summary { inline-size: fit-content; list-style: none; }
+.ext-anyway > summary::-webkit-details-marker { display: none; }
+.ext-anyway[open] > summary { display: none; }
+/* The fields, and the letter as it will look; on a phone it is seen before it is sent. */
+.ext-split { display: grid; grid-template: "fields letter" auto "sends letter" 1fr / minmax(0, 1fr) minmax(300px, 460px); gap: 18px 28px; align-items: start; max-inline-size: 1180px; margin: 0; }
+.ext-one > .ext-split { margin-block-start: 14px; }
+.ext-split > .ext-fields { grid-area: fields; gap: 18px; }
+.ext-split > .ext-ground { grid-area: letter; padding: 6px 14px 14px; border: 0; border-radius: var(--radius-sm); }
+.ext-sends { grid-area: sends; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.ext-sends > .ux-field-hint { flex: 1 1 200px; }
+/* Asked only for a letter to one company. Where :has is not known it is always there. */
+.ext-fields:not(:has([name="to"][value="named"]:checked)) > .ext-named { display: none; }
+.ext-named { display: grid; gap: 14px; }
+
+/* ── The public page that checks a letter (core/gate.html) ── */
+.ext-verdict { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; align-items: center; margin-block-end: 16px; padding: 12px 14px; border: 1px solid var(--edge-critical); border-radius: var(--radius); background: var(--sev-critical-bg); }
+.ext-verdict > svg { color: var(--sev-critical); }
+.ext-verdict > h2 { margin: 0; color: var(--t0); font-size: var(--text-md); font-weight: 600; line-height: 1.5; }
+.ext-verdict > p { grid-column: 2; margin: 0; color: var(--t1); }
+.ext-verdict[data-state="GENUINE"] { border-color: var(--edge-ok); background: var(--sev-ok-bg); }
+.ext-verdict[data-state="GENUINE"] > svg { color: var(--sev-ok); }
+.ext-verdict[data-state="OVER"] { border-color: var(--edge-warning); background: var(--sev-warning-bg); }
+.ext-verdict[data-state="OVER"] > svg { color: var(--sev-warning); }
+.ext-checked { gap: 0; margin-block-end: 14px; }
+.ext-checked > div { grid-template-columns: 130px minmax(0, 1fr); padding-block: 8px; border-block-end: 1px solid var(--line-soft); }
+.ext-checked dd > b { display: block; font-weight: 600; }
+.ext-checked dd > small { display: block; color: var(--t3); font-size: var(--text-sm); }
+
+@media (max-width: 1024px) {
+  .ext-split { grid-template: "fields" auto "letter" auto "sends" auto / minmax(0, 1fr); }
+  .ext-split > .ext-ground { max-inline-size: 560px; }
+}
+@media (max-width: 768px) {
+  .ext-line > .ext-steps { gap: 0 18px; padding-block: 4px; }
+  .ext-then { inline-size: 100%; padding-block: 4px 8px; }
+  .ext-todo summary, .ext-switch { min-block-size: 44px; }
+  .ext-todo a { display: inline-flex; align-items: center; min-block-size: 44px; }
+  .ext-todo .ext-steps { gap: 0; }
+  .ext-saves > .btn, .ext-saves > .ext-ask, .ext-saves > form, .ext-saves .btn { flex: 1; }
+  .ext-saves > .ext-ask > summary { inline-size: 100%; justify-content: center; }
+  .ext-sends > .btn { inline-size: 100%; }
+  .ext-split > .ext-ground { margin-inline: calc(-1 * var(--page-pad)); padding-inline: var(--page-pad); border-radius: 0; }
+  .ext-checked > div { grid-template-columns: 110px minmax(0, 1fr); }
+}
+@media print { .ext-saves, .ext-sends, .ext-do { display: none; } }

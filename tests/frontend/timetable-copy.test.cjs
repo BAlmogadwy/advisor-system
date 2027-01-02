@@ -1,5 +1,5 @@
 /* Production scripts and templates with scripted HTTP; no database/server. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -81,7 +81,7 @@ for (const split of [false, true]) {
     assert.equal(h.input().maxLength, 200);
     assert.equal(h.input().value, `Original <safe> ${arabic ? '(نسخة)' : '(copy)'}`);
     assert.ok(h.d.querySelector(`label[for="${h.input().id}"]`));
-    assert.match(h.d.querySelector(split ? '#twsModalBody' : '.dlg-body').textContent, arabic ? /مستقلة.*يبقى/ : /independent draft.*original scenario stays unchanged/);
+    assert.match(h.d.querySelector(split ? '#twsModalBody' : '.dlg-body').textContent, arabic ? /مستقلة.*يبقى/ : /independent draft.*original (?:scenario|timetable) stays unchanged/);
     h.input().value = '  My saved timetable  ';
     h.submit().click();
     await wait(() => h.state.scenarioId === 2 && !h.button.disabled);

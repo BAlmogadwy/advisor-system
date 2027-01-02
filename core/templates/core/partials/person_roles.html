@@ -1,0 +1,7 @@
+{% load i18n icons %}{% get_current_language as LANGUAGE_CODE %}{% comment %}
+  The roles of one account, a tick for each (page-person.js draws them from #ppData), and behind
+  the sign what each of them is for. Takes `level`, the level of the heading.
+{% endcomment %}
+<h{{ level }} class="side-h"><span id="ppRolesTitle">{% if LANGUAGE_CODE == 'ar' %}الأدوار{% else %}Roles{% endif %}</span>{% info "ppRolesAbout" %}{% for one in editor.roles %}<span class="pp-about"><b>{{ one.name }}:</b> {{ one.about }}</span>{% endfor %}{% endinfo %}</h{{ level }}>
+<ul class="pp-roles" id="ppRoles" role="list"></ul>
+<noscript><p>{% if LANGUAGE_CODE == 'ar' %}تحتاج هذه الصفحة إلى تفعيل JavaScript.{% else %}This page needs JavaScript.{% endif %}</p></noscript>

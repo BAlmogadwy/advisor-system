@@ -93,24 +93,50 @@ function csrfHeaders(extra = {}) {
   return { 'X-CSRFToken': csrfToken, ...extra };
 }
 
+/* ── What was begun and not sent ─────────────────────────────
+   Words and choices begun on one of many stay when the page is read again because
+   another one was saved: in this tab alone, each for half an hour.
+   leaveBegun(name, rows) keeps { which one: { at, … } } as the page goes, and
+   takeBegun(name) gives it back, once. Nothing of it outlives the person's visit:
+   the pages to sign in clear it (page-gate.js). */
+const BEGUN = 'begun:';
+const BEGUN_MS = 30 * 60 * 1000;
+function takeBegun(name) {
+  try {
+    const rows = JSON.parse(window.sessionStorage.getItem(BEGUN + name)) || {};
+    window.sessionStorage.removeItem(BEGUN + name);
+    return Object.fromEntries(Object.entries(rows).filter(([, one]) => Date.now() - one.at < BEGUN_MS));
+  } catch (_error) {
+    return {}; // Nothing is kept in this browser.
+  }
+}
+function leaveBegun(name, rows) {
+  try {
+    if (Object.keys(rows).length) window.sessionStorage.setItem(BEGUN + name, JSON.stringify(rows));
+    else window.sessionStorage.removeItem(BEGUN + name);
+  } catch (_error) { /* As above. */ }
+}
+
 /* ── Course names for a screen ───────────────────────────────
    The registrar's catalogue writes names in capitals ("PROGRAMMING II",
    "ISLAMIC STUDIES: BELIEF AND WORSHIP"). courseDisplayName() returns the name
    a screen shows: "Programming II", "Islamic Studies: Belief and Worship".
 
    Only a name whose letters are ALL capitals changes. A name with any
-   lower-case letter was typed by a person and stays as written; Arabic has no
-   capitals and stays as written. Whitespace is tidied in every name (the
-   catalogue holds tabs and double spaces).
+   lower-case letter was typed by a person and stays as written, and Arabic has no
+   capitals. Every name is tidied: no tabs, double spaces or spaces inside brackets
+   (the catalogue holds them all), and no Arabic word that is stretched by lines.
 
    Kept in capitals: Roman numerals I to XII, the acronyms in
-   COURSE_NAME_CAPITALS and any word with a digit (QZ101, 3D). Small words
+   COURSE_NAME_CAPITALS and any word with a digit (QZ101, 3D). "CO-OP" is one
+   word: "Co-op". Small words
    (a, and, of, the, ...) are lower case unless they open the name, end it, or
    follow a colon, an opening bracket or a dash between words. Everything
    between words (spaces, hyphens, "&", brackets, full stops) is kept as is.
 
    A screen's text only: identities, requests, saved runs and exports keep the
-   name exactly as stored. */
+   name exactly as stored. The pages the server writes have the same rule
+   (core/services/readable_names.py). */
 const COURSE_NAME_CAPITALS = new Set([
   'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII',
   'AI', 'API', 'CAD', 'CPU', 'ERP', 'GIS', 'GPU', 'HCI', 'ICT', 'IOT', 'IT', 'KSA',
@@ -123,7 +149,9 @@ const COURSE_NAME_SMALL_WORDS = new Set([
   'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'via', 'with',
 ]);
 function courseDisplayName(name) {
-  const text = String(name ?? '').replace(/\s+/g, ' ').trim();
+  const text = String(name ?? '').replace(/\s+/g, ' ').trim()
+    .replace(/([\u0621-\u063a\u0641-\u064a])\u0640+(?=[\u0621-\u063a\u0641-\u064a])/g, '$1')
+    .replaceAll('( ', '(').replaceAll(' )', ')').replace(/([\u0621-\u064a])\(/g, '$1 (');
   const letters = text.match(/\p{L}/gu);
   if (!letters || !letters.every(letter => /\p{Lu}/u.test(letter))) return text;
   // A word is a run of letters, digits and apostrophes ("PROPHET’S").
@@ -138,6 +166,7 @@ function courseDisplayName(name) {
     const lower = word.toLowerCase();
     let shown;
     if (COURSE_NAME_CAPITALS.has(word) || /\p{N}/u.test(word)) shown = word;
+    else if (/(?:^|[^\p{L}\p{N}])CO-$/u.test(text.slice(0, match.index))) shown = lower;
     else if (!opensPhrase && index < words.length - 1 && COURSE_NAME_SMALL_WORDS.has(lower)) shown = lower;
     else shown = lower.charAt(0).toUpperCase() + lower.slice(1);
     if (/\p{L}/u.test(word)) named = true;
@@ -146,3 +175,47 @@ function courseDisplayName(name) {
   });
   return shownText + text.slice(end);
 }
+
+/* ── A long word in a narrow card ───────────────────────────────
+   A word that is wider than its card is parted where a reader would part it
+   ("Leader-ship", and in the narrowest card "Entre-preneur-ship"): no browser is sure
+   to know the place. The hyphen is a soft one: it is seen only where a line ends with it. */
+const WORD_ENDING = /(ship|[st]ions?|ments?|tals?|tures?|tial|tive|matics|ics|security|bility|graphy|gence|gent|ming|ing)$/i;
+const WORD_START = /^(entre|environ|commu|compo|govern|represen)/i;
+const partedNames = new Set();
+function partLongWords(names) {
+  names.forEach(name => partedNames.add(name));
+  partedNames.forEach(name => name.isConnected || partedNames.delete(name));
+  // Each long word and its beginning are drawn aside in the letters of their name: only so are they
+  // as wide as in the card with every browser. All are drawn before the first of them is measured.
+  const aside = document.createElement('div');
+  aside.style.cssText = 'position: fixed; inset: 0 auto auto 0; visibility: hidden; white-space: nowrap';
+  const drawn = (text, look) => {
+    const one = aside.appendChild(document.createElement('span'));
+    for (const way of ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing']) one.style[way] = look[way];
+    one.textContent = text;
+    return one;
+  };
+  const cards = names.map(name => ({ name, room: name.clientWidth || name.parentElement.clientWidth })).filter(card => card.room);
+  for (const card of cards) {
+    const look = getComputedStyle(card.name);
+    card.whole = card.name.textContent.replaceAll('\u00ad', '');
+    card.words = new Map((card.whole.match(/[A-Za-z]{9,}/g) || []).map(word => {
+      const parted = word.replace(WORD_ENDING, '\u00ad$1');
+      return [word, { parted, asOne: drawn(word, look), start: drawn(`${parted.split('\u00ad')[0]}-`, look) }];
+    }));
+  }
+  if (!aside.childElementCount) return;
+  document.body.append(aside);
+  const texts = cards.map(({ room, whole, words }) => whole.replace(/[A-Za-z]{9,}/g, word => {
+    const { parted, asOne, start } = words.get(word);
+    // A card of 91.6px says 92: one less, so that no word is taken for fitting that does not.
+    const wide = one => one.getBoundingClientRect().width > room - 1;
+    if (!wide(asOne)) return word;
+    return wide(start) ? parted.replace(WORD_START, '$1\u00ad') : parted;
+  }));
+  aside.remove();
+  cards.forEach(({ name }, i) => { if (texts[i] !== name.textContent) name.textContent = texts[i]; });
+}
+// The letters of the page can come after the page: then the words have another width.
+document.fonts?.addEventListener('loadingdone', () => partLongWords([...partedNames]));

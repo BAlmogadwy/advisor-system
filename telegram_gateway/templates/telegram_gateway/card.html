@@ -4,429 +4,137 @@
 <head>
   <meta charset="utf-8">
   <title>card</title>
-  {% comment %} The SAME semantic component and base stylesheet the thread uses. The
-     scoped rules below change only density and contrast for a static Telegram
-     image; what a week looks like is plan-week.css, as on every page. {% endcomment %}
-  <link href="/telegram/card-assets/css/global.css?v=94" rel="stylesheet">
-  <link href="/telegram/card-assets/css/bootstrap-compat.css?v=3" rel="stylesheet">
-  <link href="/telegram/card-assets/css/plan-week.css?v=1" rel="stylesheet">
+  {% comment %} An answer of the adviser as a picture, for the chat of a student. The conversation on the
+     site draws it, with its sheets and its script (page-student-advisor). The files come by a
+     route of their own (card_assets.py), which keeps nothing, so they carry no version. {% endcomment %}
+  <link href="/telegram/card-assets/css/global.css" rel="stylesheet">
+  <link href="/telegram/card-assets/css/bootstrap-compat.css" rel="stylesheet">
+  <link href="/telegram/card-assets/css/page-student-advisor.css" rel="stylesheet">
+  <link href="/telegram/card-assets/css/plan-week.css" rel="stylesheet">
   <style>
-    /* This is a Telegram artifact, not the desktop chat panel. At DPR 2 the
-       720 CSS-pixel root becomes a sharp 1440-pixel image without shrinking the
-       type as aggressively as the former 1800-pixel card. */
-    html, body { margin: 0; padding: 0; background: #f5f8f7; }
-    #sa-card-root {
-      width: 720px;
-      padding: 12px;
-      box-sizing: border-box;
-      background: linear-gradient(145deg, #ffffff 0%, #f7fbfa 100%);
-    }
-    #sa-card-root .sa-timetable { margin: 0; padding: 0; border-top: 0; }
-    #sa-card-root .sa-tt-heading { margin-bottom: 7px; }
-    #sa-card-root .sa-tt-title { font-size: 20px; line-height: 1.25; }
-    #sa-card-root .sa-tt-term,
-    #sa-card-root .sa-tt-coverage,
-    #sa-card-root .sa-tt-credits {
-      padding: 3px 8px;
-      border-color: #d4e1e5;
-      background: #ffffff;
-      font-size: 12px;
-      font-weight: 700;
-    }
-    #sa-card-root .sa-tt-boundary {
-      margin-bottom: 9px;
-      padding: 8px 10px;
-      border-inline-start-width: 4px;
-      background: #eaf6f2;
-      color: #31485a;
-      font-size: 13px;
-      line-height: 1.45;
-    }
-    #sa-card-root .sa-tt-replacement {
-      margin-bottom: 9px;
-      padding: 7px 9px;
-      border-color: #a9d8ce;
-      background: #eef9f6;
-    }
-    #sa-card-root .sa-tt-replacement-swap { font-size: 13px; }
-    #sa-card-root .sa-tt-replacement-code {
-      padding: 2px 7px;
-      background: #ffffff;
-      font-size: 12px;
-    }
-    #sa-card-root .sa-tt-replacement-caution {
-      padding-top: 5px;
-      color: #765214;
-      font-size: 11px;
-    }
-    #sa-card-root .sa-tt-option,
-    #sa-card-root .sa-tt-current {
-      border-color: #bddbd4;
-      border-radius: 13px;
-      box-shadow: 0 6px 18px rgba(30, 73, 67, .07);
-    }
-    #sa-card-root .sa-tt-option[open] { box-shadow: inset 4px 0 0 #079678, 0 6px 18px rgba(30, 73, 67, .07); }
-    #sa-card-root .sa-tt-summary,
-    #sa-card-root .sa-tt-current > summary {
-      min-height: 44px;
-      padding: 8px 11px;
-      cursor: default;
-    }
-    #sa-card-root .sa-tt-summary::before,
-    #sa-card-root .sa-tt-current > summary::before { display: none; }
-    #sa-card-root .sa-tt-option-name { font-size: 15px; }
-    #sa-card-root .sa-card-partial .sa-tt-coverage {
-      border-color: #e4c180;
-      background: #fff7e6;
-      color: #92530b;
-    }
-    #sa-card-root .sa-tt-body { padding: 0 10px 10px; }
+    /* 720 pixels wide and taken twice as sharp. A chat shows it small, so its letters are a tenth
+       larger than the site's. */
+    html { font-size: 17.6px; }
+    body { background: var(--card); }
+    #sa-card-root { box-sizing: border-box; inline-size: 720px; padding: 24px; background: var(--card); }
+    #sa-card-root > * { margin: 0; }
+    .sa-tt-title { font-size: var(--text-lg); }
+    .sa-tt-term { font-size: var(--text-base); }
+    .sa-tt-boundary { color: var(--t2); font-size: var(--text-sm); }
+    .sa-tt-current, .sa-tt-options:not(:empty) { margin-block-start: 14px; }
+    .sa-timetable summary { padding-inline: 0; font-size: var(--text-base); }
+    .sa-tt-body { padding-block-end: 0; }
 
-    /* Missing catalogue data is a warning, not a destructive error. Preserve
-       every reason, but keep each course on one compact, bidi-safe row. */
-    #sa-card-root .sa-tt-unplaced-title {
-      margin: 9px 0 5px;
-      color: #a55b08;
-      font-size: 13px;
-    }
-    #sa-card-root .sa-tt-unplaced { gap: 5px; }
-    #sa-card-root .sa-tt-unplaced .sa-card-unplaced-row {
-      display: grid;
-      grid-template-columns: minmax(0, 210px) minmax(0, 1fr);
-      align-items: start;
-      gap: 10px;
-      min-width: 0;
-      padding: 7px 8px;
-      border: 1px solid #ecd4aa;
-      border-radius: 8px;
-      background: #fff9ec;
-      font-size: 11px;
-    }
-    #sa-card-root .sa-card-unplaced-key {
-      display: grid;
-      align-content: start;
-      gap: 2px;
-      min-width: 0;
-      color: #273d50;
-    }
-    #sa-card-root .sa-card-unplaced-key strong { color: #9a570d; font-size: 11.5px; }
-    #sa-card-root .sa-card-unplaced-name { min-width: 0; text-align: start; }
-    #sa-card-root .sa-card-unplaced-reason {
-      display: block;
-      margin: 0;
-      color: #566878;
-      line-height: 1.35;
-      text-align: start;
-    }
-
-    /* Telegram scales a photo to the chat width. Keep the prerequisite tree, but
-       render only the unfinished path and its completed ancestors. Unrelated
-       completed courses are summarised instead of forcing every node to shrink. */
-    #sa-card-root .sa-graduation-map {
-      margin: 0;
-      padding: 0;
-      border-top: 0;
-    }
-    #sa-card-root .sa-graduation-map .sa-grad-expand,
-    #sa-card-root .sa-graduation-map .pg-modes { display: none !important; }
-    #sa-card-root .sa-graduation-map .sa-grad-mobile { display: none !important; }
-    #sa-card-root .sa-graduation-map .sa-grad-desktop {
-      display: block !important;
-      overflow: hidden;
-      padding: 8px;
-    }
-    #sa-card-root .sa-graduation-map .sa-grad-panel { overflow: hidden; }
-    #sa-card-root .sa-graduation-map .sa-grad-toolbar {
-      justify-content: flex-end;
-      min-height: 34px;
-      padding: 5px 8px;
-    }
-    #sa-card-root .sa-graduation-map .sa-grad-blockers { margin-bottom: 0; }
-    #sa-card-root .sa-grad-desktop .prereq-svg {
-      display: block;
-      width: 100%;
-      min-width: 100% !important;
-      max-width: 100% !important;
-    }
-    #sa-card-root .sa-grad-desktop .pg-legend {
-      gap: 7px 13px;
-      padding: 8px 10px;
-      font-size: 11.5px;
-    }
-    #sa-card-root .sa-card-grad-pruned {
-      margin: 7px 8px 0;
-      padding: 7px 10px;
-      border: 1px solid #cfe0dc;
-      border-radius: 9px;
-      background: #f2f8f6;
-      color: #3f5667;
-      font-size: 11.5px;
-      font-weight: 700;
-      line-height: 1.45;
-    }
+    /* Nobody can press a picture: what opens is open, and has no arrow. */
+    .sa-fold > summary::after { content: none; }
+    .sa-grad-heading-actions, .sa-graduation-map .sa-grad-mobile { display: none; }
+    .sa-graduation-map .sa-grad-desktop { display: block; margin-block-start: 16px; }
+    .sa-card-grad-pruned { margin: 14px 0 0; color: var(--t2); }
   </style>
 </head>
 <body>
-{% comment %} Card-only page: no chrome, no nav, no session, no endpoints. It exists to be
-   screenshotted. It loads the SAME renderer the thread uses, with `cardOnly`,
-   which exports the render function and skips the bootstrap that would otherwise
-   request the conversation list — unauthenticated, here — and paint a "could not
-   load" state into the picture. {% endcomment %}
 <div id="sa-card-root"></div>
 
-{% comment %} The adviser module refuses to initialise unless its host page has a composer:
-   `if (!formEl || !questionEl || !messagesEl || !sendBtn || !convListEl) return;`
-   (page-student-advisor.js:32). That guard is right — it stops the script running
-   on pages that are not the adviser — so the card page satisfies the contract
-   instead of weakening it. These five are inert, hidden, never focused and never
-   submitted; they exist so the module reaches the point where it exports its
-   renderer. If the module ever requires a sixth, the card page renders nothing
-   and the answer degrades to text-and-link, which is the safe direction. {% endcomment %}
-<div hidden aria-hidden="true" style="display:none">
+{% comment %} The script stops where there is no conversation: these are what it looks for
+   (page-student-advisor.js, at its head), empty and never shown. {% endcomment %}
+<div hidden>
   <form id="saForm"><textarea id="saQuestion"></textarea><button id="saSend" type="button"></button></form>
   <div id="saMessages"></div>
   <div id="saConvList"></div>
 </div>
 
-{% comment %} `presentation` is the stored value, put through `normalise_presentation` again
-   by the view before it reaches this page. `json_script` escapes it safely;
-   never interpolate it into a script body. {% endcomment %}
+{% comment %} The stored answer, which the view has put through `normalise_presentation` again. Never
+   write it into a script: `json_script` escapes it. {% endcomment %}
 {{ presentation|json_script:"sa-card-data" }}
 
 <script>
-  /* Only the flag and the language. No URL map: this page calls no endpoint, and
-     a list of endpoints is something a screenshot page has no business knowing. */
+  /* `cardOnly` leaves the script its drawing and nothing else. This page has no session and calls
+     no address, so it is given none. */
   window.__STUDENT_ADVISOR__ = {
     isArabic: {% if language == 'ar' %}true{% else %}false{% endif %},
     cardOnly: true,
     urls: {}
   };
 </script>
-{% comment %} The shared week and prerequisite-graph primitives. The adviser page loads them
-   itself; this chrome-less page names its exact dependencies through the private,
-   allowlisted asset route. {% endcomment %}
-<script src="/telegram/card-assets/js/plan-week.js?v=1"></script>
-<script src="/telegram/card-assets/js/prereq-graph.js?v=7"></script>
-<script src="/telegram/card-assets/js/page-student-advisor.js?v=30"></script>
+<script src="/telegram/card-assets/js/shared-utils.js"></script>
+<script src="/telegram/card-assets/js/plan-week.js"></script>
+<script src="/telegram/card-assets/js/prereq-graph.js"></script>
+<script src="/telegram/card-assets/js/advisor-words.js"></script>
+<script src="/telegram/card-assets/js/page-student-advisor.js"></script>
 <script>
   (function () {
-    var IS_AR = {% if language == 'ar' %}true{% else %}false{% endif %};
-    var root = document.getElementById('sa-card-root');
-    var data = JSON.parse(document.getElementById('sa-card-data').textContent);
-    var render = data.kind === 'graduation_scenario'
-      ? window.__SA_RENDER_GRADUATION_CARD__
-      : window.__SA_RENDER_TIMETABLE_CARD__;
-    if (typeof render !== 'function') {
-      /* Surfaced in the DOM rather than thrown: the renderer waits for
-         `data-card-ready`, and a silent failure here would become a screenshot
-         timeout with no explanation in the log. */
-      root.setAttribute('data-card-error', 'renderer-missing');
-      root.setAttribute('data-card-ready', '1');
-      return;
-    }
-    var node = render(data, '{% if language == "ar" %}ar{% else %}en{% endif %}');
-    if (node) {
-      root.appendChild(node);
+    const AR = document.documentElement.lang === 'ar';
+    const root = document.getElementById('sa-card-root');
+    const data = JSON.parse(document.getElementById('sa-card-data').textContent);
+    const isPath = data.kind === 'graduation_scenario';
 
-      if (data.kind === 'graduation_scenario') {
-        enhanceGraduationCard(node, data);
-      }
+    /* The option this picture is of, or -1. It has no filter on purpose: `default` takes option 0
+       for an empty value, and the picture of the first option would show them all. */
+    const wanted = {{ option_index }};
 
-      /* One image per option. The card draws every alternative as a <details>
-         with only the first open, which is right on a screen you can click but
-         wrong in a picture: the other options would be reduced to a closed
-         summary bar. So each render shows exactly one option, fully expanded,
-         and hides the rest, with the closed list of what stays when the option's
-         own week draws it — while keeping the shared heading, the constraints
-         and the «مقترحات للتخطيط فقط» disclaimer in EVERY image, so no single
-         picture can be forwarded without its caveat. */
-      /* A JS comment, not a `{# #}` one. Django template comments are
-         SINGLE-LINE; a multi-line one is not stripped and leaks into the output
-         as literal text, which here produced `SyntaxError: Invalid or unexpected
-         token` and a screenshot timeout. Same trap this screen has grown before.
-
-         And the value is unfiltered on purpose. `|default:"-1"` was wrong and
-         wrong quietly: Django's `default` fires on any FALSY value, and option
-         zero IS 0 — so the first option of every answer fell back to -1 and showed
-         every option with the first merely open, while options 1 and 2 rendered
-         correctly. The view always supplies an int, so no filter is needed. */
-      var wanted = {{ option_index }};
-      var retained = root.querySelector('details.sa-tt-current');
-      if (wanted >= 0) {
-        var options = root.querySelectorAll('details.sa-tt-option');
-        if (wanted >= options.length) {
-          root.setAttribute('data-card-error', 'no-such-option');
-        }
-        for (var i = 0; i < options.length; i++) {
-          if (i === wanted) {
-            options[i].open = true;
-            enhanceOption(options[i], (data.alternatives || [])[i] || {});
-          } else {
-            options[i].hidden = true;
-            options[i].style.display = 'none';
-          }
-        }
-        /* An option that adds no course has no week: what stays is then the picture. */
-        if (retained) {
-          retained.open = !root.querySelector('details.sa-tt-option:not([hidden]) .wk');
-          retained.hidden = !retained.open;
-        }
-      } else if (!(data.alternatives || []).length) {
-        /* A current/expected baseline is the whole answer when there are no
-           alternatives. On the interactive screen it is a collapsed <details>,
-           but a screenshot cannot be clicked. */
-        if (retained) retained.open = true;
-      }
-
-      function enhanceOption(details, option) {
-        var scheduled = Number(option.scheduled_courses || 0);
-        var target = Number(option.target_courses || 0);
-        var coverage = details.querySelector('.sa-tt-coverage');
-        if (coverage && target > 0) {
-          coverage.textContent = IS_AR
-            ? scheduled + ' من ' + target + ' مقررات'
-            : scheduled + ' of ' + target + ' courses';
-          if (scheduled < target) details.classList.add('sa-card-partial');
-        }
-        var credits = Number(option.total_credit_hours || option.proposed_credit_hours || 0);
-        var creditNode = details.querySelector('.sa-tt-credits');
-        if (creditNode && credits) creditNode.textContent = credits + (IS_AR ? ' س' : ' cr');
-        compactUnplaced(details, option.unplaced_courses || []);
-      }
-
-      function compactUnplaced(details, courses) {
-        var list = details.querySelector('.sa-tt-unplaced');
-        if (!list || !courses.length) return;
-        var title = details.querySelector('.sa-tt-unplaced-title');
-        if (title) title.textContent = title.textContent + ' (' + courses.length + ')';
-        while (list.firstChild) list.removeChild(list.firstChild);
-
-        courses.forEach(function (course) {
-          var item = document.createElement('li');
-          item.className = 'sa-card-unplaced-row';
-          item.setAttribute('data-course-code', String(course.course_code || ''));
-
-          var key = document.createElement('span');
-          key.className = 'sa-card-unplaced-key';
-          var code = document.createElement('strong');
-          code.setAttribute('dir', 'ltr');
-          code.textContent = String(course.course_code || '');
-          key.appendChild(code);
-          if (course.course_name) {
-            var name = document.createElement('span');
-            name.className = 'sa-card-unplaced-name';
-            name.setAttribute('dir', 'auto');
-            name.textContent = String(course.course_name);
-            key.appendChild(name);
-          }
-          item.appendChild(key);
-
-          if (course.reason) {
-            var reason = document.createElement('span');
-            reason.className = 'sa-tt-reason sa-card-unplaced-reason';
-            reason.setAttribute('dir', 'auto');
-            reason.textContent = String(course.reason);
-            item.appendChild(reason);
-          }
-          list.appendChild(item);
-        });
-      }
-
-      function enhanceGraduationCard(card, presentation) {
-        var graph = (presentation && presentation.graph) || {};
-        var items = Array.isArray(graph.items) ? graph.items : [];
-        var statuses = graph.statusOf || {};
-        var allNodes = Array.isArray(graph.extraNodes) ? graph.extraNodes : [];
-        var prerequisites = Object.create(null);
-        items.forEach(function (edge) {
-          var course = String(edge.course_code || '').trim();
-          var prerequisite = String(edge.prerequisite_course_code || '').trim();
-          if (!course || !prerequisite) return;
-          if (!prerequisites[course]) prerequisites[course] = [];
-          prerequisites[course].push(prerequisite);
-        });
-
-        /* Keep every unfinished course and walk backwards to its prerequisites.
-           This preserves the useful tree while excluding passed courses that do
-           not lead to anything left in this graduation scenario. */
-        var kept = new Set(allNodes.filter(function (code) {
-          return statuses[code] !== 'passed';
-        }));
-        var pending = Array.from(kept);
-        while (pending.length) {
-          var current = pending.pop();
-          (prerequisites[current] || []).forEach(function (code) {
-            if (kept.has(code)) return;
-            kept.add(code);
-            pending.push(code);
-          });
-        }
-        var filteredItems = items.filter(function (edge) {
-          return kept.has(edge.course_code) && kept.has(edge.prerequisite_course_code);
-        });
-        var filteredStatus = Object.create(null);
-        kept.forEach(function (code) {
-          if (statuses[code]) filteredStatus[code] = statuses[code];
-        });
-
-        var panel = card.querySelector('.sa-grad-panel');
-        var desktop = card.querySelector('.sa-grad-desktop');
-        if (desktop && window.PrereqGraph) {
-          desktop.innerHTML = '';
-          var labels = presentation.band_labels || {};
-          var compactBandLabel = function (term) {
-            var label = String(labels[String(term)] || '');
-            var termMatch = label.match(/\d{4}\s*\/\s*\d/);
-            if (IS_AR) {
-              if (Number(term) === 0) return 'قبل البداية';
-              if (termMatch) {
-                return (Number(term) === 1 ? 'البداية ' : 'تقديري ') + termMatch[0];
-              }
-              return 'الفصل ' + term;
-            }
-            if (Number(term) === 0) return 'Before baseline';
-            if (termMatch) {
-              return (Number(term) === 1 ? 'Baseline ' : 'Est. ') + termMatch[0];
-            }
-            return 'Term ' + term;
-          };
-          window.PrereqGraph.render(filteredItems, desktop, {
-            termOf: graph.termOf || {},
-            nameOf: graph.nameOf || {},
-            statusOf: filteredStatus,
-            extraNodes: Array.from(kept),
-            mode: 'term',
-            termGutter: 138,
-            t: {
-              termHeading: function (term) {
-                return compactBandLabel(term);
-              },
-              pgHoverHint: IS_AR
-                ? 'الأسهم توضّح تسلسل المتطلبات السابقة'
-                : 'Arrows show prerequisite order'
-            }
-          });
-        }
-
-        var omittedPassed = allNodes.filter(function (code) {
-          return statuses[code] === 'passed' && !kept.has(code);
-        }).length;
-        if (panel && omittedPassed) {
-          var summary = document.createElement('p');
-          summary.className = 'sa-card-grad-pruned';
-          summary.textContent = IS_AR
-            ? 'لزيادة وضوح الشجرة، لا تظهر فيها ' + omittedPassed
-              + ' مقررًا مجتازًا غير مرتبط مباشرةً بالمسار المتبقي.'
-            : omittedPassed + ' completed courses unrelated to the remaining path are hidden for clarity.';
-          panel.appendChild(summary);
-        }
-      }
-    } else {
-      root.setAttribute('data-card-error', 'nothing-to-render');
-    }
-    /* The screenshot waits for this attribute rather than sleeping a fixed time,
-       so a slow machine yields a correct picture instead of a half-drawn one. */
+    /* The browser that takes the picture waits for `data-card-ready`, and not for a time: a slow
+       machine gives a whole picture. What went wrong is said beside it. Thrown, it would only be
+       a wait that ran out. */
+    draw();
     root.setAttribute('data-card-ready', '1');
+
+    function draw() {
+      const render = isPath ? window.__SA_RENDER_GRADUATION_CARD__ : window.__SA_RENDER_TIMETABLE_CARD__;
+      if (typeof render !== 'function') return root.setAttribute('data-card-error', 'renderer-missing');
+      const card = render(data);
+      if (!card) return root.setAttribute('data-card-error', 'nothing-to-render');
+      root.append(card);
+      if (isPath) showPath(card, data.graph);
+      else showOption(card);
+    }
+
+    /* One picture for each option: that one, open, and none of the others. The name of the card
+       and the line that these are proposals only stand in every picture, so that none can be
+       passed on without them. */
+    function showOption(card) {
+      const options = card.querySelectorAll('.sa-tt-option');
+      const stays = card.querySelector('.sa-tt-current');
+      if (wanted < 0) {
+        /* Without an option, what stays is the whole answer. */
+        if (stays && !options.length) stays.open = true;
+        return;
+      }
+      if (wanted >= options.length) root.setAttribute('data-card-error', 'no-such-option');
+      options.forEach((option, at) => {
+        option.open = at === wanted;
+        option.hidden = at !== wanted;
+      });
+      /* The week of an option draws what stays too. An option that adds no course has no week, and
+         then what stays is the picture. */
+      if (stays) {
+        stays.open = !card.querySelector('.sa-tt-option:not([hidden]) .wk');
+        stays.hidden = !stays.open;
+      }
+    }
+
+    /* The courses that are left, each with what it needs itself. The other passed courses are
+       counted and not drawn: every box more makes all the others smaller. */
+    function showPath(card, graph) {
+      const passed = code => graph.statusOf[code] === 'passed';
+      const items = graph.items.filter(row => !passed(row.course_code));
+      const shown = new Set(graph.extraNodes.filter(code => !passed(code)));
+      items.forEach(row => shown.add(row.prerequisite_course_code));
+
+      /* The lines between the courses have room for six terms. A longer path stands as cards, a
+         few terms in each row. */
+      const terms = [...shown].map(code => graph.termOf[code]).filter(Number.isFinite);
+      const lines = Math.max(...terms) - Math.min(...terms) < 6;
+      window.__SA_DRAW_GRADUATION_MAP__(card.querySelector('.sa-grad-desktop'), {
+        ...graph, items, extraNodes: [...shown],
+      }, data.band_labels, lines ? 'depth' : 'term');
+
+      const others = graph.extraNodes.length - shown.size;
+      if (!others) return;
+      const note = document.createElement('p');
+      note.className = 'sa-card-grad-pruned';
+      note.textContent = `${AR ? 'مقررات مجتازة غير معروضة' : 'Passed courses not shown'}: ${others}`;
+      card.querySelector('.sa-grad-panel').append(note);
+    }
   })();
 </script>
 </body>

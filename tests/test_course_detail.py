@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import json
 import re
+from types import SimpleNamespace
 
 import pytest
+from bs4 import BeautifulSoup
 from django.conf import settings
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import (
     Course,
@@ -26,7 +29,7 @@ from core.models import (
     StudentCourse,
     TermSection,
 )
-from core.services import student_otp
+from core.services import rate_limit, student_otp
 from core.services.course_detail import (
     KIND_COURSE,
     KIND_ELECTIVE_SLOT,
@@ -389,13 +392,14 @@ def test_a_course_page_shows_status_reasons_and_prerequisites(client_as_student)
     body = _page(client_as_student, "CB201", **IN_ARABIC).content.decode()
     assert "CA101" in body
     assert "لم تُستوفَ متطلباته السابقة بعد." in body
-    assert "يتطلب اجتياز" in body
+    assert "لم يُجتز بعد، ومتطلباته السابقة مستوفاة" in body
 
     body = _page(client_as_student, "CB201").content.decode()
     assert "CA101" in body
     assert "Its prerequisites are not met yet." in body
-    assert "It requires passing CA101 Alpha." in body
-    assert "Not passed yet; its own prerequisites are met" in body
+    # Its state says it, beside its name: once, and not in a sentence of its own besides.
+    assert body.count("Not passed yet; its own prerequisites are met") == 1
+    assert "It requires passing" not in body
 
 
 def test_the_page_speaks_the_language_of_its_reader(client_as_student):
@@ -436,7 +440,7 @@ def test_the_page_speaks_the_language_of_its_reader(client_as_student):
         shown = re.sub(r"<[^>]+>", "", _main(_page(client_as_student, code, **language)))
         return re.sub(r"\s+", " ", shown)
 
-    assert "— also waiting on CB201, GS104, credit hours" in words("CA101")
+    assert "Also waiting on CB201, GS104, credit hours" in words("CA101")
     assert "CB201، GS104، الحد المطلوب من الساعات المعتمدة" in words("CA101", **IN_ARABIC)
     assert "requires CA101, CB201" in words("CE1")
     assert "المتطلبات السابقة: CA101، CB201" in words("CE1", **IN_ARABIC)
@@ -478,12 +482,14 @@ def test_the_condition_on_credit_hours_is_shown(client_as_student):
     said that the course has no prerequisites."""
     _locked_twice()
     assert _detail("CCAP")["credit_hours_required"] == 120
-    alone = _main(_page(client_as_student, "CCAP"))
-    assert "Requires at least 120 completed credit hours." in alone
-    assert "This course has no prerequisites." not in alone
-    alone = _main(_page(client_as_student, "CCAP", **IN_ARABIC))
-    assert 'يشترط إكمال ما لا يقل عن <span dir="ltr">120</span> ساعة معتمدة.' in alone
-    assert "لا توجد متطلبات سابقة لهذا المقرر." not in alone
+    for language, none in (
+        ({}, "This course has no prerequisites."),
+        (IN_ARABIC, "لا توجد متطلبات سابقة لهذا المقرر."),
+    ):
+        alone = _main(_page(client_as_student, "CCAP", **language))
+        told = BeautifulSoup(alone, "html.parser").select(".cd-reasons li, .cd-hours")
+        # Once: what the student has of them is in the same sentence.
+        assert len(told) == 1 and "120" in told[0].get_text() and none not in alone
 
     detail = _detail("CC301")
     assert detail["credit_hours_required"] == 90
@@ -520,7 +526,7 @@ def test_an_unready_slot_shows_one_sentence_and_no_option_cards(client_as_studen
     assert "لم تُنشر خيارات هذا المتطلب الاختياري بعد" in body
     body = _page(client_as_student, "CE1").content.decode()
     assert "The options for this elective have not been published yet." in body
-    assert 'class="cd-options"' not in body, "an option list rendered for an unready slot"
+    assert "cd-options" not in body, "an option list rendered for an unready slot"
     assert 'class="cd-option"' not in body
 
 
@@ -548,7 +554,7 @@ def test_the_gate_is_the_backend_answer_not_a_programme_name(client_as_student):
     the rule, in the layer least able to check itself."""
     from pathlib import Path
 
-    template = Path("core/templates/core/student_course_detail.html").read_text(encoding="utf-8")
+    template = Path("core/templates/core/partials/course_facts.html").read_text(encoding="utf-8")
     for programme in ("AI", "AI2", "DS", "DS2", "CS", "IS"):
         assert f'"{programme}"' not in template and f"'{programme}'" not in template
     assert "mapping_ready" in template
@@ -583,7 +589,7 @@ def test_the_planner_action_is_worded_as_planning_never_permission(client_as_stu
     # Both wordings exist, so neither interface is missing the disclaimer.
     from pathlib import Path
 
-    template = Path("core/templates/core/student_course_detail.html").read_text(encoding="utf-8")
+    template = Path("core/templates/core/partials/course_facts.html").read_text(encoding="utf-8")
     assert "لن يسجّلك هذا الإجراء في المقرر." in template
     assert "does not register you" in template
 
@@ -907,26 +913,26 @@ def _limiter_retry_after():
     return LIMITS[HISTORY][1]
 
 
-def test_the_page_throttle_reports_the_limiters_own_wait(client_as_student, monkeypatch):
+@pytest.fixture
+def one_instant(monkeypatch):
+    """The limiter's clock stands still. The wait it names is whole seconds counted down to the
+    window's end, so a page and the limiter asked after it can name two that differ by one (CI saw
+    597 against 596, and 600 against 599)."""
+    instant = timezone.now()
+    monkeypatch.setattr(rate_limit, "timezone", SimpleNamespace(now=lambda: instant))
+
+
+@pytest.mark.usefixtures("one_instant")
+def test_the_page_throttle_reports_the_limiters_own_wait(client_as_student):
     """Not a number this layer invented.
 
     It hard-coded `Retry-After: 60` while the `HISTORY` window is 600 seconds — so
     a student was told to come back in a minute while the limiter went on refusing
     them for ten.
     """
-    from types import SimpleNamespace
-
-    from django.utils import timezone
-
     from core.advisor_http import over_budget
-    from core.services import rate_limit
     from core.services.rate_limit import HISTORY, LIMITS
 
-    # One instant for the page and the limiter asked after it. The wait is whole
-    # seconds counted down to the window's end, so two clocks read a moment apart
-    # can straddle a second and differ by one (CI saw 597 against 596).
-    instant = timezone.now()
-    monkeypatch.setattr(rate_limit, "timezone", SimpleNamespace(now=lambda: instant))
     limit = LIMITS[HISTORY][0]
     response = None
     for _ in range(limit + 1):
@@ -943,6 +949,7 @@ def test_the_page_throttle_reports_the_limiters_own_wait(client_as_student, monk
     assert response["Retry-After"] in response.content.decode(), "the wait is not shown"
 
 
+@pytest.mark.usefixtures("one_instant")
 def test_the_planner_form_refuses_in_arabic_html_not_json(client_as_student):
     """A browser form POST. Returning the limiter's JsonResponse put a JSON
     document in the window — the same defect as the GET route, other door."""

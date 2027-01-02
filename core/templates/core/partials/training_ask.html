@@ -1,12 +1,12 @@
 {# The conditions, and the form of a new letter: folded behind "Ask anyway" while one is missing. #}
 <div class="ext-met" data-state="{{ page.conditions.state }}">
-  <strong>{{ page.conditions.title }}</strong>
+  <h2 class="side-h">{{ page.conditions.title }}</h2>
   {% include "core/partials/ext_conditions.html" with rows=page.conditions.rows %}
-  {% if page.conditions.state == "missing" %}<p class="ext-note">{{ t.copy_older }}</p>{% endif %}
+  {% if page.conditions.state == "missing" %}<p class="quiet">{{ t.copy_older }}</p>{% endif %}
 </div>
 {% if not page.form %}
 {% elif page.conditions.state == "missing" %}
-<details class="ext-ask" id="trainingAnyway"{% if problem %} open{% endif %}>
+<details class="ext-anyway" id="trainingAnyway"{% if problem %} open{% endif %}>
   <summary class="btn btn-outline-secondary">{{ t.ask_anyway }}</summary>
   {% include "core/partials/training_form.html" with form=page.form action=new_action send=t.send version="" %}
 </details>

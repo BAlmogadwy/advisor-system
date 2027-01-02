@@ -1,7 +1,7 @@
 /* The split page's Move preview: the best seating before and after the
  * previewed move (?best=1 on the student-outcome read, for that one move).
  * Full split script and template, controlled HTTP responses, no database. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -122,7 +122,7 @@ test('MB1 a previewed move reads its best seating once, counting first, then eac
   assert.equal(h.bestReads().length, 1);
   // Shown only: the candidates (their tones, order and badges) are as they were.
   assert.equal(JSON.stringify([...h.state.slotAssist.candidates]), candidatesBefore);
-  assert.match(h.d.querySelector('.tws-sel-action').textContent.trim(), /3 → 3Click the same highlighted slot again to apply\.$/);
+  assert.match(h.d.querySelector('.tws-sel-action').textContent.trim(), /3 → 3Press the same time again to move it\.$/);
 });
 
 test('MB2 the rows above 0 in either seating: a count the move raises, at-risk, and none at all', async t => {
@@ -184,7 +184,7 @@ test('MB5 no answer, or one without the best, takes the line away', async t => {
     await h.preview('MON');
     await wait(() => !h.line());
     assert.equal(h.bestReads().length, 1);
-    assert.match(h.d.querySelector('.tws-sel-action').textContent.trim(), /^Move preview: MON 09:00-10:15 · .*Click the same highlighted slot again to apply\.$/);
+    assert.match(h.d.querySelector('.tws-sel-action').textContent.trim(), /^Move preview: Mon 09:00–10:15\. .*Press the same time again to move it\.$/);
   }
 });
 

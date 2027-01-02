@@ -20,8 +20,8 @@ from tests.week_support import WEEK_FAULTS
 WIDTHS = (1440, 1024, 768, 390, 360, 320)
 
 # What stands around the week. A code and a time are one piece. The key and the facts of an option
-# keep the room at the side of their card. The title of the chat, one line, gives way to the buttons
-# beside it, and on a phone to nothing else.
+# keep the room at the side of their card. In the bar of the page the name and the buttons stand
+# beside each other, and the title of every session in the list is whole.
 AROUND = r"""() => {
   const faults = [], box = (node) => node.getBoundingClientRect();
   for (const piece of document.querySelectorAll('.sa-timetable bdi[dir="ltr"]')) {
@@ -32,19 +32,22 @@ AROUND = r"""() => {
     if (parts.some((part) => part.top > parts[0].bottom - 2)) faults.push(`broken in two: ${piece.textContent}`);
   }
   const inside = (part, card, name) => {
-    const room = parseFloat(getComputedStyle(card).paddingLeft);
-    if (box(part).left < box(card).left + room - 1 || box(part).right > box(card).right - room + 1) faults.push(`${name} at the edge`);
+    const { paddingLeft, paddingRight } = getComputedStyle(card);
+    if (box(part).left < box(card).left + parseFloat(paddingLeft) - 1 || box(part).right > box(card).right - parseFloat(paddingRight) + 1) faults.push(`${name} at the edge`);
   };
   for (const key of document.querySelectorAll('.sa-timetable .wk-lg')) inside(key.firstElementChild, key.closest('.sa-tt-body'), 'the key is');
   for (const facts of document.querySelectorAll('.sa-tt-summary-meta')) inside(facts, facts.parentElement, 'the facts are');
-  const head = box(document.querySelector('.sa-workspace-head')), title = document.querySelector('#saThreadTitle');
-  const beside = box(document.querySelector('.sa-workspace-actions'));
-  const between = Math.max(beside.left - box(title).right, box(title).left - beside.right);
-  if (between < 0) faults.push('the title runs into the buttons');
-  if (innerWidth <= 768 && title.scrollWidth > title.clientWidth + 1 && between > 18) faults.push('the title is cut beside free room');
-  for (const button of document.querySelectorAll('.sa-workspace-actions .btn')) {
-    if (box(button).left < head.left || box(button).right > head.right || box(button).right > innerWidth) faults.push(`cut: ${button.id}`);
+  const name = box(document.querySelector('.page-header h1'));
+  const buttons = [...document.querySelectorAll('.page-header-right > .btn')].filter((button) => button.checkVisibility());
+  if (!buttons.length) faults.push('the bar has no button');
+  for (const button of buttons) {
+    const at = box(button);
+    if (at.left < 0 || at.right > innerWidth) faults.push(`cut: ${button.id}`);
+    if (at.left < name.right && at.right > name.left) faults.push(`the name runs into ${button.id}`);
   }
+  const titles = [...document.querySelectorAll('.sa-conv-title')];
+  if (!titles.length) faults.push('no session in the list');
+  for (const title of titles) if (title.scrollWidth > title.clientWidth + 1) faults.push(`cut: ${title.textContent}`);
   return faults;
 }"""
 
@@ -113,7 +116,7 @@ class AdvisorTimetableTests(_Browsers):
     def _answer(self, words: str) -> str:
         """The address of a conversation that holds one answer: these words, and the card."""
         with live_server_paused(self.server_thread):
-            # The page shows the title in one line: a long one must not make it wider.
+            # The list shows the whole title: a long one must not make it wider.
             talk = AdvisorConversation.objects.create(
                 student_id=sp.SID,
                 title="Which courses can I take next term, and which of them can wait a year?",
@@ -127,8 +130,12 @@ class AdvisorTimetableTests(_Browsers):
             )
         return f"/student/advisor/?c={talk.pk}"
 
-    def _open(self, path: str, language: str, **how):
+    def _open(self, path: str, language: str, fonts: str = "", **how):
         page = self._page(sp.SID, language, **how)
+        # From the start, as on a machine that has no others: a week counts the letters of its
+        # codes in the font it is drawn in.
+        if fonts:
+            page.add_init_script(fonts)
         self._go(page, path)
         expect(page.locator(".wk-grid")).to_have_count(3)
         page.evaluate("document.querySelectorAll('.sa-timetable details').forEach(d => d.open = 1)")
@@ -143,9 +150,12 @@ class AdvisorTimetableTests(_Browsers):
         ):
             path = self._answer(words)
             for fonts in ("", WIDE_FONTS):
-                page = self._open(path, language)
+                page = self._open(path, language, fonts)
                 self.assertEqual(page.locator(".sa-timetable").get_attribute("dir"), way)
-                page.evaluate(fonts)
+                # The catalogue writes its names in capitals. No page does.
+                said = page.locator(".sa-timetable").inner_text()
+                self.assertIn("Probability and Statistics for Engineers", said)
+                self.assertNotRegex(said, "[A-Z]{9}")
                 for width in WIDTHS:
                     where = f"{language}, {width} px, {'wide' if fonts else 'own'} fonts"
                     with self.subTest(where):

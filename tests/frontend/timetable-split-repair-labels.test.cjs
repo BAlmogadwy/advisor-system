@@ -8,7 +8,7 @@
    lectures, and the panel says that the lab stays; a time on the board holds the
    best of its options, and applying it there names every class that moves
    (2026-12-27). */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -16,6 +16,8 @@ const { JSDOM } = require('jsdom');
 
 const root = path.resolve(__dirname, '..', '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+// A time is kept on one line (<bdi>): the words are compared.
+const words = html => String(html).replace(/<\/?bdi[^>]*>/g, '');
 
 function load(extra = '') {
   const html = read('core/templates/core/timetable_workspace_split.html')
@@ -49,7 +51,7 @@ test('a candidate the budget skipped reads Not tested, never Not feasible', () =
   assert.doesNotMatch(gate, /Not feasible|Not solved/);
   assert.equal(w.repairSolverStrategyLabel('not_tested'), 'Not tested');
   // A candidate the solver did run keeps its own status.
-  assert.match(String(w.repairStatusBadge({ status: 'not_solved', solver_status: 'infeasible' }, '')), />infeasible</);
+  assert.match(String(w.repairStatusBadge({ status: 'not_solved', solver_status: 'infeasible' }, '')), />Not feasible</);
 });
 
 test('the run summary counts the candidates the budget left untested', () => {
@@ -70,12 +72,12 @@ test('a day-pattern candidate names every meeting it moves', () => {
     { placement_id: 1, day: 'SUN', start: '16:00', end: '17:15' },
   ];
   const pattern = { candidate_id: 'cand_001', day: 'SUN', start_time: '16:00', end_time: '17:15', status: 'feasible', metrics: { move_scope: { moves } } };
-  assert.equal(w.repairCandidateWhen(pattern), 'SUN 16:00-17:15 · MON 16:00-17:15');
-  assert.match(String(w.repairCandidateCardHtml(pattern, { run: { mode: 'simulation' } }, false)), /SUN 16:00-17:15 · MON 16:00-17:15/);
+  assert.equal(w.repairCandidateWhen(pattern), 'Sun 16:00–17:15 · Mon 16:00–17:15');
+  assert.match(words(w.repairCandidateCardHtml(pattern, { run: { mode: 'simulation' } }, false)), /Sun 16:00–17:15 · Mon 16:00–17:15/);
   w.repairCandidateDetailModal(pattern, { run: { mode: 'simulation' }, student_changes: [] });
-  assert.equal(w.document.getElementById('twsModalSub').textContent, 'SUN 16:00-17:15 · MON 16:00-17:15');
+  assert.equal(w.document.getElementById('twsModalSub').textContent, 'Sun 16:00–17:15 · Mon 16:00–17:15');
   const single = { ...pattern, metrics: { move_scope: { moves: moves.slice(1) } } };
-  assert.equal(w.repairCandidateWhen(single), 'SUN 16:00-17:15');
+  assert.equal(w.repairCandidateWhen(single), 'Sun 16:00–17:15');
 });
 
 test('a two-section candidate names each section and its new times', () => {
@@ -87,14 +89,14 @@ test('a two-section candidate names each section and its new times', () => {
     { placement_id: 4, term_section_id: 20, section_label: 'AI371 S1', day: 'SUN', start: '09:00', end: '10:15' },
   ];
   const pair = { candidate_id: 'cand_002', day: 'MON', start_time: '11:00', end_time: '12:15', status: 'feasible', metrics: { move_scope: { moves } } };
-  assert.equal(w.repairCandidateWhen(pair), 'AI352 S1: MON 11:00-12:15 · WED 11:00-12:15 | AI371 S1: SUN 09:00-10:15 · TUE 09:00-10:15');
+  assert.equal(w.repairCandidateWhen(pair), 'AI352 S1: Mon 11:00–12:15 · Wed 11:00–12:15; AI371 S1: Sun 09:00–10:15 · Tue 09:00–10:15');
   const gate = String(w.repairDecisionGateHtml({ decision: { risk_level: 'review', cautions: [{ code: 'REPAIR_MOVES_ANOTHER_SECTION' }] } }));
   assert.match(gate, /Moves another section too/);
   const unchecked = String(w.repairDecisionGateHtml({ decision: { risk_level: 'blocked', blocked_reasons: [{ code: 'REPAIR_PARTNER_NOT_FULLY_CHECKED' }] } }));
   assert.match(unchecked, /Other section not fully checked/);
   assert.equal(
     w.repairPairNote(pair),
-    'Both sections move together, and Rollback restores both. AI352 S1: MON 11:00-12:15 · WED 11:00-12:15 | AI371 S1: SUN 09:00-10:15 · TUE 09:00-10:15',
+    'Both sections move together, and Rollback restores both. AI352 S1: Mon 11:00–12:15 · Wed 11:00–12:15; AI371 S1: Sun 09:00–10:15 · Tue 09:00–10:15',
   );
   // One section, two meetings: nothing to say.
   const one = { ...pair, metrics: { move_scope: { moves: moves.slice(0, 2) } } };
@@ -120,7 +122,7 @@ test('approve and apply say a two-section move moves both sections, and name the
   await w.approveRepairCandidateFromPanel('cand_001');
 
   assert.equal(bodies.length, 3);
-  const note = '<b>Two sections</b><span>Both sections move together, and Rollback restores both. AI352 S1: MON 16:00-17:15 | AI371 S1: MON 10:50-12:05</span>';
+  const note = '<b>Two sections</b><span>Both sections move together, and Rollback restores both. AI352 S1: Mon 16:00–17:15; AI371 S1: Mon 10:50–12:05</span>';
   assert.ok(bodies[0].includes(note), 'approve names both sections');
   assert.ok(bodies[1].includes(note), 'apply names both sections');
   assert.ok(!bodies[2].includes('Two sections'), 'a one-section move says nothing more');
@@ -176,9 +178,9 @@ test('a time on the board holds the best of its options, whatever their order; t
   const best = option('cand_002', 2, 'TUE'), worst = option('cand_009', 9, 'MON'), refused = option('cand_020', null, 'WED');
   const two = option('cand_001', 1, 'THU', { term_section_id: 20, section_label: 'AI371 S1' });
   for (const [rows, id, named] of [
-    [[best, worst, refused], 'cand_002', ['SUN 15:50-17:05 · TUE 15:50-17:05']],
-    [[refused, worst, best], 'cand_002', ['SUN 15:50-17:05 · TUE 15:50-17:05']],
-    [[two, refused, worst, best], 'cand_001', ['CS112 F1: SUN 15:50-17:05 | AI371 S1: THU 15:50-17:05', 'Both sections move together, and Rollback restores both.']],
+    [[best, worst, refused], 'cand_002', ['Sun 15:50–17:05 · Tue 15:50–17:05']],
+    [[refused, worst, best], 'cand_002', ['Sun 15:50–17:05 · Tue 15:50–17:05']],
+    [[two, refused, worst, best], 'cand_001', ['CS112 F1: Sun 15:50–17:05; AI371 S1: Thu 15:50–17:05', 'Both sections move together, and Rollback restores both.']],
   ]) {
     const { w, S } = labSelected(rows);
     Object.assign(S.slotAssist, { active: true, paneIdx: 0, placementId: 5, kind: 'lect', requestToken: 1 });
@@ -193,4 +195,18 @@ test('a time on the board holds the best of its options, whatever their order; t
     assert.equal(questions.length, 1);
     for (const words of named) assert.ok(questions[0].includes(words), questions[0]);
   }
+});
+
+test('the details of an option are in words: no key of a course, no code of the server', () => {
+  const w = load('\n;window.said = repairSaid;');
+  const demand = { version: 1, active_request_count: 1, target_course_key: 'GS104::ETHICS', rows: [
+    { student_id: 5, course_key: 'GS104::ETHICS', source: 'scenario_course_demand', reason: 'scenario_request_rows_target_course' },
+  ] };
+  const html = String(w.repairBlockedDemandHtml({ blocked_demand: demand }, { limit: 3 }));
+  assert.match(html, />GS104<\/span>/);
+  assert.match(html, /5 - GS104 - timetable course demand</);
+  assert.match(html, /<em>timetable request rows target course<\/em>/);
+  assert.match(String(w.repairStatusBadge({ solver_status: 'unknown' }, '')), />Unknown</);
+  // A sentence stays as the server wrote it.
+  assert.equal(w.said('Recovers 2 students (scenario_x)'), 'Recovers 2 students (scenario_x)');
 });

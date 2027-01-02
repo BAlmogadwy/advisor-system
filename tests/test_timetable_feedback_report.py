@@ -19,12 +19,12 @@ from django.utils.html import escape
 
 from core.models import ProgrammeRequirement, Student, TimetableFeedback, TimetableFeedbackPoint
 from core.services import timetable_feedback as feedback
-from core.services import timetable_feedback_copy as copy
 from core.services import timetable_feedback_report as report
 from core.services import timetable_feedback_staff as staff_service
 from core.services import timetable_feedback_staff_copy as scopy
 from core.services.course_identity import planner_course_key
 from core.services.credit_policy import EXPECTED_GRADUATE_STATUS
+from core.services.days_said import day as day_said
 from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN
 from tests.test_timetable_feedback_staff import (
     ADV,
@@ -245,8 +245,11 @@ def test_a_withdrawn_case_says_nothing_of_what_students_ask_but_counts_as_work(p
     # The programme table adds up to the cases that still say something, and so
     # does the key figure's own count of cases.
     assert sum(row.cases for row in data.by_programme) == data.totals.live_cases
-    hint = scopy.text("kpi_students_hint", "en", cases=copy.bdi(1), points=copy.bdi(1))
-    assert str(hint) in _page(people["admin"])
+    figure = _page(people["admin"]).split('id="ttfrKpi-students"')[1].split("</div>")[0]
+    assert re.findall(r"<span>(.*?)</span>", figure) == [
+        'Cases: <bdi dir="ltr">1</bdi>',
+        'Points: <bdi dir="ltr">1</bdi>',
+    ]
 
 
 def test_the_queue_opened_from_the_report_sets_withdrawn_feedback_aside_too(people):
@@ -265,7 +268,7 @@ def test_the_queue_opened_from_the_report_sets_withdrawn_feedback_aside_too(peop
         assert 'id="ttfsReportFilter"' in page
     # Filtering again from that page keeps the mark, so nothing comes back.
     page = _as(people["admin"]).get(_link_with(html, reason="TIME_CLASH")).content.decode()
-    form = page.split('id="ttfsFilters"')[1].split("</form>")[0]
+    form = page.split('id="ttfsFind"')[1].split("</form>")[0]
     assert '<input type="hidden" name="from" value="report">' in form
     # Without the report's mark, the queue lists both, as it always did.
     plain = _as(people["admin"]).get(QUEUE, {"tab": "all", "reason": "TIME_CLASH"})
@@ -316,8 +319,9 @@ def test_the_timeline_says_which_days_it_draws(people):
 
 def test_the_busiest_day_is_a_date_kept_on_one_line(people):
     _point(_case(S_MINE))
-    today = timezone.localdate().isoformat()
-    assert f'busiest day <bdi dir="ltr" class="ttf-date">{today}</bdi>' in _page(people["admin"])
+    today = day_said(timezone.localdate(), "en")
+    summary = _page(people["admin"]).split('id="ttfrTimelineSummary"')[1].split("</p>")[0]
+    assert f"busiest day {today} (" in _text(summary)
 
 
 def test_a_section_row_counts_students_already_registered(people):
@@ -533,6 +537,10 @@ def _as(user):
     return client
 
 
+def _text(html):
+    return " ".join(re.sub(r"<[^>]+>", "", html).split())
+
+
 def _page(user, language="en", **params):
     response = _as(user).get(REPORT, params, headers={"accept-language": language})
     assert response.status_code == 200
@@ -561,8 +569,8 @@ def test_the_report_page_draws_every_part_in_the_language_asked_for(people, lang
     for element in ("ttfrKpi-students", "ttfrReasons", "ttfrSectionsTable", "ttfrMovesTable"):
         assert f'id="{element}"' in html, element
     assert escape(scopy.reason_label("PREFER_OTHER_SECTION", language)) in html
-    # The pages' own navigation marks the report as the current page.
-    assert re.search(r'id="ttfsNavReport" aria-current="page"', html)
+    # The way back is to the list the report is opened from.
+    assert re.search(r'<a class="ph-back" href="/ops/timetable-feedback/" id="ttfsNavCases">', html)
 
 
 def test_an_advisor_never_sees_another_advisors_cases_in_the_report(people):
@@ -672,11 +680,11 @@ def test_a_row_link_carries_every_narrowing_and_lands_on_exactly_the_counted_cas
     assert parse_qs(urlsplit(link).query)["sent_programme"] == [PROG]
     page, listed = _listed(_as(people["admin"]), link)
     assert listed == {counted.reference}
-    notice = page.split('id="ttfsReportFilter"')[1].split("</div>")[0]
+    notice = page.split('id="ttfsReportFilter"')[1].split("</a>")[0]
     for part in ("1448/1", PROG, "CS113", "M33"):
         assert part in notice, part
     # And the notice's own link takes every narrowing off again.
-    clear = re.search(r'<a href="\?([^"]*)">', notice).group(1).replace("&amp;", "&")
+    clear = re.search(r'<a [^>]*href="\?([^"]*)">', notice).group(1).replace("&amp;", "&")
     assert not {"term", "window", "sent_programme", "course", "section"} & set(parse_qs(clear))
 
 
@@ -707,6 +715,8 @@ def test_each_section_link_says_which_section_it_opens(people):
     _point(_case(S_MINE), "TIME_CLASH", course="CS113::Programming", section="M33")
     _point(_case(S_MESSY), "TIME_CLASH", course="MA101::Calculus", section="F2")
     html = _page(people["admin"])
-    for what in ("CS113 M33", "MA101 F2"):
-        label = str(scopy.text("report_see_cases_about", "en", what=copy.bdi(what)))
-        assert label in html, what
+    table = html.split('id="ttfrSectionsTable"')[1].split("</table>")[0]
+    links = re.findall(r'<a href="([^"]+)"[^>]*><bdi dir="ltr">([^<]+)</bdi></a>', table)
+    assert {what for _link, what in links} == {"CS113 M33", "MA101 F2"}
+    for link, what in links:
+        assert parse_qs(urlsplit(link.replace("&amp;", "&")).query)["section"] == what.split()[1:]

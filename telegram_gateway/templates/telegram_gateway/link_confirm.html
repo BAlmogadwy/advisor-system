@@ -1,4 +1,4 @@
-{% extends "core/base.html" %}
+{% extends "core/gate.html" %}
 {% load i18n %}{% get_current_language as LANGUAGE_CODE %}
 
 {% comment %}
@@ -19,65 +19,29 @@ full identifier. It never displays the name or Telegram profile data.
 {% endcomment %}
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}تأكيد ربط تيليجرام{% else %}Confirm Telegram linking{% endif %}{% endblock %}
+{% block gate_class %} gate-wide{% endblock %}
 
-{% block body %}
-<main id="main-content" class="login-wrap telegram-link-wrap" role="main" tabindex="-1">
-  <div class="login-card telegram-link-card">
-    <h1 class="login-title">
-      {% if LANGUAGE_CODE == 'ar' %}ربط حساب تيليجرام{% else %}Link your Telegram account{% endif %}
-    </h1>
-    <p class="login-sub">
-      {% if LANGUAGE_CODE == 'ar' %}
-        أنت على وشك السماح لمحادثة تيليجرام التي طلبت الربط بسؤال المرشد الأكاديمي باسمك.
-      {% else %}
-        You are about to let the Telegram chat that requested this link ask the academic adviser on your behalf.
-      {% endif %}
-    </p>
+{% block gate %}
+<div class="gate-words">
+  <h1 class="gate-title">{% if LANGUAGE_CODE == 'ar' %}ربط حساب تيليجرام{% else %}Link your Telegram account{% endif %}</h1>
+  <p>{% if LANGUAGE_CODE == 'ar' %}أنت على وشك السماح لمحادثة تيليجرام التي طلبت الربط بسؤال المرشد الأكاديمي باسمك.{% else %}You are about to let the Telegram chat that requested this link ask the academic adviser on your behalf.{% endif %}</p>
+  <p>{% if LANGUAGE_CODE == 'ar' %}الحساب الجامعي الذي سيتم ربطه ينتهي بـ <b dir="ltr">••••{{ student_suffix }}</b>.{% else %}The university account being linked ends in <b dir="ltr">••••{{ student_suffix }}</b>.{% endif %}</p>
 
-    <p class="login-sub" style="font-weight:700">
-      {% if LANGUAGE_CODE == 'ar' %}
-        الحساب الجامعي الذي سيتم ربطه ينتهي بـ <span dir="ltr">••••{{ student_suffix }}</span>.
-      {% else %}
-        The university account being linked ends in <span dir="ltr">••••{{ student_suffix }}</span>.
-      {% endif %}
-    </p>
-
-    {% comment %}
-    Said before the button, not after it: a student who did not type /link
-    themselves should recognise at THIS point that they were sent here, and stop.
-    The page cannot name the chat — it stores no Telegram profile data — so the
-    check it can offer is the student's own memory of having started the flow.
-    {% endcomment %}
-    <p class="login-sub" style="font-weight:600">
-      {% if LANGUAGE_CODE == 'ar' %}
-        إن لم تكن أنت من أرسل /link إلى البوت للتو، فلا تُكمل — أغلق هذه الصفحة.
-      {% else %}
-        If you did not just send /link to the bot yourself, do not continue — close this page.
-      {% endif %}
-    </p>
-    <p class="login-sub">
-      {% if LANGUAGE_CODE == 'ar' %}
-        لن يتم الربط بمجرد الضغط: سيظهر لك رمز تُرسله من محادثتك مع البوت.
-      {% else %}
-        Pressing this does not link anything yet — you will be given a code to send from your own chat with the bot.
-      {% endif %}
-    </p>
-
-    <pre style="white-space:pre-wrap;text-align:start;font:inherit;margin:1rem 0;padding:1rem;
-                border:1px solid var(--border, #d8dee9);border-radius:12px;">{{ privacy_text }}</pre>
-
+  {% comment %}
+  Said before the button, not after it: a student who did not type /link
+  themselves should recognise at THIS point that they were sent here, and stop.
+  The page cannot name the chat — it stores no Telegram profile data — so the
+  check it can offer is the student's own memory of having started the flow.
+  {% endcomment %}
+  <p class="gate-alert"><span>{% if LANGUAGE_CODE == 'ar' %}إن لم تكن أنت من أرسل /link إلى البوت للتو، فلا تُكمل — أغلق هذه الصفحة.{% else %}If you did not just send /link to the bot yourself, do not continue — close this page.{% endif %}</span></p>
+  <p>{% if LANGUAGE_CODE == 'ar' %}لن يتم الربط بمجرد الضغط: سيظهر لك رمز تُرسله من محادثتك مع البوت.{% else %}Pressing this does not link anything yet — you will be given a code to send from your own chat with the bot.{% endif %}</p>
+  <div class="gate-terms">{{ privacy_text }}</div>
+  <div class="gate-acts">
     <form method="post" action="{% url 'telegram_link_confirm' token %}">
       {% csrf_token %}
-      <button type="submit" class="btn btn-primary" style="width:100%">
-        {% if LANGUAGE_CODE == 'ar' %}أوافق وأربط الحساب{% else %}I agree — link my account{% endif %}
-      </button>
+      <button type="submit" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}أوافق وأربط الحساب{% else %}I agree — link my account{% endif %}</button>
     </form>
-
-    <p style="margin-top:1rem">
-      <a href="{% url 'student_home' %}">
-        {% if LANGUAGE_CODE == 'ar' %}إلغاء والعودة{% else %}Cancel and go back{% endif %}
-      </a>
-    </p>
+    <a href="{% url 'student_home' %}">{% if LANGUAGE_CODE == 'ar' %}إلغاء والعودة{% else %}Cancel and go back{% endif %}</a>
   </div>
-</main>
+</div>
 {% endblock %}

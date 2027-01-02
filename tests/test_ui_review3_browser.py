@@ -1,10 +1,10 @@
 """What the third UI review (2026-11, PR #253) changed in shared behaviour.
 
 A wide table on a touch screen fades its far edge while there is more to
-scroll, but never hides its own keyboard focus ring. A phone's user table keeps
-the columns an admin acts on. A phone's toasts span the page between its
-gutters. Each is a contract of the global stylesheet, so each is read from
-computed styles on a real page with the markup injected, in Chrome.
+scroll, but never hides its own keyboard focus ring. A phone's toasts span the
+page between its gutters. Each is a contract of the global stylesheet, so each
+is read from computed styles on a real page with the markup injected, in Chrome.
+(The columns of a phone's user table: tests/test_user_management_browser.py.)
 """
 
 from __future__ import annotations
@@ -120,36 +120,6 @@ class UIReview3BrowserTests(StaticLiveServerTestCase):
         page.evaluate(WIDE_TABLE)
         self.assertEqual(page.evaluate(FADE)["mask"], "none")
 
-    def test_a_phone_user_table_keeps_the_columns_an_admin_acts_on(self) -> None:
-        names = [
-            "check",
-            "user",
-            "role",
-            "advisor",
-            "depts",
-            "status",
-            "login",
-            "created",
-            "actions",
-        ]
-        build = """names => {
-          const table = document.createElement('table');
-          table.id = 'umTable';
-          table.innerHTML = '<thead><tr>' + names.map(n => '<th>' + n + '</th>').join('') + '</tr></thead>'
-            + '<tbody><tr>' + names.map(n => '<td>' + n + '</td>').join('') + '</tr></tbody>';
-          document.querySelector('main, body').prepend(table);
-          const shown = cell => getComputedStyle(cell).display !== 'none';
-          return {
-            head: [...table.querySelectorAll('th')].filter(shown).map(cell => cell.textContent),
-            body: [...table.querySelectorAll('td')].filter(shown).map(cell => cell.textContent),
-          };
-        }"""
-        phone = self._page(width=390, height=844, touch=True).evaluate(build, names)
-        kept = ["check", "user", "role", "status", "actions"]
-        self.assertEqual(phone, {"head": kept, "body": kept})
-        desktop = self._page().evaluate(build, names)
-        self.assertEqual(desktop, {"head": names, "body": names})
-
     def test_phone_toasts_span_the_page_between_its_gutters(self) -> None:
         show = """async () => {
           notify.success('saved');
@@ -161,7 +131,7 @@ class UIReview3BrowserTests(StaticLiveServerTestCase):
           const resolve = token => { const probe = document.createElement('div'); probe.style.background = `var(${token})`;
             document.body.appendChild(probe); const value = getComputedStyle(probe).backgroundColor; probe.remove(); return value; };
           return { start: Math.round(r.left), end: Math.round(innerWidth - r.right), width: Math.round(r.width),
-                   background: style.backgroundColor, page: resolve('--bg'), card: resolve('--card'),
+                   background: style.backgroundColor, page: resolve('--bg'),
                    edge: style.borderTopWidth };
         }"""
         phone = self._page(width=390, height=844, touch=True).evaluate(show)
@@ -169,7 +139,10 @@ class UIReview3BrowserTests(StaticLiveServerTestCase):
         self.assertLess(phone["start"], 20, phone)
         desktop = self._page().evaluate(show)
         self.assertLessEqual(desktop["width"], 340, desktop)
-        # a card with an edge, not the page's own colour with none
-        self.assertNotEqual(desktop["page"], desktop["card"], desktop)
-        self.assertEqual(desktop["background"], desktop["card"], desktop)
-        self.assertEqual(desktop["edge"], "1px", desktop)
+        # it stands out from the page, a white one and a dark one, and has an edge
+        dark_page = self._page()
+        dark_page.evaluate("document.documentElement.dataset.theme = 'dark'")
+        dark = dark_page.evaluate(show)
+        for toast in (desktop, dark):
+            self.assertNotEqual(toast["background"], toast["page"], toast)
+            self.assertEqual(toast["edge"], "1px", toast)

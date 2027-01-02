@@ -1,4 +1,4 @@
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -23,15 +23,18 @@ test('graph cross-board detail labels course demand without mutating graph evide
 });
 
 test('split aggregate cross-board KPI does not claim actual assigned student clashes', () => {
-  const metric = { title: '' }, elements = {};
-  for (const id of ['twsStStudents', 'twsStLinks', 'twsStPlaced', 'twsStCross']) elements[id] = { closest: () => metric };
-  const context = vm.createContext({ IS_AR: false, S: { boards: [], scenarioSummary: { cross_board_affected_students: 12, cross_board_conflicts: 4, cross_board_student_conflict_incidences: 16 } }, $: id => elements[id] });
-  vm.runInContext(slice(split, 'function updateAggregateMetrics()', '/* ── Slot bar'), context);
+  const elements = {};
+  for (const id of ['twsStStudents', 'twsStLinks', 'twsStPlaced', 'twsStCross', 'twsStCrossMeans']) elements[id] = { classList: { toggle() {} } };
+  const context = vm.createContext({ IS_AR: false, S: { boards: [{}], scenarioSummary: { cross_board_affected_students: 12, cross_board_conflicts: 4, cross_board_student_conflict_incidences: 16 } }, $: id => elements[id] });
+  vm.runInContext(slice(split, 'function updateAggregateMetrics()', '/* ── The board of each place'), context);
   context.updateAggregateMetrics();
-  assert.equal(elements.twsStCross.textContent, '12 potential');
-  assert.match(metric.title, /common course demand/);
-  assert.match(metric.title, /Assignment to both sections is not confirmed/);
-  assert.doesNotMatch(metric.title, /actual students affected/);
+  assert.equal(elements.twsStCross.textContent, '12 students');
+  // The word before that number, and what the sign after it says.
+  assert.match(fs.readFileSync(path.join(__dirname, '../../core/templates/core/timetable_workspace_split.html'), 'utf8'), /Possible overlap{% endif %} <b id="twsStCross">/);
+  const means = elements.twsStCrossMeans.textContent;
+  assert.match(means, /common course demand/);
+  assert.match(means, /Assignment to both sections is not confirmed/);
+  assert.doesNotMatch(means, /actual students affected/);
 });
 
 test('graph handoff links preserve the current scenario and an available selected board', () => {
@@ -64,7 +67,7 @@ test('graph handoff links preserve the current scenario and an available selecte
 
 test('split Arabic interface strings retain readable Unicode text', () => {
   assert.doesNotMatch(split, /[ØÙÃâ]/);
-  assert.match(split, /IS_AR \? 'بحث في الجدول'/);
+  assert.match(split, /IS_AR \? 'لا تعارض'/);
   assert.match(split, /IS_AR \? 'فشل تطبيق الإصلاح'/);
   assert.match(split, /IS_AR \? 'جودة الجدول'/);
 });

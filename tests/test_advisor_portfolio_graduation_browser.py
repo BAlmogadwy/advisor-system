@@ -265,30 +265,18 @@ class AdvisorPortfolioGraduationBrowserTests(StaticLiveServerTestCase):
         assert action.get_attribute("rel") == "noopener"
         assert page.locator("#apGraduationPanel").count() == 0
 
-    def test_student_drawer_fills_the_window_on_a_short_roster(self):
-        # One advisee: the roster ends far above the window's foot. The page
-        # column's entry animation held a transform, which made the column the
-        # containing block of `position: fixed`, so the drawer and its backdrop
-        # stopped where the roster stopped.
+    def test_the_open_student_reaches_the_foot_of_the_window_beside_a_short_list(self):
+        # One advisee: the list ends far above the window's foot, and the panel does not.
         page = self._page(viewport={"width": 1440, "height": 1000})
         page.goto(self._portfolio_url())
-        page.wait_for_selector(f'#apTable tbody tr[data-sid="{STUDENT_ID}"]', timeout=15_000)
-        page.click(f'#apTable tbody tr[data-sid="{STUDENT_ID}"]')
-        page.wait_for_selector(".ap-drawer")
-        page.wait_for_function(
-            "document.querySelector('.ap-drawer').getAnimations().every(a => a.playState === 'finished')"
+        page.wait_for_selector("#apSide #apWho", timeout=15_000)
+        side = page.evaluate(
+            """() => { const r = document.querySelector('#apSide').getBoundingClientRect();
+              return { right: r.right, bottom: r.bottom,
+                       row: document.querySelector('#apTable').getBoundingClientRect().bottom }; }"""
         )
-        box = page.evaluate(
-            """() => {
-              const r = sel => { const b = document.querySelector(sel).getBoundingClientRect();
-                return [b.left, b.top, b.width, b.height].map(Math.round); };
-              return { vw: innerWidth, vh: innerHeight, drawer: r('.ap-drawer'),
-                       backdrop: r('.ap-drawer-backdrop') };
-            }"""
-        )
-        assert box["drawer"][1] == 0 and box["drawer"][3] == box["vh"]
-        assert box["drawer"][0] + box["drawer"][2] == box["vw"]
-        assert box["backdrop"] == [0, 0, box["vw"], box["vh"]]
+        assert (side["right"], side["bottom"]) == (1440, 1000)
+        assert side["row"] < 400
 
     def test_registered_default_renders_full_table_wait_and_prerequisite_graph(self):
         page = self._page()
@@ -296,26 +284,38 @@ class AdvisorPortfolioGraduationBrowserTests(StaticLiveServerTestCase):
 
         with self._graduation_services(requested_modes):
             page.goto(self._graduation_url())
-            page.wait_for_selector(".ap-grad-term-table", timeout=10_000)
+            page.wait_for_selector(".ag-terms", timeout=10_000)
             page.wait_for_selector('#sgGraph .pg-node[data-c="REG101"]', timeout=10_000)
 
         assert requested_modes == [REGISTERED]
         assert page.get_attribute("#agRegisteredTab", "aria-selected") == "true"
         assert page.get_attribute("#agRecommendedTab", "aria-selected") == "false"
         assert page.get_attribute("#agOptimizedTab", "aria-selected") == "false"
-        assert "2 / 6" in page.locator(".ap-grad-summary-grid").inner_text()
-        assert page.get_attribute('.ap-grad-progress[role="progressbar"]', "aria-valuenow") == "33"
+        assert page.locator(".ag-top dd").all_inner_texts() == [
+            "Term 1, 1449",
+            "3 from Term 1, 1448",
+            "12",
+            "2 of 6, 33%",
+        ]
 
-        rows = page.locator(".ap-grad-term-table tbody tr")
-        assert rows.count() == 2, "waiting terms are part of the full forecast"
-        waiting = page.locator(".ap-grad-term-table tbody tr.ap-grad-waiting-row")
-        assert waiting.count() == 1
-        assert "1448/2" in waiting.inner_text()
-        assert "Waiting term" in waiting.inner_text()
-        assert "waiting for prerequisites" in waiting.inner_text()
-        assert "REG201" in rows.nth(1).inner_text()
+        terms = page.locator(".ag-term")
+        assert terms.locator("h3").all_inner_texts() == [
+            "Term 1, 1448",
+            "Term 2, 1448",
+            "Term 1, 1449",
+        ], "waiting terms are part of the full forecast"
+        assert "No courses: waiting for prerequisites" in terms.nth(1).inner_text()
+        assert "REG201" in terms.nth(2).inner_text()
         assert page.locator('#sgGraph .pg-node[data-c="REG201"]').count() == 1
-        assert page.locator('#sgGraph .pg-edge[data-f="REG101"][data-t="REG201"]').count() == 1
+        # What each term holds stands above, so the map begins with what needs what.
+        assert page.get_attribute("#sgPgChain", "aria-pressed") == "true"
+        edge = page.locator('#sgGraph .pg-edge[data-f="REG101"][data-t="REG201"]')
+        assert edge.count() == 1
+        page.click("#sgPgTerm")
+        assert page.get_attribute("#sgPgTerm", "aria-pressed") == "true"
+        assert edge.count() == 0
+        page.click("#sgPgChain")
+        assert edge.count() == 1
         assert page.locator(".ap-drawer").count() == 0
 
     def test_arrow_navigation_opens_recommended_page_and_keeps_student_context(self):
@@ -324,17 +324,17 @@ class AdvisorPortfolioGraduationBrowserTests(StaticLiveServerTestCase):
 
         with self._graduation_services(requested_modes):
             page.goto(self._graduation_url())
-            page.wait_for_selector('.ap-grad-course-code:text-is("REG101")', timeout=10_000)
+            page.wait_for_selector('.ag-code:text-is("REG101")', timeout=10_000)
             page.locator("#agRegisteredTab").focus()
             page.locator("#agRegisteredTab").press("ArrowRight")
             page.wait_for_url(f"**/graduation/?baseline={RECOMMENDED}", timeout=10_000)
-            page.wait_for_selector('.ap-grad-course-code:text-is("REC101")', timeout=10_000)
+            page.wait_for_selector('.ag-code:text-is("REC101")', timeout=10_000)
 
         assert requested_modes == [REGISTERED, RECOMMENDED]
         assert page.get_attribute("#agRecommendedTab", "aria-selected") == "true"
         assert page.get_attribute("#agRecommendedTab", "tabindex") == "0"
         assert str(STUDENT_ID) in page.locator(".page-header").inner_text()
-        assert page.locator('.ap-grad-course-code:text-is("REG101")').count() == 0
+        assert page.locator('.ag-code:text-is("REG101")').count() == 0
 
     def test_third_tab_opens_exact_optimized_recorded_offerings_without_registration_claim(self):
         page = self._page()
@@ -342,51 +342,66 @@ class AdvisorPortfolioGraduationBrowserTests(StaticLiveServerTestCase):
 
         with self._graduation_services(requested_modes):
             page.goto(self._graduation_url(RECOMMENDED))
-            page.wait_for_selector('.ap-grad-course-code:text-is("REC101")', timeout=10_000)
+            page.wait_for_selector('.ag-code:text-is("REC101")', timeout=10_000)
             page.locator("#agRecommendedTab").focus()
             page.locator("#agRecommendedTab").press("ArrowRight")
             page.wait_for_url(f"**/graduation/?baseline={OPTIMIZED}", timeout=10_000)
-            page.wait_for_selector('.ap-grad-course-code:text-is("OPT101")', timeout=10_000)
+            page.wait_for_selector('.ag-code:text-is("OPT101")', timeout=10_000)
 
         assert requested_modes == [RECOMMENDED, OPTIMIZED]
         assert page.get_attribute("#agOptimizedTab", "aria-selected") == "true"
         assert page.get_attribute("#agOptimizedTab", "tabindex") == "0"
-        provenance = page.locator(".ap-grad-provenance").inner_text()
-        assert "Exact optimization from the recorded current-section snapshot" in provenance
-        assert "not guarantee registration, seats, or a clash-free timetable" in provenance
-        assert "Actual registered timetable" not in provenance
+        page.locator(".ag-source .ux-info").click()
+        said = page.locator(".ux-info-words").inner_text()
+        assert "not guarantee registration, seats, or a clash-free timetable" in said
+        assert "Courses that could be taken: 6. Choices compared: 3." in said
 
-    def test_mobile_table_scrolls_and_tree_stays_inside_the_page(self):
+    def test_on_a_phone_only_the_map_scrolls_sideways(self):
         page = self._page(viewport={"width": 390, "height": 844})
         requested_modes: list[str] = []
 
-        with self._graduation_services(requested_modes):
+        def room() -> tuple[int, int]:
             page.goto(self._graduation_url())
-            page.wait_for_selector("#sgGraph svg", timeout=10_000)
+            page.wait_for_selector("#sgGraph .pg-node", timeout=10_000)
+            return page.evaluate(
+                "(({clientWidth, scrollWidth}) => [clientWidth, scrollWidth])"
+                "(document.querySelector('.ag-map'))"
+            )
+
+        with self._graduation_services(requested_modes):
+            # Two terms have courses: both are in sight.
+            has, needs = room()
+            assert needs <= has
+            with patch(
+                "core.portfolio_views.graduation_presentation_from_tool_results",
+                return_value=_dense_presentation(REGISTERED),
+            ):
+                room()
 
         layout = page.evaluate(
             """() => {
-              const table = document.querySelector('.ap-grad-table-scroll');
-              const graph = document.querySelector('.ap-grad-graph-scroll');
+              const graph = document.querySelector('.ag-map');
+              const columns = [...document.querySelectorAll('.ag-term')].map(term => term.getBoundingClientRect());
               return {
                 viewport: window.innerWidth,
                 bodyScroll: document.documentElement.scrollWidth,
-                tableOverflow: getComputedStyle(table).overflowX,
-                tableClient: table.clientWidth,
-                tableScroll: table.scrollWidth,
+                columns: new Set(columns.map(one => one.left)).size,
+                last: Math.max(...columns.map(one => one.right)),
                 graphOverflow: getComputedStyle(graph).overflowX,
                 graphClient: graph.clientWidth,
                 graphScroll: graph.scrollWidth,
+                box: graph.querySelector('.pg-node').getBoundingClientRect().width,
               };
             }"""
         )
 
-        assert requested_modes == [REGISTERED]
+        assert requested_modes == [REGISTERED, REGISTERED]
         assert layout["bodyScroll"] <= layout["viewport"] + 1
-        assert layout["tableOverflow"] == "auto"
-        assert layout["tableScroll"] > layout["tableClient"]
+        assert layout["columns"] == 2
+        assert layout["last"] <= layout["viewport"] + 1
         assert layout["graphOverflow"] == "auto"
-        assert layout["graphScroll"] <= layout["graphClient"] + 1
+        assert layout["graphScroll"] > layout["graphClient"]
+        assert layout["box"] >= 80
 
     def test_dense_tree_modes_fit_desktop_without_making_courses_unreadable(self):
         page = self._page(viewport={"width": 1440, "height": 1000})
@@ -403,12 +418,12 @@ class AdvisorPortfolioGraduationBrowserTests(StaticLiveServerTestCase):
                 def measure_graph() -> dict:
                     return page.evaluate(
                         """() => {
-                          const scroll = document.querySelector('.ap-grad-graph-scroll');
-                          const svg = scroll.querySelector('svg');
-                          const nodes = [...svg.querySelectorAll('.pg-node rect')];
-                          const labels = [...svg.querySelectorAll('.pg-node text')];
-                          const bandLabels = [...svg.querySelectorAll('.pg-band-lbl')];
-                          const svgLeft = svg.getBoundingClientRect().left;
+                          const scroll = document.querySelector('.ag-map');
+                          const map = scroll.querySelector('.pg-map');
+                          const nodes = [...map.querySelectorAll('.pg-node')];
+                          const labels = [...map.querySelectorAll('.pg-node .pg-code')];
+                          const bandLabels = [...map.querySelectorAll('.pg-band-lbl')];
+                          const mapLeft = map.getBoundingClientRect().left;
                           return {
                             clientWidth: scroll.clientWidth,
                             scrollWidth: scroll.scrollWidth,
@@ -417,18 +432,18 @@ class AdvisorPortfolioGraduationBrowserTests(StaticLiveServerTestCase):
                             minNodeHeight: Math.min(...nodes.map(node => node.getBoundingClientRect().height)),
                             minLabelHeight: Math.min(...labels.map(label => label.getBoundingClientRect().height)),
                             minBandLabelInset: bandLabels.length
-                              ? Math.min(...bandLabels.map(label => label.getBoundingClientRect().left - svgLeft))
+                              ? Math.min(...bandLabels.map(label => label.getBoundingClientRect().left - mapLeft))
                               : null,
                           };
                         }"""
                     )
 
-                term_layout = measure_graph()
-                page.click("#sgPgChain")
-                page.wait_for_function(
-                    "document.querySelector('#sgPgChain').getAttribute('aria-pressed') === 'true'"
-                )
                 chain_layout = measure_graph()
+                page.click("#sgPgTerm")
+                page.wait_for_function(
+                    "document.querySelector('#sgPgTerm').getAttribute('aria-pressed') === 'true'"
+                )
+                term_layout = measure_graph()
 
         assert requested_modes == [REGISTERED]
         for mode_name, layout in (

@@ -106,7 +106,7 @@ _STUDENT = (
     "student_timetable_request_confirm student_timetable_request_problem "
     "student_timetable_request_withdraw student_timetable_start student_planner_start "
     "student_planner_page student_training student_training_preview student_training_again "
-    "student_training_cancel student_training_letter"
+    "student_training_cancel student_training_letter student_requests student_question"
 )
 _REPORTS = (
     "report_summary student_plan_view export_student_plan_csv prerequisites_view "
@@ -120,6 +120,7 @@ _REPORTS = (
 _IMPORT = (
     "scrape_start scrape_source_summary scrape_status scrape_stop oracle_students_csv "
     "sections_import_page sections_import_preview sections_import_insert "
+    "portal_helper portal_helper_read portal_helper_list portal_helper_download "
     "db_import_program_plan db_import_legacy_exact db_preview_oracle_plan "
     "db_import_oracle_plan"
 )

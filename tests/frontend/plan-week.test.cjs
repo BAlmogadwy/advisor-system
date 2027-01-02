@@ -2,7 +2,7 @@
  * static/js/plan-week.js: the week, its key, the words for a class time and the clashes, as every
  * page that shows a student's week draws them. Runs through tests/test_student_planner_frontend.py.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -53,7 +53,7 @@ test('a time stands as one left-to-right run, so Arabic cannot turn it round', (
   assert.equal(time.children.length, 1);
   assert.equal(time.firstChild.dir, 'ltr');
   assert.equal(time.textContent, '08:40–10:20');
-  for (const node of host.querySelectorAll('.wk-tm, .wk-cd, .wk-b2')) assert.equal(node.firstChild.dir, 'ltr', node.textContent);
+  for (const node of host.querySelectorAll('.wk-tm, .wk-cd, .wk-sc')) assert.equal(node.firstChild.dir, 'ltr', node.textContent);
 });
 
 test('two courses clash once however often they meet, and only when they overlap', (t) => {
@@ -84,7 +84,7 @@ test('a section in two rooms at one hour has one class, and no clash with itself
   assert.equal(words(PlanWeek.when(classes.slice(0, 2), 'en')), 'Sun 09:00–10:15');
   PlanWeek.render(host, classes.slice(0, 2), { language: 'en' });
   assert.deepEqual([...host.querySelectorAll('.wk-b')].map((box) => [box.querySelector('.wk-rm').textContent, box.dataset.clash]), [['A1 / B2', undefined]]);
-  assert.equal(host.querySelector('.wk-df').textContent, '1 classends 10:15');
+  assert.equal(host.querySelector('.wk-df').textContent, 'ends 10:15');
   // Two sections at one hour are two classes, and so are two courses of one code.
   for (const other of [classes[2], { ...classes[0], name: 'ANOTHER' }]) {
     PlanWeek.render(host, [classes[0], other], { language: 'en' });
@@ -147,30 +147,62 @@ test('an online class has a row of its own and never stretches the campus day', 
   assert.equal([...host.querySelectorAll('.wk-tm')].at(-1).textContent, '20:00');
 });
 
-test('under each day: how many classes and when the last one ends, or that there are none', (t) => {
+test('an online class at the hour of another one clashes with it, though they are drawn apart', (t) => {
+  const { PlanWeek, host } = load(t);
+  const marked = (...classes) => {
+    PlanWeek.render(host, classes, { language: 'en' });
+    return [...host.querySelectorAll('.wk-b')].filter((box) => box.dataset.clash).map((box) => {
+      assert.ok(box.title.endsWith('overlaps another class'), box.title);
+      return box.dataset.code;
+    }).sort();
+  };
+  const online = (code, day, start, end, more) => klass(code, day, start, end, { online: true, ...more });
+  const campus = klass('A', 'SUN', '18:00', '19:15');
+  assert.deepEqual(marked(campus, online('B', 'SUN', '19:00', '20:40')), ['A', 'B']);
+  assert.deepEqual(marked(online('B', 'SUN', '19:00', '20:40'), online('C', 'SUN', '20:00', '21:00')), ['B', 'C']);
+  assert.deepEqual(marked(campus, online('B', 'SUN', '19:15', '20:40')), [], 'one ends as the other starts');
+  assert.deepEqual(marked(campus, online('B', 'MON', '18:00', '19:00')), [], 'another day');
+  assert.deepEqual(marked(campus, online('A', 'SUN', '18:00', '19:00')), [], 'one course');
+  assert.deepEqual(marked(campus, online('B', 'SUN', '18:00', '19:00', { kind: 'alt' })), [], 'a section it could have is no class');
+});
+
+test('under each day: when its last class ends, or that there is none', (t) => {
   const { PlanWeek, host } = load(t);
   const classes = [klass('A', 'SUN', '09:00', '12:00'), klass('B', 'SUN', '10:00', '11:00'), klass('C', 'MON', '19:00', '20:40', { online: true })];
   PlanWeek.render(host, classes, { language: 'en' });
   const feet = () => [...host.querySelectorAll('.wk-df')].map((node) => node.textContent);
-  assert.deepEqual(feet(), ['2 classesends 12:00', 'Online only', 'Free', 'Free', 'Free']);
+  assert.deepEqual(feet(), ['ends 12:00', 'Online only', 'Free', 'Free', 'Free']);
   PlanWeek.render(host, classes, { language: 'en', size: 'mini' });
   assert.deepEqual(feet(), [], 'a small week has no such line');
 });
 
-test('Arabic counts one and two classes in words', (t) => {
-  const { PlanWeek } = load(t);
-  const { classes } = PlanWeek.text('ar');
-  assert.deepEqual([1, 2, 3, 10, 11].map(classes), ['محاضرة', 'محاضرتان', '3 محاضرات', '10 محاضرات', '11 محاضرة']);
+test('the name of the course is in its class, in its own direction, where the page gives one', (t) => {
+  const { PlanWeek, host } = load(t);
+  PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:15'), klass('B', 'MON', '09:00', '10:15', { name: '' })], { language: 'ar' });
+  const name = host.querySelector('[data-code="A"] .wk-nm');
+  assert.deepEqual([name.tagName, name.textContent], ['BDI', 'A NAME']);
+  assert.equal(host.querySelector('[data-code="B"] .wk-nm'), null);
 });
 
-test('what a timetable does to a course is a word and a sign, not only a colour', (t) => {
+test('an Arabic name says so, for the higher line its letters want, on an English page too', (t) => {
+  const { PlanWeek, host } = load(t);
+  PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:15', { name: 'تعلم الآلة' }), klass('B', 'MON', '09:00', '10:15')], { language: 'en' });
+  assert.deepEqual([...host.querySelectorAll('.wk-nm')].map((node) => node.lang), ['ar', '']);
+});
+
+test('the type size of the codes is made for the longest code of the week', (t) => {
+  const { PlanWeek, host } = load(t);
+  const letters = (...codes) => PlanWeek.render(host, codes.map((code) => klass(code, 'SUN', '09:00', '10:15')), { language: 'en' }).style.getPropertyValue('--wk-n');
+  assert.deepEqual([letters('CS301', 'MATH204'), letters('AI331'), letters('A')], ['7', '5', '5']);
+});
+
+test('what a timetable does to a course is a sign, and words for a screen reader, not only a colour', (t) => {
   const { PlanWeek, host } = load(t);
   PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:15', { kind: 'new' }), klass('B', 'MON', '09:00', '10:15', { kind: 'chg' }), klass('C', 'TUE', '09:00', '10:15')], { language: 'en' });
   const box = (code) => host.querySelector(`.wk-b[data-code="${code}"]`);
-  assert.equal(box('A').querySelector('.wk-mk').textContent, 'New');
-  assert.equal(box('B').querySelector('.wk-mk').textContent, 'Changed');
-  assert.equal(box('C').querySelector('.wk-mk'), null);
-  for (const code of ['A', 'B', 'C']) assert.ok(box(code).querySelector('.wk-b1 svg'), code);
+  const signs = ['A', 'B', 'C'].map((code) => box(code).querySelector('.wk-b1 > svg').innerHTML);
+  assert.equal(new Set(signs).size, 3, 'each its own sign');
+  assert.deepEqual(['A', 'B', 'C'].map((code) => box(code).title.split(', ').at(-1)), ['new', 'another section', 'registered']);
 });
 
 const MARKS = { new: 'added', chg: 'changed here', own: 'as it was', alt: 'another section' };
@@ -180,8 +212,8 @@ test('the key says what each mark means, with the marks the week has', (t) => {
   const classes = [klass('B', 'MON', '09:00', '10:15'), klass('A', 'SUN', '09:00', '10:15', { kind: 'new' }), klass('A', 'TUE', '09:00', '10:15', { kind: 'alt' })];
   host.append(...PlanWeek.key(MARKS, 'en', classes));
   const entries = [...host.children];
-  assert.deepEqual(entries.map((node) => node.textContent), ['Newadded', 'as it was', 'another section'], 'in the order of the words, without the one no class has');
-  assert.deepEqual(entries.map((node) => [...node.children].map((child) => child.getAttribute('class') || child.tagName)), [['wk-mk', 'svg'], ['svg'], ['wk-dash']]);
+  assert.deepEqual(entries.map((node) => node.textContent), ['added', 'as it was', 'another section'], 'in the order of the words, without the one no class has');
+  assert.deepEqual(entries.map((node) => [...node.children].map((child) => child.getAttribute('class') || child.tagName)), [['svg'], ['svg'], ['wk-dash']]);
   assert.equal(PlanWeek.key(MARKS, 'en', [klass('C', 'SUN', '09:00', '10:15', { kind: undefined })]).length, 0);
   PlanWeek.render(host, classes, { language: 'en' });
   const [added, own] = PlanWeek.key(MARKS, 'en', classes);
@@ -194,8 +226,7 @@ test('a course that could change and did not has its own sign, and one of which 
   PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:15', { kind: 'same' }), klass('B', 'MON', '09:00', '10:15', { kind: undefined })], { language: 'en' });
   const box = (code) => host.querySelector(`[data-code="${code}"]`);
   assert.equal(box('A').querySelectorAll('svg').length, 1);
-  assert.equal(box('A').querySelector('.wk-mk'), null);
-  assert.equal(box('B').querySelectorAll('svg, .wk-mk').length, 0);
+  assert.equal(box('B').querySelectorAll('svg').length, 0);
   assert.equal(box('B').dataset.kind, undefined);
   assert.equal(box('A').title, 'Sunday 09:00–10:15: A A NAME, section M1, registered section');
   assert.equal(box('B').title, 'Monday 09:00–10:15: B B NAME, section M1');
@@ -238,9 +269,34 @@ test('a section the course could have is drawn dashed and is no class: not count
   assert.deepEqual(boxes.map((node) => [node.dataset.kind, node.querySelector('.wk-b2').textContent]), [['alt', 'M2'], ['alt', 'M3'], ['new', 'M1'], ['alt', 'M2']], 'behind the classes of its day');
   assert.deepEqual(boxes.map((node) => [node.style.getPropertyValue('--wk-lanes'), node.dataset.clash]), [['2', undefined], ['2', undefined], ['', undefined], ['', undefined]], 'lanes of its own');
   assert.equal([...host.querySelectorAll('.wk-tm')].at(-1).textContent, '16:00', 'the hours reach to its end');
-  assert.deepEqual([...host.querySelectorAll('.wk-df')].map((node) => node.textContent).slice(0, 2), ['1 classends 10:15', 'Free']);
+  assert.deepEqual([...host.querySelectorAll('.wk-df')].map((node) => node.textContent).slice(0, 2), ['ends 10:15', 'Free']);
   assert.equal(host.querySelectorAll('.sr-only li').length, 1);
-  assert.equal(host.querySelectorAll('.wk-b[data-kind="alt"] :is(svg, .wk-mk)').length, 0, 'no sign: its edge says it');
+  assert.equal(host.querySelectorAll('.wk-b[data-kind="alt"] svg').length, 0, 'no sign: its edge says it');
+});
+
+test('a dashed one is drawn where no class stands in front of it, and says its whole time there', (t) => {
+  const { PlanWeek, host } = load(t);
+  const rows = (...times) => {
+    const [could, ...held] = times.map(([start, end], i) => klass(i ? 'B' : 'A', 'SUN', start, end, i ? {} : { kind: 'alt' }));
+    PlanWeek.render(host, [klass('C', 'SUN', '08:00', '08:50'), klass('D', 'MON', '09:00', '12:00'), could, ...held], { language: 'en' });
+    const box = host.querySelector('[data-kind="alt"]');
+    assert.equal(box.querySelector('.wk-b3').textContent, `${could.start}–${could.end}`);
+    return box.style.gridRow;
+  };
+  const from = (hour, minute) => 2 + ((hour - 8) * 60 + minute) / 5;
+  const drawn = (...at) => `${from(...at.slice(0, 2))} / ${from(...at.slice(2))}`;
+  assert.equal(rows(['09:00', '10:40']), drawn(9, 0, 10, 40), 'alone it has all its time');
+  assert.equal(rows(['09:00', '10:40'], ['10:40', '11:30']), drawn(9, 0, 10, 40), 'a class right after it covers nothing');
+  assert.equal(rows(['09:00', '10:40'], ['08:50', '09:30']), drawn(9, 30, 10, 40), 'its beginning is covered');
+  assert.equal(rows(['09:00', '10:40'], ['10:00', '11:30']), drawn(9, 0, 10, 0), 'its end is covered');
+  assert.equal(rows(['09:00', '10:40'], ['09:10', '09:50']), drawn(9, 50, 10, 40), 'of two parts the longer one');
+  assert.equal(rows(['09:00', '10:40'], ['08:50', '09:30'], ['10:20', '11:10']), drawn(9, 30, 10, 20), 'between two classes');
+  const behind = () => host.querySelector('[data-kind="alt"]').dataset.behind;
+  assert.equal(behind(), undefined);
+  assert.equal(rows(['09:00', '10:40'], ['09:00', '10:40']), drawn(9, 0, 10, 40), 'behind a class altogether it stays where it is');
+  assert.equal(behind(), 'true', 'and no letter of it looks out between two classes');
+  rows(['09:00', '10:40'], ['08:50', '09:30'], ['09:30', '10:40']);
+  assert.equal(behind(), 'true');
 });
 
 test('where a class can be pressed it is a button that says what it does and when the class is', (t) => {
@@ -321,7 +377,7 @@ test("a server's week has its key drawn with it, once, and says a kept class in 
   const framed = `<div class="wk"><div class="wk-lg" data-marks='${JSON.stringify(MARKS)}'><h3>The week</h3></div>${placed('one', classes)}</div>`;
   const { PlanWeek, host, errors } = load(t, `<div id="host">${framed}${placed('two', classes)}</div>`);
   const look = () => {
-    assert.deepEqual([...host.querySelector('.wk-lg').children].map((node) => node.textContent), ['The week', 'Newadded', 'as it was']);
+    assert.deepEqual([...host.querySelector('.wk-lg').children].map((node) => node.textContent), ['The week', 'added', 'as it was']);
     assert.match(host.querySelector('[data-week="one"] .sr-only').textContent, /B B NAME, section M1, as it was$/);
     assert.match(host.querySelector('[data-week="two"] .sr-only').textContent, /B B NAME, section M1, registered$/, 'one without a key');
   };

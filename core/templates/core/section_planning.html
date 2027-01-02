@@ -1,247 +1,170 @@
 {% extends "core/base.html" %}
-{% load i18n static %}
-{% get_current_language as LANGUAGE_CODE %}
+{% load i18n static icons %}{% get_current_language as LANGUAGE_CODE %}
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}تخطيط الشعب{% else %}Section Planning{% endif %}{% endblock %}
-
-{% block extra_css %}{# All section-planning styles live in static/css/global.css (SECTION PLANNING section). #}{% endblock %}
-
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}تخطيط الشعب{% else %}Section Planning{% endif %}{% endblock %}
-
-{% block page_chips %}
-  <span class="ph-chip ph-chip-gray">{% if LANGUAGE_CODE == 'ar' %}توصيات ← حساب الشعب ← تصدير{% else %}Recommendations → Section Calc → Export{% endif %}</span>
+{% block page_header_right %}
+  {% if can_request_demand %}<a class="btn btn-ghost ph-sign" id="spAsked" href="{% url 'timetable_request_demand' %}">{% icon "message" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}ما يطلبه الطلاب{% else %}What students ask for{% endif %}</span></a>{% endif %}
+  {# Both files are made from the plan on screen, so they wait for one. #}
+  <button type="button" class="btn btn-export ph-sign" id="spExportRosters" disabled title="{% if LANGUAGE_CODE == 'ar' %}ملف منفصل: أرقام الطلاب المتوقع تسجيلهم في كل مقرر{% else %}A separate file: the student IDs expected to register each course{% endif %}">{% icon "users" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}تصدير القوائم{% else %}Export rosters{% endif %}</span></button>
+  <button type="button" class="btn btn-export ph-sign" id="spExport" disabled>{% icon "download" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}تصدير{% else %}Export{% endif %}</span></button>
 {% endblock %}
+{% block content_fill %} data-fill="viewport"{% endblock %}
 
-{% block page_header_right %}{% if can_request_demand %}<a class="btn btn-outline-secondary" id="spAsked" href="{% url 'timetable_request_demand' %}">{% if LANGUAGE_CODE == 'ar' %}ما يطلبه الطلاب{% else %}What students ask for{% endif %}</a>{% endif %}{% endblock %}
-
-{% block page_intro %}
-  <h2>{% if LANGUAGE_CODE == 'ar' %}تخطيط شعب الفصل القادم{% else %}Next Semester Section Planning{% endif %}</h2>
-  <div class="panel-sub">{% if LANGUAGE_CODE == 'ar' %}حساب عدد الشعب المطلوبة لكل مقرر بناءً على توصيات الطلاب ومعايير الطاقة الاستيعابية.{% else %}Calculate required sections per course based on student recommendations and capacity rules.{% endif %}</div>
-{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-section-planning.css' %}?v=1">{% endblock %}
 
 {% block content %}
-
-<div class="sp-page">
-<!-- ─── Scope: a form, so Enter in any field runs Generate (its only submit button) ─── -->
-<div class="sp-panel">
-  <form id="spScopeForm" class="filter-bar sticky-cta mb-0" novalidate>
-    <div class="fb-search sp-fb-field">
-      <label class="fb-lbl" for="spYear">{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}</label>
-      <input id="spYear" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="sp-fb-input sp-fb-year" value="{{ default_year }}">
-    </div>
-    <div class="fb-search sp-fb-field">
-      <label class="fb-lbl" for="spSemester">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Semester{% endif %}</label>
-      <input id="spSemester" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="sp-fb-input sp-fb-term" value="{{ default_term }}">
-    </div>
-    <div class="fb-search sp-fb-field sp-fb-grow">
-      <label class="fb-lbl" for="spProgram">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</label>
-      <input id="spProgram" autocomplete="off" spellcheck="false" class="sp-fb-input sp-fb-codes text-caps" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثلاً AI,DS{% else %}e.g. AI,DS{% endif %}">
-    </div>
-    {# One section per plan, M or F: native radios (one Tab stop; the arrows move the choice), none chosen until the user chooses. #}
-    <div id="spSectionGroup" class="sp-seg-group" role="radiogroup" aria-labelledby="spSectionLbl" aria-required="true" aria-describedby="spSectionMsg">
-      <span id="spSectionLbl" class="fb-lbl">{% if LANGUAGE_CODE == 'ar' %}الشطر{% else %}Section{% endif %}</span>
-      <label class="sp-seg" for="spSectionM"><input id="spSectionM" type="radio" name="spSection" value="M"><span class="sp-seg-dot" aria-hidden="true"></span><span>{% if LANGUAGE_CODE == 'ar' %}طلاب{% else %}Male{% endif %} <bdi>(M)</bdi></span></label>
-      <label class="sp-seg" for="spSectionF"><input id="spSectionF" type="radio" name="spSection" value="F"><span class="sp-seg-dot" aria-hidden="true"></span><span>{% if LANGUAGE_CODE == 'ar' %}طالبات{% else %}Female{% endif %} <bdi>(F)</bdi></span></label>
-    </div>
-    {# Generate and Reset wrap together, at the end of the bar. #}
-    <div class="sp-fb-actions">
-      <button id="spGenerate" type="submit" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}حساب{% else %}Generate{% endif %}</button>
-      <button id="spReset" type="button" class="fb-dd">{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Reset{% endif %}</button>
-    </div>
-  </form>
-  {# Empty until Generate is pressed with no section chosen; an alert, so its words are read out. #}
-  <p id="spSectionMsg" class="sp-section-msg" role="alert"></p>
-
-  <!-- Capacity toggle -->
-  <div class="mt-2">
-    <button id="spToggleCaps" type="button" class="sp-toggle-caps" aria-expanded="false" aria-controls="spCapsWrap"><svg class="sp-chev" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>{% if LANGUAGE_CODE == 'ar' %}إعدادات الطاقة{% else %}Capacity settings{% endif %}</button>
-  </div>
-
-  <!-- Collapsible capacity settings -->
-  <div id="spCapsWrap" class="sp-caps d-none mt-2">
-    <div class="sp-cap-grp">
-      <label class="sp-caps-lbl" for="spCapLocal4">{% if LANGUAGE_CODE == 'ar' %}محلي 4+ ساعات{% else %}Local 4+ cr{% endif %}</label>
-      <input id="spCapLocal4" type="text" inputmode="numeric" pattern="[0-9]*" class="form-control form-control-compact" value="25">
-    </div>
-    <div class="sp-cap-grp">
-      <label class="sp-caps-lbl" for="spCapLocalOther">{% if LANGUAGE_CODE == 'ar' %}محلي أخرى{% else %}Local other{% endif %}</label>
-      <input id="spCapLocalOther" type="text" inputmode="numeric" pattern="[0-9]*" class="form-control form-control-compact" value="40">
-    </div>
-    <div class="sp-cap-grp">
-      <label class="sp-caps-lbl" for="spCapExternal">{% if LANGUAGE_CODE == 'ar' %}خارجي{% else %}External{% endif %}</label>
-      <input id="spCapExternal" type="text" inputmode="numeric" pattern="[0-9]*" class="form-control form-control-compact" value="50">
-    </div>
-    <div class="sp-caps-info">{% if LANGUAGE_CODE == 'ar' %}الحد الأقصى للطلاب في كل شعبة{% else %}Max students per section by type{% endif %}</div>
-  </div>
-
-  <!-- Advanced per-course button -->
-  <div class="mt-2">
-    <button id="spToggleAdv" type="button" class="sp-toggle-caps" aria-expanded="false" aria-controls="spAdvPanel">
-      <svg class="sp-chev" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>{% if LANGUAGE_CODE == 'ar' %}إعدادات متقدمة لكل مقرر{% else %}Advanced: Per-course limits{% endif %}
-      <span id="spAdvBadge" class="sp-adv-badge d-none">0</span>
-    </button>
-  </div>
-
-  <!-- Advanced per-course panel -->
-  <div id="spAdvPanel" class="d-none mt-2">
-    <div class="sp-adv-header">
-      <input id="spAdvSearch" type="text" autocomplete="off" class="form-control sp-adv-search"
-             aria-label="{% if LANGUAGE_CODE == 'ar' %}بحث عن مقرر{% else %}Search courses{% endif %}"
-             placeholder="{% if LANGUAGE_CODE == 'ar' %}بحث عن مقرر...{% else %}Search courses...{% endif %}">
-      <span id="spAdvDrafts" class="sp-adv-drafts" role="status">{% if LANGUAGE_CODE == 'ar' %}لا توجد تعديلات غير محفوظة{% else %}No unsaved changes{% endif %}</span>
-      <button id="spAdvReset" type="button" class="sp-adv-reset" disabled>{% if LANGUAGE_CODE == 'ar' %}تجاهل التعديلات{% else %}Discard changes{% endif %}</button>
-      <button id="spAdvSaveDb" type="button"{% if not plan_access.can_edit %} hidden{% endif %} class="btn btn-sm fs-sm u-cursor-pointer" style="padding:2px 10px; background:var(--btn-primary-bg); color:var(--btn-primary-ink); border:none; border-radius:4px" aria-disabled="true" aria-describedby="spAdvDrafts">{% if LANGUAGE_CODE == 'ar' %}حفظ الحدود…{% else %}Save limits…{% endif %}</button>
-      <span id="spAdvCount" class="sp-adv-count"></span>
-    </div>
-    <div class="sp-adv-note fs-sm text-t3">{% if LANGUAGE_CODE == 'ar' %}للطلاب حدودهم وللطالبات حدودهن: هذه حدود الشطر المختار. التعديلات مسودات تُستخدم في الحساب فقط، ولا تُحفظ إلا بعد الضغط على «حفظ الحدود» ومراجعتها. يُحفظ الحد للبرامج المعروضة، إلا إذا اخترت «كل البرامج» لمقرر بعينه.{% else %}Men and women have limits of their own: these are the chosen section's. Edits are drafts: Generate uses them, nothing is saved until you press Save limits and confirm. A limit is saved for the programmes on screen, unless you tick All programmes for that course.{% endif %}
-    </div>
-    <div class="sp-adv-wrap">
-      <table class="sp-adv-table">
-        <thead>
-          <tr>
-            <th>{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
-            <th>{% if LANGUAGE_CODE == 'ar' %}القسم{% else %}Dept{% endif %}</th>
-            <th>{% if LANGUAGE_CODE == 'ar' %}ساعات{% else %}Cr{% endif %}</th>
-            <th>{% if LANGUAGE_CODE == 'ar' %}خارجي{% else %}Ext{% endif %}</th>
-            <th>{% if LANGUAGE_CODE == 'ar' %}الافتراضي{% else %}Default{% endif %}</th>
-            <th>{% if LANGUAGE_CODE == 'ar' %}الحد{% else %}Limit{% endif %} <bdi id="spAdvSide"></bdi></th>
-            <th{% if not plan_access.every_programme %} hidden{% endif %}>{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programmes{% endif %}</th>
-            <th><span class="sr-only">{% if LANGUAGE_CODE == 'ar' %}إجراءات{% else %}Actions{% endif %}</span></th>
-          </tr>
-        </thead>
-        <tbody id="spAdvBody">
-          <tr><td colspan="8" class="empty-note text-center" style="padding:20px">
-            {% if LANGUAGE_CODE == 'ar' %}جارٍ التحميل...{% else %}Loading courses...{% endif %}
-          </td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-
-  {# A programme's weekly meetings for its 3-credit courses: saved on the study plan, read by Generate. Loaded only when opened. #}
-  <div class="mt-2">
-    <button id="spToggleMeet" type="button" class="sp-toggle-caps" aria-expanded="false" aria-controls="spMeetPanel">
-      <svg class="sp-chev" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>{% if LANGUAGE_CODE == 'ar' %}إعدادات متقدمة: اللقاءات الأسبوعية{% else %}Advanced: Weekly meetings{% endif %}
-      <span id="spMeetBadge" class="sp-adv-badge d-none">0</span>
-    </button>
-  </div>
-
-  <div id="spMeetPanel" class="d-none mt-2">
-    <div class="sp-adv-header">
-      <span id="spMeetDrafts" class="sp-adv-drafts" role="status">{% if LANGUAGE_CODE == 'ar' %}لا توجد تعديلات غير محفوظة{% else %}No unsaved changes{% endif %}</span>
-      <button id="spMeetReset" type="button" class="sp-adv-reset" disabled>{% if LANGUAGE_CODE == 'ar' %}تجاهل التعديلات{% else %}Discard changes{% endif %}</button>
-      <button id="spMeetSaveDb" type="button"{% if not plan_access.can_edit %} hidden{% endif %} class="btn btn-primary btn-sm" aria-disabled="true" aria-describedby="spMeetDrafts">{% if LANGUAGE_CODE == 'ar' %}حفظ اللقاءات الأسبوعية…{% else %}Save weekly meetings…{% endif %}</button>
-      <span id="spMeetCount" class="sp-adv-count"></span>
-    </div>
-    <p id="spMeetNote" class="sp-adv-note fs-sm text-t3">{% if LANGUAGE_CODE == 'ar' %}تُطبَّق على الجداول التي تُنشأ من الآن فصاعداً، للطلاب والطالبات على السواء. تحتفظ السيناريوهات المحفوظة بلقاءاتها الأسبوعية. إذا اختلفت البرامج في جدول واحد يبقى المقرر على «<bdi>{{ standard_meetings_label_ar }}</bdi>»، ولا يُحتسب برنامج لم يحدّد قيمة. تُضبط المقررات الاختيارية وخاناتها لكل جدول حالياً (<bdi>+ مقرر / شعبة</bdi> ← اللقاءات الأسبوعية).{% else %}Applies to timetables generated from now on, Male and Female alike. Saved scenarios keep their own weekly meetings. When programmes in one timetable disagree, the course keeps <bdi>{{ standard_meetings_label }}</bdi>; a programme that has not set it does not count. Electives and elective slots are set per timetable for now (+ Course / section → Weekly meetings).{% endif %}</p>
-    <div class="sp-adv-wrap">
-      <table class="sp-adv-table sp-meet-table">
-        <thead>
-          <tr>
-            <th>{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
-            <th>{% if LANGUAGE_CODE == 'ar' %}البرامج المعروضة{% else %}Programmes on screen{% endif %}</th>
-            <th>{% if LANGUAGE_CODE == 'ar' %}اللقاءات الأسبوعية{% else %}Weekly meetings{% endif %}</th>
-            <th{% if not plan_access.every_programme %} hidden{% endif %}>{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programmes{% endif %}</th>
-          </tr>
-        </thead>
-        <tbody id="spMeetBody">
-          <tr><td colspan="4" class="empty-note text-center">{% if LANGUAGE_CODE == 'ar' %}جارٍ التحميل...{% else %}Loading courses...{% endif %}</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-</div>
-
-<!-- ─── Progress ─── -->
-<div id="spProgressWrap" class="sp-progress d-none">
-  <div id="spProgressBar" class="sp-progress-bar"></div>
-</div>
-
-<!-- ─── Status alert ─── -->
+{# Empty until there is something to say. It stays in the page, so that its words are read out when they come. #}
 <div id="spStatus" role="status" aria-live="polite"></div>
 
-<!-- ─── Results (hidden until generated) ─── -->
-<div id="spResults" class="d-none">
+<div class="sp-page app-fill">
+  {# What the plan is for: a form, so Enter in any field runs Generate, its only submit button. #}
+  <form id="spScopeForm" class="sp-scope" novalidate>
+    <div class="sp-fields">
+      <div class="sp-field sp-field-program ux-field">
+        <div class="ux-field-named"><label class="ux-field-label" for="spProgram">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</label>{% info "spProgramAbout" %}{% if LANGUAGE_CODE == 'ar' %}ضع فاصلة بين الرموز: <bdi dir="ltr">AI, DS</bdi>. وإذا تُرك الحقل فارغًا شملت الخطة {% if plan_access.every_programme %}كل البرامج{% else %}برامجك كلها{% endif %}.{% else %}Put a comma between codes: AI, DS. Left empty, the plan covers {% if plan_access.every_programme %}all programs{% else %}all of your programs{% endif %}.{% endif %}{% endinfo %}</div>
+        <input id="spProgram" type="text" class="form-control" autocomplete="off" spellcheck="false" placeholder="{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programs{% endif %}">
+      </div>
+      <div class="sp-field sp-field-term">
+        <label class="form-label" for="spSemester">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}</label>
+        <div class="sp-term">
+          <select id="spSemester" class="form-select">{% for term in "123" %}<option value="{{ term }}"{% if term == default_term|stringformat:"s" %} selected{% endif %}>{% if LANGUAGE_CODE == 'ar' %}الفصل {{ term }}{% else %}Term {{ term }}{% endif %}</option>{% endfor %}</select>
+          <label class="visually-hidden" for="spYear">{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}</label>
+          <input id="spYear" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="form-control" value="{{ default_year }}">
+        </div>
+      </div>
+      {# One side per plan, the men or the women: native radios (one Tab stop; the arrows move the choice), none chosen until the person chooses. #}
+      <div class="sp-field sp-field-side">
+        <span id="spSectionLbl" class="form-label">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</span>
+        <div id="spSectionGroup" class="ux-seg" role="radiogroup" aria-labelledby="spSectionLbl" aria-required="true" aria-describedby="spSectionMsg">
+          <label class="ux-seg-item" for="spSectionM"><input id="spSectionM" type="radio" name="spSection" value="M">{% if LANGUAGE_CODE == 'ar' %}طلاب{% else %}Male{% endif %}</label>
+          <label class="ux-seg-item" for="spSectionF"><input id="spSectionF" type="radio" name="spSection" value="F">{% if LANGUAGE_CODE == 'ar' %}طالبات{% else %}Female{% endif %}</label>
+        </div>
+        {# Empty until Generate is pressed with neither chosen; an alert, so its words are read out. #}
+        <p id="spSectionMsg" class="sp-section-msg" role="alert"></p>
+      </div>
+      <div class="sp-sizes" role="group" aria-labelledby="spSizesName">
+        <h2 class="side-h"><span id="spSizesName">{% if LANGUAGE_CODE == 'ar' %}حد الشعبة{% else %}Students in a section{% endif %}</span>{% info "spSizesAbout" %}{% if LANGUAGE_CODE == 'ar' %}أكثر عدد من الطلاب في الشعبة الواحدة، لكل مقرر ليس له حد خاص به. مقررات الكلية هي مقررات <bdi dir="ltr">{{ local_departments|join:", " }}</bdi>.{% else %}The most students in one section, for every course without a limit of its own. College courses are those of {{ local_departments|join:", " }}.{% endif %}{% endinfo %}</h2>
+        <div class="sp-size"><label for="spCapLocal4">{% if LANGUAGE_CODE == 'ar' %}الكلية، 4 ساعات فأكثر{% else %}College, 4 hours or more{% endif %}</label><input id="spCapLocal4" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="form-control form-control-sm" value="25"></div>
+        <div class="sp-size"><label for="spCapLocalOther">{% if LANGUAGE_CODE == 'ar' %}الكلية، مقررات أخرى{% else %}College, other courses{% endif %}</label><input id="spCapLocalOther" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="form-control form-control-sm" value="40"></div>
+        <div class="sp-size"><label for="spCapExternal">{% if LANGUAGE_CODE == 'ar' %}مقررات الجامعة{% else %}University courses{% endif %}</label><input id="spCapExternal" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="form-control form-control-sm" value="50"></div>
+      </div>
+    </div>
+    <div class="sp-scope-foot">
+      <button id="spReset" type="button" class="btn btn-ghost">{% if LANGUAGE_CODE == 'ar' %}إعادة ضبط{% else %}Reset{% endif %}</button>
+      <button id="spGenerate" type="submit" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}توليد{% else %}Generate{% endif %}</button>
+    </div>
+  </form>
 
-  <!-- What the result on screen is for: its programmes, term and section (the one it was generated for) -->
-  <h3 id="spResultsScope" class="sp-results-scope"></h3>
+  {# Beside it the plan, and the two lists of what is saved. data-view: the one that is open. #}
+  <div class="list-pane sp-pane" id="spPane" data-view="courses">
+    <div class="tab-line sp-tabs">
+      <div class="ux-overflow"><div class="ux-tabs" id="spTabs" role="tablist" aria-label="{% if LANGUAGE_CODE == 'ar' %}خطة الشعب{% else %}Section plan{% endif %}">
+        <button type="button" role="tab" class="ux-tab active" id="spTabCourses" data-view="courses" aria-controls="spCourses" aria-selected="true">{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</button>
+        <button type="button" role="tab" class="ux-tab" id="spTabDepartments" data-view="departments" aria-controls="spDepartments" aria-selected="false" tabindex="-1" hidden>{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Departments{% endif %}<span class="ux-tab-count"></span></button>
+        <button type="button" role="tab" class="ux-tab" id="spTabPrograms" data-view="programs" aria-controls="spMultiPrograms" aria-selected="false" tabindex="-1" hidden>{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programs{% endif %}<span class="ux-tab-count"></span></button>
+        <button type="button" role="tab" class="ux-tab" id="spToggleAdv" data-view="limits" aria-controls="spAdvPanel" aria-selected="false" tabindex="-1">{% if LANGUAGE_CODE == 'ar' %}الحدود{% else %}Limits{% endif %}<span id="spAdvBadge" class="ux-tab-count" data-tone="warning"></span></button>
+        <button type="button" role="tab" class="ux-tab" id="spToggleMeet" data-view="meetings" aria-controls="spMeetPanel" aria-selected="false" tabindex="-1">{% if LANGUAGE_CODE == 'ar' %}اللقاءات الأسبوعية{% else %}Weekly meetings{% endif %}<span id="spMeetBadge" class="ux-tab-count" data-tone="warning"></span></button>
+      </div></div>
+    </div>
 
-  <!-- KPI Summary: the section's students, and the courses, sections and fill of its timetable -->
-  <div class="sp-kpi" id="spKpi">
-    <div class="sp-mc mc-hero">
-      <div class="k">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students Scanned{% endif %}</div>
-      <div class="v" id="spKpiStudents">0</div>
+    {# The plan, over whatever is open of it. data-of: the tabs a part belongs to. #}
+    <div id="spPlanHead" hidden>
+      <div class="sp-top" data-of="courses programs">
+        <dl class="fig-line" data-of="courses">
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd id="spKpiStudents">0</dd></div>
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</dt><dd id="spKpiCourses">0</dd></div>
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}المقاعد المطلوبة{% else %}Places needed{% endif %}</dt><dd id="spKpiPlaces">0</dd></div>
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}الشعب في الجدول{% else %}Sections on the timetable{% endif %}</dt><dd id="spKpiSections">0</dd></div>
+          <div id="spKpiOffTile" class="d-none"><dt>{% if LANGUAGE_CODE == 'ar' %}خارج الجدول{% else %}Not on the timetable{% endif %}{% info "spKpiOffMeans" %}{% if LANGUAGE_CODE == 'ar' %}شعب المشاريع والتدريب والمقررات المنتهية بالرقم 101. تُفتح هذه الشعب ولا يعطيها أي جدول وقتاً.{% else %}Sections of projects, training and the courses numbered 101. They are opened too, but no timetable gives them a time.{% endif %}{% endinfo %}</dt><dd id="spKpiOff">0</dd></div>
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}الإشغال{% else %}Fill{% endif %}</dt><dd id="spKpiFill">0%</dd></div>
+        </dl>
+        {# The codes that courses begin with. While it is in sight it narrows the tables of courses, and the two files. #}
+        <label class="fb-search sp-find">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}رمز المقرر{% else %}Course code{% endif %}</span><input id="spDeptFilter" type="search" autocomplete="off" spellcheck="false" placeholder="{% if LANGUAGE_CODE == 'ar' %}رمز المقرر{% else %}Course code{% endif %}"></label>
+      </div>
+      {# What the plan on screen is for, said only once the fields at the side name another one. #}
+      <p id="spResultsScope" class="sp-note" hidden></p>
     </div>
-    <div class="sp-mc">
-      <div class="k">{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</div>
-      <div class="v" id="spKpiCourses">0</div>
+
+    <section id="spCourses" class="sp-view" role="tabpanel" aria-labelledby="spTabCourses">
+      <div id="spNone" class="empty-state">{% icon "layers" 28 "empty-icon" %}<p class="empty-title" id="spNoneSaid">{% if LANGUAGE_CODE == 'ar' %}لا توجد خطة بعد{% else %}No plan yet{% endif %}</p></div>
+
+      <div id="spResults" class="sp-view d-none">
+        <p id="spNoSectionNote" class="sp-note d-none" role="status"></p>
+        <details id="spElectiveNote" class="sp-note d-none"><summary><span id="spElectiveSaid"></span>{% icon "chevron-down" 16 %}</summary><ul id="spElectiveList"></ul></details>
+        <div class="table-wrap bleed">
+          <table class="table mobile-cards sp-plan-table" id="spTable" role="table">
+            <thead role="rowgroup"><tr role="row">
+              <th role="columnheader" scope="col" class="sp-c-code" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
+              <th role="columnheader" scope="col" class="sp-c-name" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}الاسم{% else %}Name{% endif %}</th>
+              <th role="columnheader" scope="col" class="num sp-c-hours" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}الساعات{% else %}Hours{% endif %}</th>
+              <th role="columnheader" scope="col" class="num sp-c-demand" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</th>
+              <th role="columnheader" scope="col" class="sp-c-max" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}الحد{% else %}Limit{% endif %}</th>
+              <th role="columnheader" scope="col" class="num sp-c-sections" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</th>
+              <th role="columnheader" scope="col" class="num sp-c-avg" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}في الشعبة{% else %}Per section{% endif %}</th>
+              <th role="columnheader" scope="col" class="sp-c-fill" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}الإشغال{% else %}Fill{% endif %}</th>
+            </tr></thead>
+            <tbody role="rowgroup"></tbody>
+          </table>
+          <p id="spNoMatch" class="sp-no-match" hidden>{% if LANGUAGE_CODE == 'ar' %}لا مقرر بهذا الرمز.{% else %}No course has this code.{% endif %}</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="spDepartments" class="table-wrap bleed" role="tabpanel" aria-labelledby="spTabDepartments" hidden><div id="spDeptSummary"></div></section>
+    <section id="spMultiPrograms" class="sp-view sp-programs" role="tabpanel" aria-labelledby="spTabPrograms" hidden></section>
+
+    {# The limit each course has of its own. Read only once it is opened, or a limit of the plan is about to be changed. #}
+    <section id="spAdvPanel" class="sp-view" role="tabpanel" aria-labelledby="spToggleAdv" hidden>
+      <div class="sp-bar">
+        <label class="fb-search sp-find">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}البحث عن مقرر{% else %}Find a course{% endif %}</span><input id="spAdvSearch" type="search" autocomplete="off" spellcheck="false" placeholder="{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}"></label>
+      </div>
+      <div class="table-wrap bleed">
+        <table class="table mobile-cards sp-adv-table" role="table">
+          <thead role="rowgroup"><tr role="row">
+            <th role="columnheader" scope="col" class="sp-c-code">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
+            <th role="columnheader" scope="col" class="sp-c-name">{% if LANGUAGE_CODE == 'ar' %}الاسم{% else %}Name{% endif %}</th>
+            <th role="columnheader" scope="col" class="num sp-c-hours">{% if LANGUAGE_CODE == 'ar' %}الساعات{% else %}Hours{% endif %}</th>
+            <th role="columnheader" scope="col" class="num sp-c-default">{% if LANGUAGE_CODE == 'ar' %}الافتراضي{% else %}Default{% endif %}</th>
+            <th role="columnheader" scope="col" class="sp-c-max">{% if LANGUAGE_CODE == 'ar' %}الحد{% else %}Limit{% endif %} <span id="spAdvSide"></span>{% info "spAdvAbout" %}{% if LANGUAGE_CODE == 'ar' %}يستخدم التوليد تعديلاتك قبل حفظها. ولا يُحفظ شيء إلا بعد الضغط على «حفظ الحدود» وتأكيدها، للبرامج المعروضة{% if plan_access.every_programme %}، أو لكل البرامج حيث تحدد ذلك{% endif %}.{% else %}Generate uses your changes before they are saved. Nothing is saved until you press Save limits and confirm, for the programs on screen{% if plan_access.every_programme %}, or for all programs where you tick that{% endif %}.{% endif %}{% endinfo %}</th>
+            <th role="columnheader" scope="col" class="sp-c-all"{% if not plan_access.every_programme %} hidden{% endif %}>{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programs{% endif %}</th>
+            <th role="columnheader" scope="col" class="sp-c-act"><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}إجراءات{% else %}Actions{% endif %}</span></th>
+          </tr></thead>
+          <tbody id="spAdvBody" role="rowgroup"><tr role="row"><td role="cell" colspan="7" class="sp-said">{% if LANGUAGE_CODE == 'ar' %}جارٍ تحميل المقررات…{% else %}Loading courses…{% endif %}</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    {# A program's weekly meetings for its courses of 3 hours: saved on the study plan, read when a timetable is generated. Read only once it is opened. #}
+    <section id="spMeetPanel" class="sp-view" role="tabpanel" aria-labelledby="spToggleMeet" hidden>
+      <div class="table-wrap bleed">
+        <table class="table mobile-cards sp-meet-table" role="table">
+          <thead role="rowgroup"><tr role="row">
+            <th role="columnheader" scope="col" class="sp-m-course">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
+            <th role="columnheader" scope="col" class="sp-m-programs">{% if LANGUAGE_CODE == 'ar' %}البرامج المعروضة{% else %}Programs on screen{% endif %}</th>
+            <th role="columnheader" scope="col" class="sp-m-choice">{% if LANGUAGE_CODE == 'ar' %}اللقاءات الأسبوعية{% else %}Weekly meetings{% endif %}{% info "spMeetNote" %}{% if LANGUAGE_CODE == 'ar' %}تُطبَّق على الجداول التي تُنشأ من الآن فصاعداً، للطلاب والطالبات على السواء. تحتفظ الجداول المحفوظة بلقاءاتها الأسبوعية. إذا اختلفت البرامج في جدول واحد يبقى المقرر على «<bdi>{{ standard_meetings_label_ar }}</bdi>»، ولا يُحتسب برنامج لم يحدّد قيمة. تُضبط المقررات الاختيارية وخاناتها لكل جدول حالياً (<bdi>+ مقرر / شعبة</bdi> ← اللقاءات الأسبوعية).{% else %}Applies to timetables generated from now on, Male and Female alike. Saved timetables keep their own weekly meetings. When programs in one timetable disagree, the course keeps <bdi>{{ standard_meetings_label }}</bdi>; a program that has not set it does not count. Electives and elective slots are set per timetable for now (+ Course / section → Weekly meetings).{% endif %}{% endinfo %}</th>
+            <th role="columnheader" scope="col" class="sp-m-all"{% if not plan_access.every_programme %} hidden{% endif %}>{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programs{% endif %}</th>
+          </tr></thead>
+          <tbody id="spMeetBody" role="rowgroup"><tr role="row"><td role="cell" colspan="4" class="sp-said">{% if LANGUAGE_CODE == 'ar' %}جارٍ تحميل المقررات…{% else %}Loading courses…{% endif %}</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    {# What is not saved yet. The limits' stands under the plan too, once one of them is changed there. #}
+    <div class="list-foot sp-foot" id="spAdvFoot" data-idle>
+      <span id="spAdvCount" class="sp-count"></span>
+      <p id="spAdvDrafts" role="status">{% if LANGUAGE_CODE == 'ar' %}لا توجد تعديلات غير محفوظة{% else %}No unsaved changes{% endif %}</p>
+      <button id="spAdvReset" type="button" class="btn btn-ghost btn-sm" disabled>{% if LANGUAGE_CODE == 'ar' %}تجاهل التعديلات{% else %}Discard changes{% endif %}</button>
+      <button id="spAdvSaveDb" type="button"{% if not plan_access.can_edit %} hidden{% endif %} class="btn btn-primary btn-sm" aria-disabled="true" aria-describedby="spAdvDrafts">{% if LANGUAGE_CODE == 'ar' %}حفظ الحدود…{% else %}Save limits…{% endif %}</button>
     </div>
-    <div class="sp-mc">
-      <div class="k">{% if LANGUAGE_CODE == 'ar' %}الشعب في الجدول{% else %}Sections on the timetable{% endif %}</div>
-      <div class="v" id="spKpiSections">0</div>
-    </div>
-    <div class="sp-mc d-none" id="spKpiOffTile">
-      <div class="k">{% if LANGUAGE_CODE == 'ar' %}خارج{% else %}Not on the{% endif %} <span class="sp-mc-last">{% if LANGUAGE_CODE == 'ar' %}الجدول{% else %}timetable{% endif %} <button type="button" class="ux-info" aria-label="{% if LANGUAGE_CODE == 'ar' %}معنى «خارج الجدول»{% else %}What “Not on the timetable” means{% endif %}" aria-describedby="spKpiOffMeans"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/></svg></button><span id="spKpiOffMeans" hidden>{% if LANGUAGE_CODE == 'ar' %}شعب المشاريع والتدريب والمقررات المنتهية بالرقم 101. تُفتح هذه الشعب ولا يعطيها أي جدول وقتاً.{% else %}Sections of projects, training and the courses numbered 101. They are opened too, but no timetable gives them a time.{% endif %}</span></span></div>
-      <div class="v" id="spKpiOff">0</div>
-    </div>
-    <div class="sp-mc mc-navy">
-      <div class="k">{% if LANGUAGE_CODE == 'ar' %}متوسط الامتلاء{% else %}Avg Fill Rate{% endif %}</div>
-      <div class="v" id="spKpiFill">0%</div>
+    <div class="list-foot sp-foot" id="spMeetFoot" data-idle>
+      <span id="spMeetCount" class="sp-count"></span>
+      <p id="spMeetDrafts" role="status">{% if LANGUAGE_CODE == 'ar' %}لا توجد تعديلات غير محفوظة{% else %}No unsaved changes{% endif %}</p>
+      <button id="spMeetReset" type="button" class="btn btn-ghost btn-sm" disabled>{% if LANGUAGE_CODE == 'ar' %}تجاهل التعديلات{% else %}Discard changes{% endif %}</button>
+      <button id="spMeetSaveDb" type="button"{% if not plan_access.can_edit %} hidden{% endif %} class="btn btn-primary btn-sm" aria-disabled="true" aria-describedby="spMeetDrafts">{% if LANGUAGE_CODE == 'ar' %}حفظ اللقاءات الأسبوعية…{% else %}Save weekly meetings…{% endif %}</button>
     </div>
   </div>
-
-  <div id="spNoSectionNote" class="sp-alert sp-alert-warn d-none" role="status"></div>
-  <div id="spElectiveNote" class="sp-alert sp-alert-warn d-none" role="status"></div>
-
-  <!-- Export + timestamp -->
-  <div class="sp-export-bar">
-    <button id="spExport" class="btn btn-sm btn-export">{% if LANGUAGE_CODE == 'ar' %}تصدير XLSX{% else %}Export XLSX{% endif %}</button>
-    <button id="spExportRosters" class="btn btn-sm btn-export" title="{% if LANGUAGE_CODE == 'ar' %}ملف منفصل: أرقام الطلاب المتوقع تسجيلهم في كل مقرر{% else %}A separate file: the student IDs expected to register each course{% endif %}">{% if LANGUAGE_CODE == 'ar' %}تصدير الطلاب (XLSX){% else %}Export Students XLSX{% endif %}</button>
-  </div>
-
-  <!-- Department filter -->
-  <div class="sp-dept-filter d-flex align-items-center flex-wrap mb-2">
-    <label class="fs-12 fw-semibold text-t3" for="spDeptFilter">{% if LANGUAGE_CODE == 'ar' %}تصفية القسم{% else %}Filter Dept{% endif %}</label>
-    <input id="spDeptFilter" autocomplete="off" spellcheck="false" class="form-control sp-dept-filter-input text-caps fs-md" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثلاً CS,AI{% else %}e.g. CS, AI, CYB{% endif %}">
-    <button id="spDeptFilterClear" class="btn btn-neutral btn-sm fs-xs" type="button" style="padding:2px 8px">{% if LANGUAGE_CODE == 'ar' %}مسح{% else %}Clear{% endif %}</button>
-  </div>
-
-  <!-- Results table: scrolls in its own box when wider than the pane; a card per course on a phone -->
-  <div class="sp-table-scroll">
-  <table class="tbl-card mobile-cards sp-plan-table" id="spTable" role="table">
-    <thead>
-      <tr>
-        <th data-sort="num">#</th>
-        <th data-sort="text">{% if LANGUAGE_CODE == 'ar' %}القسم{% else %}Dept{% endif %}</th>
-        <th data-sort="text">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
-        <th data-sort="text">{% if LANGUAGE_CODE == 'ar' %}اسم المقرر{% else %}Course Name{% endif %}</th>
-        <th data-sort="num">{% if LANGUAGE_CODE == 'ar' %}ساعات{% else %}Cr{% endif %}</th>
-        <th data-sort="num">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</th>
-        <th data-sort="num">{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</th>
-        <th data-sort="num">{% if LANGUAGE_CODE == 'ar' %}الحد الأقصى{% else %}Max{% endif %}</th>
-        <th data-sort="num">{% if LANGUAGE_CODE == 'ar' %}المتوسط{% else %}Avg{% endif %}</th>
-        <th>{% if LANGUAGE_CODE == 'ar' %}الامتلاء{% else %}Fill{% endif %}</th>
-        <th data-sort="text">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr><td colspan="11" class="empty-note">{% if LANGUAGE_CODE == 'ar' %}حدد السنة والفصل والشطر ثم انقر حساب.{% else %}Set Year, Semester &amp; Section, then click Generate.{% endif %}</td></tr>
-    </tbody>
-  </table>
-  </div>
-  <nav class="tbl-pager" id="spPager"></nav>
-
-  <!-- Multi-program results (hidden until multi mode) -->
-  <div id="spMultiPrograms" class="d-none"></div>
-
-  <!-- Department Summary: every department in the result, ours and the service departments -->
-  <section class="sp-panel sp-sum-panel" style="margin-top:14px" aria-labelledby="spDeptSummaryTitle">
-    <h6 id="spDeptSummaryTitle" class="mb-2" style="font-size:.82rem">{% if LANGUAGE_CODE == 'ar' %}ملخص الأقسام{% else %}Department Summary{% endif %}</h6>
-    <div class="sp-sum-scroll" id="spDeptSummary"></div>
-  </section>
-
 </div>
-</div>{# /.sp-page #}
 {% endblock %}
 
 {% block extra_js %}
@@ -251,5 +174,5 @@
   const LANGUAGE_CODE = "{{ LANGUAGE_CODE|default:'en' }}";
   const djCsrfToken = "{{ csrf_token }}";
 </script>
-<script src="{% static 'js/page-section-planning.js' %}?v=24"></script>
+<script src="{% static 'js/page-section-planning.js' %}?v=25"></script>
 {% endblock %}

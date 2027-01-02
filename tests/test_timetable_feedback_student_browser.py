@@ -53,7 +53,7 @@ PLAN = "registration_plan_1448_t1"
 OVERFLOW = """() => {
   const main = document.querySelector('main');
   const doc = document.documentElement;
-  const cards = Array.from(document.querySelectorAll('main .card'));
+  const cards = Array.from(document.querySelectorAll('main :is(.asked, .asks-list, .side-sec, .pane-foot)'));
   return Math.max(
     main.scrollWidth - main.clientWidth,
     doc.scrollWidth - doc.clientWidth,
@@ -174,6 +174,11 @@ class StudentTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         self.addCleanup(lambda: self.assertEqual(errors, []))
         return page
 
+    def _choose(self, page, words: str) -> None:
+        """A choice is pressed as a whole, like a card: its own dot is there for a screen reader."""
+        page.locator("label.ux-choice", has_text=words).click()
+        expect(page.get_by_role("radio", name=words)).to_be_checked()
+
     def _check(self, page, name: str, part: str = "") -> None:
         self.assertLessEqual(page.evaluate(OVERFLOW), 1, name)
         if self.shots:
@@ -193,18 +198,18 @@ class StudentTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         page.goto(f"{self.live_server_url}/student/")
         self._check(page, "1-home-en", "#student-home-timetable-expected")
 
-        page.get_by_role("link", name="Send feedback to my academic advisor").click()
+        page.get_by_role("link", name="Send feedback").click()
         page.wait_for_url("**/student/timetable-feedback/new/")
         self._check(page, "2-choose-en")
 
-        page.get_by_label("SA101", exact=False).check()
+        self._choose(page, "SA101")
         page.get_by_role("button", name="Continue").click()
         page.wait_for_url("**/student/timetable-feedback/new/?*about=*")
         requested = page.locator("fieldset[data-ttf-for]")
         expect(requested).to_be_hidden()
-        page.get_by_label("The time does not suit me").check()
+        self._choose(page, "The time does not suit me")
         expect(requested).to_be_visible()
-        page.get_by_label("Section M2", exact=False).check()
+        self._choose(page, "Section M2")
         page.get_by_label("More details").fill("Sunday mornings clash with my work.")
         self._check(page, "3-describe-en")
 
@@ -214,12 +219,13 @@ class StudentTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         notice = page.locator("#ttfNotice")
         expect(notice).to_be_focused()
         expect(notice).to_contain_text(reference)
-        expect(page.locator(".ttf-point")).to_contain_text("09:00–10:15")
+        expect(page.locator(".fbk-point")).to_contain_text("09:00–10:15")
         self._check(page, "4-case-en")
 
-        # The sidebar names the list as the current page on every feedback page.
-        link = page.locator('.sidebar a[href="/student/timetable-feedback/"]')
-        expect(link).to_have_attribute("aria-current", "page")
+        # The menu and the places at the foot of a phone say that this is one of their requests.
+        for where in (".sidebar", "#tabBar"):
+            link = page.locator(f'{where} a[href="/student/requests/"]')
+            expect(link).to_have_attribute("aria-current", "page")
 
     def test_an_arabic_student_who_skips_the_issue_is_taken_to_the_error(self):
         page = self._page("ar")
@@ -243,7 +249,7 @@ class StudentTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         expect(page.get_by_role("radiogroup", name="ما موضوع ملاحظتك؟")).to_be_visible()
         self._check(page, "6-choose-ar")
         page.goto(f"{self.live_server_url}/student/")
-        expect(page.get_by_role("link", name="إرسال ملاحظة إلى مرشدي الأكاديمي")).to_be_visible()
+        expect(page.get_by_role("link", name="إرسال ملاحظة")).to_be_visible()
         self._check(page, "7-home-ar", "#student-home-timetable-expected")
 
     def test_continue_with_nothing_chosen_says_so_where_the_choice_is(self):
@@ -258,7 +264,7 @@ class StudentTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         expect(summary).to_contain_text("Please choose what your feedback is about.")
         group = page.get_by_role("radiogroup", name="What is your feedback about?")
         expect(group).to_have_attribute("aria-invalid", "true")
-        expect(group.locator(".ttf-field-error")).to_have_text(
+        expect(group.locator(".ux-field-error")).to_have_text(
             "Please choose what your feedback is about."
         )
         self._check(page, "8-nothing-chosen-en")
@@ -317,11 +323,12 @@ class StudentTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         page = self._page("en")
         page.goto(f"{self.live_server_url}/student/timetable-feedback/{case.reference}/")
         # A text link, still a 44px target on a phone.
-        box = page.locator(".ttf-point-action").first.bounding_box()
+        cut = page.locator(".fbk-point .fbk-cut").first
+        box = cut.bounding_box()
         # Chromium lays out in 1/64px units, so min-height: 44px can measure
         # 43.99997; allow that rounding, nothing a user could feel.
         self.assertGreaterEqual(box["height"], 44 - 1 / 64)
-        page.locator(".ttf-point-action").first.click()
+        cut.click()
         page.wait_for_url("**/points/*/withdraw/")
         self._check(page, "11-confirm-point-en")
         page.get_by_role("button", name="Withdraw the point").click()
@@ -353,80 +360,27 @@ class StudentTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         page.goto(f"{self.live_server_url}/student/timetable-feedback/{case.reference}/")
         expect(page.get_by_role("radiogroup", name="هل كان الرد مفيدًا؟ (اختياري)")).to_be_visible()
         expect(page.get_by_role("button", name="إغلاق هذه الملاحظة")).to_be_visible()
-        expect(page.get_by_role("button", name="إعادة فتح هذه الملاحظة")).to_be_visible()
+        question = page.locator("#ttfAnswer")
+        expect(question).to_be_visible()
         self._check(page, "13-answered-ar")
 
-    def test_a_date_in_a_sentence_never_breaks_at_its_hyphens(self):
-        case = self._case("ANSWERED", answered_at=timezone.now() - timedelta(days=2))
-        # English breaks "2026-12-08" after a hyphen where it can; Arabic text
-        # is broken by other rules, so both are tried.
-        for language in ("en", "ar"):
-            page = self._page(language)
-            page.goto(f"{self.live_server_url}/student/timetable-feedback/{case.reference}/")
-            # "...can be reopened until <date>", however narrow its sentence.
-            date = page.locator("#ttfAnswer .ttf-date")
-            for rem in range(4, 13):
-                date.evaluate(f"(date) => {{ date.parentElement.style.inlineSize = '{rem}rem'; }}")
-                self.assertTrue(date.evaluate(ONE_LINE), (language, rem))
-
-    def test_the_list_fits_a_small_phone_and_a_whole_row_opens_its_feedback(self):
-        # The longest status there is, in English, beside last term's feedback.
-        case = self._case("NEEDS_INFORMATION", points=2)
-        self._case(
-            "CLOSED",
-            academic_year="1447",
-            term="2",
-            close_reason="ANSWER_ACCEPTED",
-            closed_at=timezone.now(),
-        )
-        for language in ("en", "ar"):
-            page = self._page(language)
-            page.set_viewport_size({"width": 360, "height": 800})
-            page.goto(f"{self.live_server_url}/student/timetable-feedback/")
-            row = page.locator('.ttf-case-list .ttf-case[data-status="NEEDS_INFORMATION"]')
-            # The status stays inside its row, on the reference's line or the next.
-            inside = row.evaluate(
-                "(row) => { const r = row.getBoundingClientRect();"
-                " const s = row.querySelector('.ttf-status').getBoundingClientRect();"
-                " return s.left >= r.left - 0.5 && s.right <= r.right + 0.5; }"
-            )
-            self.assertTrue(inside, language)
-            # The one waiting on the student has its edge in the status's colour,
-            # beside the row: every row's reference starts at the same place.
-            # (A pseudo-element is drawn only when it has content.)
-            edge = row.evaluate(
-                "(row) => { const s = getComputedStyle(row, '::before');"
-                " return [s.content, s.width, s.backgroundColor]; }"
-            )
-            self.assertNotIn(edge[0], ("none", "normal"))
-            self.assertEqual(edge[1], "3px")
-            self.assertNotEqual(edge[2], "rgba(0, 0, 0, 0)")
-            starts = page.locator(".ttf-case-list .ttf-case-link").evaluate_all(
-                "(links) => links.map((a) => { const r = a.getBoundingClientRect();"
-                " return Math.round(document.dir === 'rtl' ? r.right : r.left); })"
-            )
-            self.assertEqual(len(starts), 2)
-            self.assertEqual(len(set(starts)), 1, (language, starts))
-            # The keyboard's focus tints the row as the pointer does.
-            row.locator(".ttf-case-link").focus()
-            expect(row).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
-            # The stretched link covers its own row and nothing else: the button
-            # under the list is still the button.
-            send = page.locator(".ttf-actions .btn-primary")
-            self.assertTrue(
-                send.evaluate(
-                    "(button) => { const b = button.getBoundingClientRect();"
-                    " return button.contains(document.elementFromPoint("
-                    "b.left + b.width / 2, b.top + b.height / 2)); }"
-                ),
-                language,
-            )
-            self._check(page, f"14-list-{language}")
-            # Anywhere on the row opens the feedback, not only its reference: a
-            # tap on the line of dates lands on the link stretched over the row.
-            box = row.locator(".ttf-case-meta").bounding_box()
-            page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-            page.wait_for_url(f"**/student/timetable-feedback/{case.reference}/", timeout=5000)
+        # To reopen it, what is still not resolved is asked for first, in the place of the question.
+        page.get_by_role("button", name="إعادة فتحها").click()
+        expect(question).to_be_hidden()
+        field = page.get_by_label("ما الذي لم يُحل بعد؟")
+        expect(field).to_be_focused()
+        expect(field).to_be_in_viewport()
+        self._check(page, "13-reopen-ar")
+        back = page.get_by_role("button", name="إلغاء")
+        back.click()
+        expect(question).to_be_visible()
+        expect(page.get_by_role("button", name="إعادة فتحها")).to_be_focused()
+        page.get_by_role("button", name="إعادة فتحها").click()
+        field.fill("ما زال الوقت لا يناسبني.")
+        page.get_by_role("button", name="إعادة فتح هذه الملاحظة").click()
+        expect(page.locator("#ttfNotice")).to_be_focused()
+        case.refresh_from_db()
+        self.assertEqual(case.status, "SUBMITTED")
 
     def test_a_meeting_never_breaks_across_lines(self):
         page = self._page("ar")
@@ -435,20 +389,20 @@ class StudentTimetableFeedbackBrowserTests(StaticLiveServerTestCase):
         self._check(page, "15-meetings-ar")
         # Section M1 meets on Sunday and on Tuesday: two meetings, each on one
         # line however narrow the line, so a break falls between them or nowhere.
-        meta = page.locator(".ttf-choice-meta").first
-        meetings = page.locator(".ttf-choice-meta .ttf-when")
+        meta = page.locator("#ttfChooseForm .ux-choice-desc").first
+        meetings = page.locator("#ttfChooseForm .ux-choice-desc .fbk-when")
         for rem in range(6, 17):
             meta.evaluate(f"(meta) => {{ meta.style.inlineSize = '{rem}rem'; }}")
             self.assertEqual(
                 meetings.evaluate_all(f"(all) => all.map({ONE_LINE})"), [True, True], rem
             )
 
-    def test_with_a_wider_font_the_case_header_takes_two_lines_not_more_room(self):
-        """CI's fonts are wider than a desk's, and pushed the longest status past
-        the card on a phone; Verdana stands in for them here."""
+    def test_with_a_wider_font_the_head_of_a_case_takes_two_lines_not_more_room(self):
+        """GitHub's fonts are wider than a desk's, and pushed the longest status past
+        the screen of a phone; Verdana stands in for them here."""
         case = self._case("NEEDS_INFORMATION")
         page = self._page("en")
         page.goto(f"{self.live_server_url}/student/timetable-feedback/{case.reference}/")
         page.add_style_tag(content="*, *::before, *::after { font-family: Verdana !important; }")
-        expect(page.locator(".ttf-case-title-head .ttf-status")).to_be_visible()
+        expect(page.locator("#ttfCaseTitle")).to_be_visible()
         self._check(page, "16-wide-font-en")

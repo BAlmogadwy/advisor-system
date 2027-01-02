@@ -73,6 +73,10 @@ class Student(models.Model):
     program = models.TextField(null=True, blank=True)  # noqa: DJ001
     section = models.TextField(blank=True, default="")
     advisor_id = models.TextField(blank=True, default="")
+    # When the study plan and the timetable were last read from the portal, on whichever computer.
+    # A transfer between the local copy and the live site never puts an older reading in the place
+    # of a newer one (student_delta, timetable_delta, import_release_seed). NULL: never noted.
+    portal_read_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "students"
@@ -4761,3 +4765,56 @@ class StudentArabicName(models.Model):
 
     def __str__(self) -> str:
         return f"StudentArabicName({self.student_id})"
+
+
+class PortalReading(models.Model):
+    """One student on the list of all that the Chrome helper reads from the portal.
+
+    The list is made when its reading begins (``core/services/portal_list.py``), and is there
+    until the next one begins.
+    """
+
+    class State(models.TextChoices):
+        WAITING = "waiting", "Waiting"
+        READ = "read", "Read"
+        #: The portal knows no such number, or shows what the site must not take. Not asked again.
+        REFUSED = "refused", "Refused"
+        #: No answer came, or none that could be used or stored. Asked again.
+        FAILED = "failed", "Failed"
+
+    student = models.OneToOneField(
+        Student, on_delete=models.CASCADE, primary_key=True, related_name="+"
+    )
+    state = models.CharField(max_length=8, choices=State.choices, default=State.WAITING)
+    #: Why not: a word of the helper's ("slow"), or the site's own sentence.
+    why = models.TextField(blank=True, default="")
+    #: How many things were new.
+    changes = models.PositiveIntegerField(default=0)
+    #: What the helper says of it: the way the pages came, and how long it took.
+    report = models.TextField(blank=True, default="")
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "portal_readings"
+
+    def __str__(self) -> str:
+        return f"PortalReading({self.student_id})"
+
+
+class PortalResult(models.Model):
+    """A student who showed a result of the running term on the portal before the next term was
+    planned here. After some of them nobody is stored until it is
+    (``core/services/portal_helper.py``)."""
+
+    #: As "1448/1". Of any other term the row says nothing.
+    term = models.CharField(max_length=8)
+    student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="+")
+
+    class Meta:
+        db_table = "portal_results"
+        constraints = [
+            models.UniqueConstraint(fields=["term", "student"], name="uq_portal_result"),
+        ]
+
+    def __str__(self) -> str:
+        return f"PortalResult({self.term}, {self.student_id})"

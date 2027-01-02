@@ -88,43 +88,47 @@ WEEK = r"""() => {
       if (at.left < edge.left - 1 || at.right > edge.right + 1 || at.bottom > edge.bottom + 1 || at.top < edge.top - 1) bad.push(`outside its card: "${line.textContent}"`);
     });
   });
-  grid.querySelectorAll('.week-slot').forEach(slot => {
-    const card = slot.querySelector('.cell');
-    if (!near(box(card).height, box(slot).height)) bad.push('the English class does not fill its rows');
+  // The English class covers its three rows: its card is as high as they are, but for a rim.
+  const english = [...grid.querySelectorAll('.week-slot[data-covers*=" "]')];
+  if (english.length !== 4) bad.push(`${english.length} classes of several rows`);
+  english.forEach(slot => {
+    if (box(slot).height - box(slot.querySelector('.cell')).height > 9) bad.push('the English class does not fill its rows');
   });
   const labs = box(pane.querySelector('.week-labs')).height;
   if (labs > 30) bad.push(`the folded lab times take ${labs}px`);
-  // The words of a card end before its marks: before the lock beside the name,
-  // and before the issue mark on every line. The time is under the name.
-  const style = getComputedStyle(lab), name = lab.querySelector('.cid'), time = lab.querySelector('.ctime');
-  const room = { '::after': parseFloat(style.paddingInlineEnd) };
-  room['::before'] = room['::after'] + parseFloat(getComputedStyle(name)[rtl ? 'paddingLeft' : 'paddingRight']);
-  for (const [mark, free] of Object.entries(room)) {
-    const drawn = getComputedStyle(lab, mark), ends = parseFloat(drawn.insetInlineEnd) + parseFloat(drawn.width);
-    if (!(ends > 5)) bad.push(`no ${mark}`);
-    if (free < ends - 1) bad.push(`${ends}px of ${mark} over ${free}px without words`);
-  }
-  if (box(time).top < box(name).bottom - 1 || !near(box(name).width, lab.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))) bad.push('the time is beside the name');
+  // The marks of a card stand at the end of its name's line, and the time under it.
+  const style = getComputedStyle(lab), name = box(lab.querySelector('.cid')), time = lab.querySelector('.ctime'), edges = box(lab);
+  const marks = ['::before', '::after'].map(mark => parseFloat(getComputedStyle(lab, mark).width));
+  if (marks.some(width => !(width > 5))) bad.push('a mark is not drawn');
+  const free = rtl ? name.left - edges.left : edges.right - name.right;
+  const needs = marks[0] + marks[1] + 2 * parseFloat(style.columnGap) + parseFloat(style.paddingInlineEnd) - 1;
+  if (free < needs && box(time).top < name.bottom + 9) bad.push(`${free}px beside the name for the marks`);
+  if (lab.scrollWidth > lab.clientWidth + 1) bad.push('a mark sticks out of its card');
+  if (box(time).top < name.bottom - 1) bad.push('the time is beside the name');
   grid.querySelectorAll('.cell.filled').forEach(card => {
     const words = document.createRange();
     words.selectNodeContents(card.querySelector('.cid'));
-    const line = words.getClientRects()[0];
+    const line = words.getBoundingClientRect();
     if ((rtl ? box(card).right - line.right : line.left - box(card).left) > 12) bad.push(`"${words}" does not start at its card's side`);
   });
-  const [away, clash] = ['.away', '.week-clash:not(.away)'].map(one => getComputedStyle(grid.querySelector(one)));
-  if (away.borderTopStyle !== 'dashed') bad.push("another board's class is not dashed");
-  if (clash.boxShadow === 'none') bad.push('a clash is not outlined');
+  const clash = grid.querySelector('.week-clash:not(.away)'), probe = clash.appendChild(document.createElement('i'));
+  if (getComputedStyle(grid.querySelector('.away')).borderTopStyle !== 'dashed') bad.push("another board's class is not dashed");
+  probe.style.cssText = 'color: var(--clash); background: var(--clash-bg)';
+  const pink = getComputedStyle(probe), drawn = getComputedStyle(clash);
+  if (drawn.borderInlineStartColor !== pink.color || drawn.backgroundColor !== pink.backgroundColor) bad.push('a clash is not pink');
+  probe.remove();
   const tabs = pane.querySelector('.week-tabs');
   if (tabs.children.length !== 2) bad.push(`${tabs.children.length} tabs`);
   const [dot, word] = [...tabs.querySelectorAll('.gtab.on :is(.tws-lane-dot, bdi)')].map(box);
   if (rtl ? dot.left < word.right : dot.right > word.left) bad.push('the colour is not before the name');
   if (tabs.scrollHeight > tabs.clientHeight + 1 || tabs.scrollWidth > tabs.clientWidth + 1) bad.push('a tab is out of sight');
-  const beside = [...pane.querySelectorAll('.pane-hd > .kpis, .pane-hd > .icons, .pane-hd > .term-pick')].map(box);
+  const beside = [...pane.querySelectorAll('.pane-hd > *, .pane-hd > .pane-facts > *')].map(box);
+  if (beside.length < 4) bad.push(`${beside.length} things in the head`);
   [...tabs.children].map(box).forEach((tab, i) => {
     if (beside.some(other => tab.left < other.right - 1 && other.left < tab.right - 1 && tab.top < other.bottom - 1 && other.top < tab.bottom - 1)) bad.push(`tab ${i + 1} over its neighbour`);
   });
   pane.querySelectorAll('.pane-note').forEach(note => {
-    if (note.scrollWidth > note.clientWidth + 1 || !near(box(note).width, box(pane.querySelector('.pane-body')).width)) bad.push(`a note does not fit: "${note.textContent.trim().slice(0, 30)}"`);
+    if (note.scrollWidth > note.clientWidth + 1 || !near(box(note).width, pane.querySelector('.pane-body').clientWidth)) bad.push(`a note does not fit: "${note.textContent.trim().slice(0, 30)}"`);
     if ([...note.querySelectorAll('bdi')].some(name => name.getClientRects().length > 1)) bad.push('a name or time is broken over two lines');
   });
   const body = pane.querySelector('.pane-body');
@@ -133,23 +137,23 @@ WEEK = r"""() => {
   return bad;
 }"""
 
-#: Pane A with ten more groups. On the first and then the last of them: the open
+#: Pane A with two more groups of each program. On the first and then the last of them: the open
 #: tab, and whether it is in sight; the same drawn again once the user has
 #: scrolled down, and how far; whether the tabs had to scroll, and whether they
 #: left the week its room.
-AGAIN = r"""() => {
+AGAIN = r"""programs => {
   const id = String(S.panes[0].boardId), held = structuredClone(S.studentGroups.held);
-  ['AI', 'CS', 'DS', 'DS2', 'IS'].forEach(program => held.boards[id].levels.push({ ...structuredClone(held.boards[id].levels[0]), program }));
+  programs.forEach(program => held.boards[id].levels.push({ ...structuredClone(held.boards[id].levels[0]), program }));
   S.studentGroups.held = S.studentGroups.latest = held;
   renderPane(0);
   const pane = document.querySelector('.tws-pane[data-idx="0"]');
   const seen = () => { const on = pane.querySelector('.gtab.on'), at = on.getBoundingClientRect(), edge = on.parentElement.getBoundingClientRect();
     return [on.querySelector('bdi').textContent, at.top >= edge.top - 1 && at.bottom <= edge.bottom + 1]; };
   const first = seen();
-  pane.querySelectorAll('.gtab')[11].click();
+  [...pane.querySelectorAll('.gtab')].at(-1).click();
   const chosen = seen();
   const down = pane.querySelector('.pane-body');
-  down.scrollTop = 60;
+  down.scrollTop = 40;
   renderPane(0);
   const tabs = pane.querySelector('.week-tabs');
   return [first, chosen, seen(), Math.round(pane.querySelector('.pane-body').scrollTop), tabs.scrollHeight > tabs.clientHeight + 1, tabs.offsetHeight <= innerHeight / 10];
@@ -264,16 +268,18 @@ class SplitGroupsBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
     def test_many_groups_are_in_sight_and_a_pane_stays_where_the_user_left_it(self) -> None:
         for width, height, scrolls in ((1440, 900, False), (1366, 650, True)):
             page, sent, errors = self._open("en", width=width, height=height)
+            # On the small screen more of them than two lines hold in any letters.
+            more = ["COE", "COE2", "CYP", "CYP2"] if scrolls else []
             self.assertEqual(
-                page.evaluate(AGAIN),
-                [["AI2 2-1", True], ["IS 2-2", True], ["IS 2-2", True], 60, scrolls, True],
+                page.evaluate(AGAIN, ["AI", "CS", "DS", "DS2", *more, "IS"]),
+                [["AI2 2-1", True], ["IS 2-2", True], ["IS 2-2", True], 40, scrolls, True],
                 f"{width}x{height}",
             )
             self.assertEqual((sent, errors), ([], []))
             page.context.close()
 
     def test_a_class_dropped_on_a_week_takes_the_time_under_the_pointer(self) -> None:
-        english = '.week-slot[data-day="{}"] .cell'
+        english = '.week-slot[data-day="{}"][data-covers*=" "] .cell'
         moves = (
             # The last of the English class's three rows, and in Arabic its first.
             ("en", 0, self.cs112["S1"], "SUN", "THU", english.format("THU"), "14:45", "16:00"),

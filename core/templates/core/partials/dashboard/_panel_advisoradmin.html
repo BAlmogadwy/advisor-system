@@ -1,65 +1,61 @@
-    <div id="advisoradmin" class="panel" role="region">
+{% load icons %}
+{% comment %}
+  Advisors: one is added or changed by hand, and many are made from the names on the students. The
+  second shows first what it would do, and changes nothing before it is confirmed. What happens is in
+  page-dashboard.js, the question whether a name is the same person in name-question.js.
+{% endcomment %}
+    <div id="advisoradmin" class="panel app-fill" data-fill="viewport" role="region" aria-labelledby="currentModule">
+      <div class="work app-fill aa-work">
+        <form id="aaForm" class="side-sec aa-one" aria-labelledby="aaOneName" novalidate>
+          <h2 id="aaOneName" class="side-h">{% if LANGUAGE_CODE == 'ar' %}إضافة مرشد أو تعديله{% else %}Add or change an advisor{% endif %}</h2>
+          <div class="ux-field">
+            <label class="ux-field-label" for="advId">{% if LANGUAGE_CODE == 'ar' %}رقم المرشد{% else %}Advisor ID{% endif %}</label>
+            <input id="advId" class="form-control" type="text" dir="ltr" maxlength="30" autocomplete="off" spellcheck="false" aria-describedby="advIdErr">
+            <p id="advIdErr" class="ux-field-error" hidden></p>
+          </div>
+          <div class="ux-field">
+            <label class="ux-field-label" for="advName">{% if LANGUAGE_CODE == 'ar' %}الاسم الكامل{% else %}Full name{% endif %}</label>
+            <input id="advName" class="form-control" type="text" dir="auto" maxlength="120" autocomplete="off" spellcheck="false" aria-describedby="advNameErr">
+            <p id="advNameErr" class="ux-field-error" hidden></p>
+          </div>
+          <div class="ux-field">
+            <label class="ux-field-label" for="advEmail">{% if LANGUAGE_CODE == 'ar' %}البريد الإلكتروني{% else %}Email{% endif %}</label>
+            <input id="advEmail" class="form-control" type="email" dir="ltr" maxlength="120" autocomplete="off" aria-describedby="advEmailErr">
+            <p id="advEmailErr" class="ux-field-error" hidden></p>
+          </div>
+          <div class="ux-field">
+            <label class="ux-field-label" for="advDept">{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Departments{% endif %}</label>
+            <input id="advDept" class="form-control" type="text" dir="ltr" placeholder="CS, AI" maxlength="120" autocomplete="off" spellcheck="false" aria-describedby="advDeptErr">
+            <p id="advDeptErr" class="ux-field-error" hidden></p>
+          </div>
+          <div class="aa-end">
+            <p id="advSaid" class="page-note" role="status" hidden></p>
+            <div id="advNameQuestion" hidden></div>
+            <button id="advSave" type="submit" class="btn btn-primary"><span>{% if LANGUAGE_CODE == 'ar' %}حفظ المرشد{% else %}Save advisor{% endif %}</span></button>
+          </div>
+        </form>
 
-      <div class="advisor-block">
-        <h3>{% if LANGUAGE_CODE == 'ar' %}إنشاء/تحديث ملف المرشد{% else %}Create / Update Advisor Profile{% endif %}</h3>
-        <div class="small text-secondary mb-2">Use a unique advisor ID and valid institutional email.</div>
-        <div class="field-row fb-fit">
-          <div class="flex-field" style="min-width:110px">
-            <label class="form-label">{% if LANGUAGE_CODE == 'ar' %}معرّف المرشد{% else %}Advisor ID{% endif %}</label>
-            <div class="fb-search fb-search-full"><input id="advId" placeholder="A001" maxlength="30" aria-label="{% if LANGUAGE_CODE == 'ar' %}معرّف المرشد{% else %}Advisor ID{% endif %}"></div>
-            <div id="advIdErr" class="field-error"></div>
-          </div>
-          <div style="flex:1.5;min-width:150px">
-            <label class="form-label">{% if LANGUAGE_CODE == 'ar' %}الاسم الكامل{% else %}Full name{% endif %}</label>
-            <div class="fb-search fb-search-full"><input id="advName" placeholder="Dr. Name" maxlength="120" aria-label="{% if LANGUAGE_CODE == 'ar' %}اسم المرشد{% else %}Advisor name{% endif %}"></div>
-            <div id="advNameErr" class="field-error"></div>
-          </div>
-          <div style="flex:1.5;min-width:160px">
-            <label class="form-label">{% if LANGUAGE_CODE == 'ar' %}البريد الإلكتروني{% else %}Email{% endif %}</label>
-            <div class="fb-search fb-search-full"><input id="advEmail" type="email" placeholder="advisor@uni.edu" maxlength="120" aria-label="{% if LANGUAGE_CODE == 'ar' %}البريد الإلكتروني للمرشد{% else %}Advisor email{% endif %}"></div>
-            <div id="advEmailErr" class="field-error"></div>
-          </div>
-          <div class="flex-field" style="min-width:110px">
-            <label class="form-label">{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Departments{% endif %}</label>
-            <div class="fb-search fb-search-full"><input id="advDept" placeholder="CS,AI" maxlength="120" aria-label="{% if LANGUAGE_CODE == 'ar' %}الأقسام{% else %}Departments{% endif %}"></div>
-            <div id="advDeptErr" class="field-error"></div>
-          </div>
-          <div class="field-action"><button id="advSave" class="btn btn-primary">Save advisor</button></div>
-        </div>
-        <div id="advNameQuestion" hidden></div>
-      </div>
-
-      <div class="advisor-block">
-        <h3><span class="badge text-bg-warning">{% if LANGUAGE_CODE == 'ar' %}متقدم{% else %}Advanced{% endif %}</span> {% if LANGUAGE_CODE == 'ar' %}بذر المرشدين من بيانات الطلاب{% else %}Seed Advisors from Student Data{% endif %}</h3>
-        <div class="small text-secondary mb-2">{% if LANGUAGE_CODE == 'ar' %}إنشاء سجلات المرشدين تلقائياً من بيانات الطلاب المستخرجة وتحويل الأسماء العربية إلى معرّفات رقمية.{% else %}Auto-create advisor records from scraped student data and convert Arabic names to integer IDs.{% endif %}</div>
-        <div class="small text-secondary mb-2">{% if LANGUAGE_CODE == 'ar' %}اعرض المعاينة أولاً؛ لا يتغير شيء حتى تؤكد. تشترك حسابات الدخول الجديدة للمرشدين في كلمة المرور الأولى التي تكتبها، وعلى كل مرشد تغييرها عند أول تسجيل دخول.{% else %}Preview first: nothing changes until you confirm. New advisor sign-ins share the first password you type, and each advisor must change it at first sign-in.{% endif %}</div>
-        <div class="field-row-mt">
-          <button id="advSeedBtn" class="btn btn-warning" type="button">{% if LANGUAGE_CODE == 'ar' %}معاينة البذر{% else %}Preview seed{% endif %}</button>
-        </div>
-        <pre id="advSeedOutput" dir="ltr" class="small text-secondary mt-8 d-none" style="max-height:200px; overflow-y:auto; white-space:pre-wrap; font-family:monospace"></pre>
-        <div id="advSeedConfirm" class="d-none">
-          <div id="advSeedSummary" class="small mb-2"></div>
-          <div id="advSeedQuestionsBox" hidden>
-            <div class="small text-secondary mb-2">{% if LANGUAGE_CODE == 'ar' %}هذه الأسماء موجودة، لكن شيئًا لا يتطابق. اختر لكل اسم؛ وما تتركه لوقت لاحق يبقى على طلابه ويُسأل عنه مرة أخرى.{% else %}These names are already here, but something does not fit. Choose for each; a name left for later stays on its students and is asked again.{% endif %}</div>
-            <div id="advSeedQuestions"></div>
-          </div>
-          <div id="advSeedPasswordRow" class="field-row">
-            <div class="flex-field" style="min-width:200px">
-              <label class="form-label" for="advSeedPassword">{% if LANGUAGE_CODE == 'ar' %}كلمة المرور الأولى المشتركة{% else %}Shared first password{% endif %}</label>
-              <div class="fb-search fb-search-full"><input id="advSeedPassword" type="password" autocomplete="new-password" spellcheck="false"></div>
+        <section class="work-main aa-many" aria-labelledby="aaManyName">
+          <div class="db-head"><h2 id="aaManyName" class="side-h">{% if LANGUAGE_CODE == 'ar' %}إضافة المرشدين من بيانات الطلاب{% else %}Add advisors from student data{% endif %}{% info "aaHow" %}{% if LANGUAGE_CODE == 'ar' %}ينشئ سجلًا لكل مرشد ورد اسمه في بيانات الطلاب، ويضع رقمه لدى طلابه بدل الاسم. لا يتغير شيء حتى تؤكد المعاينة.{% else %}Makes a record for every advisor whose name stands in the student data, and puts the advisor's ID on the students in place of the name. Nothing changes until you confirm the preview.{% endif %}{% endinfo %}</h2>
+            <button id="advSeedBtn" type="button" class="btn btn-outline-secondary"><span>{% if LANGUAGE_CODE == 'ar' %}معاينة{% else %}Preview{% endif %}</span></button></div>
+          <div id="aaBefore" class="empty-state">{% icon "users" 24 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}اضغط «معاينة» لعرض المرشدين الذين ستضيفهم بيانات الطلاب{% else %}Press Preview to see which advisors the student data would add{% endif %}</p></div>
+          <div id="advSeedOutput" class="db-log aa-said" dir="ltr" role="region" aria-labelledby="aaManyName" tabindex="0" hidden></div>
+          <p id="advMeta" class="page-note" role="status" hidden></p>
+          <div id="advSeedConfirm" class="aa-sure" hidden>
+            <p id="advSeedSummary"></p>
+            <div id="advSeedQuestionsBox" hidden>
+              <h3 class="side-h">{% if LANGUAGE_CODE == 'ar' %}أسماء تحتاج إلى قرار{% else %}Names to settle{% endif %}{% info "aaLater" %}{% if LANGUAGE_CODE == 'ar' %}هذه الأسماء موجودة، لكن شيئًا لا يتطابق. ما تتركه لوقت لاحق يبقى على طلابه ويُسأل عنه مرة أخرى.{% else %}These names are already here, but something does not fit. A name left for later stays on its students and is asked again.{% endif %}{% endinfo %}</h3>
+              <div id="advSeedQuestions"></div>
             </div>
-            <div class="flex-field" style="min-width:200px">
-              <label class="form-label" for="advSeedPasswordAgain">{% if LANGUAGE_CODE == 'ar' %}أعد كتابة كلمة المرور{% else %}Type it again{% endif %}</label>
-              <div class="fb-search fb-search-full"><input id="advSeedPasswordAgain" type="password" autocomplete="new-password" spellcheck="false"></div>
+            <div id="advSeedPasswordRow" class="db-pair">
+              <div class="ux-field"><label class="ux-field-label" for="advSeedPassword">{% if LANGUAGE_CODE == 'ar' %}كلمة المرور الأولى المشتركة{% else %}Shared first password{% endif %}</label><input id="advSeedPassword" class="form-control" type="password" autocomplete="new-password" spellcheck="false"></div>
+              <div class="ux-field"><label class="ux-field-label" for="advSeedPasswordAgain">{% if LANGUAGE_CODE == 'ar' %}أعد كتابة كلمة المرور{% else %}Type it again{% endif %}</label><input id="advSeedPasswordAgain" class="form-control" type="password" autocomplete="new-password" spellcheck="false"></div>
+            </div>
+            <div class="fb-actions">
+              <button id="advSeedConfirmBtn" type="button" class="btn btn-primary"><span>{% if LANGUAGE_CODE == 'ar' %}إضافة المرشدين{% else %}Add advisors{% endif %}</span></button>
+              <button id="advSeedCancelBtn" type="button" class="btn btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
             </div>
           </div>
-          <div class="field-row-mt">
-            <button id="advSeedConfirmBtn" class="btn btn-warning" type="button">{% if LANGUAGE_CODE == 'ar' %}بذر المرشدين{% else %}Seed Advisors{% endif %}</button>
-            <button id="advSeedCancelBtn" class="btn btn-outline-secondary" type="button">{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
-          </div>
-        </div>
+        </section>
       </div>
-
-      <div id="advMeta" class="small text-secondary mt-2">{% if LANGUAGE_CODE == 'ar' %}لا يوجد إجراء بعد.{% else %}No advisor action yet.{% endif %}</div>
-
     </div>

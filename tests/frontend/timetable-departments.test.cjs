@@ -5,7 +5,7 @@
    added; the Departments window (static/js/timetable-departments.js); and what the result
    of a full rebuild says of a week planned group by group. Any other timetable shows
    nothing of it. The server's side: tests/test_department_sections.py. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const classic = require('./timetable-classic-harness.cjs');
@@ -300,7 +300,8 @@ for (const [name, kind, prefix] of PAGES) {
   for (const [what, answer, then] of [
     ['a timetable without departments is read', { ok: true, budget: BUDGET }, read],
     ['another timetable opens and its sections cannot be read', NO_ANSWER, h => choose(h, '9')],
-    ['no timetable is open any more', NO_ANSWER, h => choose(h, '')],
+    // (On the classic page that is the way to the list of them, another page.)
+    ...(name === 'classic' ? [] : [['no timetable is open any more', NO_ANSWER, h => choose(h, '')]]),
   ]) {
     test(`${name}: the button goes when ${what}`, async t => {
       const h = await kind.open('en');

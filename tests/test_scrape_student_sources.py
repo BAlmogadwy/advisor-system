@@ -638,26 +638,30 @@ def test_dashboard_scrape_source_ui_contract() -> None:
     assert 'id="scrapeTerm"' in template
     assert "read_term: readTerm," in javascript
     assert '<option value="database" selected>' in template
-    assert 'id="scrapeStart" class="btn btn-danger" disabled' in template
+    bar = (root / "core/templates/core/partials/dashboard/_bar.html").read_text(encoding="utf-8")
+    assert '{% if can_db_admin %}<div class="db-acts" data-for="scrape"' in bar
+    assert re.search(r'id="scrapeStart" form="scForm" class="[^"]*" disabled', bar)
+    assert re.search(r'id="scrapeStop" class="[^"]*" hidden disabled', bar)
     assert 'id="scrapeCsvWrap"' in template
     assert 'id="scrapeSourceMeta"' in template
     assert "Server local time" in template
     assert "Time (UTC)" not in template
     assert "const scrapePanel = q('scrape');" in javascript
     assert "if (!scrapePanel) return;" in javascript
-    assert "if (scrapePanel) {" in javascript
+    assert "scrapePanel.addEventListener('db:open'" in javascript
     assert "requestId !== scrapeSourceRequestId" in javascript
     assert "requestId !== scrapeStatusRequestId" in javascript
     assert "data.process_control_available === false" in javascript
     assert "data = await res.json().catch(() => ({}));" in javascript
-    assert javascript.count("if (!res.ok) {") >= 2
+    assert "if (!res.ok || !data.ok || !data.database) throw" in javascript
+    assert "if (!res.ok || typeof data.running !== 'boolean') throw" in javascript
     assert "method: 'POST'" in javascript
     assert "'X-CSRFToken': csrfToken" in javascript
     assert "student_source: studentSource" in javascript
     assert "database_roster_token:" in javascript
-    assert "scrapeDatabaseExcluded" in javascript
+    assert "T.scRoster(Number(valid), Number(excluded))" in javascript
     assert "q('scrapeSource').value = 'csv';" in javascript
-    assert "h.student_source === 'database'" in javascript
+    assert "one.student_source === 'database'" in javascript
     # The CONTRACT is "the dashboard script is cache-busted", not "the buster is
     # currently 11". Pinning the literal number made every legitimate bump a
     # test failure, which teaches the next person to edit the number rather than
@@ -678,11 +682,12 @@ def test_dashboard_renders_scraper_only_for_superadmin() -> None:
     advisor_html = advisor_response.content.decode()
     assert 'id="scrape"' not in advisor_html
     assert 'id="scrapeSource"' not in advisor_html
+    assert 'id="scrapeStart"' not in advisor_html
 
     admin_response = _superadmin_client().get("/")
     assert admin_response.status_code == 200
     admin_html = admin_response.content.decode()
     assert 'id="scrape"' in admin_html
     assert '<option value="database" selected>' in admin_html
-    assert '<option value="1448/1" selected>1448/1 · running</option>' in admin_html
-    assert '<option value="1448/2">1448/2 · next</option>' in admin_html
+    assert '<option value="1448/1" selected>Term 1, 1448 (running)</option>' in admin_html
+    assert '<option value="1448/2">Term 2, 1448 (next)</option>' in admin_html

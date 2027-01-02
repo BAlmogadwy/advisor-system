@@ -1,118 +1,98 @@
 {% extends "core/base.html" %}
-{% load static %}
+{% load static i18n icons %}{% get_current_language as LANGUAGE_CODE %}
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}المرشد الأكاديمي الافتراضي{% else %}Virtual Advisor{% endif %}{% endblock %}
+{% block main_attrs %}data-page="virtual-advisor"{% endblock %}
+{% block content_fill %} data-fill="viewport"{% endblock %}
+
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}المرشد الأكاديمي الافتراضي{% else %}Virtual Advisor{% endif %}{% endblock %}
-{% block page_chips %}
-  <span class="ph-chip ph-chip-page">{% if LANGUAGE_CODE == 'ar' %}نموذج لغوي محلي{% else %}Local LLM{% endif %}</span>
-  <span class="ph-chip ph-chip-context">LM Studio</span>
-  <span class="ph-chip ph-chip-scope">{% if LANGUAGE_CODE == 'ar' %}بيانات الطلاب ضمن النطاق{% else %}Scoped student data{% endif %}</span>
+{% block page_chips %}{% info "vaAbout" %}{% if LANGUAGE_CODE == 'ar' %}يجيب من السجلات المتحقَّق منها للطلاب الذين تشملهم صلاحياتك، وتُقرأ قبل أن يكتب النموذج إجابته. السؤال عن مجموعة من الطلاب يُكتب بالإنجليزية. لا تُحفظ المحادثة: تنتهي ببدء جلسة جديدة أو بمغادرة الصفحة.{% else %}It answers from the verified records of the students your role covers, read before the model replies. A question about many students at once is asked in English. The conversation is not kept: it ends with a new session or when you leave the page.{% endif %}{% endinfo %}{% endblock %}
+{% block page_header_right %}
+  <button type="button" class="btn btn-outline-secondary ph-desk" id="vaClear">{% icon "plus" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}جلسة جديدة{% else %}New session{% endif %}</span></button>
 {% endblock %}
-{% block page_intro %}
-  <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}مرشد أكاديمي خاص يعمل بالنموذج المحلي المشغَّل على هذا الحاسب. تُبنى الإجابات المتعلقة بالطلاب على سجلات متحقَّق منها قبل أن يُجيب النموذج.{% else %}A private academic advisor powered by the local model running on this computer. Student answers are grounded in verified records before the model responds.{% endif %}</p>
-{% endblock %}
+
+{# The conversation is the student's own: page-student-advisor.css and advisor-words.js. #}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-advisor.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'css/page-virtual-advisor.css' %}?v=1">{% endblock %}
 
 {% block content %}
-<section class="va-shell" aria-label="{% if LANGUAGE_CODE == 'ar' %}مساحة عمل المرشد الافتراضي{% else %}Virtual advisor workspace{% endif %}">
-  <aside class="va-side" aria-label="{% if LANGUAGE_CODE == 'ar' %}سياق الإرشاد{% else %}Advisor context{% endif %}">
-    <div class="va-panel">
-      <div class="va-panel-head">
-        <div>
-          <div class="va-kicker">{% if LANGUAGE_CODE == 'ar' %}النموذج المحلي{% else %}Local Model{% endif %}</div>
-          <h2>{% if LANGUAGE_CODE == 'ar' %}بيئة التشغيل{% else %}Runtime{% endif %}</h2>
-        </div>
-        <button type="button" class="btn btn-sm btn-outline-secondary" id="vaRefreshModels">{% if LANGUAGE_CODE == 'ar' %}فحص{% else %}Check{% endif %}</button>
+<div class="work app-fill va-work va-stage">
+  <section class="va-chat" aria-label="{% if LANGUAGE_CODE == 'ar' %}محادثة المرشد{% else %}Advisor conversation{% endif %}">
+    <div class="page-note" id="vaNoModel" data-tone="warning" role="status" hidden>{% icon "warning" 16 %}<div class="page-note-words" id="vaNoModelWhy"></div><button type="button" class="btn btn-sm btn-neutral" id="vaTryModel"><span>{% if LANGUAGE_CODE == 'ar' %}إعادة المحاولة{% else %}Try again{% endif %}</span>{% icon "refresh" 16 %}</button></div>
+
+    <div class="va-messages" id="vaMessages" role="log" aria-live="polite">
+      <div class="empty-state" id="vaEmpty">{% icon "message" 28 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}جلسة جديدة{% else %}New session{% endif %}</p><noscript><p>{% if LANGUAGE_CODE == 'ar' %}يحتاج المرشد الافتراضي إلى JavaScript.{% else %}The advisor needs JavaScript.{% endif %}</p></noscript></div>
+    </div>
+
+    <div class="va-foot">
+      <div class="va-examples" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}أسئلة للبدء{% else %}Questions to start with{% endif %}">
+        <button type="button" class="btn btn-sm btn-neutral" data-va-example="{% if LANGUAGE_CODE == 'ar' %}ما مخاطر تخرج هذا الطالب؟ يُرجى الاعتماد فقط على الساعات المتحقَّق منها والمتطلبات الناقصة.{% else %}Explain this student's graduation risk using only verified credits and missing requirements.{% endif %}">{% if LANGUAGE_CODE == 'ar' %}مخاطر التخرج{% else %}Graduation risk{% endif %}</button>
+        <button type="button" class="btn btn-sm btn-neutral" data-va-example="{% if LANGUAGE_CODE == 'ar' %}ما المقررات التي ينبغي لهذا الطالب النظر فيها في الفصل القادم، ولماذا؟{% else %}Which courses should this student consider next term, and why?{% endif %}">{% if LANGUAGE_CODE == 'ar' %}المقررات التالية{% else %}Next courses{% endif %}</button>
+        <button type="button" class="btn btn-sm btn-neutral" data-va-example="{% if LANGUAGE_CODE == 'ar' %}يُرجى تلخيص المتطلبات السابقة الناقصة لدى الطالب، والإجراء التالي الأكثر أمانًا.{% else %}Summarize the student's missing prerequisites and the safest next action.{% endif %}">{% if LANGUAGE_CODE == 'ar' %}المتطلبات السابقة الناقصة{% else %}Prerequisite gaps{% endif %}</button>
+        {# English in both languages: what reads the question about many students reads English only. #}
+        <button type="button" class="btn btn-sm btn-neutral" data-va-example="Find students with 90+ hours and CS323 passed.">{% if LANGUAGE_CODE == 'ar' %}البحث عن طلاب{% else %}Find students{% endif %}</button>
       </div>
-      <div class="va-status" id="vaStatus">
-        <span class="va-status-dot"></span>
-        <span>{% if LANGUAGE_CODE == 'ar' %}جارٍ التحقق من الخادم المحلي…{% else %}Checking local server...{% endif %}</span>
+      {# Where the panel is a drawer: the student a question is about, and the way to the panel. On a phone also the way out of the session, which has no place in its bar. #}
+      <div class="va-for"><button type="button" class="btn btn-sm btn-neutral" id="vaPanelOpen" aria-controls="vaPanel" aria-expanded="false">{% icon "user" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}الطالب:{% else %}Student:{% endif %} <bdi id="vaFor">{% if LANGUAGE_CODE == 'ar' %}غير محدد{% else %}none{% endif %}</bdi></span></button><button type="button" class="btn btn-sm btn-ghost va-clear" id="vaClearHere">{% icon "plus" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}جلسة جديدة{% else %}New session{% endif %}</span></button></div>
+      <form class="va-composer" id="vaForm" autocomplete="off">
+        {% csrf_token %}
+        <label class="visually-hidden" for="vaQuestion">{% if LANGUAGE_CODE == 'ar' %}السؤال{% else %}Question{% endif %}</label>
+        <textarea class="va-input" id="vaQuestion" dir="auto" rows="1" placeholder="{% if LANGUAGE_CODE == 'ar' %}سؤال عن طالب أو مقرر أو خطة{% else %}Ask about a student, a course or a plan{% endif %}" data-short-placeholder="{% if LANGUAGE_CODE == 'ar' %}سؤال عن طالب{% else %}Ask about a student{% endif %}"></textarea>
+        <button type="submit" class="btn btn-primary va-send" id="vaSend" aria-label="{% if LANGUAGE_CODE == 'ar' %}إرسال السؤال{% else %}Send question{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إرسال السؤال{% else %}Send question{% endif %}">{% icon "send" 16 %}</button>
+      </form>
+    </div>
+  </section>
+
+  <button type="button" class="va-drawer-back" id="vaPanelBack" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق اللوحة{% else %}Close the panel{% endif %}" tabindex="-1"></button>
+  <aside class="work-side va-drawer va-panel" id="vaPanel" aria-label="{% if LANGUAGE_CODE == 'ar' %}الطالب والأدلة{% else %}Student and evidence{% endif %}">
+    <div class="va-drawer-head">
+      <h2>{% if LANGUAGE_CODE == 'ar' %}الطالب والأدلة{% else %}Student and evidence{% endif %}</h2>
+      <button type="button" class="btn btn-icon btn-ghost" id="vaPanelClose" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق اللوحة{% else %}Close the panel{% endif %}">{% icon "close" 18 %}</button>
+    </div>
+
+    <section class="side-sec" id="vaStudentFields" aria-labelledby="vaStudentHead">
+      <h2 class="side-h"><span id="vaStudentHead">{% if LANGUAGE_CODE == 'ar' %}الطالب{% else %}Student{% endif %}</span>{% info "vaStudentAbout" %}{% if LANGUAGE_CODE == 'ar' %}مع الرقم الجامعي تستند الإجابة إلى سجل الطالب: ملفه وساعاته المعتمدة ومقرراته المجتازة والحالية والمقررات الموصى بها تاليًا. ومن دونه تكون الإجابة إرشادًا عامًا. والسنة والفصل هما الفصل المخطَّط له.{% else %}With a student ID an answer uses the student's record: profile, credits, passed and current courses, and the recommended next courses. Without one it is general advice. Year and term are the term that is planned.{% endif %}{% endinfo %}</h2>
+      <div class="va-fields">
+        <div><label class="form-label" for="vaStudentId">{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}Student ID{% endif %}</label>
+          <input id="vaStudentId" class="form-control" type="text" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="{% if LANGUAGE_CODE == 'ar' %}اختياري{% else %}Optional{% endif %}"></div>
+        <div><label class="form-label" for="vaAcademicYear">{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}</label>
+          <input id="vaAcademicYear" class="form-control" type="text" inputmode="numeric" maxlength="4" autocomplete="off" value="{{ academic_year }}"></div>
+        <div><label class="form-label" for="vaTerm">{% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Term{% endif %}</label>
+          <input id="vaTerm" class="form-control" type="text" inputmode="numeric" maxlength="1" autocomplete="off" value="{{ term }}"></div>
       </div>
-      <dl class="va-runtime">
-        <div><dt>{% if LANGUAGE_CODE == 'ar' %}نقطة الوصول{% else %}Endpoint{% endif %}</dt><dd>{{ llm_base_url }}</dd></div>
-        <div><dt>{% if LANGUAGE_CODE == 'ar' %}الافتراضي{% else %}Default{% endif %}</dt><dd>{% if llm_default_model %}{{ llm_default_model }}{% elif LANGUAGE_CODE == 'ar' %}تلقائي من <bdi dir="ltr">LM Studio</bdi>{% else %}Auto from LM Studio{% endif %}</dd></div>
-      </dl>
-      <label class="va-label" for="vaModel">{% if LANGUAGE_CODE == 'ar' %}النموذج{% else %}Model{% endif %}</label>
-      <select id="vaModel" class="va-input" aria-label="{% if LANGUAGE_CODE == 'ar' %}النموذج المحلي{% else %}Local model{% endif %}">
+    </section>
+
+    {# Once an answer has used a student's record: whose, and what it holds. #}
+    <section class="side-sec va-who" id="vaWho" aria-labelledby="vaWhoName" hidden>
+      <h2 class="beside-name" id="vaWhoName"></h2>
+      <button type="button" class="btn btn-sm btn-neutral" id="vaChange">{% if LANGUAGE_CODE == 'ar' %}تغيير{% else %}Change{% endif %}</button>
+      <p class="va-who-line" id="vaWhoLine"></p>
+      <dl class="facts at-end" id="vaContextSummary"></dl>
+    </section>
+
+    <section class="side-sec" id="vaEvidence" aria-labelledby="vaEvidenceHead" hidden>
+      <h2 class="side-h"><span id="vaEvidenceHead">{% if LANGUAGE_CODE == 'ar' %}الأدلة المستخدمة{% else %}Evidence used{% endif %}</span><span class="n" id="vaEvidenceCount"></span></h2>
+      <div id="vaToolResults"></div>
+    </section>
+
+    <details class="side-sec sa-fold va-model">
+      <summary><h2 class="side-h">{% if LANGUAGE_CODE == 'ar' %}النموذج{% else %}Model{% endif %}</h2><span class="pill-status pill-muted" id="vaStatus">{% if LANGUAGE_CODE == 'ar' %}جارٍ الفحص…{% else %}Checking…{% endif %}</span></summary>
+      <label class="form-label" for="vaModel">{% if LANGUAGE_CODE == 'ar' %}النموذج المستخدم{% else %}Model in use{% endif %}</label>
+      <select id="vaModel" class="form-select">
         <option value="">{% if LANGUAGE_CODE == 'ar' %}النموذج المحمَّل تلقائيًا{% else %}Auto loaded model{% endif %}</option>
       </select>
-    </div>
+      <dl class="facts at-end">
+        <div><dt>{% if LANGUAGE_CODE == 'ar' %}العنوان{% else %}Address{% endif %}</dt><dd><bdi dir="ltr">{{ llm_base_url }}</bdi></dd></div>
+        <div><dt>{% if LANGUAGE_CODE == 'ar' %}الافتراضي{% else %}Default{% endif %}</dt><dd>{% if llm_default_model %}<bdi dir="ltr">{{ llm_default_model }}</bdi>{% elif LANGUAGE_CODE == 'ar' %}تلقائي من <bdi dir="ltr">LM Studio</bdi>{% else %}Auto from LM Studio{% endif %}</dd></div>
+      </dl>
+      <button type="button" class="btn btn-sm btn-neutral" id="vaRefreshModels">{% if LANGUAGE_CODE == 'ar' %}فحص{% else %}Check{% endif %}</button>
+    </details>
 
-    <div class="va-panel">
-      <div class="va-panel-head">
-        <div>
-          <div class="va-kicker">{% if LANGUAGE_CODE == 'ar' %}سياق متحقَّق منه{% else %}Verified Context{% endif %}</div>
-          <h2>{% if LANGUAGE_CODE == 'ar' %}الطالب{% else %}Student{% endif %}</h2>
-        </div>
-      </div>
-      <label class="va-label" for="vaStudentId">{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}Student ID{% endif %}</label>
-      <input id="vaStudentId" class="va-input" type="text" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="{% if LANGUAGE_CODE == 'ar' %}اختياري{% else %}Optional{% endif %}">
-      <div class="va-grid-2">
-        <div>
-          <label class="va-label" for="vaAcademicYear">{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}</label>
-          <input id="vaAcademicYear" class="va-input" type="text" inputmode="numeric" maxlength="4" autocomplete="off" value="{{ academic_year }}">
-        </div>
-        <div>
-          <label class="va-label" for="vaTerm">{% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Term{% endif %}</label>
-          <input id="vaTerm" class="va-input" type="text" inputmode="numeric" maxlength="1" autocomplete="off" value="{{ term }}">
-        </div>
-      </div>
-      <div class="va-context-card" id="vaContextSummary">
-        {% if LANGUAGE_CODE == 'ar' %}يُرجى إدخال الرقم الجامعي عند الحاجة إلى أن يستند المرشد إلى ملف الطالب، وساعاته المعتمدة، ومقرراته المجتازة والحالية، والمقررات الموصى بها تاليًا.{% else %}Add a student ID when you want the advisor to use profile, credits, passed courses, current courses, and recommended next courses.{% endif %}
-      </div>
+    <div class="beside-foot" id="vaDownload" hidden>
+      <button type="button" class="btn btn-export" id="vaDownloadResults" disabled>{% icon "download" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}تنزيل الأدلة (CSV){% else %}Evidence CSV{% endif %}</span></button>
     </div>
   </aside>
-
-  <section class="va-panel va-results-panel" aria-label="{% if LANGUAGE_CODE == 'ar' %}نتائج المرشد المتحقَّق منها{% else %}Verified advisor results{% endif %}">
-    <div class="va-panel-head">
-      <div>
-        <div class="va-kicker">{% if LANGUAGE_CODE == 'ar' %}أدوات متحقَّق منها{% else %}Verified Tools{% endif %}</div>
-        <h2>{% if LANGUAGE_CODE == 'ar' %}أدلة النتائج{% else %}Result Evidence{% endif %}</h2>
-      </div>
-      <button type="button" class="btn btn-sm btn-export" id="vaDownloadResults" disabled><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>CSV</button>
-    </div>
-    <div class="va-tool-results" id="vaToolResults">
-      {% if LANGUAGE_CODE == 'ar' %}يُرجى طرح أسئلة البيانات باللغة الإنجليزية، مثل: <bdi dir="ltr">“Find students with 90+ hours and CS323 passed.”</bdi>{% else %}Ask a dataset question, for example: “Find students with 90+ hours and CS323 passed.”{% endif %}
-    </div>
-  </section>
-
-  <section class="va-chat" aria-label="{% if LANGUAGE_CODE == 'ar' %}محادثة المرشد{% else %}Advisor conversation{% endif %}">
-    <div class="va-chat-top">
-      <div>
-        <div class="va-kicker">{% if LANGUAGE_CODE == 'ar' %}المحادثة{% else %}Conversation{% endif %}</div>
-        <h2>{% if LANGUAGE_CODE == 'ar' %}طرح سؤال على المرشد المحلي{% else %}Ask the Local Advisor{% endif %}</h2>
-      </div>
-      <button type="button" class="btn btn-sm btn-outline-secondary" id="vaClear">{% if LANGUAGE_CODE == 'ar' %}مسح{% else %}Clear{% endif %}</button>
-    </div>
-    <div class="va-messages" id="vaMessages" aria-live="polite">
-      <article class="va-message va-message-assistant">
-        <div class="va-avatar">AI</div>
-        <div class="va-bubble">
-          {% if LANGUAGE_CODE == 'ar' %}تم الاتصال بطبقة المرشد المحلي. يُرجى إدخال الرقم الجامعي للحصول على إرشاد مستند إلى السجل، ثم طرح السؤال بالعربية أو الإنجليزية.{% else %}I am connected to the local advisor layer. Add a student ID for grounded advice, then ask in English or Arabic.{% endif %}
-        </div>
-      </article>
-    </div>
-    <form class="va-composer" id="vaForm">
-      {% csrf_token %}
-      <label class="sr-only" for="vaQuestion">{% if LANGUAGE_CODE == 'ar' %}السؤال{% else %}Question{% endif %}</label>
-      <textarea id="vaQuestion" rows="3" placeholder="{% if LANGUAGE_CODE == 'ar' %}يمكن السؤال عن الجاهزية للتخرج، أو المقررات التالية، أو المتطلبات السابقة، أو مخاطر الجدول، أو تقدّم الطالب.{% else %}Ask about graduation readiness, next courses, prerequisites, timetable risk, or student progress.{% endif %}"></textarea>
-      <button type="submit" class="btn btn-primary" id="vaSend">{% if LANGUAGE_CODE == 'ar' %}إرسال{% else %}Ask{% endif %}</button>
-    </form>
-  </section>
-
-  <section class="va-panel va-prompt-panel" aria-label="{% if LANGUAGE_CODE == 'ar' %}أسئلة جاهزة للمرشد{% else %}Fast advisor prompts{% endif %}">
-    <div class="va-panel-head">
-      <div>
-        <div class="va-kicker">{% if LANGUAGE_CODE == 'ar' %}أسئلة جاهزة{% else %}Prompts{% endif %}</div>
-        <h2>{% if LANGUAGE_CODE == 'ar' %}اختبارات سريعة{% else %}Fast Tests{% endif %}</h2>
-      </div>
-    </div>
-    <div class="va-examples">
-      <button type="button" data-va-example="{% if LANGUAGE_CODE == 'ar' %}ما مخاطر تخرج هذا الطالب؟ يُرجى الاعتماد فقط على الساعات المتحقَّق منها والمتطلبات الناقصة.{% else %}Explain this student's graduation risk using only verified credits and missing requirements.{% endif %}">{% if LANGUAGE_CODE == 'ar' %}مخاطر التخرج{% else %}Graduation risk{% endif %}</button>
-      <button type="button" data-va-example="{% if LANGUAGE_CODE == 'ar' %}ما المقررات التي ينبغي لهذا الطالب النظر فيها في الفصل القادم، ولماذا؟{% else %}Which courses should this student consider next term, and why?{% endif %}">{% if LANGUAGE_CODE == 'ar' %}المقررات التالية{% else %}Next courses{% endif %}</button>
-      <button type="button" data-va-example="{% if LANGUAGE_CODE == 'ar' %}يُرجى تلخيص المتطلبات السابقة الناقصة لدى الطالب، والإجراء التالي الأكثر أمانًا.{% else %}Summarize the student's missing prerequisites and the safest next action.{% endif %}">{% if LANGUAGE_CODE == 'ar' %}المتطلبات السابقة الناقصة{% else %}Prerequisite gaps{% endif %}</button>
-    </div>
-  </section>
-</section>
+</div>
 {% endblock %}
 
 {% block extra_js %}
@@ -124,5 +104,6 @@
     csrfToken: "{{ csrf_token }}"
   };
 </script>
-<script src="{% static 'js/page-virtual-advisor.js' %}?v=6"></script>
+<script src="{% static 'js/advisor-words.js' %}?v=1"></script>
+<script src="{% static 'js/page-virtual-advisor.js' %}?v=7"></script>
 {% endblock %}

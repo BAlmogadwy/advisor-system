@@ -11,6 +11,7 @@ import io
 import json
 import re
 import zipfile
+from html import unescape
 
 import pytest
 from django.test import Client
@@ -298,12 +299,10 @@ def test_a_reader_sees_in_the_list_which_term_each_timetable_is_of(run, language
     exam_run("Of no term", ["CS"], ["M"])
     dean = client_of(person("dean", role("vice_dean", college())))
     page = text_of(dean.get(reverse("exam_read_page"), HTTP_ACCEPT_LANGUAGE=language))
-    cards = re.findall(r'<li class="rt-card">.*?</li>', page, re.S)
-    assert [re.findall(f'{word} <bdi dir="ltr">(.*?)</bdi>', card) for card in cards] == [
-        [],
-        ["1448/2"],
-        ["1448/1"],
-    ]
+    assert f'<th scope="col" role="columnheader">{word}</th>' in page
+    cells = re.findall(r'<td role="cell" class="rt-term[^>]*>(.*?)</td>', page, re.S)
+    terms = [re.findall('<bdi dir="ltr">(.*?)</bdi>', cell) for cell in cells]
+    assert terms == [[], ["1448/2"], ["1448/1"]]
 
 
 @pytest.mark.parametrize(
@@ -366,6 +365,42 @@ def test_the_list_names_only_timetables_with_the_persons_students_and_what_they_
     assert rows[whole.pk]["read_url"] == reverse("exam_read_run", args=[whole.pk])
     said = text_of(get(client_of(head), "exam_read_page"))
     assert "College" in said and "IS only" not in said and "Says nothing" not in said
+
+
+def _tabs(page) -> dict[str, str]:
+    """The views one page offers of its timetable: each tab's id and address."""
+    found = re.findall(r'<a id="(exam\w+Tab)"[^>]*? href="([^"]+)"', text_of(page))
+    return {name: unescape(address) for name, address in found}
+
+
+@pytest.mark.parametrize("reader", ["the vice dean", "a committee of one department"])
+def test_the_lists_lead_a_reader_to_no_view_they_cannot_open(run, reader):
+    """The builder sends who may not change a timetable to the page that only reads it, and
+    that page has no conflict matrix and no setup."""
+    held = {
+        "the vice dean": role("vice_dean", college()),
+        "a committee of one department": role("exam_committee", department("CS")),
+    }
+    client = client_of(person("reader", held[reader]))
+    reading = reverse("exam_read_run", args=[run.pk])
+    for view in ("", "&view=matrix", "&view=setup"):
+        sent = client.get(f"{reverse('exam_timetable_page')}?run={run.pk}{view}")
+        assert sent.headers["Location"] == reading
+
+    tabs = _tabs(get(client, "exam_rosters_page", run=run.pk))
+
+    assert list(tabs) == ["examTimetableTab", "examRosterTab"]
+    assert client.get(tabs["examTimetableTab"]).headers["Location"] == reading
+
+
+def test_the_lists_lead_who_may_change_the_timetable_to_all_its_views(run):
+    committee = client_of(person("exams", role("exam_committee", college())))
+
+    tabs = _tabs(get(committee, "exam_rosters_page", run=run.pk))
+
+    assert list(tabs) == ["examTimetableTab", "examRosterTab", "examMatrixTab", "examSetupTab"]
+    for address in tabs.values():
+        assert committee.get(address).status_code == 200
 
 
 # ── Work in the background ───────────────────────────────────────

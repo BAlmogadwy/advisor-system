@@ -1,0 +1,18 @@
+{% load terms %}{% comment %}
+  What a student raised, a part for each: the issue, what it is about as it stood in their expected
+  timetable then, what they ask for and their own words. Takes: points, as the view builds them; t; and
+  case, where a point can be withdrawn (`can_withdraw_point`).
+{% endcomment %}<ol class="fbk-points" role="list">
+  {% for point in points %}
+  <li class="fbk-point"{% if point.withdrawn %} data-withdrawn="true"{% endif %}>
+    <p class="fbk-issue" id="ttfPoint-{{ point.id }}"><b>{{ point.reason }}</b>{% if point.withdrawn %}<span class="alert-chip">{{ t.detail_withdrawn }}</span>{% endif %}</p>
+    <p class="fbk-about"><span>{{ point.about }}</span>{% if point.name %} <bdi>{{ point.name|course_name }}</bdi>{% endif %}</p>
+    {% if point.times %}<p class="fbk-seen">{{ t.detail_seen }} {{ point.times }}</p>{% endif %}
+    {% if point.requested_section %}<p class="fbk-wants">{{ t.detail_requested_section }}: <b><bdi dir="ltr">{{ point.requested_section }}</bdi></b></p>{% endif %}
+    {% if point.requested_course %}<p class="fbk-wants">{{ t.detail_requested_course }}: <b><bdi dir="ltr">{{ point.requested_course }}</bdi></b></p>{% endif %}
+    {% if point.note %}<div class="fbk-words" dir="auto">{{ point.note|linebreaksbr }}</div>{% endif %}
+    {% if point.note_removed %}<p class="quiet">{{ t.detail_note_removed }}</p>{% endif %}
+    {% if can_withdraw_point and not point.withdrawn %}<a class="fbk-cut" href="{% url 'student_timetable_feedback_withdraw_point' case.reference point.id %}" aria-describedby="ttfPoint-{{ point.id }}">{{ t.detail_withdraw_point }}</a>{% endif %}
+  </li>
+  {% endfor %}
+</ol>

@@ -4,7 +4,7 @@
  * beside its courses (docs/STUDENT-GROUPS.md). The workspace with its full
  * script and template, and the pure module; controlled HTTP; no server.
  * tests/test_timetable_group_week.py runs the module against the Excel. */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const { read, settle, wait, plain, W, LECTURES, LABS, scenario, BOARDS, at, PLACEMENTS, course, level, GROUPS, LANES } = require('./student-groups-harness.cjs');
@@ -112,9 +112,9 @@ const view = async (h, value) => {
   await idle(h);
 };
 /* Drop a meeting on a cell; `across` is where on it, 0 (its left) to 1. */
-async function drop(h, id, cell, across = 0.5, payload = { type: 'move', placement_id: id }) {
-  cell.getBoundingClientRect = () => ({ left: 100, right: 400, width: 300, top: 0, bottom: 50, height: 50 });
-  const event = new h.w.MouseEvent('drop', { bubbles: true, cancelable: true, clientX: 100 + 300 * across });
+async function drop(h, id, cell, down = 0.5, payload = { type: 'move', placement_id: id }) {
+  cell.getBoundingClientRect = () => ({ left: 0, right: 120, width: 120, top: 100, bottom: 400, height: 300 });
+  const event = new h.w.MouseEvent('drop', { bubbles: true, cancelable: true, clientY: 100 + 300 * down });
   event.dataTransfer = { getData: () => JSON.stringify(payload), setData() {}, dropEffect: '', effectAllowed: '' };
   const before = h.writes.length;
   cell.dispatchEvent(event);
@@ -136,12 +136,12 @@ test('the board opens as its student groups: each one a whole week, with lecture
   assert.deepEqual(cards(h, 'AI2|2|2'), ['CS112S2 MON 10:30', 'ENG102S1 MON 13:00', 'GS104S1 WED 14:45']);
   assert.deepEqual(cards(h, 'other'), ['STAT103S3 THU 09:00'], 'every section of the board is somewhere');
   assert.equal(grid(h, 'AI2|2|1').getAttribute('aria-label'), 'AI2 2-1 · Week');
-  // A lab says its own time, a lecture in its own column does not, and a
-  // three-hour English class is one cell over the columns it covers.
+  // A lab says its own time, a lecture in its own period does not, and a
+  // three-hour English class is one cell over the periods it covers.
   const when = id => card(h, 'AI2|2|1', id).querySelector('.tw-card-when')?.textContent ?? '';
   assert.deepEqual([10, 14, 15].map(when), ['', '14:45–16:25', '']);
   const english = cellOf(h, 'AI2|2|1', 'MON', '13:00');
-  assert.equal(english.getAttribute('aria-colspan'), '3');
+  assert.equal(english.getAttribute('aria-rowspan'), '3');
   assert.equal(grid(h, 'AI2|2|1').querySelectorAll('.tw-cell[data-day="MON"]').length, LECTURES.length - 2);
   assert.equal(h.d.querySelectorAll('#twGrid .tw-lab-grid').length, 0, 'no table of labs apart');
   assert.equal(reads(h), 1);
@@ -287,13 +287,11 @@ test('a drop on a week gives a class the time drawn there: a lecture its column,
   assert.deepEqual(await drop(h, 14, on('SUN', '10:30')), [], 'and is the nearest one to that column');
   // Four lab times are drawn in the last column; three are evening windows.
   assert.deepEqual(await drop(h, 14, on('TUE', '16:00')), ['placements/14/move/ TUE 16:30 18:10']);
-  // The English cell of Monday covers three columns: the one under the pointer.
-  const english = across => drop(h, 11, on('MON', '13:00'), across);
+  // The English cell of Monday covers three periods: the one under the pointer.
+  const english = down => drop(h, 11, on('MON', '13:00'), down);
   assert.deepEqual(await english(0.2), ['placements/11/move/ MON 13:00 14:15']);
   assert.deepEqual(await english(0.5), ['placements/11/move/ MON 14:30 15:45']);
   assert.deepEqual(await english(0.9), ['placements/11/move/ MON 14:45 16:00']);
-  on('MON', '13:00').style.direction = 'rtl';
-  assert.deepEqual(await english(0.9), ['placements/11/move/ MON 13:00 14:15'], 'from the right in Arabic');
   // An unplaced section has its default times: the same rule.
   const create = (start, extra = {}) => drop(h, 0, on('THU', start), 0.5, { type: 'create', term_section_id: 190, course_code: 'CS163', section_label: 'S1', default_start: '13:00', default_end: '14:40', ...extra });
   const sent = () => Object.values(h.writes.at(-1)[1]).filter(value => /^(THU|\d\d:\d\d)$/.test(value));
@@ -306,7 +304,7 @@ test('a drop on a week gives a class the time drawn there: a lecture its column,
   // A column with nothing but evening windows takes no lab on campus, moved or new.
   h.TW.scenario.lab_slot_config = LABS.filter(slot => slot.start !== '16:30');
   assert.deepEqual([await drop(h, 14, on('MON', '16:00')), await create('16:00')], [[], []]);
-  assert.deepEqual(h.notes.slice(-2), Array(2).fill(['warning', 'The evening times in this column are for online classes only. Drop the class on another column.']));
+  assert.deepEqual(h.notes.slice(-2), Array(2).fill(['warning', 'The evening times in this row are for online classes only. Drop the class on another row.']));
   // A policy column is no lab time: the nearest one that is.
   h.TW.scenario.lab_slot_config = LABS.slice(0, 5).map(slot => (slot.start === '16:30' ? { ...slot, policy_only: true } : slot));
   await create('16:00');
@@ -477,7 +475,7 @@ test('groups that cannot be shown say why and leave the programme lanes', async 
   assert.deepEqual([weeks(h), lanes()], [[], ['AI2']]);
   // Said on the board and told to assistive technology; the bar stays the lanes' own.
   assert.equal(firstLine(h), 'The student groups could not be chosen. Showing the programme lanes instead.');
-  assert.deepEqual([announced(h), status(h), h.d.getElementById('twLaneBar').dataset.view], [firstLine(h), '', 'lanes']);
+  assert.deepEqual([announced(h), status(h)], [firstLine(h), '']);
   // Asked again by the user only.
   await h.w.selectBoard(2);
   await idle(h);
@@ -485,8 +483,9 @@ test('groups that cannot be shown say why and leave the programme lanes', async 
   answer = GROUPS();
   h.d.getElementById('twLaneResort').click();
   await wait(() => weeks(h).length === 4);
-  assert.deepEqual([status(h), h.d.getElementById('twLaneBar').dataset.view], ['', 'groups']);
-  assert.match(firstLine(h), /^Each group is one full week: .* what the students need, not who is seated\.$/);
+  assert.deepEqual([status(h)], ['']);
+  assert.equal(h.d.querySelector('#twGrid .tw-groups-intro'), null, 'the reason went with the lanes');
+  assert.equal(h.d.getElementById('twGroupsMeans').hidden, false, 'what a group is stands behind its sign');
   // Groups held already stay when a later read fails.
   answer = null;
   await drop(h, 10, cellOf(h, 'AI2|2|1', 'WED', '09:00'));
@@ -580,12 +579,12 @@ test('one group shown alone from the bar; a class only another group has brings 
   assert.equal(weeks(h).length, 4);
 });
 
-test('block mode: a toggle for each column the English class covers, and the lab times in their own table', async t => {
+test('block mode: a toggle for each period the English class covers, and the lab times in their own table', async t => {
   const h = await workspace(t);
   const english = cellOf(h, 'AI2|2|1', 'MON', '13:00');
   const toggles = [...english.querySelectorAll(':scope > .tw-block-toggle')];
   assert.deepEqual(toggles.map(toggle => plain(toggle.getAttribute('aria-label'))), ['Block Monday 13:00–14:15', 'Block Monday 14:30–15:45', 'Block Monday 14:45–16:00']);
-  assert.deepEqual(toggles.map(toggle => toggle.style.getPropertyValue('--tw-after')), ['2', '1', '0']);
+  assert.deepEqual(toggles.map(toggle => toggle.style.getPropertyValue('--tw-before')), ['0', '1', '2']);
   toggles[1].click();
   await idle(h);
   assert.deepEqual(h.writes.map(([url, body]) => [url, body.day, body.start]), [['/ops/tw/scenarios/1/blocked-slots/', 'MON', '14:30']]);

@@ -364,7 +364,7 @@ def test_the_page_says_what_the_numbers_go_by(roles, name, sets) -> None:
         f"more than {sta.D10_MAX_SECTIONS} sections of a course that has more than"
         f" {sta.D10_APPLIES_ABOVE}," in page
     )
-    assert ("Set weekly limits" in page) is sets
+    assert ("Set limits" in page) is sets
 
 
 @pytest.mark.parametrize(("programmes", "theirs"), [(["AI", "AI2"], True), (["AI"], False)])

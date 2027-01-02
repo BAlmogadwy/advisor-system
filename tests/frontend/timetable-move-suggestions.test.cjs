@@ -5,7 +5,7 @@
    is shown on the board instead. The production template and scripts, with
    scripted HTTP; no database or server. The scenario has two boards: Term 7
    (CS323 S1 and AI11 S1, whose time is locked) and Term 4 (MATH201 S2). */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -379,16 +379,16 @@ test('S7 a late answer of an older read never replaces a newer one', async t => 
 test('S8 nothing to rank, and every failure, in words', async t => {
   const cases = [
     [{ ...answer(), available: false, reason: 'out_of_time', groups: null, before: null, goals: null, coverage: { meetings: 41, moves: 615, excluded: { policy: 0, external: 2, shared_boards: 0, parked: 0 } } },
-      'The best seating of this timetable was not proven in the time allowed, so no move is ranked.', "Weighed 41 meetings and 615 moves. Meetings not weighed: another scenario's 2."],
-    [{ ...answer(), available: false, reason: 'no_placements', coverage: null }, 'Nothing is placed in this scenario yet.', ''],
+      'The best seating of this timetable was not proven in the time allowed, so no move is ranked.', "Weighed 41 meetings and 615 moves. Meetings not weighed: another timetable's 2."],
+    [{ ...answer(), available: false, reason: 'no_placements', coverage: null }, 'Nothing is placed in this timetable yet.', ''],
     [{ ...answer(), available: false, reason: 'too_large', coverage: { meetings: 1, moves: 1, excluded: { policy: 0, external: 0, shared_boards: 0, parked: 0 } } },
       'No move is ranked: there are too many ways to seat the students to check.', 'Weighed 1 meeting and 1 move.'],
-    [{ ...answer(), available: false, reason: 'no_student_demand', coverage: null }, "No student needs a seat in this scenario's courses.", ''],
+    [{ ...answer(), available: false, reason: 'no_student_demand', coverage: null }, "No student needs a seat in this timetable's courses.", ''],
     [{ ...answer(), available: false, reason: 'not_proven', coverage: null }, 'The best seating of this timetable could not be proven, so no move is ranked.', ''],
     [{ ...answer(), available: false, reason: 'assessment_failed', coverage: null }, 'The exact count failed, so no move is ranked.', ''],
     [{ httpError: 409, ok: false, error: { code: 'INCOMPLETE_ENGLISH_PATTERN', message: 'Move suggestions need every English section on one complete weekly pattern; ENG101 S3 is not.' } },
       'Move suggestions need every English section on one complete weekly pattern; ENG101 S3 is not.', ''],
-    [{ httpError: 404, ok: false, error: { code: 'NOT_FOUND', message: 'Scenario not found' } }, 'This scenario no longer exists.', ''],
+    [{ httpError: 404, ok: false, error: { code: 'NOT_FOUND', message: 'Scenario not found' } }, 'This timetable no longer exists.', ''],
     [{ httpError: 500, ok: false, error: { code: 'SERVER_ERROR', message: 'boom' } }, 'The suggestions could not be worked out.', ''],
     [{ httpError: 503, ok: false, error: { code: 'UNAVAILABLE', message: 'later' } }, 'The server is busy; try again in a moment.', ''],
     [{ httpError: 429, ok: false, error: { code: 'SERVER_BUSY', message: 'later' } }, 'The server is busy; try again in a moment.', ''],

@@ -127,12 +127,10 @@ def test_the_small_type_steps_never_go_under_their_px_floor() -> None:
 
 def test_every_micro_label_token_takes_the_arabic_floor() -> None:
     """Arabic at 11px is not legible, so `html[dir="rtl"]` lifts the micro
-    floor to 12px. It redefines `--text-micro` only -- which is correct while
+    floor to 12.5px. It redefines `--text-micro` only -- which is correct while
     `--text-2xs` is an ALIAS of it, and silently wrong the moment someone
     turns the alias back into its own literal."""
-    # Several `html[dir="rtl"]` blocks exist, so match the declaration itself
-    # rather than picking one block and hoping it is the right one.
-    assert re.search(r'html\[dir="rtl"\]\s*\{[^}]*--text-micro:\s*max\(12px,', CSS), (
+    assert re.search(r'html\[dir="rtl"\]\s*\{[^}]*--text-micro:\s*max\(12\.5px,', CSS), (
         "the Arabic micro floor is gone"
     )
     root = THEMES["light"]
@@ -156,25 +154,32 @@ def _mix(ink: str, percent: float, base: str) -> str:
     return "#" + "".join(f"{round(x * w + y * (1 - w)):02x}" for x, y in zip(a, b, strict=True))
 
 
-def _pill_tint_percent() -> float:
-    found = re.search(
-        r"\.pill-g, \.pill-r, \.pill-a, \.pill-b \{[^}]*?"
-        r"color-mix\(in srgb, var\(--pill-ink\) (\d+(?:\.\d+)?)%, var\(--card\)\)",
-        CSS,
-    )
-    assert found, "the status pills' shared tint rule is gone"
-    return float(found.group(1))
+#: What a state's dot is coloured with, and the surfaces it stands on.
+DOTS = ("--dot-ok", "--dot-warning", "--dot-critical", "--dot-info")
+
+
+@pytest.mark.parametrize("theme", sorted(THEMES))
+def test_a_state_is_a_dot_and_its_word(theme: str) -> None:
+    """Since 2027-01-01 a state is a dot beside its word: the word (--t1, or the critical
+    ink) carries the meaning, and the colour only helps to find it. So no dot has to clear
+    3:1, but every one has to be told from the page and from the three others."""
+    for dot in DOTS:
+        for surface in ("--card", "--surface"):
+            ratio = _ratio(_hex(theme, dot), _hex(theme, surface))
+            assert ratio >= 2.2, f"{theme} {dot} on {surface}: {ratio:.2f}:1"
+    assert len({_hex(theme, dot) for dot in DOTS}) == len(DOTS)
+    for word in ("--t1", "--sev-critical"):
+        for surface in ("--card", "--surface", "--sel"):
+            ratio = _ratio(_hex(theme, word), _hex(theme, surface))
+            assert ratio >= 4.5, f"{theme} {word} on {surface}: {ratio:.2f}:1"
 
 
 @pytest.mark.parametrize("theme", sorted(THEMES))
 @pytest.mark.parametrize("sev", ["--sev-ok", "--sev-critical", "--sev-warning", "--sev-info"])
-def test_a_status_pill_ink_clears_4_5_on_its_own_tint(theme: str, sev: str) -> None:
-    # The pill's background is an opaque tint of the card, so this pair is what
-    # the user sees wherever the pill sits (the workspace's "Draft" was 4.17:1).
-    ink = _hex(theme, sev)
-    tint = _mix(ink, _pill_tint_percent(), _hex(theme, "--card"))
-    ratio = _ratio(ink, tint)
-    assert ratio >= 4.5, f"{theme} {sev} on its {_pill_tint_percent()}% tint: {ratio:.2f}:1"
+def test_a_severity_ink_clears_4_5_on_its_own_tint(theme: str, sev: str) -> None:
+    # A note, a tag and a count that carry a severity stand on its opaque tint.
+    ratio = _ratio(_hex(theme, sev), _hex(theme, sev + "-bg"))
+    assert ratio >= 4.5, f"{theme} {sev} on its tint: {ratio:.2f}:1"
 
 
 @pytest.mark.parametrize("theme", sorted(THEMES))
@@ -190,43 +195,37 @@ SPLIT_CSS = (
 ).read_text(encoding="utf-8")
 
 
-def _split(token: str) -> str:
-    start = SPLIT_CSS.index('html[data-theme="dark"] body.tws-root {')
-    block = SPLIT_CSS[start : SPLIT_CSS.index("\n}", start)]
-    found = re.search(rf"{re.escape(token)}:\s*(#[0-9a-fA-F]{{6}})\b", block)
-    assert found, f"split view's token block has no plain hex {token}"
-    return found.group(1)
-
-
-@pytest.mark.parametrize("surface", ["--card", "--bg"])
-def test_split_views_dark_palette_gives_brand_text_its_dark_value(surface: str) -> None:
-    # Split view's own dark palette (it follows the theme since style check S3)
-    # must give the shared rules it renders in --text-brand (the English heading)
-    # the dark value: the light value is 2.53:1 on its card; teal, before C1, was
-    # 4.29:1 there.
-    ratio = _ratio(_split("--text-brand"), _split(surface))
-    assert ratio >= 4.5, f"split --text-brand on {surface}: {ratio:.2f}:1"
-    light = _ratio(_hex("light", "--text-brand"), _split(surface))
-    assert light < 4.5, "the light value passes here now: the split override may go"
+def test_split_view_has_no_palette_of_its_own() -> None:
+    # It had one, light and dark, that the shared one did not reach. Every colour of
+    # its sheet is a token of global.css, which the tests above hold readable, but
+    # for the lanes of a board, whose eight hues are the workspace's.
+    rules = re.sub(r"/\*.*?\*/", "", SPLIT_CSS, flags=re.S)
+    own = re.sub(r"--tw-lane-\d:[^;]+;", "", rules)
+    assert len(rules) - len(own) > 300, "the lanes are not where this test takes them out"
+    assert re.findall(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl)a?\(", own) == []
+    colours = set(re.findall(r"(--[\w-]+):\s*#[0-9a-fA-F]{3,8}", CSS))
+    assert len(colours) > 60
+    assert colours & set(re.findall(r"(--[\w-]+)\s*:", own)) == set()
 
 
 # ── Stage 3, C1 after review: brand text on a teal wash ──────────────────────
-# Chips, active rows and badges paint --text-brand on a translucent teal wash
-# (--teal-dim, --brand-soft, --teal-border or a color-mix of --teal), and the
-# wash darkens whatever it sits on: #067858 measured 4.31:1 on --teal-dim over
-# --surface-2 and 4.25:1 on the planner's "Add selected". --brand-dark is the
-# same text colour under its old name.
+# Chips, active rows and badges paint --text-brand on a green wash (the tint --sel
+# of whatever is chosen, --teal-dim, --teal-border or a color-mix of --teal), and a
+# translucent wash darkens whatever it sits on. --brand-dark is the same text colour
+# under its old name.
 
 BRAND_TEXT = ("--text-brand", "--brand-dark")
-TEAL_WASHES = ("--teal-dim", "--brand-soft", "--teal-border")
+TEAL_WASHES = ("--sel", "--teal-dim", "--brand-soft", "--teal-border")
 SURFACES = ("--card", "--bg", "--surface", "--surface-2")
 
 
 def _rgba(theme: str, token: str) -> tuple[str, float]:
+    """A wash as (colour, strength): an rgba(), or an opaque tint (strength 1)."""
     found = re.search(
         rf"{re.escape(token)}:\s*rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)", THEMES[theme]
     )
-    assert found, f"{token} is not an rgba() colour in the {theme} block"
+    if not found:
+        return _hex(theme, token), 1.0
     r, g, b, a = found.groups()
     return f"#{int(r):02x}{int(g):02x}{int(b):02x}", float(a)
 
@@ -253,7 +252,7 @@ def test_brand_text_clears_4_5_on_a_teal_wash_over_every_surface(
 
 
 _WASH = re.compile(
-    r"var\(--(teal-dim|brand-soft|teal-border)\)"
+    r"var\(--(sel|teal-dim|brand-soft|teal-border)\)"
     r"|color-mix\(in srgb,\s*var\(--(teal|teal-bright|brand|text-brand)\)\s+(\d+(?:\.\d+)?)%,"
     r"\s*(transparent|var\(--[\w-]+\))\)"
 )
@@ -284,8 +283,7 @@ def _under(theme: str, background: str) -> list[tuple[str, str]]:
 
 
 def test_every_brand_text_rule_on_a_teal_wash_clears_4_5() -> None:
-    # Every stylesheet's rules, each wash at its own strength: the strongest today
-    # is 16% (--teal-border).
+    # Every stylesheet's rules, each wash at its own strength.
     # A rule that repaints only the wash (a hover: `.pl-btn-teal:hover` on
     # --teal-border) is read with the brand ink a rule for its element gives it.
     from tests.test_design_contrast_lint import (

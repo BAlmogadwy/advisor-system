@@ -136,7 +136,7 @@ class PlannerBoardElectivesTests(PlannerBoardCase):
         page.select_option("#plbSource", "plan")
         page.click("#plbFold")
         text = self._text(page, "#plbBlocked")
-        self.assertRegex(text, r"EL72.*Missing: CS351")
+        self.assertRegex(text, r"EL72.*needs CS351")
         self.assertRegex(text, r"PE3.*the department has not named the course yet")
         self.assertRegex(text, r"PE7.*its courses are all passed or being taken")
         self.assertRegex(text, r"PE8.*EL78 \(registered\) likely counts for it")

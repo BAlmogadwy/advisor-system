@@ -5,7 +5,7 @@
  * with a class time, in which one student is registered; and two electives for the men,
  * one for the women.
  */
-const assert = require('node:assert/strict');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -45,7 +45,7 @@ async function panel(t, { yes = true, refused = null } = {}) {
   for (const name of ['shared-utils.js', 'page-db-admin.js']) {
     vm.runInContext(script(name), dom.getInternalVMContext(), { filename: name });
   }
-  window.document.querySelector('.dba-nav-item[data-panel="defaults"]').click();
+  window.document.querySelector('a[data-panel="defaults"]').click();
   await settle();
   /* What the question says, or what the panel says where none is asked. */
   const save = async (planning, running) => {
@@ -56,7 +56,7 @@ async function panel(t, { yes = true, refused = null } = {}) {
     const before = asked.length;
     $('dSave').click();
     await settle();
-    if (asked.length === before) return JSON.parse($('dOut').textContent);
+    if (asked.length === before) return $('dOut').textContent;
     const box = window.document.createElement('div');
     box.innerHTML = asked.at(-1).body;
     return Array.from(box.querySelectorAll('p')).map(line => line.textContent);
@@ -66,23 +66,29 @@ async function panel(t, { yes = true, refused = null } = {}) {
 
 test('the panel names the two terms and what is on file for each', async t => {
   const { $ } = await panel(t);
-  assert.equal(JSON.parse($('dOut').textContent).message,
-    say('Planning term: 1448/1, running term: 1448/1', 'فصل التخطيط: 1448/1، الفصل الجاري: 1448/1'));
+  assert.equal($('dOut').textContent,
+    say('Running term: 1448/1, planning term: 1448/1.', 'الفصل الجاري: 1448/1، فصل التخطيط: 1448/1.'));
+  assert.ok($('dOut').closest('.page-note').classList.contains('visually-hidden'), 'the fields say it already');
+  assert.deepEqual(['dCurYear', 'dCurTerm', 'dYear', 'dTerm'].map(id => $(id).value), ['1448', '1', '1448', '1']);
   const rows = Array.from($('dHere').tBodies[0].rows).map(row => Array.from(row.cells).map(cell => cell.textContent));
   const electives = (men, women) => say(`Men: ${men}, women: ${women}`, `الطلاب: ${men}، الطالبات: ${women}`);
   assert.deepEqual(rows, [['1448/1', '0', '0', '0', electives(0, 0)], ['1448/2', '2', '1', '1', electives(2, 1)]]);
 });
 
 test('a change of the planning term is asked about with its numbers, then saved', async t => {
-  const { save, sent } = await panel(t);
+  const { $, save, sent } = await panel(t);
   assert.deepEqual(await save('1448/2', '1448/1'), [say(
     'The planning term changes from 1448/1 to 1448/2. On file for it: sections with class times: 1, students registered: 1, electives approved for men: 2, for women: 1.',
     'يتغير فصل التخطيط من 1448/1 إلى 1448/2. الموجود له: شعب لها مواعيد: 1، طلاب مسجلون: 1، مقررات اختيارية معتمدة للطلاب: 2، وللطالبات: 1.',
   )]);
   assert.deepEqual(sent, [terms('1448/2', '1448/1')]);
+  assert.equal($('dOut').textContent, say(
+    'Saved. Running term: 1448/1, planning term: 1448/2.', 'تم الحفظ. الفصل الجاري: 1448/1، فصل التخطيط: 1448/2.',
+  ));
+  assert.ok($('dOut').classList.contains('has-success'));
   /* From here the saved terms are the new ones. */
-  assert.deepEqual(await save('1448/2', '1448/1'),
-    { message: say('These are the saved terms: nothing changes.', 'هذه هي الفصول المحفوظة: لا تغيير.') });
+  assert.equal(await save('1448/2', '1448/1'),
+    say('These are the saved terms: nothing changes.', 'هذه هي الفصول المحفوظة: لا تغيير.'));
   const [running, still, ...rest] = await save('1448/2', '1448/2');
   assert.ok(running.startsWith(say('The running term changes from 1448/1 to 1448/2. ', 'يتغير الفصل الجاري من 1448/1 إلى 1448/2. ')));
   assert.equal(still, say(
@@ -112,14 +118,15 @@ test('a term with nothing on file is said so', async t => {
 test('nothing is sent when the answer is no, or when the planning term is over', async t => {
   const { save, sent } = await panel(t, { yes: false });
   await save('1448/2', '1448/1');
-  assert.deepEqual(await save('1448/1', '1448/2'),
-    { error: say('The planning term cannot be before the running term.', 'لا يمكن أن يسبق فصل التخطيط الفصل الجاري.') });
+  assert.equal(await save('1448/1', '1448/2'),
+    say('The planning term cannot be before the running term.', 'لا يمكن أن يسبق فصل التخطيط الفصل الجاري.'));
   assert.deepEqual(sent, []);
 });
 
 test('after a refusal the saved terms are still the old ones', async t => {
   const { $, save } = await panel(t, { refused: { error: 'No.' } });
   await save('1448/2', '1448/1');
-  assert.deepEqual(JSON.parse($('dOut').textContent), { error: 'No.' });
+  assert.equal($('dOut').textContent, 'No.');
+  assert.ok($('dOut').classList.contains('has-error'));
   assert.equal((await save('1448/2', '1448/1')).length, 1);
 });

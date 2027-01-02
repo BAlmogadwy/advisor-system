@@ -1,0 +1,33 @@
+{% load icons terms %}{% comment %}
+  One request beside the list: who asks, what for, what the checks say of it and what they wrote.
+  Its last button leads to its own page, where it is answered.
+{% endcomment %}
+<div class="beside-part" id="ttrBeside" data-beside-part>
+  <div class="side-sec">
+    <h2 class="beside-name">{% if student_name %}<span dir="auto">{{ student_name|person_name }}</span>{% else %}{{ t.unknown_student }}{% endif %}</h2>
+    {% include "core/partials/ttr_student_line.html" with short=True %}
+  </div>
+  <section class="side-sec" aria-labelledby="ttrBesideChanges">
+    <h3 class="side-h"><span id="ttrBesideChanges">{{ t.changes }}</span><span class="n">{{ rows|length }}</span><span class="rq-ref"><bdi dir="ltr">{{ case.reference }}</bdi></span></h3>
+    <ul class="rows" role="list">
+      {% for row in rows %}<li class="rq-row"><span class="rq-kd" data-kd="{{ row.kind }}">{{ row.word }}</span><div class="rq-row-in">{% include "core/partials/ttr_change.html" %}{% if row.times %}<small>{{ row.times }}</small>{% endif %}</div>{% if row.answer %}<span class="pill-status {% if row.state == "done" %} pill-g {% else %} pill-r {% endif %}">{{ row.answer_text }}</span>{% endif %}</li>{% endfor %}
+    </ul>
+  </section>
+  {% if checked %}
+  <section class="side-sec" aria-labelledby="ttrBesideChecks">
+    <h3 class="side-h"><span id="ttrBesideChecks">{{ t.checks_title }}</span>{% info "ttrBesideAbout" %}{{ t.checks_foot }}{% endinfo %}</h3>
+    {% include "core/partials/ttr_checks.html" with can_mark=False %}
+    {% if checked.without %}<p class="quiet">{{ checked.without }}</p>{% endif %}
+  </section>
+  {% endif %}
+  {% for message in last_words %}
+  <section class="side-sec">
+    <h3 class="side-h"><span>{{ message.author }}</span>{% if message.internal %}<span class="alert-chip">{{ t.internal }}</span>{% endif %}</h3>
+    <p class="rq-words" dir="auto">{{ message.body|linebreaksbr }}</p>
+  </section>
+  {% endfor %}
+  <div class="beside-foot">
+    {% if planner_url %}<a class="btn btn-outline-secondary" href="{{ planner_url }}">{{ t.builder }}</a>{% endif %}
+    <a class="btn {% if can_mark %} btn-primary {% else %} btn-outline-secondary {% endif %}" href="{{ url }}">{% if can_mark %}{{ t.answer_it }}{% else %}{{ t.open_it }}{% endif %}</a>
+  </div>
+</div>

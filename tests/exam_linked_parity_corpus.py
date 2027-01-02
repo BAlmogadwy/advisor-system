@@ -619,7 +619,7 @@ def comparable(result: dict) -> dict:
     result.pop("linked_exams", None)
     # Run identity, not content: which row holds the result, its revision and
     # when it was last written; and what the page is told beside it, never saved.
-    for key in ("run_id", "run_revision", "saved_at", "exam_term", "running_term"):
+    for key in ("run_id", "run_revision", "saved_at", "saved_said", "exam_term", "running_term"):
         result.pop(key, None)
     snapshot = (result.get("qa") or {}).get("enrolment_snapshot")
     if isinstance(snapshot, dict):

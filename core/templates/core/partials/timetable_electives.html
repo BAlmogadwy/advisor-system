@@ -1,3 +1,4 @@
+{% load icons %}
 {% comment %}
   "Elective courses": the courses each elective of a programme offers in one term, with a
   list for the men and one for the women (core/services/elective_lists.py). One window for
@@ -8,12 +9,10 @@
   <form method="dialog" id="electivesForm" novalidate>
     <div class="ux-dialog-head">
       <div><h2 class="ux-dialog-title" id="electivesTitle"></h2></div>
-      <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <button type="button" class="btn btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% icon "close" 16 %}</button>
     </div>
     <div class="ux-field-row fb-fit el-which" data-electives-work>
-      <div class="fb-search fb-sm">
+      <div class="fb-search">
         <label class="fb-lbl" for="electivesProgramme">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Programme{% endif %}</label>
         <select id="electivesProgramme"></select>
       </div>
@@ -36,8 +35,8 @@
     </div>
     <div class="ux-dialog-foot">
       <p class="ux-dialog-foot-note" id="electivesNote" role="status"></p>
-      <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
-      <button type="submit" class="btn btn-sm btn-primary" id="electivesSave" aria-describedby="electivesNote" disabled>{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
+      <button type="button" class="btn btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-primary" id="electivesSave" aria-describedby="electivesNote" disabled>{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
     </div>
   </form>
 </dialog>

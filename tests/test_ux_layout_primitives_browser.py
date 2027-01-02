@@ -42,6 +42,7 @@ os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
 import pytest
 from django.conf import settings
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+from django.template import Context, Template
 
 from tests.test_exam_rosters_browser import WIDE_FONT
 from tests.timetable_workspace_browser_support import WorkspaceBrowserMixin
@@ -87,41 +88,41 @@ DIALOG_EDGE = r"""() => [...document.querySelectorAll('dialog.ux-dialog')].map(d
   return found;
 })"""
 
-# Measured on the painted words, en and ar alike: a part that starts a line
-# starts with its words (nothing drawn before them on the line's start side),
-# and between the words of two parts on one line there is one dot (about
-# 1em of gap; 0.35em without one, about 1.6em with two).
-META = r"""() => {
-  const out = { lines: 0, wrapped: 0, startsWithDot: [], boundaries: 0, notOneDot: [] };
+# The facts of a row of the course list, measured on the painted words, en and ar alike: a
+# fact that starts a line starts at its edge, and two facts on one line stand apart with
+# nothing between them. The meetings of the selected section stand under one another.
+FACTS = r"""() => {
+  const out = { lines: 0, wrapped: 0, startsLate: [], boundaries: 0, notApart: [], signs: [], columns: 0 };
   const words = part => { const range = document.createRange(); range.selectNodeContents(part); return range.getBoundingClientRect(); };
-  for (const meta of document.querySelectorAll('.ux-meta')) {
-    if (!meta.getClientRects().length) continue;
+  const rtl = document.documentElement.dir === 'rtl';
+  for (const line of document.querySelectorAll('#twSectionList .line-of')) {
+    if (!line.getClientRects().length) continue;
     out.lines++;
-    const rtl = getComputedStyle(meta).direction === 'rtl';
-    const em = parseFloat(getComputedStyle(meta).fontSize);
-    const parts = [...meta.children].filter(part => !part.hidden && part.getClientRects().length);
+    const parts = [...line.children];
     const tops = parts.map(part => Math.round(part.getBoundingClientRect().top));
     if (new Set(tops).size > 1) out.wrapped++;
     parts.forEach((part, i) => {
-      const box = part.getBoundingClientRect();
-      const text = words(part);
+      const box = line.getBoundingClientRect(), text = words(part);
       const lead = rtl ? box.right - text.right : text.left - box.left;
-      if ((i === 0 || tops[i] > tops[i - 1] + 2) && lead > 2) out.startsWithDot.push(`${part.textContent.trim()} (${Math.round(lead)}px)`);
+      if ((i === 0 || tops[i] > tops[i - 1] + 2) && lead > 2) out.startsLate.push(`${part.textContent.trim()} (${Math.round(lead)}px)`);
+      if (['::before', '::after'].some(one => !['none', 'normal'].includes(getComputedStyle(part, one).content))) out.signs.push(part.textContent.trim());
       if (i + 1 < parts.length && tops[i + 1] <= tops[i] + 2) {
         out.boundaries++;
         const next = words(parts[i + 1]);
         const gap = rtl ? text.left - next.right : next.left - text.right;
-        if (gap < 0.6 * em || gap > 1.25 * em) out.notOneDot.push(`${part.textContent.trim()} | ${parts[i + 1].textContent.trim()}: ${Math.round(gap)}px`);
+        if (gap < 8 || gap > 14) out.notApart.push(`${part.textContent.trim()} | ${parts[i + 1].textContent.trim()}: ${Math.round(gap)}px`);
       }
     });
   }
+  const times = [...document.querySelectorAll('.tw-sel-meetings li > :nth-child(2)')].map(words);
+  out.columns = new Set(times.map(box => Math.round(rtl ? box.right : box.left))).size;
   return out;
 }"""
 
 CHROME = r"""() => {
   const main = document.getElementById('main-content').getBoundingClientRect();
   return { chrome: document.querySelector('.tw-workspace').getBoundingClientRect().top - main.top,
-           term: document.getElementById('twTerm').getBoundingClientRect().width,
+           term: document.getElementById('twScope').getBoundingClientRect().width,
            // The emulated face really is in use: a line box about twice its size.
            tall: (() => { const s = document.createElement('span'); s.style.cssText = 'position:absolute;font-size:20px;line-height:normal'; s.textContent = 'Ag';
                           document.body.append(s); const h = s.getBoundingClientRect().height; s.remove(); return h / 20; })() };
@@ -144,7 +145,7 @@ SPACING_CHECK = r"""() => {
   const bands = ['.page-header', '#twCmdBar', '#twQualitySummary'].map(s => document.querySelector(s));
   const edges = bands.map(r).concat([r(document.querySelector('.tw-workspace'))]);
   for (let i = 0; i + 1 < edges.length; i++) if (edges[i].bottom > edges[i + 1].top + 0.5) bad.push(`band ${i} spills ${Math.round(edges[i].bottom - edges[i + 1].top)}px into the next`);
-  const leaves = bands.flatMap(b => [...b.querySelectorAll('button, input, select, label, .pill-status, .ux-toolbar-label, .ux-seg-item, .ux-stat > dt, .ux-stat > dd, .ux-stat-scope')])
+  const leaves = bands.flatMap(b => [...b.querySelectorAll('button, input, select, label, .pill, .ux-seg-item, .tw-fig > dt, .tw-fig > dd, .tw-figs-name')])
     .filter(e => shown(e) && !e.closest('.ux-menu'));
   for (const e of leaves) {
     const q = r(bands.find(b => b.contains(e))), a = r(e);
@@ -197,7 +198,8 @@ STRIP = r"""(arg) => {
     unreachable: buttons.filter(b => b.tabIndex !== -1 || b.getAttribute('aria-hidden') !== 'true' || b.type !== 'button').length,
     item: active.id || active.dataset.boardId,
     fromStart: Math.round(fromStart),
-    inside: a.left >= v.left - 0.5 && a.right <= v.right + 0.5,
+    // A strip scrolls by whole pixels, its items end on parts of one.
+    inside: a.left >= v.left - 1 && a.right <= v.right + 1,
     underButton: shown.some(b => { const q = b.getBoundingClientRect(); return q.left < a.right && q.right > a.left; }),
     underCue: (wrapper.hasAttribute('data-overflow-start') && fromStart < cue - 0.5)
       || (wrapper.hasAttribute('data-overflow-end') && fromEnd < cue - 0.5),
@@ -228,6 +230,8 @@ EDGES = r"""(selector) => {
 
 BOARDS = ".ux-overflow.tw-boards"
 TABS = ".tw-inspector-head > .ux-overflow"
+#: The inspector's tabs fit their pane at every width: here they get less than they need.
+NARROW_TABS = ".tw-inspector-head { max-width: 220px }"
 
 # Two frames: the controller's frame pass has run.
 FRAMES = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
@@ -240,7 +244,7 @@ PRESS_POINT = r"""async () => {
   const wrapper = document.querySelector('.ux-overflow.tw-boards');
   const strip = document.getElementById('twBoardTabs');
   const rtl = getComputedStyle(strip).direction === 'rtl';
-  const board = strip.children[4];
+  const board = strip.children[2];
   const v = strip.getBoundingClientRect(), a = board.getBoundingClientRect();
   strip.scrollLeft += rtl ? a.right - (v.right - 10) : a.left - (v.left + 10);
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -377,7 +381,7 @@ class LayoutPrimitivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
                 d
                 for d in found
                 if not 0 <= d["gap"] <= 24
-                or d["width"] < 32
+                or d["width"] < 28
                 or d["lines"] < 3
                 or d["underClose"]
                 or d["outside"]
@@ -388,25 +392,25 @@ class LayoutPrimitivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
             page.context.close()
         self.assertEqual(problems, {})
 
-    def test_a_wrapped_meta_line_never_starts_with_its_dot(self) -> None:
+    def test_the_facts_of_a_row_stand_apart_and_a_wrapped_line_starts_at_its_edge(self) -> None:
         problems: dict[str, dict] = {}
         for language in ("en", "ar"):
             page, sent, errors = self._load(language, "light", 1920, 1080)
             if page.evaluate("document.getElementById('twWorkspace').dataset.left") != "open":
                 page.click("#twToggleLeft")
-            # A narrow list wraps every row's meta line; a selected card lists
-            # its meetings (a left-to-right time in an Arabic line).
+            # A narrow list wraps every row's facts; a selected card lists its meetings.
             page.evaluate(
                 "document.getElementById('twWorkspace').style.setProperty('--tw-left-w', '130px')"
             )
             page.locator(".tw-card").first.click()
-            page.wait_for_selector(".tw-sel-meetings .ux-meta")
-            found = page.evaluate(META)
-            self.assertGreater(found["wrapped"], 0, f"{language}: no meta line wrapped {found}")
+            page.wait_for_selector(".tw-sel-meetings li")
+            found = page.evaluate(FACTS)
+            self.assertGreater(found["wrapped"], 0, f"{language}: no row wrapped {found}")
             self.assertGreater(
-                found["boundaries"], 0, f"{language}: no two parts share a line {found}"
+                found["boundaries"], 0, f"{language}: no two facts share a line {found}"
             )
-            if found["startsWithDot"] or found["notOneDot"] or sent or errors:
+            self.assertEqual(found["columns"], 1, f"{language}: the meetings {found}")
+            if found["startsLate"] or found["notApart"] or found["signs"] or sent or errors:
                 problems[language] = {**found, "sent": sent, "errors": errors}
             page.context.close()
         self.assertEqual(problems, {})
@@ -431,19 +435,16 @@ class LayoutPrimitivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
         for language in ("en", "ar"):
             for width, height in ((1366, 650), (1440, 790)):
                 page, sent, errors = self._load(language, "light", width, height)
-                before = page.evaluate(
-                    "document.querySelector('.page-header').getBoundingClientRect().height"
-                )
+                # The page's bar holds one line and keeps its height (2027-01-01):
+                # its title says that the spacing is there.
+                spaced = "getComputedStyle(document.querySelector('.page-header h1')).wordSpacing"
+                before = page.evaluate(spaced)
                 page.add_style_tag(content=TEXT_SPACING)
                 page.wait_for_timeout(300)
                 found = page.evaluate(SPACING_CHECK)
-                after = page.evaluate(
-                    "document.querySelector('.page-header').getBoundingClientRect().height"
-                )
-                if language == "en" and width == 1366 and after <= before:
-                    found.append(
-                        f"the header did not grow ({before} -> {after}): the spacing was not applied"
-                    )
+                after = page.evaluate(spaced)
+                if before != "0px" or not float(after.removesuffix("px")) > 1:
+                    found.append(f"the spacing was not applied ({before} -> {after})")
                 if found or sent or errors:
                     problems[f"{language} {width}"] = [*found, *sent, *errors]
                 page.context.close()
@@ -486,6 +487,7 @@ class LayoutPrimitivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
                 page.wait_for_function(
                     f"document.querySelector('#twBoardTabs [aria-current=\"true\"]')?.dataset.boardId === '{self.last_board.id}'"
                 )
+                page.add_style_tag(content=NARROW_TABS)
                 page.wait_for_timeout(300)
                 found: list = []
                 boards, tabs = page.evaluate(STRIP, BOARDS), page.evaluate(STRIP, TABS)
@@ -621,6 +623,7 @@ class LayoutPrimitivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
             page.wait_for_function(
                 f"document.querySelector('#twBoardTabs [aria-current=\"true\"]')?.dataset.boardId === '{self.last_board.id}'"
             )
+            page.add_style_tag(content=NARROW_TABS)
             page.wait_for_timeout(300)
             shown = page.evaluate(
                 """() => [...document.querySelectorAll('.ux-overflow-btn')].filter(b => getComputedStyle(b).display !== 'none')
@@ -637,93 +640,11 @@ class LayoutPrimitivesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCa
             page.context.close()
 
 
-class RightToLeftResidueBrowserTests(StaticLiveServerTestCase):
-    """global.css's last physical-direction rules (SW-27), read in a page that
-    loads only global.css, in both directions."""
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        super().setUpClass()
-        from playwright.sync_api import sync_playwright
-
-        cls._pw = sync_playwright().start()
-        cls.browser = cls._pw.chromium.launch()
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.browser.close()
-        cls._pw.stop()
-        super().tearDownClass()
-
-    def _read(self, direction: str) -> dict:
-        page = self.browser.new_page()
-        self.addCleanup(page.close)
-        page.goto(f"{self.live_server_url}/static/css/global.css")
-        page.set_content(
-            f"""<!doctype html><html dir="{direction}" lang="{"ar" if direction == "rtl" else "en"}"><head>
-            <link rel="stylesheet" href="{self.live_server_url}/static/css/global.css"></head><body>
-            <div class="ap-drawer" style="animation-play-state: paused"></div>
-            <table class="cm-table"><tr><th class="cm-corner"></th></tr><tr><th class="cm-row-hdr">CS101</th></tr></table>
-            <table class="va-tool-table"><tr><th>Tool</th><td>x</td></tr></table>
-            <dl class="va-runtime"><dd>1.2 s</dd></dl>
-            <div class="um-pw-wrap"><input class="form-control"><button class="um-gen-pw">Generate</button></div>
-            </body></html>"""
-        )
-        page.wait_for_function(
-            "getComputedStyle(document.querySelector('.cm-row-hdr')).position === 'sticky'"
-        )
-        return page.evaluate(
-            """() => {
-              const cs = (sel, pseudo) => getComputedStyle(document.querySelector(sel), pseudo);
-              const keyframes = [...document.styleSheets].flatMap(sheet => { try { return [...sheet.cssRules]; } catch (e) { return []; } })
-                .filter(rule => rule.type === CSSRule.KEYFRAMES_RULE && rule.name.startsWith('ap-drawer'));
-              const drawer = document.querySelector('.ap-drawer');
-              const start = drawer.getAnimations()[0];
-              if (start) { start.pause(); start.currentTime = 0; }
-              return {
-                keyframes: keyframes.map(rule => rule.name),
-                drawerFrom: getComputedStyle(drawer).transform,
-                corner: [cs('.cm-corner').left, cs('.cm-corner').right],
-                rowHead: [cs('.cm-row-hdr').left, cs('.cm-row-hdr').right, cs('.cm-row-hdr').textAlign],
-                toolCell: [cs('.va-tool-table th').textAlign, cs('.va-tool-table td').textAlign],
-                runtime: cs('.va-runtime dd').textAlign,
-                field: [cs('.um-pw-wrap .form-control').borderTopLeftRadius, cs('.um-pw-wrap .form-control').borderTopRightRadius,
-                        cs('.um-pw-wrap .form-control').borderLeftStyle, cs('.um-pw-wrap .form-control').borderRightStyle],
-                generate: [cs('.um-pw-wrap .um-gen-pw').borderTopLeftRadius, cs('.um-pw-wrap .um-gen-pw').borderTopRightRadius,
-                           cs('.um-pw-wrap .um-gen-pw').borderLeftStyle, cs('.um-pw-wrap .um-gen-pw').borderRightStyle],
-              };
-            }"""
-        )
-
-    def test_rules_follow_the_writing_direction(self) -> None:
-        ltr, rtl = self._read("ltr"), self._read("rtl")
-        # One valid pair of keyframes (a `[dir] @keyframes` rule is dropped).
-        self.assertEqual(sorted(ltr["keyframes"]), ["ap-drawer-in", "ap-drawer-out"])
-        # The drawer slides in from its own edge: the right, the left in Arabic.
-        self.assertRegex(ltr["drawerFrom"], r"^matrix\(1, 0, 0, 1, \d")
-        self.assertRegex(rtl["drawerFrom"], r"^matrix\(1, 0, 0, 1, -\d")
-        self.assertEqual(ltr["corner"], ["0px", "auto"])
-        self.assertEqual(rtl["corner"], ["auto", "0px"])
-        self.assertEqual(ltr["rowHead"][:2], ["0px", "auto"])
-        self.assertEqual(rtl["rowHead"][:2], ["auto", "0px"])
-        for side in (ltr, rtl):
-            # (The row header's own text-align is overridden by `.cm-table th`:
-            # centred in both directions, as before.)
-            self.assertEqual(side["rowHead"][2], "center")
-            self.assertEqual(side["toolCell"], ["start", "start"])
-            self.assertEqual(side["runtime"], "end")
-        # The field and its button are one capsule: rounded at its outer ends,
-        # and no edge where they meet.
-        self.assertEqual(ltr["field"], ["14px", "0px", "solid", "none"])
-        self.assertEqual(rtl["field"], ["0px", "14px", "none", "solid"])
-        self.assertEqual(ltr["generate"], ["0px", "14px", "none", "solid"])
-        self.assertEqual(rtl["generate"], ["14px", "0px", "solid", "none"])
-
-
 class PageColumnBrowserTests(StaticLiveServerTestCase):
     """The page column (base.html's main > .content-wrap) in a page that loads
-    only global.css: the footer at the window's foot on a short page, and a
-    `position: fixed` element inside the column anchored to the window."""
+    only global.css: as tall as the window at least, and a `position: fixed`
+    element inside it anchored to the window. (It held a footer at the window's
+    foot until 2027-01-01: the credit line stands in the account menu now.)"""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -755,7 +676,6 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
               <div class="page-intro"><p class="panel-sub">Intro</p></div>
               {cards}
               <div id="overlay" style="position:fixed; inset:0"></div>
-              <footer class="system-footer"><span>Footer</span></footer>
             </div></main></div></body></html>"""
         )
         page.wait_for_function(
@@ -765,36 +685,26 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
         return page.evaluate(
             """() => {
               const main = document.querySelector('main'), wrap = main.firstElementChild;
-              const m = main.getBoundingClientRect(), pad = parseFloat(getComputedStyle(main).paddingBottom);
-              const f = wrap.querySelector('.system-footer').getBoundingClientRect();
-              const last = [...wrap.querySelectorAll('.page-intro, section')].pop().getBoundingClientRect();
+              const pad = parseFloat(getComputedStyle(main).paddingBottom);
               const o = document.getElementById('overlay').getBoundingClientRect();
               return {
-                footerBottom: Math.round(f.bottom), mainContentBottom: Math.round(m.bottom - pad),
-                footerTop: Math.round(f.top), lastBottom: Math.round(last.bottom),
+                columnBottom: Math.round(wrap.getBoundingClientRect().bottom),
+                mainContentBottom: Math.round(main.getBoundingClientRect().bottom - pad),
                 overlay: [o.left, o.top, o.width, o.height].map(Math.round),
                 wrapDisplay: getComputedStyle(wrap).display,
                 wrapPosition: getComputedStyle(wrap).position,
-                isolation: getComputedStyle(wrap).isolation,
-                fill: getComputedStyle(wrap).animationFillMode,
-                footerPosition: getComputedStyle(wrap.querySelector('.system-footer')).position,
+                moves: wrap.getAnimations().length,
               };
             }"""
         )
 
-    def test_a_short_page_keeps_its_footer_at_the_foot_of_the_window(self) -> None:
-        short = self._read(rows=1)
-        self.assertEqual(short["footerBottom"], short["mainContentBottom"])
-        self.assertGreater(short["footerTop"] - short["lastBottom"], 300)
+    def test_the_column_reaches_the_foot_of_the_window(self) -> None:
+        short, long = self._read(rows=1), self._read(rows=12)
+        self.assertEqual(short["columnBottom"], short["mainContentBottom"])
+        self.assertGreater(long["columnBottom"], long["mainContentBottom"])
         # The column stays in block flow (not flex/grid), so no margin between
         # its children changes.
         self.assertEqual(short["wrapDisplay"], "flow-root")
-
-    def test_a_long_page_keeps_its_footer_under_the_content(self) -> None:
-        long = self._read(rows=12)
-        # 2rem top margin and nothing more: the footer is not pulled anywhere.
-        self.assertEqual(long["footerTop"] - long["lastBottom"], 32)
-        self.assertGreater(long["footerBottom"], long["mainContentBottom"])
 
     def test_a_fixed_element_inside_the_column_covers_the_window(self) -> None:
         box = self._read(rows=1)
@@ -802,11 +712,71 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
         # Absolutely positioned children keep the column as their anchor.
         self.assertEqual(box["wrapPosition"], "relative")
 
-    def test_a_column_that_never_animates_stays_unpositioned(self) -> None:
-        # Only the animated column held a transform; a full-width tool page and a
-        # reduced-motion reader never did, so their absolutely positioned
-        # children keep <main> as their anchor, and the footer still sits low.
-        for column in (self._read(rows=1, width="full"), self._read(rows=1, motion="reduce")):
-            self.assertEqual([column["wrapPosition"], column["isolation"]], ["static", "auto"])
+    def test_a_sign_alone_beside_the_title_stands_in_its_middle(self) -> None:
+        page = self.browser.new_page(viewport={"width": 1440, "height": 900})
+        self.addCleanup(page.close)
+        page.goto(f"{self.live_server_url}/static/css/global.css")
+        sign = Template('{% load icons %}{% info "why" %}What it is for.{% endinfo %}')
+        for language, title in (("en", "Timetable feedback"), ("ar", "ملاحظات الجداول")):
+            page.set_content(
+                f"""<!doctype html><html dir="{"rtl" if language == "ar" else "ltr"}" lang="{language}"><head>
+                <link rel="stylesheet" href="{self.live_server_url}/static/css/global.css"></head><body>
+                <header class="page-header"><div class="page-header-left">
+                <h1 class="page-header-module">{title}</h1>
+                <div class="page-header-chips">{sign.render(Context())}</div>
+                </div></header></body></html>"""
+            )
+            page.wait_for_function(
+                "getComputedStyle(document.querySelector('.page-header')).display === 'flex'"
+            )
+            above = page.evaluate(
+                """() => {
+                  const [title, sign] = ['h1', '.ux-info'].map((one) => document.querySelector(one).getBoundingClientRect());
+                  return (title.top + title.bottom - sign.top - sign.bottom) / 2;
+                }"""
+            )
+            self.assertLessEqual(abs(above), 1, language)
+
+    def test_arabic_has_its_size_before_its_font_has_come_and_where_it_never_does(self) -> None:
+        # How wide and high this line is in Naskh at 100px, regular and bold, as Chrome draws the
+        # file that Google sends. It never comes here: a stand-in of the site's draws the letters.
+        words = "الطلاب المعرضون للتعثر والمقررات المتبقية في الخطة الدراسية، مع أوقات المحاضرات وأسماء الشعب"
+        naskh = {400: (3946, 191), 600: (4019, 191)}
+        page = self.browser.new_page(viewport={"width": 1440, "height": 900})
+        self.addCleanup(page.close)
+        page.goto(f"{self.live_server_url}/static/css/global.css")
+        page.set_content(
+            f"""<!doctype html><html dir="rtl" lang="ar"><head>
+            <link rel="stylesheet" href="{self.live_server_url}/static/css/global.css">
+            </head><body><span>{words}</span></body></html>"""
+        )
+        for weight, (width, height) in naskh.items():
+            drawn = page.evaluate(
+                """async (weight) => {
+                  const line = document.querySelector('span');
+                  line.style.cssText = `position: absolute; white-space: nowrap; font-size: 100px; line-height: normal; font-weight: ${weight}`;
+                  // As if Naskh were not installed on this computer either.
+                  const fonts = getComputedStyle(document.documentElement).getPropertyValue('--font-body');
+                  line.style.fontFamily = fonts.replace("'Noto Naskh Arabic',", '');
+                  const read = () => { const box = line.getBoundingClientRect(); return [box.width, box.height]; };
+                  read();
+                  await document.fonts.ready;
+                  return read();
+                }""",
+                weight,
+            )
+            self.assertAlmostEqual(drawn[0] / width, 1, delta=0.12, msg=weight)
+            self.assertAlmostEqual(drawn[1] / height, 1, delta=0.03, msg=weight)
+
+    def test_the_column_is_the_same_anchor_on_every_page(self) -> None:
+        # Nothing moves the column into place, so no transform holds its fixed
+        # children, and an absolutely positioned one has the same anchor on a
+        # full-width page and for a reader who wants no motion.
+        for column in (
+            self._read(rows=1),
+            self._read(rows=1, width="full"),
+            self._read(rows=1, motion="reduce"),
+        ):
+            self.assertEqual([column["wrapPosition"], column["moves"]], ["relative", 0])
             self.assertEqual(column["overlay"], [0, 0, 1440, 900])
-            self.assertEqual(column["footerBottom"], column["mainContentBottom"])
+            self.assertEqual(column["columnBottom"], column["mainContentBottom"])

@@ -292,7 +292,7 @@ def _programme_options(response) -> list[str]:
     html = response.content.decode()
     start = html.index('id="caProgram"')
     block = html[start : html.index("</select>", start)]
-    return [part.split('"')[0] for part in block.split('<option value="')[2:]]
+    return [part.split('"')[0] for part in block.split('<option value="')[1:]]
 
 
 def test_programme_picker_lists_only_the_heads_programmes() -> None:

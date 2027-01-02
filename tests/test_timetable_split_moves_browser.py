@@ -28,14 +28,14 @@ pytest.importorskip("playwright.sync_api")
 READY = "S.panes[0].boardData && S.panes[1].boardData && S.planLens.loaded && S.studentGroups.held"
 #: The queue has answered: its number, and the times it suggests.
 QUEUE = """() => { const count = document.getElementById('twsFixQueueCount')?.textContent;
-  return count && count !== '...' && [count, RP.fixQueue.items.length]; }"""
+  return count && count !== '…' && [count, RP.fixQueue.items.length]; }"""
 #: Each line of the notice, and whether it is cut off.
 NOTICE = """() => { const lines = [...document.querySelectorAll('.ux-toast-title, .ux-toast-sub')];
   return lines.length && lines.map(line => [line.textContent, line.scrollWidth > line.clientWidth]); }"""
 #: The notes about moves that could not be fully checked, also an empty one if it takes any room.
 NOTES = """() => [...document.querySelectorAll('.tws-unjudged, #twsUnjudgedMove')]
   .filter(note => note.getClientRects().length).map(note => note.innerText)"""
-MOVED = "Applied CS112 S1 to MON 09:00-10:15"
+MOVED = "Applied CS112 S1 to Mon 09:00–10:15"
 
 
 class SplitMovesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
