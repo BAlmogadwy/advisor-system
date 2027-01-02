@@ -30,11 +30,11 @@ from core.models import (
 from core.services.course_instructor_assignment import (
     build_assignable_course_list,
     reconcile_scenario_instructors,
-    set_course_instructors,
 )
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.timetable_pr4_instructor import build_section_instructor_ids
 from tests.electives_support import map_elective
+from tests.teachers_support import SET_URL, edited_list, name_teachers
 
 
 def _instructor(name: str, **kw) -> Instructor:
@@ -123,20 +123,21 @@ def test_protect_assigned_instructor() -> None:
 
 
 @pytest.mark.django_db
-def test_set_course_instructors_primary_first_and_replace() -> None:
+def test_naming_teachers_puts_the_primary_first_and_replaces() -> None:
     a, b, c = _instructor("Dr A"), _instructor("Dr B"), _instructor("Dr C")
-    res = set_course_instructors("AI", "ai113", "M", [a.pk, b.pk])  # lowercase code normalises
-    assert [(r["role"]) for r in res] == ["primary", "co"]
-    assert CourseInstructor.objects.filter(course_code="AI113").count() == 2
-    # re-set replaces cleanly
-    res2 = set_course_instructors("AI", "AI113", "M", [c.pk])
-    assert [r["id"] for r in res2] == [c.pk]
-    assert (
-        CourseInstructor.objects.filter(program="AI", course_code="AI113", section="M").count() == 1
-    )
-    # empty clears
-    set_course_instructors("AI", "AI113", "M", [])
-    assert CourseInstructor.objects.filter(course_code="AI113").count() == 0
+
+    def named() -> list[tuple[int, str]]:
+        rows = CourseInstructor.objects.filter(program="AI", course_code="AI113", section="M")
+        return list(rows.order_by("id").values_list("instructor_id", "role"))
+
+    name_teachers("AI", "AI113", "M", [a.pk, b.pk])
+    assert named() == [(a.pk, "primary"), (b.pk, "co")]
+    # named again: they are replaced
+    name_teachers("AI", "AI113", "M", [c.pk])
+    assert named() == [(c.pk, "primary")]
+    # nobody
+    name_teachers("AI", "AI113", "M", [])
+    assert named() == []
 
 
 # ── Endpoints ────────────────────────────────────────────────────
@@ -148,7 +149,7 @@ def test_course_assignments_lists_all_courses_with_state() -> None:
     _req("AI", "AI113")
     _req("AI", "AI212")
     a = _instructor("Dr A")
-    set_course_instructors("AI", "AI113", "M", [a.pk])
+    name_teachers("AI", "AI113", "M", [a.pk])
 
     r = http.get("/ops/instructors/course-assignments/", {"program": "AI", "section": "M"})
     assert r.status_code == 200
@@ -237,7 +238,7 @@ def test_assignment_overlays_on_resolved_elective_code() -> None:
     _req("AI", "AI1", term=9)
     _elective("AI", "AI461")
     a = _instructor("Dr Elec")
-    set_course_instructors("AI", "AI461", "M", [a.pk])
+    name_teachers("AI", "AI461", "M", [a.pk])
 
     r = http.get("/ops/instructors/course-assignments/", {"program": "AI", "section": "M"})
     courses = {c["course_code"]: c for c in r.json()["courses"]}
@@ -340,7 +341,7 @@ def test_assignment_to_mapped_elective_not_orphaned_in_other_term() -> None:
     ec = _elective("", "IS481")
     _map("IS", "IS1", ec, term=1)
     a = _instructor("Dr IS")
-    set_course_instructors("IS", "IS481", "M", [a.pk])
+    name_teachers("IS", "IS481", "M", [a.pk])
 
     r = http.get(
         "/ops/instructors/course-assignments/", {"program": "IS", "section": "M", "term": 2}
@@ -351,37 +352,19 @@ def test_assignment_to_mapped_elective_not_orphaned_in_other_term() -> None:
 
 
 @pytest.mark.django_db
-def test_set_clear_endpoints_and_validation() -> None:
+def test_the_page_names_a_teacher_and_takes_them_out_again() -> None:
+    """The whole save is in ``test_teacher_lists.py``."""
     http = _admin_client()
     _req("AI", "AI113")
     a = _instructor("Dr A")
-    ok = http.post(
-        "/ops/instructors/course-assignments/set/",
-        data=json.dumps(
-            {"program": "AI", "section": "M", "course_code": "AI113", "instructor_ids": [a.pk]}
-        ),
-        content_type="application/json",
-    )
-    assert ok.status_code == 200
-    assert (
-        CourseInstructor.objects.filter(program="AI", course_code="AI113", section="M").count() == 1
-    )
-    # bad section
-    bad = http.post(
-        "/ops/instructors/course-assignments/set/",
-        data=json.dumps(
-            {"program": "AI", "section": "X", "course_code": "AI113", "instructor_ids": [a.pk]}
-        ),
-        content_type="application/json",
-    )
-    assert bad.status_code == 400
-    # clear
-    http.post(
-        "/ops/instructors/course-assignments/clear/",
-        data=json.dumps({"program": "AI", "section": "M", "course_code": "AI113"}),
-        content_type="application/json",
-    )
-    assert CourseInstructor.objects.filter(course_code="AI113").count() == 0
+    for entries in ([{"id": a.pk}], []):
+        saved = http.post(
+            SET_URL,
+            data=json.dumps({"section": "M", "lists": [edited_list("AI", "AI113", entries)]}),
+            content_type="application/json",
+        )
+        assert saved.status_code == 200
+        assert CourseInstructor.objects.filter(course_code="AI113").count() == len(entries)
 
 
 @pytest.mark.django_db
@@ -401,8 +384,8 @@ def test_load_report_course_level() -> None:
     _req("AI", "AI113", credit=3)
     _req("AI", "AI212", credit=4)
     a = _instructor("Dr Load", max_weekly_hours=5)
-    set_course_instructors("AI", "AI113", "M", [a.pk])
-    set_course_instructors("AI", "AI212", "M", [a.pk])
+    name_teachers("AI", "AI113", "M", [a.pk])
+    name_teachers("AI", "AI212", "M", [a.pk])
     r = http.get("/ops/instructors/load-report/")
     assert r.status_code == 200
     row = next(x for x in r.json()["rows"] if x["instructor_id"] == a.pk)
@@ -423,7 +406,7 @@ def test_autoplace_write_through_and_links(settings) -> None:
         academic_year="1448", term="1", name="AI M T1", gender="M", programs=["AI"]
     )
     instr = _instructor("Dr Course")
-    set_course_instructors("AI", "AI113", "M", [instr.pk])
+    name_teachers("AI", "AI113", "M", [instr.pk])
     ts = TermSection.objects.create(
         scenario=sc, course_key="AI113", course_code="AI113", course_number="113", section="S1"
     )
@@ -464,7 +447,7 @@ def test_solver_persist_refans_instructor() -> None:
     )
     board = DeliveryBoard.objects.create(scenario=sc, label="T1", nominal_term=1, program="AI")
     instr = _instructor("Dr Solver")
-    set_course_instructors("AI", "AI113", "M", [instr.pk])
+    name_teachers("AI", "AI113", "M", [instr.pk])
 
     # Greedy already placed the section and wrote the primary's name on it.
     ts = TermSection.objects.create(
@@ -516,7 +499,7 @@ def test_solver_persist_leaves_unassigned_course_blank() -> None:
     )
     board = DeliveryBoard.objects.create(scenario=sc, label="T1", nominal_term=1, program="AI")
     # AI113 has an instructor; AI999 (the one we persist) does not.
-    set_course_instructors("AI", "AI113", "M", [_instructor("Dr Solver").pk])
+    name_teachers("AI", "AI113", "M", [_instructor("Dr Solver").pk])
 
     persist_solver_result(
         board.id,

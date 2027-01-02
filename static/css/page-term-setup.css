@@ -1,13 +1,13 @@
 /* "Term setup" (core/templates/core/term_setup.html): what a department decides before a term's
    timetable, step by step.
 
-   Loaded after timetable-electives.css, which draws the electives of the second step. Fields,
-   switches, buttons and information signs are the design system's. What is added here is prefixed
-   .ts-. Colours are tokens, which flip for the Deep Navy theme, and distances are logical, so
-   neither the dark theme nor right to left has rules of its own. */
+   Loaded after timetable-electives.css, which draws the electives of the second step, and the
+   list to choose from. Fields, switches, buttons and information signs are the design system's.
+   What is added here is prefixed .ts-. Colours are tokens, which flip for the Deep Navy theme,
+   and distances are logical, so neither the dark theme nor right to left has rules of its own. */
 
 .ts { container: ts / inline-size; font-size: var(--text-sm); line-height: 1.5; color: var(--t1); }
-.ts [data-panel][hidden], .ts-off[hidden], .ts-t[hidden] { display: none; }
+.ts [data-panel][hidden], .ts-off[hidden], .ts-t[hidden], .ts-two[hidden], .ts-hours[hidden] { display: none; }
 /* On a computer the controls are of the full size: there are few of them. */
 @media (min-width: 769px) and (not (pointer: coarse)) { :where(main:has(#tsRoot)) { --control-h: 38px; --control-px: 16px; } }
 
@@ -64,8 +64,8 @@
 .ts-wait:empty { padding: 0; }
 .ts[data-wait] > [data-panel]:not([data-panel="1"]) > :not(h2) { display: none; }
 /* Numbers from before the last change are there, and are seen to be. */
-.ts[data-stale] :is(.el-can, .el-need, .el-state, .ts-facts, .ts-t .n) { opacity: .5; }
-@media (prefers-reduced-motion: no-preference) { .ts :is(.el-can, .el-need, .el-state, .ts-facts, .ts-t .n) { transition: opacity .15s var(--ease); } }
+.ts[data-stale] :is(.el-can, .el-need, .el-state, .ts-facts, .ts-t tbody .n, .ts-each, .ts-hours li > :not(bdi), .ts-free) { opacity: .5; }
+@media (prefers-reduced-motion: no-preference) { .ts :is(.el-can, .el-need, .el-state, .ts-facts, .ts-t tbody .n, .ts-each, .ts-hours li > :not(bdi), .ts-free) { transition: opacity .15s var(--ease); } }
 
 /* ── 2 the electives of each programme ── */
 .ts-plan > h3 { margin: 0; padding-block-end: 6px; border-block-end: 1px solid var(--rule-strong); font-size: var(--text-md); font-weight: 700; color: var(--ink); }
@@ -89,7 +89,7 @@
 .ts-t .ux-info { margin-block: -7px; vertical-align: middle; }
 .ts-t .ts-group > th { padding-block: 18px 6px; border-block-end-color: var(--rule-strong); font-size: var(--text-base); font-weight: 700; color: var(--ink); }
 .ts-t .ts-group small { margin-inline-start: 8px; font-size: var(--text-xs); font-weight: 500; color: var(--t2); }
-.ts-t tr[data-changed] > * { background: var(--sev-warning-bg); }
+.ts-t tr[data-changed] { background: var(--sev-warning-bg); }
 .ts-together { white-space: nowrap; }
 .ts-slot { font-size: var(--text-xs); color: var(--t2); white-space: nowrap; }
 .ts-pill { display: inline-block; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--sev-warning-bg); font-size: var(--text-xs); font-weight: 600; color: var(--sev-warning-ink); }
@@ -104,9 +104,50 @@
 .ts-off > summary { inline-size: fit-content; padding-block: 6px; font-weight: 600; color: var(--t1); cursor: pointer; }
 .ts-off > p { max-inline-size: 80ch; margin: 2px 0 8px; color: var(--t2); }
 .ts-off > ul { margin: 0; padding: 0; list-style: none; }
-.ts-off li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding-block: 7px; border-block-start: 1px solid var(--line); }
-.ts-off li > .el-code { min-inline-size: 5rem; }
-.ts-off li > small { margin-inline-start: auto; font-size: var(--text-xs); color: var(--t2); }
+.ts-off > ul > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding-block: 7px; border-block-start: 1px solid var(--line); }
+.ts-off > ul > li > .el-code { min-inline-size: 5rem; }
+.ts-off > ul > li > small { margin-inline-start: auto; font-size: var(--text-xs); color: var(--t2); }
+
+/* ── 4 who teaches each course ── */
+.ts-two { display: grid; grid-template-columns: minmax(0, 1fr) 264px; align-items: start; gap: 24px 36px; }
+.ts-two:not(:has(> .ts-hours:not([hidden]))) { grid-template-columns: minmax(0, 1fr); }
+/* Its two tables have the same columns. */
+.ts-give { table-layout: fixed; }
+.ts-give tbody :is(th, td) { padding-block: 7px; }
+.ts-give thead th:nth-child(1) { inline-size: 6rem; }
+.ts-give thead th:nth-child(2) { inline-size: 30%; }
+.ts-give thead th:is(:nth-child(3), :nth-child(5)) { inline-size: 5.25rem; }
+.ts-names { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ts-names > li { min-inline-size: 0; max-inline-size: 100%; }
+.ts-chip { display: inline-flex; align-items: center; gap: 7px; min-block-size: 30px; padding-inline: 12px; border-radius: 15px; background: var(--surface-2); font-weight: 500; color: var(--ink); }
+.ts-chip:has(> button) { padding-inline-end: 3px; }
+.ts-chip > bdi { min-inline-size: 0; overflow-wrap: anywhere; }
+.ts-chip > small { flex: none; font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--t2); }
+.ts-chip > small[data-tone="warning"] { font-weight: 600; color: var(--sev-warning-ink); }
+.ts-chip > button { display: grid; place-items: center; flex: none; inline-size: 24px; block-size: 24px; margin-inline-start: -3px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--t2); cursor: pointer; }
+.ts-chip > button:hover { background: var(--sev-critical-bg); color: var(--sev-critical); }
+.ts-add { display: inline-flex; align-items: center; gap: 5px; min-block-size: 30px; padding: 2px 12px; border: 1px dashed var(--control-edge); border-radius: 15px; background: none; font: inherit; font-weight: 500; color: var(--t1); cursor: pointer; }
+.ts-add:hover { background: var(--brand-soft); }
+.ts-add[aria-expanded="true"] { border-style: solid; }
+.ts-link { display: inline-flex; align-items: center; min-block-size: 30px; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+:is(.ts-chip > button, .ts-add, .ts-link):focus-visible { outline: 2px solid var(--text-brand); outline-offset: 1px; }
+.ts-ok { display: inline-grid; place-items: center; inline-size: 24px; block-size: 24px; border-radius: 50%; background: var(--sev-ok-bg); color: var(--text-brand); vertical-align: middle; }
+/* The list to choose from stands under its course, as a part of it. */
+.ts-give tr:has(+ .ts-pick) > * { border-block-end: 0; }
+.ts-pick > td { padding-block: 0 14px; }
+.ts-pick .el-offer { margin-block-start: 0; }
+.ts-pick .el-offer > p:has(> [hidden]) { display: none; }
+.ts-one { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 9rem; }
+.ts-free { font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--t2); text-align: end; }
+.ts-hours > h3 { display: flex; align-items: center; gap: 4px; min-block-size: 30px; margin: 0; padding-block-end: 4px; border-block-end: 1px solid var(--rule-strong); font-size: var(--text-sm); font-weight: 700; color: var(--ink); }
+.ts-hours > h3 .ux-info { margin-block: -7px; }
+.ts-hours > ul { margin: 0; padding: 0; list-style: none; }
+.ts-hours li { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: 0 10px; min-block-size: 36px; padding-block: 5px; border-block-end: 1px solid var(--line); }
+.ts-hours li:has(> .el-bar) { grid-template-columns: minmax(0, 1fr) 48px 4rem; }
+.ts-hours .el-bar { inline-size: 100%; }
+.ts-hours li > bdi { justify-self: start; text-align: start; overflow-wrap: anywhere; }
+.ts-hours li > span { font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
+.ts-hours > .ts-link { margin-block-start: 8px; }
 
 /* ── under every step ── */
 .ts-bar {
@@ -122,6 +163,8 @@
 .ts-bar .btn[aria-disabled="true"] { opacity: .65; cursor: progress; }
 @media (max-width: 992px) { .ts-bar { --ts-foot: -1rem; } }
 @media print { .ts-bar { display: none; } }
+/* The bar leads on and back, and nothing floats over it. */
+body:has(#tsRoot) > .back-to-top { display: none; }
 /* What the keyboard reaches never stops behind the bar, nor with its frame past the edge. */
 :where(html, main):has(#tsRoot) { scroll-padding-block: 12px 140px; }
 @media (max-width: 768px) { :where(html, main):has(#tsRoot) { scroll-padding-block-end: 210px; } }
@@ -136,12 +179,20 @@
 .ts-sum dd { margin: 0; font-weight: 700; color: var(--t0); text-align: end; }
 
 /* The page's own width decides, because the sidebar takes a share of the window. */
+@container ts (max-width: 940px) {
+  .ts-two.ts-two { grid-template-columns: minmax(0, 1fr); }
+  .ts-hours > ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 32px; }
+}
 @container ts (max-width: 700px) {
   .ts-step { flex-direction: column; justify-content: flex-start; gap: 4px; padding: 9px 6px; text-align: center; }
   .ts-step > i { inline-size: 24px; block-size: 24px; font-size: var(--text-xs); }
   .ts-step b { font-size: var(--text-xs); }
 }
 @container ts (max-width: 620px) {
+  /* Two and two: four beside each other have no room for their words. */
+  .ts-steps > ol { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ts-steps li:nth-child(odd) { border-inline-start: 0; }
+  .ts-steps li:nth-child(n + 3) { border-block-start: 1px solid var(--line); }
   .ts-field { grid-template-columns: minmax(0, 1fr); min-block-size: 0; }
   .ts-field > :is(select, .ux-seg) { inline-size: 100%; }
   .ts-field > .ux-seg > .ux-seg-item { flex: 1 1 50%; justify-content: center; }
@@ -151,22 +202,33 @@
   .ts-t, .ts-t tbody { display: block; }
   .ts-t thead, .ts-t thead > tr { display: block; }
   .ts-t thead th { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  /* The name of the fields keeps its place above them, with its sign. */
-  .ts-t thead th:nth-child(5) { position: static; display: block; inline-size: auto; block-size: auto; overflow: visible; clip-path: none; padding: 0; border: 0; }
+  /* The name of a column with a sign keeps its place above the cards. */
+  #tsLimits thead th:nth-child(5), #tsGiven thead th:nth-child(4) { position: static; display: block; inline-size: auto; block-size: auto; overflow: visible; clip-path: none; padding: 0; border: 0; }
   .ts-t.ts-t tbody > tr { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 6px 12px; padding-block: 12px; border-block-end: 1px solid var(--line); }
   .ts-t.ts-t tbody > tr > :is(th, td) { padding: 0; border: 0; text-align: start; white-space: normal; }
   .ts-t.ts-t tbody > tr:not(.ts-group) > th { grid-column: 1; }
   .ts-t.ts-t tbody > tr > td:nth-child(2) { grid-column: 2 / -1; }
-  .ts-t.ts-t tbody > tr > td:nth-child(5) { grid-column: 1 / -1; grid-row: 3; }
+  .ts-t#tsLimits tbody > tr > td:nth-child(5) { grid-column: 1 / -1; grid-row: 3; }
+  .ts-t.ts-give tbody > tr > td:is(:nth-child(3), :nth-child(5)) { grid-column: span 2; }
+  .ts-t.ts-give tbody > tr > td:nth-child(4) { grid-column: 1 / -1; grid-row: 3; }
+  .ts-t.ts-give tr:has(+ .ts-pick) { border-block-end: 0; }
+  .ts-t.ts-give tbody > .ts-pick { display: block; padding-block: 0 14px; }
+  .ts-pick > td { display: block; }
   .ts-t.ts-t tbody > .ts-group { display: block; padding-block: 20px 6px; border-block-end-color: var(--rule-strong); }
-  .ts-t.ts-t tr[data-changed] { margin-inline: -10px; padding-inline: 10px; background: var(--sev-warning-bg); }
-  .ts-t.ts-t tr[data-changed] > * { background: none; }
+  .ts-t.ts-t tr[data-changed] { margin-inline: -10px; padding-inline: 10px; }
   .ts-t [data-label]::before { content: attr(data-label); display: block; font-size: var(--text-xs); font-weight: 600; color: var(--t3); }
-  .ts-t td:nth-child(5) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
-  .ts-t td:nth-child(5)::before { display: inline; }
+  #tsLimits td:nth-child(5) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+  #tsLimits td:nth-child(5)::before { display: inline; }
   .ts-apart { flex: 1 0 100%; text-align: end; }
+  .ts-one { grid-template-columns: minmax(0, 1fr) max-content; min-block-size: 44px; }
+  .ts-one > .el-note { grid-column: 1; }
+  .ts-one > .ts-free { grid-column: 2; grid-row: 1 / span 2; }
 }
 @media (max-width: 768px) {
+  .ts-chip, .ts-add, .ts-link { min-block-size: 44px; }
+  .ts-chip, .ts-add { border-radius: 22px; }
+  .ts-chip:has(> button) { padding-inline-end: 0; }
+  .ts-chip > button { inline-size: 44px; block-size: 44px; margin-inline-start: -10px; }
   #tsSideTop { inline-size: 100%; }
   #tsSideTop > .ux-seg-item { flex: 1 1 50%; justify-content: center; }
   .ts-off > summary { padding-block: 12px; }

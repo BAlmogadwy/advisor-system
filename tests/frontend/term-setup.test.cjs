@@ -27,12 +27,21 @@ const COUNTING = say('Calculating…', 'جارٍ الحساب…'), NONE = say('
 const FIRST = [say('Save or undo your changes first.', 'احفظ تعديلاتك أو تراجع عنها أولاً.'), 'warning'];
 const KEPT = why => [`${say('The limits were not saved.', 'لم تُحفظ الحدود.')} ${why}`, 'warning'];
 const WITHOUT = n => say(`Students without a course: ${n}`, `طلاب بلا مقرر: ${n}`);
+const NAMELESS = n => say(`Without a teacher: ${n}`, `شعب بلا مدرس: ${n}`), ALL_NAMED = say('Every section has one', 'لكل شعبة مدرس');
 const UNSAVED = [say('Not saved yet: AI (M)', 'لم يُحفظ بعد: AI (M)'), 'unsaved'];
 const ONE_LIMIT = [say('Not saved yet: 1 limit, for men only', 'حدود لم تُحفظ بعد، للطلاب فقط: 1'), 'unsaved'];
 const SAVED_LIMITS = [say('Limits saved, for men only.', 'حُفظت الحدود، للطلاب فقط.'), ''];
 const SAVED_LIST = say('Electives saved: AI (M)', 'حُفظت المقررات الاختيارية: AI (M)');
 const NO_ANSWER = say('The server could not be reached. Check your connection, then try again.', 'تعذّر الوصول إلى الخادم. تحقّق من الاتصال ثم حاول مرة أخرى.');
 const OF = (n, all) => say(`${n} of ${all}`, `${n} من ${all}`);
+/* Who there is to teach: Dalal teaches no more, and Zaki has no Arabic name. */
+const DR = AR ? { amal: 'د. أمل', badr: 'د. بدر', carim: 'د. كريم', dalal: 'د. دلال', zaki: 'Dr Zaki' } : { amal: 'Dr Amal', badr: 'Dr Badr', carim: 'Dr Carim', dalal: 'Dr Dalal', zaki: 'Dr Zaki' };
+const WHO = Object.fromEntries([...TOLD.answers.everybody.answer.instructors, ...TOLD.answers['the men with teachers'].answer.teachers.people].map(one => [one.full_name.slice(3).toLowerCase(), one.id]));
+const INACTIVE = say('Inactive', 'غير نشط'), COVERS = say('Every section has a teacher', 'لكل شعبة مدرس');
+const NAMES = codes => [say(`Not saved yet: teachers of ${codes}, for men only`, `لم يُحفظ بعد: مدرسو ${codes}، للطلاب فقط`), 'unsaved'];
+const SAVED_NAMES = [say('Teachers saved, for men only.', 'حُفظ المدرسون، للطلاب فقط.'), ''];
+const OTHER_NAMES = [say('Somebody else has changed these teachers meanwhile: AI331. Your changes are on the new list now. Look at it, then save.', 'غيّر شخص آخر هؤلاء المدرسين أثناء تعديلك: AI331. تعديلاتك الآن على القائمة الجديدة. راجعها ثم احفظ.'), 'warning'];
+const NOT_NAMED = why => [`${say('The teachers were not saved.', 'لم يُحفظ المدرسون.')} ${why}`, 'warning'];
 const MEN = '?year=1448&term=1&section=M&department=AIDS&programs=AI,AI2';
 const ARROW = say('→', '←');
 
@@ -101,7 +110,8 @@ async function open(t, address = '', { page = 'college' } = {}) {
     text: id => plain($(id).textContent),
     /* Whether the numbers on the page are shown as old ones. */
     old: () => $('tsRoot').hasAttribute('data-stale'),
-    press: async what => { (typeof what === 'string' ? $(what) : what).click(); await settle(); },
+    // What is pressed has the keyboard too, as in a browser.
+    press: async what => { const at = typeof what === 'string' ? $(what) : what; at.focus(); at.click(); await settle(); },
     choose: (id, value) => { $(id).value = value; event($(id), 'change'); },
     /* The browser's Back and Forward. jsdom goes there with a timer. */
     goes: async by => { w.history.go(by); await h.pass(0); },
@@ -127,8 +137,28 @@ async function open(t, address = '', { page = 'college' } = {}) {
       return [code, hours, students, plain(tr.querySelector('[data-part="was"]').textContent), field ? field.value || `(${field.placeholder})` : max, sections, each];
     }),
     row: (code, index = 0) => h.rows().filter(one => one[0] === code)[index],
-    facts: () => Object.fromEntries([...$('tsFacts').children].map(one => [plain(one.querySelector('dt').textContent), plain(one.querySelector('dd').textContent)])),
+    facts: (id = 'tsFacts') => Object.fromEntries([...$(id).children].map(one => [plain(one.querySelector('dt').textContent), plain(one.querySelector('dd').textContent)])),
   });
+  /* The courses of step 4: [code, sections, its teachers and what each would get, what is missing]. */
+  h.given = (box = 'tsGivenOurs') => [...$(box).querySelectorAll('[data-row]')].map(tr => {
+    const [code, , sections, names, left] = tr.children, number = one => one.querySelector('small > [aria-hidden]') || one.querySelector('small');
+    const named = () => [...names.querySelectorAll('.ts-chip')].map(one => plain(`${one.querySelector('bdi').textContent} ${number(one)?.textContent ?? ''}`));
+    return [plain(code.textContent), plain(sections.textContent), names.querySelector('.ts-names') ? named() : plain(names.textContent), plain(left?.textContent ?? '')];
+  });
+  h.course = (code, index = 0) => [...d.querySelectorAll(`#tsPeople [data-row][data-code="${code}"]`)][index];
+  h.opener = (code, index) => h.course(code, index).querySelector('[data-open]');
+  h.dropper = (code, who) => h.course(code).querySelector(`[data-drop="${WHO[who]}"]`);
+  h.adder = who => d.querySelector(`#tsPick [data-add="${WHO[who]}"]`);
+  h.name = async (code, who) => {
+    if (h.course(code).nextElementSibling?.className !== 'ts-pick') await h.press(h.opener(code));
+    await h.press(h.adder(who));
+  };
+  /* Who can be chosen: [name, department, free hours]. */
+  h.offered = () => [...d.querySelectorAll('#tsPick .el-options > li:not([hidden])')].map(one => ['.el-name', '.el-note', '.ts-free'].map(part => plain(one.querySelector(part).textContent)));
+  h.find = () => d.querySelector('#tsPick input');
+  h.seek = text => { h.find().focus(); h.find().value = text; event(h.find(), 'input'); };
+  h.nobody = () => plain(d.querySelector('#tsPick .ux-choice-status').textContent);
+  h.weeks = () => [...$('tsHours').querySelectorAll('li')].map(one => [plain(one.querySelector('bdi').textContent), plain(one.querySelector('span').textContent), one.querySelector('.el-bar')?.getAttribute('style')]);
   /* An elective of step 2: who needs it, its courses with who can take them, how it stands. */
   h.elective = (programme, slot) => d.querySelector(`[data-board="${programme}"] [data-elective="${slot}"]`);
   h.stands = (programme, slot) => {
@@ -138,7 +168,7 @@ async function open(t, address = '', { page = 'college' } = {}) {
   };
   h.add = async (programme, slot, code) => {
     const box = h.elective(programme, slot);
-    if (!box.querySelector('[data-elective-find]')) await h.press(box.querySelector('[data-elective-open]'));
+    if (!box.querySelector('.el-find > input')) await h.press(box.querySelector('[data-elective-open]'));
     await h.press(box.querySelector(`[data-elective-add="${code}"]`));
   };
 
@@ -156,9 +186,16 @@ async function open(t, address = '', { page = 'college' } = {}) {
   return h;
 }
 /* The men of AI and AI2, at a step, with the numbers of `told`. */
-async function men(t, step, told = 'the men', options) {
-  const h = await open(t, `${MEN}&step=${step}`, options);
-  await h.told(told);
+async function men(t, step, told = 'the men', { page, edit } = {}) {
+  const h = await open(t, `${MEN}&step=${step}`, { page });
+  await h.told(told, edit);
+  return h;
+}
+
+/* Their teachers, with everybody there is to choose from. */
+async function people(t, told = 'the men with teachers', edit) {
+  const h = await men(t, 4, told, { edit });
+  await h.told('everybody');
   return h;
 }
 
@@ -166,7 +203,7 @@ test('the page begins with the term that is being planned, and asks for no numbe
   const h = await open(t);
   assert.deepEqual([...h.$('tsTerm').options].map(one => plain(one.textContent)), [say('1448 Term 1', '1448 الفصل 1'), say('1447 Term 2 (running)', '1447 الفصل 2 (الجاري)')]);
   assert.deepEqual([h.panel(), h.chosen(), inSight(h.$('tsProgrammes')), h.bar(), h.wait()], [1, ['1448/1', '', ''], false, [NEXT], [false, '', false]]);
-  assert.deepEqual(h.steps(), [['now', '', ''], ['', '', ''], ['', '', '']]);
+  assert.deepEqual(h.steps(), [['now', '', ''], ['', '', ''], ['', '', ''], ['', '', '']]);
 
   // "Continue" can always be pressed: it says what is missing, and goes there.
   await h.press('tsNext');
@@ -198,7 +235,7 @@ test('the page begins with the term that is being planned, and asks for no numbe
   assert.deepEqual([h.asked.length, h.address(), h.w.history.length, inSight(h.$('tsSideTop'))], [1, `${MEN}&step=1`, 1, false]);
   assert.deepEqual(h.steps(), [
     ['now', say('1448 Term 1, AI + AI2', '1448 الفصل 1، AI + AI2'), 'ok'],
-    ['', say('No course chosen: 1', 'لم يُختر لها مقرر: 1'), 'warning'], ['done', say('8 sections', '8 شعب'), 'ok'],
+    ['', say('No course chosen: 1', 'لم يُختر لها مقرر: 1'), 'warning'], ['done', say('8 sections', '8 شعب'), 'ok'], ['', NAMELESS(4), 'warning'],
   ]);
 
   await h.press('tsNext');
@@ -272,14 +309,14 @@ test('the electives: who needs each, who can take what, and what the choice come
   assert.deepEqual([h.says(), h.bar(), h.text('tsNews')], [UNSAVED, [BACK, UNDO, SAVE_NEXT], say('Added to AI3: AI472', 'أُضيف إلى AI3: AI472')]);
   // How many it leaves without a course is not known yet, and the numbers of before are not its.
   assert.deepEqual([h.stands('AI', 'AI3'), h.$('tsRoot').hasAttribute('data-stale')], [[need(40), [['AI472', OF(20, 40)]], ''], true]);
-  assert.deepEqual(h.steps().slice(1), [['now', '…', ''], ['', '…', '']]);
+  assert.deepEqual(h.steps().slice(1), [['now', '…', ''], ['', '…', ''], ['', '…', '']]);
   assert.deepEqual(h.stands('AI2', 'AI3')[1], [['AI472', '']], 'a later version of the plan offers it too');
   await h.pass(400);
   await h.told('a course in AI3');
   assert.deepEqual([h.stands('AI', 'AI3')[2], h.$('tsRoot').hasAttribute('data-stale'), h.steps()[1][1]], [WITHOUT(20), false, WITHOUT(20)]);
 
   // The list stayed open, with the keyboard in it. Escape takes back what was typed there, then the list.
-  const find = () => h.elective('AI', 'AI3').querySelector('[data-elective-find]');
+  const find = () => h.elective('AI', 'AI3').querySelector('.el-find > input');
   assert.ok(h.elective('AI', 'AI3').querySelector('.el-offer').contains(h.d.activeElement));
   find().focus();
   find().value = 'zz';
@@ -290,7 +327,7 @@ test('the electives: who needs each, who can take what, and what the choice come
   await h.add('AI', 'AI3', 'AI474');
   await h.pass(400);
   await h.told('two courses in AI3');
-  assert.deepEqual([h.stands('AI', 'AI3')[2], h.steps().slice(1)], [COVERED, [['now', say('All chosen', 'اختيرت كلها'), 'ok'], ['done', say('9 sections', '9 شعب'), 'ok']]]);
+  assert.deepEqual([h.stands('AI', 'AI3')[2], h.steps().slice(1)], [COVERED, [['now', say('All chosen', 'اختيرت كلها'), 'ok'], ['done', say('9 sections', '9 شعب'), 'ok'], ['', NAMELESS(6), 'warning']]]);
 
   await h.press('tsNext');
   assert.deepEqual([h.says()[0], h.$('tsNext').getAttribute('aria-disabled'), h.d.querySelector('[data-panel="2"]').inert], [say('Saving…', 'جارٍ الحفظ…'), 'true', true]);
@@ -301,7 +338,7 @@ test('the electives: who needs each, who can take what, and what the choice come
   await h.told('the list is saved');
   assert.deepEqual([h.panel(), h.says(), h.address(), h.steps()[2][1]], [3, [say('Electives saved: AI (M)', 'حُفظت المقررات الاختيارية: AI (M)'), ''], `${MEN}&step=3`, say('9 sections', '9 شعب')]);
   await h.told('the men after the list');
-  assert.deepEqual([h.says()[0], h.bar(), h.waiting.length], [say('Electives saved: AI (M)', 'حُفظت المقررات الاختيارية: AI (M)'), [BACK, GENERATE], 0]);
+  assert.deepEqual([h.says()[0], h.bar(), h.waiting.length], [say('Electives saved: AI (M)', 'حُفظت المقررات الاختيارية: AI (M)'), [BACK, NEXT], 0]);
 });
 
 test('numbers that were asked for before the last change are never shown', async t => {
@@ -337,7 +374,7 @@ test('numbers that were asked for before the last change are never shown', async
   await saving.told('two courses in AI3', answer => { answer.programmes.forEach((one, index) => { one.lists = saved[index].lists; }); });
   assert.deepEqual([saving.says()[0], saving.bar(), saving.waiting.length], [say('Saving…', 'جارٍ الحفظ…'), [BACK, UNDO, SAVE_NEXT], 1]);
   await saving.told('the list is saved');
-  assert.deepEqual([saving.panel(), saving.steps().map(one => one[1]).slice(1)], [3, ['…', '…']], 'the numbers there are from before the change');
+  assert.deepEqual([saving.panel(), saving.steps().map(one => one[1]).slice(1)], [3, ['…', '…', '…']], 'the numbers there are from before the change');
   await saving.told('the men after the list');
   assert.deepEqual([saving.steps()[2][1], saving.says()[1], saving.waiting.length], [say('9 sections', '9 شعب'), '', 0]);
 
@@ -345,7 +382,7 @@ test('numbers that were asked for before the last change are never shown', async
   const first = await open(t, `${MEN}&step=1`);
   first.side('F').click();
   await first.told('the men');
-  assert.deepEqual(first.steps().slice(1), [['', '', ''], ['', '', '']]);
+  assert.deepEqual(first.steps().slice(1), [['', '', ''], ['', '', ''], ['', '', '']]);
   await first.told('the women');
   assert.equal(first.steps()[2][1], say('5 sections', '5 شعب'));
   const other = await open(t, `${MEN}&step=3`);
@@ -550,13 +587,13 @@ test('numbers that do not come after a save are missed, and asked for again', as
   await h.lost('the men after the list');
   assert.deepEqual([h.panel(), h.says(), h.bar(), h.old()], [3, [`${SAVED_LIST}. ${NO_ANSWER}`, 'warning'], [BACK, AGAIN], true]);
   await h.press('tsNext');
-  assert.deepEqual([h.says(), h.bar(), h.old(), h.panel()], [[SAVED_LIST, ''], [BACK, GENERATE], true, 3]);
+  assert.deepEqual([h.says(), h.bar(), h.old(), h.panel()], [[SAVED_LIST, ''], [BACK, NEXT], true, 3]);
   await h.told('the men after the list');
   assert.deepEqual([h.says(), h.old(), h.steps()[2][1]], [[SAVED_LIST, ''], false, say('9 sections', '9 شعب')]);
 
-  // Also by who may make no timetable, and has nothing else to press there.
-  const part = await open(t, `${MEN}&step=3`);
-  const none = answer => { answer.may.timetable = false; };
+  // Also by who may make no timetable, and has nothing else to press at the end.
+  const part = await open(t, `${MEN}&step=4`);
+  const none = answer => { answer.may.timetable = false; answer.may.teachers = false; };
   await part.told('the men', none);
   part.w.dispatchEvent(Object.assign(new part.w.Event('pageshow'), { persisted: true }));
   await part.lost('the men');
@@ -581,7 +618,7 @@ test('the sections, with the limit that somebody types, before it is saved', asy
   // What a row says besides its numbers.
   const row = code => h.$('tsLimits').querySelector(`tr[data-code="${code}"]`);
   assert.match(plain(row('AI3').children[1].textContent), new RegExp(NONE));
-  assert.match(plain(row('AI471').children[1].textContent), new RegExp(`${say('←', '→')} AI1$`));
+  assert.equal(plain(row('AI471').children[1].textContent), `AI471 Name ${say('←', '→')} AI1`, 'called as in the list it was chosen from');
   assert.equal(plain(row('MATH205').querySelector('.ts-apart').textContent), say('AI 45, AI2 35', 'AI 45، AI2 35'));
   assert.equal(row('AI331').querySelector('.ts-apart'), null);
   assert.equal(h.fields('AI331')[0].getAttribute('aria-label'), say('Max per section of AI331 AI331 Name', 'الحد الأقصى لشعبة AI331 AI331 Name'));
@@ -590,16 +627,16 @@ test('the sections, with the limit that somebody types, before it is saved', asy
 
   h.type('AI331', '10');
   assert.deepEqual([h.row('AI331'), h.facts()[say('Sections', 'الشعب')]], [['AI331', '4', '40', say('was 25', 'كان 25'), '10', `2 ${ARROW} 4`, '10'], `8 ${ARROW} 10`]);
-  assert.deepEqual([groups()[0], h.says(), h.bar(), row('AI331').hasAttribute('data-changed')], [ours(7), ONE_LIMIT, [BACK, UNDO, SAVE], true]);
-  assert.equal(h.steps()[2][1], say('10 sections', '10 شعب'));
+  assert.deepEqual([groups()[0], h.says(), h.bar(), row('AI331').hasAttribute('data-changed')], [ours(7), ONE_LIMIT, [BACK, UNDO, SAVE_NEXT], true]);
+  assert.deepEqual(h.steps().slice(2).map(one => one[1]), [say('10 sections', '10 شعب'), ''], 'who teaches the new sections is not known');
   await h.pass(5000);
   assert.equal(h.asked.length, 1, 'nothing is asked for a limit');
 
   // The digits of any keyboard; emptied it is as before; the rule's own number is a limit too.
   h.type('AI331', '٢٠');
-  assert.deepEqual(h.row('AI331').slice(3), [say('was 25', 'كان 25'), '٢٠', '2', '20']);
+  assert.deepEqual([h.row('AI331').slice(3), h.steps()[3][1]], [[say('was 25', 'كان 25'), '٢٠', '2', '20'], NAMELESS(4)]);
   h.type('AI331', '');
-  assert.deepEqual([h.row('AI331').slice(3), h.says(), h.bar()], [['', '(25)', '2', '20'], ['', ''], [BACK, GENERATE]]);
+  assert.deepEqual([h.row('AI331').slice(3), h.says(), h.bar()], [['', '(25)', '2', '20'], ['', ''], [BACK, NEXT]]);
   h.type('AI331', '25');
   assert.deepEqual([h.row('AI331').slice(3), h.says()], [['', '25', '2', '20'], ONE_LIMIT]);
   await h.press('tsUndo');
@@ -655,8 +692,10 @@ test('a limit is looked at, saved for this side only, and then the numbers are t
   await h.told('AI331 is saved');
   assert.equal(h.says()[0], say('Saving…', 'جارٍ الحفظ…'), 'until the new numbers are there');
   await h.told('the men after the limit');
-  assert.deepEqual([h.says(), h.bar(), h.panel(), h.old()], [SAVED_LIMITS, [BACK, GENERATE], 3, false]);
-  assert.deepEqual([h.row('AI331').slice(3), h.$('tsLimits').querySelectorAll('[data-changed]').length, h.d.querySelector('[data-panel="3"]').inert], [['', '10', '4', '10'], 0, false]);
+  assert.deepEqual([h.says(), h.bar(), h.panel(), h.old(), h.steps()[3][1]], [SAVED_LIMITS, [BACK, GENERATE], 4, false, NAMELESS(8)]);
+  await h.told('everybody');
+  await h.press('tsBack');
+  assert.deepEqual([h.says(), h.panel(), h.row('AI331').slice(3), h.$('tsLimits').querySelectorAll('[data-changed]').length, h.d.querySelector('[data-panel="3"]').inert], [['', ''], 3, ['', '10', '4', '10'], 0, false]);
 
   // Emptied it goes back to the rule.
   h.type('AI331', '');
@@ -665,7 +704,7 @@ test('a limit is looked at, saved for this side only, and then the numbers are t
   await h.told('a look at no limit for AI331');
   await h.told('AI331 has none');
   await h.told('the men after the list');
-  assert.deepEqual([h.says(), h.row('AI331').slice(3)], [SAVED_LIMITS, ['', '(25)', '2', '20']]);
+  assert.deepEqual([h.says(), h.panel(), h.row('AI331').slice(3), h.waiting.length], [SAVED_LIMITS, 4, ['', '(25)', '2', '20'], 0]);
 });
 
 test('the limit of one programme can be given to the others too', async t => {
@@ -676,12 +715,14 @@ test('the limit of one programme can be given to the others too', async t => {
   // New numbers that say the same change nothing about that.
   h.w.dispatchEvent(Object.assign(new h.w.Event('pageshow'), { persisted: true }));
   await h.told('the men at last');
-  assert.deepEqual([h.says(), h.bar()], [ONE_LIMIT, [BACK, UNDO, SAVE]]);
+  assert.deepEqual([h.says(), h.bar()], [ONE_LIMIT, [BACK, UNDO, SAVE_NEXT]]);
   await h.press('tsNext');
   await h.told('a look at one limit for both');
   await h.told('one limit for both');
   await h.told('the men with one limit for both');
   assert.deepEqual([h.says(), h.fields('MATH205')[0].value, apart(h)], [SAVED_LIMITS, '35', '']);
+  await h.told('everybody');
+  await h.press('tsBack');
   h.type('MATH205', '35');
   assert.deepEqual(h.says(), ['', ''], 'now it is the limit of both');
 
@@ -702,7 +743,7 @@ test('a limit that somebody else has saved meanwhile is shown before anything re
   await look.press('tsNext');
   await look.told('a look at the other limit');
   await look.told('the men after somebody else');
-  assert.deepEqual([look.says(), look.row('AI331').slice(3), look.bar()], [words, shown, [BACK, UNDO, SAVE]], 'seen in the look: nothing was saved');
+  assert.deepEqual([look.says(), look.row('AI331').slice(3), look.bar()], [words, shown, [BACK, UNDO, SAVE_NEXT]], 'seen in the look: nothing was saved');
 
   // Now it has been seen, and may be replaced.
   await look.press('tsNext');
@@ -724,7 +765,7 @@ test('a limit that somebody else has saved meanwhile is shown before anything re
     await h.press('tsNext');
     await h.told('a look at the other limit');
     await h.lost('the men after somebody else');
-    assert.deepEqual([h.says(), h.row('AI331').slice(3, 5), h.bar(), h.old()], [KEPT(NO_ANSWER), [say('was 25', 'كان 25'), '10'], [BACK, UNDO, SAVE], true]);
+    assert.deepEqual([h.says(), h.row('AI331').slice(3, 5), h.bar(), h.old()], [KEPT(NO_ANSWER), [say('was 25', 'كان 25'), '10'], [BACK, UNDO, SAVE_NEXT], true]);
     return h;
   };
   const again = await unseen();
@@ -761,7 +802,7 @@ test('a limit that is not saved stays in its field, with the reason', async t =>
   await h.told('a look at AI331');
   await h.refused('AI331 is saved', 503, { ok: false, code: 'audit_unavailable', error: 'The audit log could not be written.' });
   await h.told('the men');
-  assert.deepEqual([h.says(), h.row('AI331').slice(3, 5), h.bar()], [KEPT(say('The change could not be recorded in the audit log. Try again.', 'تعذّر تسجيل التغيير في سجل التدقيق. حاول مرة أخرى.')), [say('was 25', 'كان 25'), '10'], [BACK, UNDO, SAVE]]);
+  assert.deepEqual([h.says(), h.row('AI331').slice(3, 5), h.bar()], [KEPT(say('The change could not be recorded in the audit log. Try again.', 'تعذّر تسجيل التغيير في سجل التدقيق. حاول مرة أخرى.')), [say('was 25', 'كان 25'), '10'], [BACK, UNDO, SAVE_NEXT]]);
 
   // The answer of a save is lost: the new numbers say whether it was saved.
   await press();
@@ -773,7 +814,7 @@ test('a limit that is not saved stays in its field, with the reason', async t =>
   await h.told('a look at AI331');
   await h.lost('AI331 is saved');
   await h.told('the men after the limit');
-  assert.deepEqual([h.says(), h.row('AI331').slice(3), h.bar()], [SAVED_LIMITS, ['', '10', '4', '10'], [BACK, GENERATE]]);
+  assert.deepEqual([h.says(), h.row('AI331').slice(3), h.panel()], [SAVED_LIMITS, ['', '10', '4', '10'], 4]);
 });
 
 test('after a save without new numbers no old ones are shown', async t => {
@@ -783,11 +824,358 @@ test('after a save without new numbers no old ones are shown', async t => {
   await h.told('a look at AI331');
   await h.told('AI331 is saved');
   await h.lost('the men after the limit');
-  assert.deepEqual([h.says(), h.bar(), h.wait(), h.steps()[2][1]], [SAVED_LIMITS, [BACK, AGAIN], [true, NO_ANSWER, true], '']);
+  assert.deepEqual([h.says(), h.bar(), h.wait(), h.panel(), h.steps()[2][1]], [SAVED_LIMITS, [BACK, AGAIN], [true, NO_ANSWER, true], 4, '']);
   await h.press('tsNext');
   assert.deepEqual([h.wait(), h.bar()], [[true, COUNTING, false], [BACK, GENERATE]]);
   await h.told('the men after the limit');
   assert.deepEqual([h.wait(), h.row('AI331')[4]], [[false, '', false], '10']);
+});
+
+test('the teachers: who may teach each course, what each would get, and which sections have nobody', async t => {
+  const h = await open(t, `${MEN}&step=4`);
+  assert.deepEqual([h.panel(), h.wait(), h.given()], [4, [true, COUNTING, false], []]);
+  await h.told('the men with teachers');
+  assert.deepEqual([h.wait(), h.bar(), h.says(), h.steps()[3]], [[false, '', false], [BACK, GENERATE], ['', ''], ['now', NAMELESS(5), 'warning']]);
+  assert.deepEqual(h.given(), [
+    ['AI3', '1', say('Choose its course first', 'اختر مقررها أولاً'), ''], ['AI331', '4', [`${DR.amal} 2`, `${DR.dalal} ${INACTIVE}`], '2'], ['AI472', '1', [], '1'], ['AI474', '2', [], '2'],
+  ]);
+  assert.equal(plain(h.course('AI472').children[1].textContent), 'AI472 Name');
+  const number = h.course('AI331').querySelector('.ts-each');
+  assert.deepEqual([number.title, plain(number.lastElementChild.textContent)], Array(2).fill(say('2 sections', 'شعبتان')), 'said in words too');
+  assert.deepEqual(h.facts('tsGivenFacts'), { [say('Courses', 'المقررات')]: '3', [say('Sections', 'الشعب')]: '7', [say('Hours to teach', 'ساعات التدريس المطلوبة')]: '25', [say('Teachers’ hours', 'ساعات المدرسين')]: '8' });
+  assert.deepEqual(h.weeks(), [[DR.amal, OF(8, 8), '--w: 100']]);
+  // Those of other departments are put aside, and nobody is missed there.
+  assert.equal(h.text('tsElsewhereName'), say('Taught by other departments: 2', 'تدرّسها أقسام أخرى: 2'));
+  assert.deepEqual([h.$('tsElsewhere').open, h.given('tsGivenOthers')], [false, [['MATH205', '1', [], ''], ['MATH205', '2', [DR.zaki], '']]]);
+
+  // What no timetable gives a time to stands in the steps that list courses.
+  const off = () => inSight(h.$('tsOff'));
+  assert.equal(off(), true);
+  await h.told('everybody');
+  await h.press(h.course('AI3').querySelector('[data-choose]'));
+  assert.deepEqual([h.panel(), h.on(h.title(2)), off()], [2, true, false], 'its course is chosen there');
+  await h.press('tsNext');
+  assert.deepEqual([h.panel(), off()], [3, true]);
+
+  // Who may name teachers and choose no electives is not sent there.
+  const part = await men(t, 4, 'the men with teachers', { edit: answer => {
+    answer.may.electives = { AI: ['F'], AI2: [] };
+    answer.teachers.courses.find(one => one.course_code === 'AI472').lists = [];
+  } });
+  assert.deepEqual([part.given()[0], part.course('AI3').querySelector('button')], [['AI3', '1', NONE, ''], null]);
+  assert.deepEqual([part.opener('AI472'), Boolean(part.opener('AI474'))], [null, true], 'a course in no plan has no list to name them in');
+});
+
+test('a teacher is added to a course for all programmes, and taken off all of them', async t => {
+  const h = await people(t);
+  const button = h.opener('AI331');
+  assert.deepEqual([plain(button.textContent), button.getAttribute('aria-label'), button.getAttribute('aria-expanded')], [say('Teacher', 'مدرس'), say('Add a teacher to AI331', 'إضافة مدرس إلى AI331'), 'false']);
+  await h.press(button);
+  // Those of the department first, and nobody who is named already or teaches no more.
+  const free = n => say(`${n} h free`, `${n} ساعة متاحة`);
+  assert.deepEqual(h.offered(), [[DR.badr, 'AI2', ''], [DR.carim, 'CS', free(12)], [DR.zaki, 'Languages', '']]);
+  assert.deepEqual([h.on(h.find()), h.course('AI331').nextElementSibling === h.d.querySelector('.ts-pick'), h.opener('AI331').getAttribute('aria-expanded')], [true, true, 'true']);
+
+  await h.press(h.adder('badr'));
+  assert.deepEqual([h.says(), h.bar(), h.text('tsNews')], [NAMES('AI331'), [BACK, UNDO, SAVE], say('Added to AI331: Dr Badr', 'أُضيف إلى AI331: د. بدر')]);
+  // What that comes to is not known yet, and the numbers there are look old.
+  assert.deepEqual([h.given()[1], h.old(), h.steps()[3], h.weeks()[1]], [['AI331', '4', [`${DR.amal} 2`, `${DR.dalal} ${INACTIVE}`, DR.badr], '2'], true, ['now', '…', ''], [DR.badr, '', undefined]]);
+  assert.deepEqual([h.course('AI331').hasAttribute('data-changed'), h.course('AI472').hasAttribute('data-changed')], [true, false]);
+  await h.pass(400);
+  await h.told('Badr for AI331');
+  const both = [`${DR.amal} 2`, `${DR.dalal} ${INACTIVE}`, `${DR.badr} 2`];
+  assert.deepEqual([h.given()[1], h.old(), h.steps()[3]], [['AI331', '4', both, COVERS], false, ['now', NAMELESS(3), 'warning']]);
+  assert.deepEqual(h.weeks(), [[DR.amal, OF(8, 8), '--w: 100'], [DR.badr, say('8 h', '8 ساعات'), undefined]]);
+  assert.deepEqual(Object.keys(h.facts('tsGivenFacts')).length, 3, 'what somebody without a limit can teach is not known');
+
+  // The list is still open, and the keyboard is where the next name stands.
+  assert.deepEqual([h.offered().map(([name]) => name), h.on(h.adder('carim'))], [[DR.carim, DR.zaki], true]);
+  // Under another course it is another list, and one is open at a time.
+  await h.press(h.opener('AI472'));
+  assert.deepEqual([h.offered()[0], h.d.querySelectorAll('.ts-pick').length, h.opener('AI331').getAttribute('aria-expanded')], [[DR.amal, 'AI, AI2', say('No hours free', 'لا ساعات متاحة')], 1, 'false']);
+  await h.press(h.opener('AI472'));
+  assert.deepEqual([h.find(), h.on(h.opener('AI472'))], [null, true]);
+
+  // Taken off again there is nothing to save.
+  await h.press(h.dropper('AI331', 'badr'));
+  assert.deepEqual([h.says(), h.bar(), h.text('tsNews'), h.on(h.dropper('AI331', 'dalal'))], [['', ''], [BACK, GENERATE], say('Taken off AI331: Dr Badr', 'أُزيل من AI331: د. بدر'), true]);
+  await h.press(h.dropper('AI331', 'amal'));
+  assert.ok(h.on(h.dropper('AI331', 'dalal')), 'on the name that comes into its place');
+  await h.press(h.dropper('AI331', 'dalal'));
+  assert.deepEqual([h.says(), h.on(h.opener('AI331')), h.given()[1][2], h.weeks()], [NAMES('AI331'), true, [], []]);
+  assert.equal(h.text('tsNobodyNamed'), say('No teacher is named yet.', 'لم يُسمَّ أي مدرس بعد.'));
+  assert.ok(inSight(h.$('tsNobodyNamed')) && inSight(h.$('tsHours')));
+  await h.pass(400);
+  await h.told('nobody for AI331');
+  assert.deepEqual([h.given()[1], h.steps()[3][1]], [['AI331', '4', [], '4'], NAMELESS(7)]);
+
+  await h.press('tsUndo');
+  assert.deepEqual([h.says(), h.given()[1][2].map(one => one.slice(0, DR.amal.length)), h.on(h.$('tsNext')), h.old()], [['', ''], [DR.amal, DR.dalal.slice(0, DR.amal.length)], true, true]);
+  await h.pass(400);
+  await h.told('the men with teachers');
+  assert.deepEqual([h.given()[1], h.old(), h.waiting.length], [['AI331', '4', [`${DR.amal} 2`, `${DR.dalal} ${INACTIVE}`], '2'], false, 0]);
+});
+
+test('somebody is found by any of their names or by their department, and named with Enter', async t => {
+  const h = await people(t);
+  await h.press(h.opener('AI331'));
+  const left = text => { h.seek(text); return h.offered().map(([name]) => name); };
+  assert.deepEqual(['cs', 'BADR', 'بدر', 'dr  lang', 'cs badr', ''].map(left), [[DR.carim], [DR.badr], [DR.badr], [DR.zaki], [], [DR.badr, DR.carim, DR.zaki]]);
+  left('nobody');
+  assert.equal(h.nobody(), say('No teacher matches.', 'لا يوجد مدرس مطابق.'));
+  // Enter takes the only one left, and no one where there are more.
+  left('dr');
+  h.key(h.find(), 'Enter');
+  left('');
+  h.key(h.find(), 'Enter');
+  assert.deepEqual([h.says(), h.given()[1][2].length], [['', ''], 2]);
+  left('carim');
+  h.key(h.find(), 'Enter');
+  assert.deepEqual([h.says(), h.given()[1][2][2], h.on(h.find()), h.find().value, h.offered().map(([name]) => name)], [NAMES('AI331'), DR.carim, true, '', [DR.badr, DR.zaki]]);
+  assert.deepEqual(h.weeks()[1], [DR.carim, OF(0, 12), '--w: 0'], 'with the limit, as far as it is known');
+
+  // Escape takes back what was typed, then the list. Elsewhere it does nothing.
+  left('zz');
+  assert.equal(h.key(h.find(), 'Escape'), false);
+  assert.deepEqual([h.find().value, h.offered().length, h.on(h.find())], ['', 2, true]);
+  h.key(h.find(), 'Escape');
+  assert.deepEqual([h.find(), h.on(h.opener('AI331'))], [null, true]);
+  await h.press(h.opener('AI331'));
+  h.opener('AI472').focus();
+  assert.deepEqual([h.key(h.opener('AI472'), 'Escape'), Boolean(h.find())], [true, true]);
+
+  await h.name('AI331', 'badr');
+  await h.press(h.adder('zaki'));
+  assert.deepEqual([h.offered(), h.nobody(), h.on(h.find())], [[], say('Every teacher is on it already.', 'كل المدرسين مضافون من قبل.'), true]);
+
+  // Who is of the department comes first, whatever the names. The keyboard stays at its place.
+  const near = await men(t, 4, 'the men with teachers');
+  await near.told('everybody', answer => { answer.instructors.find(one => one.id === WHO.amal).programmes = []; });
+  await near.press(near.opener('AI472'));
+  assert.deepEqual(near.offered().map(([name]) => name), [DR.badr, DR.amal, DR.carim, DR.zaki]);
+  await near.press(near.adder('amal'));
+  assert.ok(near.on(near.adder('carim')));
+});
+
+test('the names are saved for this side only, and nothing is lost without a word', async t => {
+  const h = await people(t);
+  for (const code of ['AI474', 'AI331', 'AI472']) await h.name(code, 'badr');
+  const unsaved = NAMES(say('AI331, AI472, AI474', 'AI331، AI472، AI474'));
+  assert.deepEqual(h.says(), unsaved);
+  for (const leave of ['tsBack', h.step(1), h.step(3)]) {
+    await h.press(leave);
+    assert.deepEqual([h.says(), h.panel()], [FIRST, 4]);
+  }
+  h.side('F', 'tsSideTop').click();
+  assert.deepEqual([h.says(), h.side('M', 'tsSideTop').checked], [FIRST, true]);
+  const leaves = new h.w.Event('beforeunload', { cancelable: true });
+  h.w.dispatchEvent(leaves);
+  assert.equal(leaves.defaultPrevented, true);
+
+  // It need not wait for the numbers.
+  await h.press('tsNext');
+  assert.deepEqual([h.says()[0], h.d.querySelector('[data-panel="4"]').inert], [say('Saving…', 'جارٍ الحفظ…'), true]);
+  await h.told('the names are saved');
+  assert.deepEqual([h.says(), h.bar(), h.panel(), h.old(), h.d.querySelectorAll('#tsPeople [data-changed]').length], [SAVED_NAMES, [BACK, GENERATE], 4, true, 0]);
+  await h.told('the men after the names');
+  assert.deepEqual([h.says(), h.old(), h.steps()[3], h.waiting.length], [SAVED_NAMES, false, ['now', ALL_NAMED, 'ok'], 0]);
+  assert.deepEqual(h.given().slice(1).map(one => one[3]), [COVERS, COVERS, COVERS]);
+
+  // What was counted before the save is what is saved now.
+  const seen = await people(t);
+  for (const code of ['AI331', 'AI472', 'AI474']) await seen.name(code, 'badr');
+  await seen.pass(400);
+  await seen.told('Badr for all');
+  assert.deepEqual([seen.says(), seen.steps()[3][1]], [unsaved, ALL_NAMED]);
+  await seen.press('tsNext');
+  await seen.told('the names are saved');
+  assert.deepEqual([seen.old(), seen.steps()[3][1], seen.says()], [false, ALL_NAMED, SAVED_NAMES]);
+  await seen.told('the men after the names');
+  assert.equal(seen.waiting.length, 0);
+
+  // More than four courses are not all named.
+  const many = await people(t, 'the men with teachers', answer => {
+    const more = ['AI401', 'AI402', 'AI403', 'AI404'];
+    for (const list of [answer.sections, answer.teachers.courses]) {
+      const one = list.find(each => each.course_code === 'AI472');
+      more.forEach(code => list.push({ ...copy(one), course_code: code, course_key: code, ...(one.lists && { lists: one.lists.map(each => ({ ...each, course_code: code })) }) }));
+    }
+  });
+  for (const code of ['AI401', 'AI402', 'AI403', 'AI404']) await many.name(code, 'badr');
+  assert.deepEqual(many.says(), NAMES(say('AI401, AI402, AI403, AI404', 'AI401، AI402، AI403، AI404')));
+  await many.name('AI331', 'badr');
+  assert.deepEqual(many.says(), NAMES(say('AI331, AI401, AI402 and 2 more', 'AI331، AI401، AI402 و2 أخرى')));
+});
+
+test('names that somebody else has saved meanwhile are not replaced: the change stands on the new list', async t => {
+  const theirs = [`${DR.dalal} ${INACTIVE}`, `${DR.badr} 2`, `${DR.carim} 2`];
+  const saved = async h => {
+    assert.deepEqual([h.says(), h.bar(), h.given()[1][2]], [OTHER_NAMES, [BACK, UNDO, SAVE], theirs]);
+    await h.press('tsNext');
+    await h.told('both names are saved');
+    await h.told('the men after both names');
+    assert.deepEqual([h.says(), h.given()[1], h.waiting.length], [SAVED_NAMES, ['AI331', '4', theirs, COVERS], 0]);
+  };
+  // Seen in the save: it was refused.
+  const h = await people(t, 'the men after the names');
+  await h.press(h.dropper('AI331', 'amal'));
+  await h.press('tsNext');
+  await h.told('the names are others');
+  assert.deepEqual([h.says(), h.old(), h.given()[1][2]], [OTHER_NAMES, true, [theirs[0], theirs[1], DR.carim]], 'the name is known, and the rest is being counted');
+  await h.told('Amal off the other names');
+  await saved(h);
+
+  // Seen in the numbers, before anything was saved.
+  const asked = await people(t, 'the men after the names');
+  await asked.press(asked.dropper('AI331', 'amal'));
+  await asked.pass(400);
+  const now = TOLD.answers['the men after another name'].answer.teachers;
+  await asked.told('Amal off AI331', answer => { answer.teachers = now; });
+  assert.deepEqual([asked.says(), asked.old()], [OTHER_NAMES, true]);
+  await asked.told('Amal off the other names');
+  await saved(asked);
+
+  // Where nothing is being changed there is nothing to say.
+  const calm = await people(t, 'the men after the names');
+  calm.w.dispatchEvent(Object.assign(new calm.w.Event('pageshow'), { persisted: true }));
+  await calm.told('the men after another name');
+  assert.deepEqual([calm.says(), calm.given()[1][2].at(-1)], [['', ''], `${DR.carim} 1`]);
+
+  // Two who have the same in mind are in nobody's way.
+  const same = await people(t, 'the men after another name');
+  await same.press(same.dropper('AI331', 'amal'));
+  await same.pass(400);
+  await same.told('Amal off the other names', answer => { answer.teachers = copy(TOLD.answers['the men after both names'].answer.teachers); });
+  await same.told('the men after both names');
+  assert.deepEqual([same.says(), same.bar(), same.given()[1][2]], [SAVED_NAMES, [BACK, GENERATE], theirs]);
+});
+
+test('names that are not saved stay, with the reason', async t => {
+  const named = async () => {
+    const h = await people(t);
+    for (const code of ['AI331', 'AI472', 'AI474']) await h.name(code, 'badr');
+    await h.press('tsNext');
+    return h;
+  };
+  const kept = (h, why) => assert.deepEqual([h.says(), h.bar(), h.given()[1][2].length, h.panel()], [NOT_NAMED(why), [BACK, UNDO, SAVE], 3, 4]);
+  const no = TOLD.answers['who may only look saves'].answer, refused = await named();
+  await refused.refused('the names are saved', 403, no);
+  kept(refused, no.error.message);
+  await refused.told('Badr for all');
+  kept(refused, no.error.message);
+  const unheard = await named();
+  await unheard.refused('the names are saved', 503, { ok: false, error: { code: 'AUDIT_UNAVAILABLE', message: 'The audit log could not be written.' } });
+  kept(unheard, say('The change could not be recorded in the audit log. Try again.', 'تعذّر تسجيل التغيير في سجل التدقيق. حاول مرة أخرى.'));
+
+  // The answer of a save is lost: the new numbers say that it was saved.
+  const lost = await named();
+  await lost.lost('the names are saved');
+  kept(lost, NO_ANSWER);
+  const onFile = TOLD.answers['the men after the names'].answer.teachers;
+  await lost.told('Badr for all', answer => { answer.teachers = onFile; });
+  assert.deepEqual([lost.says(), lost.bar()], [SAVED_NAMES, [BACK, GENERATE]]);
+  await lost.told('the men after the names');
+  assert.deepEqual([lost.steps()[3][1], lost.waiting.length], [ALL_NAMED, 0]);
+
+  // They do not come either: saved once more, it turns out to be saved.
+  const again = await named();
+  await again.lost('the names are saved');
+  await again.lost('Badr for all');
+  assert.equal(again.says()[1], 'warning');
+  await again.press('tsNext');
+  await again.refused('the names are saved', 409, { ok: false, error: { code: 'STALE', message: 'Somebody else has changed these teachers meanwhile. Nothing was saved.', details: { lists: TOLD.answers['the names are saved'].answer.lists } } });
+  assert.deepEqual([again.says(), again.bar()], [SAVED_NAMES, [BACK, GENERATE]]);
+  await again.told('the men after the names');
+  assert.deepEqual([again.says(), again.old()], [SAVED_NAMES, false]);
+});
+
+test('when the teachers to choose from do not come, the list says why and asks again', async t => {
+  const h = await men(t, 4, 'the men with teachers');
+  const reading = say('Reading the teachers…', 'جارٍ قراءة المدرسين…');
+  await h.press(h.opener('AI331'));
+  assert.deepEqual([h.offered(), h.nobody(), inSight(h.d.querySelector('[data-teachers-retry]'))], [[], reading, false]);
+  await h.lost('everybody');
+  const again = () => h.d.querySelector('[data-teachers-retry]');
+  assert.deepEqual([h.nobody(), plain(again().textContent), inSight(again()), h.says()], [NO_ANSWER, AGAIN, true, ['', '']]);
+  await h.press(h.opener('AI331'));
+  await h.press(h.dropper('AI331', 'amal'));
+  assert.equal(h.waiting.length, 0, 'not by itself');
+  await h.press('tsUndo');
+  await h.pass(400);
+  await h.told('the men with teachers');
+  await h.pass(5000);
+  assert.equal(h.waiting.length, 0);
+  // Opened again it is asked for, and with the button.
+  await h.press(h.opener('AI472'));
+  await h.refused('everybody', 500, { ok: false });
+  assert.equal(h.nobody(), say('The server answered with error 500. Try again.', 'ردّ الخادم بالخطأ 500. حاول مرة أخرى.'));
+  await h.press(again());
+  assert.deepEqual([h.nobody(), inSight(again()), h.on(h.find())], [reading, false, true]);
+  await h.told('everybody');
+  assert.deepEqual([h.offered().length, h.nobody(), h.asked.length], [4, '', 5]);
+
+  // A head sees the limits of their own staff only.
+  const head = await men(t, 4, 'the men with teachers', { page: 'department' });
+  await head.told('everybody, for a head');
+  await head.press(head.opener('AI331'));
+  assert.deepEqual(head.offered(), [[DR.badr, 'AI2', ''], [DR.carim, 'CS', ''], [DR.zaki, 'Languages', '']]);
+});
+
+test('new numbers come in while somebody is being looked for: the list stays as it is', async t => {
+  const h = await people(t);
+  await h.name('AI331', 'badr');
+  await h.pass(400);
+  h.seek('dr');
+  h.find().setSelectionRange(1, 1);
+  const list = h.d.querySelector('#tsPick .el-options');
+  list.scrollTop = 30;
+  await h.told('Badr for AI331');
+  assert.deepEqual([h.on(h.find()), h.find().value, h.find().selectionStart, list.scrollTop, list.isConnected, h.given()[1][3]], [true, 'dr', 1, 30, true, COVERS]);
+
+  // A name that is being looked at keeps the keyboard, also when the rows are drawn anew.
+  h.dropper('AI331', 'amal').focus();
+  h.w.dispatchEvent(Object.assign(new h.w.Event('pageshow'), { persisted: true }));
+  await h.told('Badr for AI331', answer => { answer.teachers.courses.find(one => one.course_code === 'AI331').given = { [WHO.amal]: 1, [WHO.badr]: 2 }; });
+  assert.deepEqual([h.given()[1][2][0], h.on(h.dropper('AI331', 'amal'))], [`${DR.amal} 1`, true]);
+
+  // So does somebody in the list whose free hours are others by now.
+  await h.press('tsUndo');
+  await h.pass(400);
+  await h.told('the men with teachers');
+  await h.press(h.opener('AI472'));
+  h.adder('amal').focus();
+  h.w.dispatchEvent(Object.assign(new h.w.Event('pageshow'), { persisted: true }));
+  await h.told('the men with teachers', answer => { answer.teachers.people[0].hours = 4; });
+  assert.deepEqual([h.offered()[0][2], h.on(h.adder('amal'))], [say('4 h free', '4 ساعات متاحة'), true]);
+
+  // Other courses, other rows: a list under a row that is gone closes.
+  await h.press(h.opener('AI331'));
+  h.w.dispatchEvent(Object.assign(new h.w.Event('pageshow'), { persisted: true }));
+  await h.told('the men with teachers', answer => { answer.sections = answer.sections.filter(one => one.course_code !== 'AI331'); });
+  assert.deepEqual([h.given().map(([code]) => code), h.find()], [['AI3', 'AI472', 'AI474'], null]);
+});
+
+test('the other side has its own teachers, and who may not see them is told', async t => {
+  const h = await people(t);
+  await h.press(h.opener('AI331'));
+  h.side('F', 'tsSideTop').click();
+  await settle();
+  assert.deepEqual([h.wait(), h.find()], [[true, COUNTING, false], null]);
+  await h.told('the women');
+  assert.deepEqual([h.given().slice(1), h.weeks(), h.waiting.length], [[['AI331', '2', [], '2'], ['AI471', '1', [], '1']], [], 0], 'everybody is known already');
+
+  const hidden = await men(t, 3, 'the men', { edit: answer => { answer.teachers = null; answer.may.teachers = false; } });
+  assert.deepEqual(hidden.steps()[3], ['', '', '']);
+  await hidden.press('tsNext');
+  assert.deepEqual([hidden.panel(), inSight(hidden.$('tsNotSeen')), inSight(hidden.$('tsGiving')), hidden.bar(), hidden.waiting.length], [4, true, false, [BACK, GENERATE], 0]);
+
+  // Who may name them and make no timetable has "Save", and nothing to go on to.
+  const part = await people(t, 'the men with teachers', answer => { answer.may.timetable = false; });
+  assert.deepEqual(part.bar(), [BACK]);
+  await part.press(part.dropper('AI331', 'amal'));
+  assert.deepEqual(part.bar(), [BACK, UNDO, SAVE]);
+  await part.press('tsUndo');
+  assert.deepEqual([part.bar(), part.on(part.$('tsBack'))], [[BACK], true]);
 });
 
 test('when the numbers do not come, the page says why and asks again', async t => {
@@ -839,30 +1227,29 @@ test('who may only look finds nothing to change', async t => {
   assert.deepEqual([...h.d.querySelectorAll('.ts-plan > .ts-only')].map(one => plain(one.textContent)), Array(2).fill(say('You can view this list. Your roles do not include changing it.', 'يمكنك عرض هذه القائمة، ولا تشمل أدوارك تعديلها.')));
   assert.deepEqual([h.d.querySelectorAll('#tsPlans button:not(.ux-info)').length, h.stands('AI', 'AI1')[1].length, h.bar()], [0, 2, [BACK, NEXT]]);
   await h.press('tsNext');
-  assert.deepEqual([h.d.querySelectorAll('#tsLimits input').length, inSight(h.$('tsLimitsOnly')), h.bar()], [0, true, [BACK]]);
+  assert.deepEqual([h.d.querySelectorAll('#tsLimits input').length, inSight(h.$('tsLimitsOnly')), h.bar()], [0, true, [BACK, NEXT]]);
   assert.deepEqual([h.row('AI331').slice(4, 6), h.row('AI472').slice(4, 6)], [['12', '4'], ['40', '1']]);
   const rule = code => h.$('tsLimits').querySelector(`tr[data-code="${code}"] [data-rule]`).dataset.rule;
   assert.deepEqual([rule('AI331'), rule('AI472')], ['false', 'true']);
 
-  // Who may save limits and make no timetable has "Save", and nothing to go on to.
+  await h.press('tsNext');
+  assert.deepEqual([h.panel(), h.d.querySelectorAll('#tsPeople button:not(.ux-info)').length, inSight(h.$('tsNamesOnly')), h.bar(), h.waiting.length], [4, 0, true, [BACK], 0]);
+  assert.deepEqual(h.given().slice(0, 2), [['AI3', '1', NONE, ''], ['AI331', '4', [`${DR.dalal} ${INACTIVE}`, `${DR.badr} 2`, `${DR.carim} 2`], COVERS]]);
+
+  // Who may save limits and change no electives.
   const part = await open(t, `${MEN}&step=3`);
   await part.told('the men', answer => {
-    answer.may.timetable = false;
     answer.sections.find(one => one.course_code === 'AI471').limit_programmes = [];
     answer.sections.find(one => one.course_code === 'AI3').no_course = 'invalid_mapping';
   });
-  assert.deepEqual([part.bar(), inSight(part.$('tsLimitsOnly'))], [[BACK], false]);
-  part.type('AI331', '10');
-  assert.deepEqual(part.bar(), [BACK, UNDO, SAVE]);
-  await part.press('tsUndo');
-  assert.deepEqual([part.bar(), part.on(part.$('tsBack'))], [[BACK], true]);
+  assert.deepEqual([part.bar(), inSight(part.$('tsLimitsOnly'))], [[BACK, NEXT], false]);
   assert.deepEqual([part.fields('AI471').length, part.row('AI471')[4]], [0, '40'], 'of a course in no plan there is no limit to save');
   const unusable = part.$('tsLimits').querySelector('tr[data-code="AI3"] .ts-together');
   assert.deepEqual([plain(unusable.textContent), unusable.querySelector('button')], [say('The chosen courses cannot be used', 'لا يمكن استخدام المقررات المختارة'), null]);
 });
 
 test('the end is the window that generates the timetable, filled in', async t => {
-  const h = await men(t, 3);
+  const h = await people(t, 'the men');
   assert.deepEqual(h.bar(), [BACK, GENERATE]);
   h.$('tsNext').focus();
   await h.press('tsNext');
@@ -871,7 +1258,7 @@ test('the end is the window that generates the timetable, filled in', async t =>
   assert.equal(plain(box().querySelector('.dlg-title').textContent), say('Generate the timetable', 'توليد الجدول'));
   assert.deepEqual(sum(), {
     [say('Term', 'الفصل الدراسي')]: say('1448 Term 1', '1448 الفصل 1'), [say('Section', 'الشطر')]: say('Male (M)', 'طلاب (M)'), [say('Programmes', 'البرامج')]: 'AI, AI2',
-    [say('Sections', 'الشعب')]: '8', [say('Students without an elective course', 'طلاب بلا مقرر اختياري')]: '40',
+    [say('Sections', 'الشعب')]: '8', [say('Students without an elective course', 'طلاب بلا مقرر اختياري')]: '40', [say('Sections without a teacher', 'شعب بلا مدرس')]: '4',
   });
   await h.press(box().querySelector('.btn-cancel'));
   await h.pass(500);
@@ -882,14 +1269,14 @@ test('the end is the window that generates the timetable, filled in', async t =>
   assert.deepEqual(h.went, ['/timetable-workspace/?generate=1&year=1448&term=1&section=M&programs=AI%2CAI2']);
 
   // Its numbers are the newest: pressed while they are on their way, it waits for them.
-  const soon = await open(t, `${MEN}&step=3`);
+  const soon = await open(t, `${MEN}&step=4`);
   await soon.press('tsNext');
   for (const other of ['tsNext', 'tsBack', soon.step(1)]) await soon.press(other);
-  assert.deepEqual([soon.d.querySelector('.dlg-backdrop'), soon.says()[0], soon.panel()], [null, COUNTING, 3]);
-  await soon.told('the men after the list');
+  assert.deepEqual([soon.d.querySelector('.dlg-backdrop'), soon.says()[0], soon.panel()], [null, COUNTING, 4]);
+  await soon.told('the men after the names', answer => { answer.without_elective = 0; });
   assert.equal(soon.d.querySelectorAll('.dlg-backdrop').length, 1);
-  assert.equal(soon.d.querySelectorAll('.ts-sum > div').length, 4, 'everybody has an elective: nothing to say');
-  const never = await open(t, `${MEN}&step=3`);
+  assert.equal(soon.d.querySelectorAll('.ts-sum > div').length, 4, 'nobody is without a course, and no section without a teacher: nothing to say');
+  const never = await open(t, `${MEN}&step=4`);
   await never.press('tsNext');
   await never.lost('the men');
   assert.deepEqual([never.d.querySelector('.dlg-backdrop'), never.wait()], [null, [true, NO_ANSWER, true]]);
@@ -924,11 +1311,13 @@ test('the browser\'s Back and Forward go through the steps and the sides', async
 test('where nobody needs a course, or a plan has no electives, the page says so', async t => {
   const h = await open(t, '?year=1448&term=1&section=F&department=AIDS&programs=AI2&step=2');
   await h.told('the women of AI2');
-  assert.deepEqual(h.steps().slice(1), [['now', say('None needed', 'غير مطلوبة'), 'ok'], ['done', say('0 sections', '0 شعبة'), 'ok']]);
+  assert.deepEqual(h.steps().slice(1), [['now', say('None needed', 'غير مطلوبة'), 'ok'], ['done', say('0 sections', '0 شعبة'), 'ok'], ['done', say('None needed', 'لا حاجة إلى مدرسين'), 'ok']]);
   assert.match(h.text('tsPlans'), new RegExp(say('No student needs an elective in this term.', 'لا يحتاج أي طالب إلى مقرر اختياري في هذا الفصل.')));
   assert.ok(h.d.querySelector('.ts-plan > h3').classList.contains('visually-hidden'), 'one programme needs no heading');
   await h.press('tsNext');
   assert.deepEqual([inSight(h.$('tsLimits')), inSight(h.$('tsNobody')), inSight(h.$('tsOff'))], [false, true, false]);
+  await h.press('tsNext');
+  assert.deepEqual([h.panel(), ...['tsGiven', 'tsNoneOurs', 'tsElsewhere', 'tsHours', 'tsOff'].map(id => inSight(h.$(id)))], [4, false, true, false, false, false]);
 
   // A programme that needs something stands before one that needs nothing.
   const one = await open(t, `${MEN}&step=2`);

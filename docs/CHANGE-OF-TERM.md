@@ -61,9 +61,9 @@ students' pages are read, and it can only register a student in a section it kno
 3. **The electives**, for men and for women (ADR-035). Online, on **Term setup** (`/ops/term-setup/`),
    which offers 1448/2 before the planning term has moved: choose the side, the department and its
    programmes, then the courses of each elective in step 2. Do it once for the men and once for the
-   women. Step 3 shows the sections that come of it and takes the most students per section. It may be
-   done before or after the sections are read in. Until then an elective keeps its own name (AI1) in the
-   plans of that side, and no section is offered for it.
+   women. Step 3 shows the sections that come of it and takes the most students per section. Leave
+   step 4, the teachers, for point 6. It may be done before or after the sections are read in. Until
+   then an elective keeps its own name (AI1) in the plans of that side, and no section is offered for it.
    `python manage.py elective_mapping_readiness --year 1448 --term 2 --with-students` lists what is missing.
    They are typed online only. The local database takes them from there, and is asked first what
    would change:
@@ -82,9 +82,9 @@ students' pages are read, and it can only register a student in a section it kno
    after the planning term has moved: the day belongs to the term that is planned, and one that was
    entered for 1448/1 is not shown any more. Without it a request that waits says that the day is not
    known here, and requests are taken without an end.
-6. **The teachers of 1448/2** are named on the Instructors page after the planning term has moved.
-   Before that, a change there still reaches the draft timetables of 1448/1. A published one is never
-   reached.
+6. **The teachers of 1448/2** are named after the planning term has moved, in step 4 of **Term setup**,
+   which says how many sections still have nobody, or on the Instructors page. Before that, a change
+   still reaches the draft timetables of 1448/1. A published one is never reached.
 7. **Look at the pages**: a student's home page has the week of 1448/1 and a card for 1448/2; the
    planner offers sections of 1448/2 only; "Missing High Priority" and the staff's graduation page
    name 1448/2. For a registered student "When do I graduate?" has the same term as the day before.

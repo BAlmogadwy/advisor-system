@@ -330,8 +330,6 @@ ROUTES: dict[str, Route] = {
     "instructor_load_report": _read(can.TEACHERS_VIEW, in_view=True),
     "course_assignments": _read(can.TEACHERS_VIEW, in_view=True),
     "course_assignment_set": _post(can.TEACHERS_ASSIGN, in_view=True),
-    "course_assignment_clear": _post(can.TEACHERS_ASSIGN, in_view=True),
-    "course_assignment_bulk": _post(can.TEACHERS_ASSIGN, in_view=True),
     "course_assignment_reconcile": _post(can.DATABASE),
     # ── Electives ──
     "elective_catalogue_list": _read(can.ELECTIVES_VIEW),

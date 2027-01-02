@@ -192,9 +192,10 @@ NEUTRAL_TEMPLATE_SITES = {
     ("static/js/timetable-electives.js", "data-elective-copy"),
     ("static/js/timetable-electives.js", "data-elective-drop"),
     ("static/js/timetable-electives.js", "data-electives-retry"),
-    # Term setup: Back and Undo beside the one primary button, and Try again for the numbers.
+    # Term setup: Back and Undo beside the one primary button, and Try again for the teachers.
     ("core/templates/core/term_setup.html", "tsBack"),
     ("core/templates/core/term_setup.html", "tsUndo"),
+    ("static/js/term-setup-teachers.js", "data-teachers-retry"),
     # Move: Selection's Move…, and the dialog's Check again and Try again (its
     # × and Cancel are the template's data-dialog-close).
     ("static/js/page-timetable-workspace.js", "move"),
@@ -286,7 +287,7 @@ def _identify(path: pathlib.Path, tag: str) -> tuple[str, str]:
         r'class="[^"]*\b(tw-readiness-go)\b',
         r'data-focus-key="([^"]+)"',
         r"(data-im-(?:edit|active|rules)|data-sl-remove|data-(?:own-time|teacher-change)-retry)",
-        r"(data-elective-(?:open|copy|drop)|data-electives-retry)",
+        r"(data-elective-(?:open|copy|drop)|data-(?:electives|teachers)-retry)",
         r'data-pl-action="([^"]+)"',
     ):
         found = re.search(probe, tag)

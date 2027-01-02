@@ -105,6 +105,7 @@ from core.services import real_sections
 from core.services.instructor_availability import EMPTY_AVAILABILITY
 from core.services.natural_order import natural_key
 from core.services.section_names import Placed, kept_section_names, names_to_place
+from core.services.timetable_course_policy import CourseMeetingPolicy
 from core.services.timetable_flags import is_same_time_teachers_active
 from core.services.timetable_instructor_availability import (
     OnlineExemption,
@@ -204,6 +205,38 @@ def weekly_ceiling() -> int:
 def soft_weekly() -> int:
     """The day-off target: 12 sessions, or what four capped days can hold."""
     return min(SOFT_WEEKLY_SESSIONS, 4 * daily_cap())
+
+
+def most_sections(
+    sections: int, policy: CourseMeetingPolicy | None, own: Iterable[tuple[int, int]]
+) -> tuple[int | None, tuple[tuple[int, int], ...]]:
+    """How many of a course's ``sections`` one teacher may hold: anybody (None: all of them),
+    and the teachers with a number of their ``own``, ``(teacher, most)``.
+
+    Such a number stands in the place of D10, at any count of sections and also above 2. A
+    course with fixed weeks (``policy``) has no more times than weeks, so nobody holds more.
+    """
+    anybody = D10_MAX_SECTIONS if sections > D10_APPLIES_ABOVE else None
+    if policy is None:
+        return anybody, tuple(own)
+    weeks = len(policy.patterns)
+    return min(anybody or weeks, weeks), tuple((teacher, min(most, weeks)) for teacher, most in own)
+
+
+def weekly_sessions(
+    course_code: str, course_key: str, credit_hours: int | None, meeting_pattern: str
+) -> tuple[int, CourseMeetingPolicy | None]:
+    """The classes a week of one section, and the course's fixed weeks if it has any."""
+    from core.services.timetable_autoplace import get_meeting_pattern
+    from core.services.timetable_course_policy import get_course_meeting_policy
+
+    policy = get_course_meeting_policy(course_code, course_key)
+    pattern = (
+        policy.durations
+        if policy
+        else get_meeting_pattern(credit_hours or 3, meeting_pattern=meeting_pattern)
+    )
+    return len(pattern), policy
 
 
 def _clash_on() -> bool:
@@ -1368,19 +1401,6 @@ def _section_instructor_rows(scenario_id: int, owners: frozenset, real: frozense
     return rows
 
 
-def _nominal_for(budget, course_key: str) -> tuple[int, Any]:
-    from core.services.timetable_autoplace import get_meeting_pattern
-    from core.services.timetable_course_policy import get_course_meeting_policy
-
-    policy = get_course_meeting_policy(budget.course_code, course_key)
-    pattern = (
-        list(policy.durations)
-        if policy
-        else get_meeting_pattern(budget.credit_hours or 3, meeting_pattern=budget.meeting_pattern)
-    )
-    return len(pattern), policy
-
-
 def _still_to_place(
     static: _Static,
     layout: set[tuple[str, str]],
@@ -1626,7 +1646,9 @@ def _collect(
         policy = None
         nominal_budget = None
         if budget is not None:
-            nominal_budget, policy = _nominal_for(budget, course_key)
+            nominal_budget, policy = weekly_sessions(
+                budget.course_code, course_key, budget.credit_hours, budget.meeting_pattern
+            )
         n_course = int(budget.planned_sections or 0) if budget is not None else len(keys)
         for rank, key in enumerate(keys, start=1):
             _ck, label = universe[key]
@@ -1653,19 +1675,11 @@ def _collect(
             options = ()
             if not placed and reserve and budget is not None:
                 options = static.options(course_key, budget)
-            cap_c: int | None = D10_MAX_SECTIONS if n_course > D10_APPLIES_ABOVE else None
+            cap_c, teacher_caps = most_sections(
+                n_course, policy, static.explicit_limits(course_key, display)
+            )
             if static.kept_courses is not None:
                 cap_c = None
-            elif policy is not None:
-                cap_c = (
-                    min(cap_c, len(policy.patterns)) if cap_c is not None else len(policy.patterns)
-                )
-            # An explicit limit replaces D10 for that teacher (any section
-            # count, possibly above 2); the policy cap stays a minimum on top.
-            teacher_caps = tuple(
-                (t, min(n, len(policy.patterns)) if policy is not None else n)
-                for t, n in static.explicit_limits(course_key, display)
-            )
             row_key = (_norm(course_key), _norm(label))
             seen_row_keys.add(row_key)
             eligible = static.eligible(course_key, display)
