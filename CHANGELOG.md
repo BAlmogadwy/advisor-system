@@ -9,15 +9,15 @@ and how each change was checked. How a change gets online is in
 
 ### The lists of sections from the portal
 
-- **One press brings the college's two lists of sections** (#NNN). On Sections Import *Fetch both lists*
+- **One press brings the college's two lists of sections** (#529). On Sections Import *Fetch both lists*
   takes those for men and for women from the portal, in the place of two pages saved by hand. You sign in
   to the portal in your own Chrome, where the small helper of "Read from the portal" fetches them. Then
   each list is previewed and stored as a file is. It takes the next term as soon as the portal has lists
   for it, and until then the running one, and says so. It has the same switch as "Read from the portal",
   and is off (ADR-041).
-- **While sections are being stored, the file and the choices beside it stay as they are** (#NNN). Until
+- **While sections are being stored, the file and the choices beside it stay as they are** (#529). Until
   now another file could be chosen meanwhile, and the page then showed the result beside the wrong name.
-- **A teacher's name is not broken into letters in a narrow window** (#NNN). On Sections Import, in a
+- **A teacher's name is not broken into letters in a narrow window** (#529). On Sections Import, in a
   window of some 1,050 pixels, the column of the teachers had no room left.
 
 ## 2 January 2027
