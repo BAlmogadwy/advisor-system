@@ -563,8 +563,13 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
             everywhere = ("http://helper.localhost:8036/ops/portal-helper/*", "http://*/*")
             page = self._open(changed(folder, "manifest.json", everywhere))
             self.assertTrue(page.evaluate(ASKS)["ok"])
-            page.goto(f"{SITE}/login/")
-            self.assertEqual(page.evaluate(ASKS), {"ok": False, "why": "helper"})
+            another = "http://another.example/ops/portal-helper/"
+            page.route(
+                another, lambda r: r.fulfill(content_type="text/html", body="<p>Another</p>")
+            )
+            for address in (f"{SITE}/login/", another):
+                page.goto(address)
+                self.assertEqual(page.evaluate(ASKS), {"ok": False, "why": "helper"}, address)
 
 
 @override_settings(

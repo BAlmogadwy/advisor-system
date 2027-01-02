@@ -69,12 +69,16 @@ class PortalListBrowserTests(PortalHelperBrowser):
         said = re.compile(f"^Students{asked}{facts}(Minutes left.*)?$")
         expect(page.locator("#phCount")).to_have_text(said, timeout=within)
 
-    def _in_a_hurry(self, folder: str, pause: int = 50) -> Any:
-        """Neither the helper nor the page (``pause`` after a failure) waits as long as usual."""
+    def _in_a_hurry(self, folder: str, pause: int = 50, away: int = 50) -> Any:
+        """Neither the helper nor the page waits as long as usual: ``pause`` after a failure, and
+        ``away`` for a site that does not answer."""
         text = SCRIPT.read_text(encoding="utf-8")
         for usual, sooner in (
             ("IN_A_ROW) * 5000", f"IN_A_ROW) * {pause}"),
-            ("SITE_BACK_AFTER = [2000, 10000, 30000]", "SITE_BACK_AFTER = [50, 50, 50]"),
+            (
+                "SITE_BACK_AFTER = [2000, 10000, 30000]",
+                f"SITE_BACK_AFTER = [{away}, {away}, {away}]",
+            ),
         ):
             assert text.count(usual) == 1, usual
             text = text.replace(usual, sooner)
@@ -188,6 +192,9 @@ class PortalListBrowserTests(PortalHelperBrowser):
         self._press(page, "Read all students")
         self._count(page, "1 of 4", read=1)
         self.assertRegex(page.title(), rf"^25% · {TITLE}")
+        expect(page.locator("#phListSaid")).to_have_text(
+            "Keep this page and the portal’s tab open."
+        )
         # Nothing else can be read meanwhile.
         expect(page.get_by_role("button", name="Read from the portal")).to_be_disabled()
         self._press(page, "Stop")
@@ -410,6 +417,18 @@ class PortalListBrowserTests(PortalHelperBrowser):
             self._press(page, "Stop")
             self._ends(page, "Stopped.")
             self.assertEqual(self.portal.plans_of, [])
+
+    def test_nor_for_this_site_when_it_is_away(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            page = self._in_a_hurry(folder, away=3_600_000)
+            page.route(
+                "**/ops/portal-helper/read/", lambda route: route.fulfill(status=502, body="x")
+            )
+            self._press(page, "Read all students")
+            self._until(lambda: self._handed_in(STUDENT))
+            self._press(page, "Stop")
+            self._ends(page, "This site answered with an error (502).")
+            self.assertEqual(self.portal.plans_of, [STUDENT])
 
     def test_it_ends_when_one_after_the_other_gets_no_answer(self) -> None:
         self._add(4990105, 4990106, 4990107)
