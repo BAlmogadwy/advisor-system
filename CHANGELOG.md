@@ -53,14 +53,19 @@ and how each change was checked. How a change gets online is in
 - **The page can be used on a phone** (#520). It showed four columns there: no teacher of a course
   and no button. Now every row is a card with everything on it, large enough for a finger. The bar
   for the ticked courses stays in sight, and the window to choose a teacher in stands at the top
-  and ends where the keyboard begins. On a touch screen of any size the buttons and fields in the
-  rows of the courses are larger.
+  and ends where the keyboard begins. On a touch screen of any size the buttons and fields for the
+  courses are larger.
 - **The window to choose a teacher in stays open while its list is scrolled** (#520), with the wheel
   or the arrow keys: it closed at once. It is whole on the screen now, for the lowest rows too.
 - **Ticking a course no longer moves its row** (#520), unless the whole list fits on the screen: the
-  bar that comes above them pushed all rows down. In Arabic that bar runs from the right now.
+  bar that comes above them pushed all rows down. On a phone a row that the bar would cover moves
+  out from under it. In Arabic that bar runs from the right now.
 - **Nothing empty follows the page** (#520). For some programmes it could be scrolled on for several
   screens.
+- **The page begins with the side a person works for** (#520). For a head of the women it began with
+  the men, and so with a refusal.
+- **The courses shown are always those of the chosen programme and side** (#520). On a slow
+  connection, after two quick changes, those of the first one could stand there.
 
 ### How many sections a course gets
 

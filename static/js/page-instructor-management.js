@@ -140,6 +140,9 @@ const T = {
 const IM_ACCESS = JSON.parse(document.getElementById('imAccess')?.textContent || '{}');
 const imMayAssign = () => IM_ACCESS.can_assign !== false;
 const imMayChange = instructor => IM_ACCESS.can_edit !== false && instructor.can_manage !== false;
+// The sides whose teachers they show: of this programme, or of all while none is chosen.
+const imSides = program => ['M', 'F'].filter(side => !IM_ACCESS.sides
+  || (program ? [IM_ACCESS.sides[program] || []] : Object.values(IM_ACCESS.sides)).some(sides => sides.includes(side)));
 
 function getCsrfToken() {
   return djCsrfToken || document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
@@ -778,6 +781,7 @@ const ca = {
   // quiet: refresh in place after a save: no "Loading…" row, the table stays as it is.
   async loadCourses({ quiet = false } = {}) {
     const program = $('caProgram').value.trim();
+    this.markSection(program);
     const section = this.currentSection;
 
     if (!program) {
@@ -793,12 +797,13 @@ const ca = {
     this.currentProgram = program;
     const tbody = $('caTable').querySelector('tbody');
     if (!quiet) tbody.innerHTML = '<tr><td colspan="7" class="empty-note">' + T.loading + '</td></tr>';
+    // The user moved to another programme or section while this was loading.
+    const moved = () => program !== $('caProgram').value.trim() || section !== this.currentSection;
 
     try {
       const params = new URLSearchParams({ program, section });
       const data = await imApiCall(`/ops/instructors/course-assignments/?${params}`);
-      // The user moved to another programme or section while this was loading.
-      if (quiet && (program !== this.currentProgram || section !== this.currentSection)) return;
+      if (moved()) return;
 
       if (data.ok) {
         this.courses = data.courses || [];
@@ -809,6 +814,7 @@ const ca = {
         throw new Error(data.error?.message || T.failedLoadCourses);
       }
     } catch (error) {
+      if (moved()) return;
       notify.error(T.failedLoadCourses + ': ' + error.message);
       if (quiet) {
         // The table on screen may lack the save that asked for this refresh.
@@ -821,15 +827,22 @@ const ca = {
   },
 
   // ── Section toggle ──
-  setSection(section) {
-    // A radio group: the chosen one is the group's tab stop.
+  // A radio group: the chosen side is the group's tab stop. One that the roles do not show
+  // cannot be chosen, and the other one is then.
+  markSection(program) {
+    const sides = imSides(program);
+    if (!sides.includes(this.currentSection)) this.currentSection = sides[0];
     $$('#caSection [data-sec]').forEach(btn => {
-      const isActive = btn.dataset.sec === section;
+      const isActive = btn.dataset.sec === this.currentSection;
       btn.setAttribute('aria-checked', String(isActive));
       btn.tabIndex = isActive ? 0 : -1;
+      btn.disabled = !sides.includes(btn.dataset.sec);
     });
+  },
 
+  setSection(section) {
     this.currentSection = section;
+    this.markSection(this.currentProgram);
     this.selectedCourses.clear();
     this.updateBulkBar();
 
@@ -1421,9 +1434,11 @@ window.addEventListener('scroll', function(event) {
   ca.hideAssignPopover();
 }, true);
 
-// How much of the screen is seen: on a phone the popover ends where the keyboard begins.
+// How much of the screen the keyboard leaves: on a phone the popover ends there. What is
+// enlarged with two fingers shows less of the page, on as much of the screen.
 window.visualViewport?.addEventListener('resize', function() {
-  $('caPop').style.setProperty('--seen', window.visualViewport.height + 'px');
+  const { height, scale } = window.visualViewport;
+  $('caPop').style.setProperty('--seen', height * scale + 'px');
 });
 
 // Keyboard navigation for popover: Arrow keys highlight, Enter selects the
@@ -1455,6 +1470,7 @@ function imWire() {
   if (!imMayAssign()) document.getElementById('caSelectAll').closest('label').hidden = true;
   imCards('caTable', { title: [2, 3], plain: imMayAssign() ? [0, 6] : [0], hide: [1] });
   imCards('imInstructorTable', { title: [0], action: 7 });
+  ca.markSection('');
   $$('.im-tabs [data-im-tab]').forEach(btn => btn.addEventListener('click', () => imSwitchTab(btn.dataset.imTab)));
 
   // Assignments
@@ -1471,7 +1487,8 @@ function imWire() {
     // A radio group's arrows choose (mirrored in Arabic).
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.preventDefault();
-    const items = [...seg.querySelectorAll('[data-sec]')];
+    const items = [...seg.querySelectorAll('[data-sec]:not(:disabled)')];
+    if (items.length < 2) return;
     const at = items.findIndex(btn => btn.getAttribute('aria-checked') === 'true');
     const rtl = getComputedStyle(seg).direction === 'rtl';
     const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1

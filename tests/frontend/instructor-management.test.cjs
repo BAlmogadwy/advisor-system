@@ -249,6 +249,66 @@ test('who may only look has no box for all the courses, and reads whose names st
   assert.equal(h.d.querySelector('#caTable tbody input[type="checkbox"]').disabled, true);
 });
 
+test('the page begins with the side of the roles, and has the sides of the programme that is chosen', async t => {
+  const sides = { CS: ['F'], CS2: ['F'] };
+  const h = await page(t, { access: { sides } });
+  const shown = () => [...h.d.querySelectorAll('#caSection [data-sec]')].map(btn => [btn.getAttribute('aria-checked'), btn.disabled, btn.tabIndex].join());
+  const choose = async program => { h.$('caProgram').value = program; h.$('caProgram').dispatchEvent(new h.w.Event('change')); await settle(); };
+  const women = ['false,true,-1', 'true,false,0'];
+  const asked = () => h.gets.filter(url => url.includes('course-assignments')).map(url => url.split('?')[1]);
+  assert.deepEqual(shown(), women);
+  await choose('CS');
+  assert.deepEqual([shown(), asked()], [women, ['program=CS&section=F']]);
+  h.$('caSection').dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+  await settle();
+  assert.deepEqual([shown(), asked().length], [women, 1], 'there is no other side to go to');
+
+  // The women of one programme and the men of another: each time the side there is.
+  const both = await page(t, { access: { sides: { CS: ['F'], CS2: ['M'] } } });
+  assert.deepEqual([...both.d.querySelectorAll('#caSection [data-sec]:disabled')], [], 'none is chosen yet');
+  for (const [program, side] of [['CS', 'F'], ['CS2', 'M'], ['CS', 'F']]) {
+    both.$('caProgram').value = program;
+    both.$('caProgram').dispatchEvent(new both.w.Event('change'));
+    await settle();
+    assert.ok(both.gets.at(-1).endsWith(`program=${program}&section=${side}`), both.gets.at(-1));
+    assert.equal(both.d.querySelector('#caSection [aria-checked="true"]').dataset.sec, side);
+    assert.equal(both.d.querySelector('#caSection :disabled').dataset.sec, side === 'F' ? 'M' : 'F');
+  }
+});
+
+test('the table is of the programme and the side that are chosen now, in whatever order the answers come', async t => {
+  const waiting = [];
+  const h = await page(t, { answer: url => (url.startsWith('/ops/instructors/course-assignments/?')
+    ? new Promise(resolve => waiting.push({ asked: url.split('?')[1], resolve })) : undefined) });
+  const choose = program => { h.$('caProgram').value = program; h.$('caProgram').dispatchEvent(new h.w.Event('change')); };
+  const press = side => h.d.querySelector(`#caSection [data-sec="${side}"]`).click();
+  const come = async (...order) => {
+    for (const at of order) { waiting[at].resolve({ ok: true, courses: [{ ...COURSES[0], course_code: waiting[at].asked }] }); await settle(); }
+  };
+  const shown = () => [...h.d.querySelectorAll('#caTable tbody tr')].filter(row => row.cells.length > 1).map(row => row.cells[2].textContent.trim());
+  press('F');
+  assert.deepEqual([h.d.querySelector('#caSection [aria-checked="true"]').dataset.sec, waiting.length], ['F', 0], 'before there is a programme');
+  choose('CS');
+  press('M');
+  await come(1, 0);
+  assert.deepEqual(shown(), ['program=CS&section=M']);
+  choose('CS2');
+  choose('CS');
+  await come(3, 2);
+  assert.deepEqual(shown(), ['program=CS&section=M']);
+  // Nor does one that fails, and nobody is told of it.
+  press('F');
+  press('M');
+  await come(5);
+  waiting[4].resolve({ ok: false, httpError: 500, error: { message: 'Boom' } });
+  await settle();
+  assert.deepEqual([shown(), h.notices], [['program=CS&section=M'], []]);
+  press('F');
+  choose('');
+  await come(6);
+  assert.deepEqual(shown(), [], 'no programme is chosen any more');
+});
+
 test('a name with quotes stays text: nothing it holds becomes an attribute', async t => {
   const evil = 'Ali " autofocus onfocus="alert(1)';
   const h = await page(t, { answer: url => (url.startsWith('/ops/instructors/list/')
@@ -908,13 +968,15 @@ test('its list is scrolled without closing it; the page that is scrolled under i
 });
 
 test('the window knows how much of the screen the keyboard leaves', async t => {
-  const visual = Object.assign(new EventTarget(), { height: 800 });
+  const visual = Object.assign(new EventTarget(), { height: 800, scale: 1 });
   const h = await page(t, { visual });
   const seen = () => h.$('caPop').style.getPropertyValue('--seen');
   assert.equal(seen(), '', 'all of it, until something changes');
-  visual.height = 420;
-  visual.dispatchEvent(new Event('resize'));
-  assert.equal(seen(), '420px');
+  for (const [height, scale] of [[420, 1], [210, 2]]) {
+    Object.assign(visual, { height, scale });
+    visual.dispatchEvent(new Event('resize'));
+    assert.equal(seen(), '420px', `enlarged ${scale} times`);
+  }
 });
 
 test('the window is held by the edge beside its button: under it, or over it where there is more room', async t => {
