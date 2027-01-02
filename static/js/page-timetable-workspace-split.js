@@ -10348,6 +10348,7 @@ function openDrawer(paneIdx, placementId) {
   // With one teacher per section the field above names the
   // section's teacher; a meeting row can carry a stale name (or, for an
   // unknown section, one never shown), so the rows name no one then.
+  // Without it each row names its own, and there is no such field.
   const meetingTeacher = m => (hasSectionTeacher(p) ? '' : safeHtml` · ${m.instructor || '—'}`);
   // As the board has them while it has them all: the section's own list learns
   // of a move or a new time only at the next optimiser run.
@@ -10364,7 +10365,7 @@ function openDrawer(paneIdx, placementId) {
       ${planLensDetailsFieldsHtml(p)}
       ${programmeMarkHostHtml(p, PM_VIEWS.drawer)}
       ${factHtml(IS_AR ? 'القاعة' : 'Room', classRoomSaid(p) || '—')}
-      <div class="tws-sel-field"><span class="label">${IS_AR ? 'المدرسون' : 'Teachers'}</span><span class="value" id="twsDrawerInstrChips">${sectionTeacherHtml(p)}</span></div>
+      ${hasSectionTeacher(p) && safeHtml`<div class="tws-sel-field"><span class="label">${IS_AR ? 'المدرسون' : 'Teachers'}</span><span class="value" id="twsDrawerInstrChips">${sectionTeacherHtml(p)}</span></div>`}
       ${factHtml(IS_AR ? 'السعة' : 'Max students', String(splitSeatLimit(p) || '—'))}
       ${factHtml(IS_AR ? 'المسجلون' : 'Registered', String(p.registered_count || '—'))}
       ${factHtml(IS_AR ? 'الحالة' : 'Status', [

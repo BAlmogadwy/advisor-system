@@ -87,7 +87,6 @@ async function drawer(t, teacher, { arabic = false, meetingName = '', route = nu
  * and the button to take one away sent to addresses that had been gone since June 2026. */
 function onlySays(h) {
   const body = h.d.getElementById('twsDrawerBody');
-  assert.ok(body.contains(h.chips));
   assert.deepEqual([...body.querySelectorAll('input, datalist, #twsDrawerInstrChips button')].map(el => el.outerHTML), []);
   assert.deepEqual(h.requests, []);
 }
@@ -250,11 +249,15 @@ test('a section the map leaves out keeps its meeting name', async t => {
 });
 
 for (const arabic of [false, true]) {
-  // It always said None there: the board never sent the list that it read.
-  test(`without the rule the drawer names whom the section's classes name, and only that (${arabic ? 'ar' : 'en'})`, async t => {
-    for (const [meetingName, said] of [['Registrar Name', 'Registrar Name'], ['', arabic ? 'لا يوجد' : 'None']]) {
+  // The section's own line always said None there.
+  test(`without the rule each class names its own teacher, and no line above says it again (${arabic ? 'ar' : 'en'})`, async t => {
+    for (const meetingName of ['Registrar Name', '']) {
       const h = await drawer(t, undefined, { arabic, meetingName });
-      assert.equal(h.chips.textContent.trim(), said);
+      const body = h.d.getElementById('twsDrawerBody');
+      assert.deepEqual([...body.querySelectorAll('.meeting-row .r')].map(row => row.textContent), [`R1 · ${meetingName || '—'}`]);
+      assert.equal(body.textContent.split('Registrar Name').length - 1, meetingName ? 1 : 0);
+      assert.doesNotMatch(body.textContent, arabic ? /المدرسون/ : /Teachers/);
+      assert.equal(h.chips, null);
       onlySays(h);
     }
   });

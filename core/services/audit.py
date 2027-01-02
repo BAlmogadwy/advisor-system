@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from io import StringIO
+from itertools import chain
 from threading import RLock
 from typing import Any
 
@@ -461,9 +462,9 @@ def _sealed_fields(r: AuditLog) -> dict[str, str]:
 def validate_hash_chain(limit: int = 2000) -> dict[str, Any]:
     """Check the newest ``limit`` records, each against the one before it. Only reads.
 
-    The record before them is read too: the first of them must name its seal, and it says
-    whether the oldest kind of seal may still follow. That one needs no key, so anybody who
-    can write to the table can make it: it never counts after a record sealed with the key.
+    The record before them is read too: the first of them must name its seal. The oldest kind
+    of seal needs no key, so anybody who can write to the table can make it: it counts only at
+    the very beginning of the log, never after a record with the key.
     """
     clamped = max(1, min(limit, 10000))
     rows = list(AuditLog.objects.order_by("-id")[: clamped + 1])[::-1]
@@ -473,7 +474,12 @@ def validate_hash_chain(limit: int = 2000) -> dict[str, Any]:
     legacy_allowed = True
     if before is not None:
         prev_expected = str(before.entry_hash or "")
-        legacy_allowed = prev_expected == _compute_legacy_entry_hash(**_sealed_fields(before))
+        # It has the key as a rule, and that settles it. Else the oldest records are read, too.
+        oldest = AuditLog.objects.filter(id__lt=before.id).order_by("id")
+        legacy_allowed = all(
+            r.entry_hash == _compute_legacy_entry_hash(**_sealed_fields(r))
+            for r in chain([before], oldest.iterator())
+        )
     invalid_ids: list[int] = []
     legacy_ids: list[int] = []
     hmac_ids: list[int] = []

@@ -417,6 +417,9 @@ def test_the_old_seal_counts_among_the_oldest_records_alone() -> None:
         assert validate_hash_chain(limit=limit)["invalid_ids"] == [forged], limit
     AuditLog.objects.filter(pk=last).update(actor_username="nobody")
     assert validate_hash_chain(limit=1)["invalid_ids"] == [forged]
+    # Nor does it count where more of them follow than are checked.
+    more = [record(seal=_compute_legacy_entry_hash).id for _ in range(3)]
+    assert validate_hash_chain(limit=2)["invalid_ids"] == more[1:]
 
 
 def test_the_first_page_says_which_records_were_checked(
