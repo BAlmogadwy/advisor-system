@@ -16,6 +16,7 @@ from time import perf_counter
 
 import pytest
 from django.test import override_settings
+from ortools.math_opt.python import mathopt
 from ortools.sat.python import cp_model
 
 from core.services import timetable_exact_seating
@@ -535,14 +536,24 @@ def _triangle():
     return sections, profiles
 
 
+def _two_triangles():
+    """Two triangles side by side: the LP leaves 1.5 + 1.5 = 3 students short, a whole number
+    that no whole seating reaches (2 + 2), so the target has to rise from 3 to 4."""
+    sections, profiles = _triangle()
+    sections += [_sec(f"{c}1", f"{c}::{c}", [(day, 700, 775)], 1) for day, c in enumerate("DEF")]
+    for sid, wants in (("d", "DE"), ("e", "EF"), ("f", "DF")):
+        profiles[sid] = _student(sid, [f"{c}::{c}" for c in wants], RiskTier.A)
+    return sections, profiles
+
+
 def _searching(monkeypatch, *, nothing_for):
     """The integer search, finding nothing for the goals in ``nothing_for`` (solver trouble);
     like the real one, it refuses once out of time."""
     real = timetable_exact_seating._Solver._mip
 
-    def search(solver, keep, goal, target):
+    def search(solver, keep, goal, target, *, presolve=True):
         if goal not in nothing_for:
-            return real(solver, keep, goal, target)
+            return real(solver, keep, goal, target, presolve=presolve)
         solver._remaining()
         return None
 
@@ -590,14 +601,89 @@ def test_the_integer_target_may_reach_the_known_seatings_value():
     answer = {cols.empty[0]: 1}
     tried = []
 
-    def search(keep, goal, target):
-        tried.append(target)
+    def search(keep, goal, target, *, presolve=True):
+        tried.append((target, presolve))
         return (3, answer) if target == 3 else None
 
     solver._mip = search
     rc = np.zeros(len(cols.group))
     assert solver._integer_step("total", {}, rc, 1.5, 2, 3) == (3, answer)
-    assert tried == [2, 2, 2, 3]
+    assert tried == [(2, True), (2, True), (2, True), (2, False), (3, True)]
+
+
+@pytest.mark.parametrize(
+    "board",
+    [_triangle, _two_triangles, (4, 8, 24), (8, 14, 73)],
+    ids=["triangle", "two triangles", "crowded 24", "crowded 73"],
+)
+def test_a_none_of_highs_presolve_never_raises_the_proven_best(monkeypatch, board):
+    """HiGHS's presolve can say "none" of a set that holds an answer. Were it to say so
+    every time, the counts would still be the best there are: before the target is raised
+    the question is asked again without presolve. Mutations: no second question; the second
+    question with presolve on; presolve not switched off at the solver."""
+    if callable(board):
+        (sections, profiles), tiers, flags = board(), None, {"tiered": False}
+    else:
+        fewest, most, seed = board
+        sections, profiles, tiers, tolerance, english = _crowded_board(seed, fewest, most)
+        flags = {"tolerance": tolerance, "english_rule": english}
+    real, real_solve, asked, reached = timetable_exact_seating._Solver._mip, mathopt.solve, [], []
+
+    def search(solver, keep, goal, target, *, presolve=True):
+        asked.append(presolve)
+        return None if presolve else real(solver, keep, goal, target, presolve=False)
+
+    def solve(model, solver, *args, params=None, **kwargs):
+        reached.append(dict(params.highs.string_options))
+        return real_solve(model, solver, *args, params=params, **kwargs)
+
+    with _flags(**flags):
+        best = exact_seat_counts(sections, profiles, tiers)
+        monkeypatch.setattr(timetable_exact_seating._Solver, "_mip", search)
+        monkeypatch.setattr(mathopt, "solve", solve)
+        again = exact_seat_counts(sections, profiles, tiers)
+    assert again["goals"] == best["goals"]
+    assert False in asked and reached
+    assert all(options == {"presolve": "off"} for options in reached)
+
+
+def test_highs_is_asked_without_presolve_only_after_a_none(monkeypatch):
+    """It takes longer, so it is asked only where a "none" would raise the target: on the two
+    triangles once for each of the first two goals, at 3. Mutations: ask it after the "none" of
+    the first two searches too, which only widen the set of weeks; switch presolve off in every
+    question."""
+    real, real_solve = timetable_exact_seating._Solver._mip, mathopt.solve
+    heard, reached = [], Counter()
+
+    def search(solver, keep, goal, target, *, presolve=True):
+        got = real(solver, keep, goal, target, presolve=presolve)
+        heard.append((goal, target, presolve, got and got[0]))
+        return got
+
+    def solve(model, solver, *args, params=None, **kwargs):
+        reached[params.highs.string_options.get("presolve", "on")] += 1
+        return real_solve(model, solver, *args, params=params, **kwargs)
+
+    monkeypatch.setattr(timetable_exact_seating._Solver, "_mip", search)
+    monkeypatch.setattr(mathopt, "solve", solve)
+    sections, profiles = _two_triangles()
+    with _flags(tiered=False):
+        goals = exact_seat_counts(sections, profiles, None)["goals"]
+    assert goals == {"tier_a_students": 4, "students": 4, "total": 6}
+    rises = [(3, True, None)] * 3 + [(3, False, None), (4, True, 4)]
+    assert heard == [
+        *(("tier_a_students", *one) for one in rises),
+        *(("students", *one) for one in rises),
+        ("total", 6, True, None),
+        ("total", 6, True, 6),
+    ]
+    assert reached["off"] == 2 and reached["on"] >= 3 and len(reached) == 2
+    heard.clear()
+    for fewest, most, seed in ((4, 8, 24), (4, 8, 27), (8, 14, 73)):
+        sections, profiles, tiers, tolerance, english = _crowded_board(seed, fewest, most)
+        with _flags(tolerance=tolerance, english_rule=english):
+            exact_seat_counts(sections, profiles, tiers)
+    assert len(heard) >= 5 and all(presolve for _goal, _target, presolve, _got in heard)
 
 
 def test_the_answer_has_the_panels_shape():

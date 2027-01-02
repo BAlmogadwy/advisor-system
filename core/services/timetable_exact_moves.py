@@ -471,6 +471,8 @@ class _Lp:
         goal: str,
         target: int,
         seconds: float,
+        *,
+        presolve: bool = True,
     ) -> tuple[int, dict[int, int]] | None:
         """The best whole answer worth at most ``target`` on the weeks in ``keep``,
         the goals in ``holds`` held; ``None`` when there is none (HiGHS)."""
@@ -487,6 +489,8 @@ class _Lp:
         # One thread, as every solver of the app (mathopt's own ``threads`` is
         # refused for HiGHS).
         params.highs.int_options["threads"] = 1
+        if not presolve:
+            params.highs.string_options["presolve"] = "off"
         result = self._run(message, mathopt.SolverType.HIGHS, params.to_proto(), self.model_params)
         reason = result.termination.reason
         if reason in (
@@ -847,12 +851,19 @@ class _Search:
         """``timetable_exact_seating``'s integer step: the LP's weeks first, then
         the split groups' cheap weeks, then every week whose reduced cost fits
         under ``target - z``, raising ``target`` up to ``upper`` (the goal's
-        value at a whole seating that meets every held goal)."""
+        value at a whole seating that meets every held goal). As there, a "none"
+        of the last search counts only when HiGHS says it without its presolve
+        too."""
         np = self.np
         arrays = view.arrays
 
-        def search(keep: Any, worth: int) -> tuple[int, dict[int, int]] | None:
-            return self.lp.whole(arrays, keep, view.caps, holds, goal, worth, self._remaining())
+        def search(
+            keep: Any, worth: int, *, presolve: bool = True
+        ) -> tuple[int, dict[int, int]] | None:
+            left = self._remaining()
+            return self.lp.whole(
+                arrays, keep, view.caps, holds, goal, worth, left, presolve=presolve
+            )
 
         support = idx[x > 1e-9]
         got = search(support, target)
@@ -863,7 +874,8 @@ class _Search:
             got = search(wide, target)
         while got is None:
             cheap = np.nonzero(rc <= target - z + _INT_EPS)[0]
-            got = search(np.union1d(support, cheap), target)
+            keep = np.union1d(support, cheap)
+            got = search(keep, target) or search(keep, target, presolve=False)
             if got is None:
                 target += 1
                 if target > upper:
