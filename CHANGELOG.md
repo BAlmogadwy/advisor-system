@@ -41,6 +41,27 @@ and how each change was checked. How a change gets online is in
 - **Nothing lies over the buttons at the foot of "Term setup" any more** (#528): the heads of its tables
   passed over them, and on a phone with Safari the words that say what is not saved yet.
 
+### The four boards
+
+- **The field "Add a teacher by name" is gone** (#530). It had saved nothing since June 2026, when the
+  address it wrote to was taken away. Teachers are given on the Instructors page and, in a finished
+  timetable, with "Change teacher" in the Timetable Workspace. Where one teacher per section is switched
+  off, the line "Teachers" goes with the field. It always said "None" there, while the class times under
+  it name whom they have.
+
+### The audit log
+
+- **The newest records are checked for changes, not the oldest** (#530). The check takes 2,000 records,
+  and it took the first ever written, so a change to a later one was never seen. Now it takes the
+  newest, each against the one before it. The page and the first page say which records were checked.
+
+### The reports
+
+- **The address of a report reads the join year as its page does** (#530). In a link kept from before or
+  typed by hand, `1445` found nobody, and a word that is no year gave a report on everybody. Now `45`,
+  `1445` and several years are read alike, and anything else is refused with a clear message, as the
+  pages do at the field.
+
 ### Exam timetable
 
 - **An Arabic name keeps the dots under its last letter** (#527). The name of an opened timetable lost

@@ -73,7 +73,7 @@
               <li class="db-none">{% if LANGUAGE_CODE == 'ar' %}لا يوجد نشاط في سجل التدقيق بعد.{% else %}No audit activity yet.{% endif %}</li>
               {% endfor %}
             </ul>
-            {% if command_center.audit.ok %}<p class="ov-chain"><span class="pill-status pill-g">{% if LANGUAGE_CODE == 'ar' %}السلسلة سليمة{% else %}Chain intact{% endif %}</span>{% info "ovChain" %}{% if LANGUAGE_CODE == 'ar' %}لم يتغير أي سجل بعد كتابته. سجلات HMAC: {{ command_center.audit.hmac_count|figure }}، وسجلات قديمة: {{ command_center.audit.legacy_count|figure }}.{% else %}No entry was changed after it was written. {{ command_center.audit.hmac_count|figure }} HMAC entries, {{ command_center.audit.legacy_count|figure }} older ones.{% endif %}{% endinfo %}</p>{% endif %}
+            {% if command_center.audit.ok %}<p class="ov-chain"><span class="pill-status pill-g">{% if LANGUAGE_CODE == 'ar' %}السلسلة سليمة{% else %}Chain intact{% endif %}</span>{% info "ovChain" %}{% if LANGUAGE_CODE == 'ar' %}لم يتغير أي سجل{% if command_center.audit.part %} من أحدث السجلات{% endif %} بعد كتابته. سجلات HMAC: {{ command_center.audit.hmac_count|figure }}، وسجلات قديمة: {{ command_center.audit.legacy_count|figure }}.{% else %}{% if command_center.audit.part %}None of the newest entries{% else %}No entry{% endif %} was changed after it was written. {{ command_center.audit.hmac_count|figure }} HMAC entries, {{ command_center.audit.legacy_count|figure }} older ones.{% endif %}{% endinfo %}</p>{% endif %}
           </section>
           {% endif %}
 

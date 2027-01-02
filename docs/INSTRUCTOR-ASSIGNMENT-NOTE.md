@@ -73,7 +73,6 @@ Roll-out is two-stage and fully reversible:
 - Roster: `ops/instructors/{list,create,update,set-active}/`.
 - Assignment: `ops/instructors/{sections,assign,unassign,assign-bulk}/`.
 - Load report: `ops/instructors/load-report/?scenario_id=`.
-- Workspace drawer: `ops/tw/instructors/`, `ops/tw/sections/<id>/instructors/`.
 
 All writes require General Advisor / Super Admin, are audited, and are blocked on published
 scenarios.
@@ -102,10 +101,12 @@ suite green.
 ### Done since first cut
 - **Seed-from-advisor** — the create form pre-fills name/email/department from an existing
   `AcademicAdvisor` (`GET /ops/instructors/advisors/`).
-- **Workspace-drawer control (dead)** — the split-workspace placement drawer has an inline
-  add/remove editor (`drawerSetInstructors` → `tw_section_instructors_set_view`), but the board
-  payload never carried `instructors`, so it always showed "None" and edited nothing. With one
-  teacher per section on it is hidden; deleting it is a later clean-up.
+- **Workspace-drawer control (gone since January 2027)** — the split view's drawer had a field to
+  add a teacher by name. Its two routes went with `2ba5bae` (14 June 2026), and from then on it
+  saved nothing; with one teacher per section on it was hidden. The drawer now only names the
+  section's teacher, by the shared rule (`static/js/timetable-section-teacher.js`); with one
+  teacher per section off, each class names its own. Teachers are given on the Instructors page
+  and, in a finished timetable, with "Change teacher" in the Timetable Workspace.
 
 ## One teacher per section (`TIMETABLE_ONE_TEACHER_PER_SECTION`, default off)
 

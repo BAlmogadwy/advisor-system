@@ -28,6 +28,7 @@ from core.models import (
     Student,
     StudentCourse,
 )
+from core.report_views import _parse_join_years
 from core.services.academic_settings import save_defaults
 from core.services.conflict_matrix import build_conflict_matrix_report
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
@@ -1426,6 +1427,59 @@ class DebugTests(_OfThePlan):
                 },
             )  # fmt: skip
             self.assertTrue(page.request.get(self.live_server_url + href).ok, name)
+
+
+class JoinYearTests(_OfThePlan):
+    """The year of joining. The page reads it as the server does, so what the server would refuse
+    is said at the field, and nothing is asked."""
+
+    def test_a_year_nobody_can_read_is_said_at_its_field(self):
+        page = self._open("/#conflictmatrix")
+        sent: list[str] = []
+        page.on(
+            "request", lambda one: re.search("/(report|export)/", one.url) and sent.append(one.url)
+        )
+        for panel, field, presses in (
+            ("conflictmatrix", "cmJoin", (("#cmRun",), ("#cmXlsx",))),
+            ("debug", "dbgJoin", (("#dbgRun",), ("#dbgFiles", "#dbgCsv"))),
+        ):
+            page.evaluate("(panel) => { location.hash = panel; }", panel)
+            note = page.locator(f"#{panel} .db-note")
+            for press in presses:
+                page.fill(f"#{field}", "45, abc")
+                expect(note).to_be_hidden()
+                for one in press:
+                    page.click(one)
+                expect(note).to_contain_text("like 45 or 1445")
+                expect(page.locator(f"#{field}")).to_have_attribute("aria-invalid", "true")
+                expect(page.locator(f"#{field}")).to_be_focused()
+        self.assertEqual(sent, [])
+        self.assertEqual(self.trouble, [])
+
+    def test_the_page_reads_a_year_as_the_server_does(self):
+        page = self._open("/#conflictmatrix")
+        nobody = {
+            "courses": [], "matrix": [], "students": [], "student_count": 0, "total_students": 0,
+        }  # fmt: skip
+        sent: list[str] = []
+        page.route(
+            "**/report/**",
+            lambda route: sent.append(route.request.url) or route.fulfill(json=nobody),
+        )
+        field, run = page.locator("#cmJoin"), page.locator("#cmRun:not([aria-busy])")
+        for typed in (
+            "", ",", "45", "1445", " 1445 ", "44, 1445", "44 45", "44\u060c45", "1400", "145", "4500001",
+            "14450001", "\u0661\u0664\u0664\u0665", "\u06f4\u06f5", "2024", "45, 1999", "45,x", "abc", "14.45", "-45",
+        ):  # fmt: skip
+            years, refused = _parse_join_years(typed)
+            sent.clear()
+            field.fill(typed)
+            run.click()
+            run.wait_for()
+            asked = [asks(one)["join_years"] for one in sent]
+            self.assertEqual(asked, [] if refused else [",".join(years or [])], typed)
+            marked = field.get_attribute("aria-invalid")
+            self.assertEqual(marked, "true" if refused else None, typed)
 
 
 class ExportsTests(_OfThePlan):

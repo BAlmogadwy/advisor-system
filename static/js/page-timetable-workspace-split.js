@@ -10348,6 +10348,7 @@ function openDrawer(paneIdx, placementId) {
   // With one teacher per section the field above names the
   // section's teacher; a meeting row can carry a stale name (or, for an
   // unknown section, one never shown), so the rows name no one then.
+  // Without it each row names its own, and there is no such field.
   const meetingTeacher = m => (hasSectionTeacher(p) ? '' : safeHtml` · ${m.instructor || '—'}`);
   // As the board has them while it has them all: the section's own list learns
   // of a move or a new time only at the next optimiser run.
@@ -10364,12 +10365,7 @@ function openDrawer(paneIdx, placementId) {
       ${planLensDetailsFieldsHtml(p)}
       ${programmeMarkHostHtml(p, PM_VIEWS.drawer)}
       ${factHtml(IS_AR ? 'القاعة' : 'Room', classRoomSaid(p) || '—')}
-      <div class="tws-sel-field"><span class="label">${IS_AR ? 'المدرسون' : 'Teachers'}</span><span class="value" id="twsDrawerInstrChips"></span></div>
-      ${!splitReadOnly() && !hasSectionTeacher(p) && safeHtml`<div class="tws-drawer-instr-edit">
-        <input class="form-control form-control-sm" id="twsDrawerInstrInput" list="twsDrawerInstrList" autocomplete="off" aria-label="${IS_AR ? 'أضف مدرساً بالاسم' : 'Add a teacher by name'}" placeholder="${IS_AR ? 'أضف مدرساً بالاسم…' : 'Add a teacher by name…'}">
-        <datalist id="twsDrawerInstrList"></datalist>
-        <button type="button" class="btn btn-sm btn-neutral" id="twsDrawerInstrAdd">${IS_AR ? 'إضافة' : 'Add'}</button>
-      </div>`}
+      ${hasSectionTeacher(p) && safeHtml`<div class="tws-sel-field"><span class="label">${IS_AR ? 'المدرسون' : 'Teachers'}</span><span class="value" id="twsDrawerInstrChips">${sectionTeacherHtml(p)}</span></div>`}
       ${factHtml(IS_AR ? 'السعة' : 'Max students', String(splitSeatLimit(p) || '—'))}
       ${factHtml(IS_AR ? 'المسجلون' : 'Registered', String(p.registered_count || '—'))}
       ${factHtml(IS_AR ? 'الحالة' : 'Status', [
@@ -10388,18 +10384,6 @@ function openDrawer(paneIdx, placementId) {
   renderDrawerProgramme();
   $('twsDrawerEnglishPattern')?.addEventListener('click', () => switchEnglishSplitPattern(p.id));
   $('twsDrawerTime')?.addEventListener('click', () => openSplitTimeDialog(p.id, () => $('twsDrawerTime')));
-  // Instructor editor: links are the source of truth; the server writes the
-  // primary name through to the meeting rows so clash badges recompute on reload.
-  drawerRenderInstructorChips(p);
-  if (!splitReadOnly() && !hasSectionTeacher(p)) {
-    drawerLoadInstructorOptions();
-    const instrAdd = $('twsDrawerInstrAdd');
-    const instrInput = $('twsDrawerInstrInput');
-    if (instrAdd) instrAdd.addEventListener('click', () => drawerAddInstructor(p));
-    if (instrInput) instrInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); drawerAddInstructor(p); }
-    });
-  }
 
   // The button says what it does now.
   $('twsDrawerLock').dataset.lockPlacementId = String(p.id);
@@ -10558,16 +10542,9 @@ async function saveProgrammeMark(placementId, value) {
   }
 }
 
-/* ── Drawer instructor assignment ── */
-let drawerInstrOptions = [];
-
-function drawerInstrName(i) {
-  return (IS_AR && i.full_name_ar) ? i.full_name_ar : i.full_name;
-}
-
-/* One teacher per section: the server adds `teacher` to a placement only with
- * the rule on — the section's own teacher from the map the engine charges.
- * The link editor below never had data to edit and stays hidden then. */
+/* ── A section's teacher ──
+ * One teacher per section: the server adds `teacher` to a placement only with
+ * the rule on — the section's own teacher from the map the engine charges. */
 function hasSectionTeacher(p) {
   return Boolean(p) && Object.prototype.hasOwnProperty.call(p, 'teacher');
 }
@@ -10583,74 +10560,8 @@ function sectionTeacherHtml(p) {
     // Not shown, and why (an English section with no one complete pattern).
     return safeHtml`<span class="tws-instr-none">${words.unknown}</span>${hint}`;
   }
-  if (teacher.state === 'named') return safeHtml`<span class="tws-instr-chip primary">${teacher.name}</span>`;
+  if (teacher.state === 'named') return safeHtml`<span class="tws-instr-chip">${teacher.name}</span>`;
   return safeHtml`<span class="tws-instr-none">${words.none}</span>`;
-}
-
-function drawerRenderInstructorChips(p) {
-  const host = $('twsDrawerInstrChips');
-  if (!host) return;
-  if (hasSectionTeacher(p)) {
-    host.innerHTML = sectionTeacherHtml(p);
-    return;
-  }
-  const list = p.instructors || [];
-  const published = splitReadOnly();
-  if (!list.length) {
-    host.innerHTML = safeHtml`<span class="tws-instr-none">${IS_AR ? 'لا يوجد' : 'None'}</span>`;
-    return;
-  }
-  host.innerHTML = safeHtml`${list.map(i => {
-    const name = drawerInstrName(i);
-    return safeHtml`<span class="tws-instr-chip${i.role === 'primary' && ' primary'}">${name}${!published
-      && safeHtml`<button type="button" class="tws-instr-x" data-instr-id="${i.id}" aria-label="${IS_AR ? `إزالة ${name}` : `Remove ${name}`}">${icon('close', 14)}</button>`}</span>`;
-  })}`;
-  if (!published) {
-    host.querySelectorAll('.tws-instr-x').forEach(btn =>
-      btn.addEventListener('click', () => drawerRemoveInstructor(p, parseInt(btn.dataset.instrId)))
-    );
-  }
-}
-
-async function drawerLoadInstructorOptions() {
-  const dl = $('twsDrawerInstrList');
-  if (!dl) return;
-  const data = await api('/ops/tw/instructors/');
-  if (!data || !data.instructors) return;
-  drawerInstrOptions = data.instructors;
-  dl.innerHTML = drawerInstrOptions.map(i => `<option value="${esc(i.full_name)}"></option>`).join('');
-}
-
-async function drawerSetInstructors(p, ids, names) {
-  const data = await api(`/ops/tw/sections/${p.term_section_id}/instructors/`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ instructor_ids: ids || [], instructor_names: names || [] }),
-  });
-  if (!data) return;
-  notify.success(IS_AR ? 'تم تحديث المدرسين' : 'Instructors updated');
-  // Reload panes so p.instructors + instructor-clash badges recompute, then
-  // reopen the drawer on the same placement (mirrors the lock-toggle pattern).
-  for (let i = 0; i < paneCount(); i++) await loadAndRenderPane(i);
-  if (DRAWER.placementId === p.id) openDrawer(DRAWER.paneIdx, p.id);
-}
-
-async function drawerAddInstructor(p) {
-  const input = $('twsDrawerInstrInput');
-  const val = ((input && input.value) || '').trim();
-  if (!val) return;
-  const ids = (p.instructors || []).map(i => i.id);
-  const match = drawerInstrOptions.find(i => i.full_name === val);
-  if (match) {
-    if (!ids.includes(match.id)) ids.push(match.id);
-    await drawerSetInstructors(p, ids, []);
-  } else {
-    await drawerSetInstructors(p, ids, [val]);  // new instructor by name
-  }
-}
-
-async function drawerRemoveInstructor(p, instructorId) {
-  const ids = (p.instructors || []).map(i => i.id).filter(id => id !== instructorId);
-  await drawerSetInstructors(p, ids, []);
 }
 
 /* ── Lock / unlock ── */
