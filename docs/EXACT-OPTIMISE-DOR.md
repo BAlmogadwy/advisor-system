@@ -473,8 +473,8 @@ The seating is scenario-wide, so there is no budget per programme-term board.
   before the target goes up. Measured on the local timetables with seats taken
   away: 3 wrong in 8,272 questions with presolve, none without. Marking every
   variable as an integer does not help. The second question is asked only after a
-  "none" of the last search and takes about twice as long as the first. On none of
-  143,000 random boards did it come to that.
+  "none" of the last search and takes longer than the first. On none of 143,000
+  random boards did it come to that.
 
 ### 4.6 When the exact count is unknown, and errors
 

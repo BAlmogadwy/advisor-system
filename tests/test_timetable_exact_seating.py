@@ -648,10 +648,10 @@ def test_a_none_of_highs_presolve_never_raises_the_proven_best(monkeypatch, boar
 
 
 def test_highs_is_asked_without_presolve_only_after_a_none(monkeypatch):
-    """It takes about twice the time, so it is asked only where a "none" would raise the
-    target: on the two triangles once for each of the first two goals, at 3. Mutations: ask it
-    after the "none" of the first two searches too, which only widen the set of weeks; switch
-    presolve off in every question."""
+    """It takes longer, so it is asked only where a "none" would raise the target: on the two
+    triangles once for each of the first two goals, at 3. Mutations: ask it after the "none" of
+    the first two searches too, which only widen the set of weeks; switch presolve off in every
+    question."""
     real, real_solve = timetable_exact_seating._Solver._mip, mathopt.solve
     heard, reached = [], Counter()
 
