@@ -107,6 +107,7 @@ html[dir="rtl"] .ap-state { min-inline-size: 136px; }
 .ap-rest { color: var(--t4); }
 .ap-one { display: none; }
 @container list-pane (max-width: 900px) {
+  .list-pane > .table-wrap { --cell-x: 9px; }
   html[dir="rtl"] .ap-two { display: none; }
   html[dir="rtl"] .ap-one { display: inline; }
 }

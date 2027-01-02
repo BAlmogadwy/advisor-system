@@ -137,20 +137,20 @@ WEEK = r"""() => {
   return bad;
 }"""
 
-#: Pane A with ten more groups. On the first and then the last of them: the open
+#: Pane A with two more groups of each program. On the first and then the last of them: the open
 #: tab, and whether it is in sight; the same drawn again once the user has
 #: scrolled down, and how far; whether the tabs had to scroll, and whether they
 #: left the week its room.
-AGAIN = r"""() => {
+AGAIN = r"""programs => {
   const id = String(S.panes[0].boardId), held = structuredClone(S.studentGroups.held);
-  ['AI', 'CS', 'DS', 'DS2', 'IS'].forEach(program => held.boards[id].levels.push({ ...structuredClone(held.boards[id].levels[0]), program }));
+  programs.forEach(program => held.boards[id].levels.push({ ...structuredClone(held.boards[id].levels[0]), program }));
   S.studentGroups.held = S.studentGroups.latest = held;
   renderPane(0);
   const pane = document.querySelector('.tws-pane[data-idx="0"]');
   const seen = () => { const on = pane.querySelector('.gtab.on'), at = on.getBoundingClientRect(), edge = on.parentElement.getBoundingClientRect();
     return [on.querySelector('bdi').textContent, at.top >= edge.top - 1 && at.bottom <= edge.bottom + 1]; };
   const first = seen();
-  pane.querySelectorAll('.gtab')[11].click();
+  [...pane.querySelectorAll('.gtab')].at(-1).click();
   const chosen = seen();
   const down = pane.querySelector('.pane-body');
   down.scrollTop = 40;
@@ -268,8 +268,10 @@ class SplitGroupsBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
     def test_many_groups_are_in_sight_and_a_pane_stays_where_the_user_left_it(self) -> None:
         for width, height, scrolls in ((1440, 900, False), (1366, 650, True)):
             page, sent, errors = self._open("en", width=width, height=height)
+            # On the small screen more of them than two lines hold in any letters.
+            more = ["COE", "COE2", "CYP", "CYP2"] if scrolls else []
             self.assertEqual(
-                page.evaluate(AGAIN),
+                page.evaluate(AGAIN, ["AI", "CS", "DS", "DS2", *more, "IS"]),
                 [["AI2 2-1", True], ["IS 2-2", True], ["IS 2-2", True], 40, scrolls, True],
                 f"{width}x{height}",
             )

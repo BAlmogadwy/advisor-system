@@ -182,6 +182,7 @@ class TheListOfTheRequestsTests(_College):
             page.wait_for_url("**long=1*")
             expect(count).to_have_text(number)
             expect(late.locator("input")).to_be_checked()
+            page.wait_for_load_state("load")  # a tick is the script's, on each page anew
             # Taken off again it is the whole list.
             late.click()
             expect(count).to_have_text(everybody)
@@ -194,6 +195,7 @@ class TheListOfTheRequestsTests(_College):
             find.press("Enter")
             expect(page.locator("#ttrEmpty")).to_contain_text(T["empty_filtered"])
             expect(late.locator("input")).to_be_checked()
+            page.wait_for_load_state("load")
             find.press("Escape")
             expect(count).to_have_text(number)
             page.get_by_role("link", name=T["filter_clear"]).click()

@@ -41,6 +41,8 @@ expect = playwright_api.expect
 
 # A browser that cannot load the site's fonts draws wider ones. Text gets the widest common one;
 # a course code gets a fixed-width one, all of which are as wide as the site's own.
+#: What a page hears when a font it waited for has come.
+LETTERS_CAME = "document.fonts.dispatchEvent(new Event('loadingdone'))"
 WIDE_FONTS = """(() => {
   const add = () => {
     const style = document.createElement('style');
@@ -917,6 +919,9 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
         page.add_style_tag(
             content="*:not(#_) { letter-spacing: .12em !important; word-spacing: .16em !important; }"
         )
+        # Measured when letters come after the page, and in every window.
+        page.evaluate(LETTERS_CAME)
+        self.assertIsNotNone(root.get_attribute("data-flow"))
         self._at(page, 1441, 440)
         self.assertIsNotNone(root.get_attribute("data-flow"))
         self.assertGreater(

@@ -28,6 +28,29 @@
   src: local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'), local('Roboto Bold'), local('Roboto-Bold');
   size-adjust: 102%; ascent-override: 95%; descent-override: 23.5%; line-gap-override: 0%;
 }
+/* The same for Naskh: the Arabic letters of Times New Roman, which are of its kind and a tenth
+   narrower, or of DejaVu. Under the rule for Arabic pages (font-size-adjust, below) a font is as
+   large as its figures make it: there size-adjust does nothing, and the heights are for its size. */
+@font-face {
+  font-family: 'Naskh Stand-in'; font-weight: 400 500; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF;
+  src: local('Times New Roman'), local('TimesNewRomanPSMT');
+  size-adjust: 112%; ascent-override: 107%; descent-override: 63%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Naskh Stand-in'; font-weight: 600 700; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF;
+  src: local('Times New Roman Bold'), local('TimesNewRomanPS-BoldMT');
+  size-adjust: 113%; ascent-override: 107%; descent-override: 63%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Naskh Stand-in Linux'; font-weight: 400 500; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF;
+  src: local('DejaVu Sans'), local('DejaVuSans');
+  size-adjust: 85%; ascent-override: 136%; descent-override: 80%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Naskh Stand-in Linux'; font-weight: 600 700; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF;
+  src: local('DejaVu Sans Bold'), local('DejaVuSans-Bold');
+  size-adjust: 73%; ascent-override: 149%; descent-override: 88%; line-gap-override: 0%;
+}
 
 /* ============================================================
    DESIGN TOKENS
@@ -215,7 +238,7 @@
      monospace is for a log or a piece of code, never for a course or a number:
      those take Inter's own tabular figures. Naskh also draws Latin letters,
      proportionally, so there it comes after every monospace. */
-  --font-body:      'Inter', 'Inter Stand-in', 'Noto Naskh Arabic', system-ui, sans-serif;
+  --font-body:      'Inter', 'Inter Stand-in', 'Noto Naskh Arabic', 'Naskh Stand-in', 'Naskh Stand-in Linux', system-ui, sans-serif;
   --font-mono:      'Cascadia Code', ui-monospace, Consolas, monospace, 'Noto Naskh Arabic';
 
   /* shadows belong to what floats (a menu, a dialog, a dragged card); a region
@@ -379,8 +402,10 @@ html[dir="rtl"] {
 }
 /* The Latin letters and figures of an Arabic page (a code, a name, a date) keep the
    size they have on an English one: Inter is drawn at the width of Naskh's own
-   figures, 89% of its size, and Naskh at 100%. A browser that does not know the
-   property draws Inter at the full step. On every element, because a `font`
+   figures, 89% of its size. Naskh itself: the file with its Arabic letters comes
+   without figures, so Chrome and Firefox take half its size for them and draw it at
+   112%, Safari at 100%, and a page has room for both. A browser that does not know
+   the property draws both at the full step. On every element, because a `font`
    shorthand or a form control starts again from none. */
 html[dir="rtl"] body,
 html[dir="rtl"] body * { font-size-adjust: ch-width 0.559; }

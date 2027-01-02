@@ -195,7 +195,7 @@ html body #dbaName:focus { outline: none !important; box-shadow: none !important
   .dba-online { display: flex; align-items: center; min-block-size: 44px; }
   .dba-checks summary { padding-block: 13px; }
   #dLastDay > a { position: relative; }
-  #dLastDay > a::after { content: ''; position: absolute; inset: -14px 0; }
+  #dLastDay > a::after { content: ''; position: absolute; inset: -15px 0; }
   /* A course of the plan: its number and the way to take it out, then its fields. */
   .dba-plan tbody tr > .o-no { order: -2; justify-content: center; }
   .dba-plan tbody tr > .o-end { order: -1; align-items: flex-end; }

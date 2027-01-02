@@ -453,8 +453,10 @@ class TheWorkOnAnAccountTests(_People):
         expect(rows).to_have_count(30)
         page.get_by_role("link", name="Next").click()
         expect(page.get_by_role("link", name="Previous")).to_be_visible()
+        page.wait_for_load_state("load")  # a choice is the script's, on each page anew
         page.locator("#ppRole").select_option("exam_committee")
         expect(rows).to_have_count(1)
+        page.wait_for_load_state("load")
         page.locator("#ppDepartment").select_option("COE")
         page.wait_for_url("**department=COE*")
         page.get_by_role("link", name="Men", exact=True).click()

@@ -737,6 +737,37 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
             )
             self.assertLessEqual(abs(above), 1, language)
 
+    def test_arabic_has_its_size_before_its_font_has_come_and_where_it_never_does(self) -> None:
+        # How wide and high this line is in Naskh at 100px, regular and bold, as Chrome draws the
+        # file that Google sends. It never comes here: a stand-in of the site's draws the letters.
+        words = "الطلاب المعرضون للتعثر والمقررات المتبقية في الخطة الدراسية، مع أوقات المحاضرات وأسماء الشعب"
+        naskh = {400: (3946, 191), 600: (4019, 191)}
+        page = self.browser.new_page(viewport={"width": 1440, "height": 900})
+        self.addCleanup(page.close)
+        page.goto(f"{self.live_server_url}/static/css/global.css")
+        page.set_content(
+            f"""<!doctype html><html dir="rtl" lang="ar"><head>
+            <link rel="stylesheet" href="{self.live_server_url}/static/css/global.css">
+            </head><body><span>{words}</span></body></html>"""
+        )
+        for weight, (width, height) in naskh.items():
+            drawn = page.evaluate(
+                """async (weight) => {
+                  const line = document.querySelector('span');
+                  line.style.cssText = `position: absolute; white-space: nowrap; font-size: 100px; line-height: normal; font-weight: ${weight}`;
+                  // As if Naskh were not installed on this computer either.
+                  const fonts = getComputedStyle(document.documentElement).getPropertyValue('--font-body');
+                  line.style.fontFamily = fonts.replace("'Noto Naskh Arabic',", '');
+                  const read = () => { const box = line.getBoundingClientRect(); return [box.width, box.height]; };
+                  read();
+                  await document.fonts.ready;
+                  return read();
+                }""",
+                weight,
+            )
+            self.assertAlmostEqual(drawn[0] / width, 1, delta=0.12, msg=weight)
+            self.assertAlmostEqual(drawn[1] / height, 1, delta=0.03, msg=weight)
+
     def test_the_column_is_the_same_anchor_on_every_page(self) -> None:
         # Nothing moves the column into place, so no transform holds its fixed
         # children, and an absolutely positioned one has the same anchor on a

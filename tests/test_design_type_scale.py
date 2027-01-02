@@ -315,7 +315,16 @@ def test_the_naskh_face_is_every_pages_and_the_control_ladder_is_one() -> None:
     for face in ("--font-body", "--font-mono"):
         assert "'Noto Naskh Arabic'" in root[face], face
         assert GLOBAL.count(f"{face}:") == 1, f"no page or language redefines {face}"
-    assert root["--font-body"].startswith("'Inter', 'Inter Stand-in', "), root["--font-body"]
+    # Each of the two with letters as wide as its own before it has come, or where it never does.
+    faces = [
+        "Inter",
+        "Inter Stand-in",
+        "Noto Naskh Arabic",
+        "Naskh Stand-in",
+        "Naskh Stand-in Linux",
+    ]
+    assert re.findall("'([^']+)'", root["--font-body"]) == faces, root["--font-body"]
+    assert GLOBAL.count("@font-face") == 6, "two weights of each stand-in"
     assert "--font-serif" not in GLOBAL
     # Naskh draws Latin letters too: a code must reach a monospace first.
     assert root["--font-mono"].endswith("monospace, 'Noto Naskh Arabic'"), root["--font-mono"]

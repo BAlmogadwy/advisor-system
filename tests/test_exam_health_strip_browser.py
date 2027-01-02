@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 
 from tests.exam_page_browser_case import DAYS, ExamPageBrowserCase, expect
+from tests.test_student_planner_browser import LETTERS_CAME
 
 #: Each figure of the line: shown whole, dropped whole, or cut; and what stands at its end.
 LINE = """() => {
@@ -212,6 +213,16 @@ class ExamHealthStripBrowserTests(ExamPageBrowserCase):
         for language in ("en", "ar"):
             page = self.open_page(language, 1440)
             page.evaluate(ROOMS, [0, 0])
+            self.assertEqual(page.evaluate(LINE)["shown"], ALL, language)
+            # Wider letters that come after the page, in a line that is as wide as before.
+            letters = page.add_style_tag(
+                content="#examHealthStrip * { letter-spacing: 3px !important; }"
+            )
+            page.evaluate(LETTERS_CAME)
+            fewer = self._assert_whole_or_gone(page, f"{language}, wider letters")
+            self.assertLess(len(fewer), len(ALL), language)
+            letters.evaluate("sheet => sheet.remove()")
+            page.evaluate(LETTERS_CAME)
             self.assertEqual(page.evaluate(LINE)["shown"], ALL, language)
             # A smaller window, and a longer word for the status at the line's end.
             page.set_viewport_size({"width": 1100, "height": 900})

@@ -10231,4 +10231,4 @@ function observeExamGrid() {
 observeExamGrid();
 window.addEventListener('resize', updateExamGridGeometry);
 // Letters have their own width once their font is there.
-document.fonts?.ready.then(() => { fitHealthStrip(); updateExamGridGeometry(); });
+document.fonts?.addEventListener('loadingdone', () => { fitHealthStrip(); updateExamGridGeometry(); });

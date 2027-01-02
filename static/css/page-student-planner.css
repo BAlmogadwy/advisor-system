@@ -448,8 +448,9 @@ body:has(#stpRoot) .back-to-top { display: none; }
    from the script), as on a tablet, and nothing in it is cut. */
 #stpRoot, #stpRoot * { transition-property: color, background-color, border-color, box-shadow, filter, opacity, transform !important; }
 .content-wrap:has(> #stpRoot) { --stp-px: max(1px, .0625rem); padding-block-end: 0; }
-/* Ten letters as small as the week's: how the script knows the reader's own. */
-#stpLetters { position: absolute; visibility: hidden; font: 600 11px/12px var(--font-body); white-space: nowrap; }
+/* Ten letters as small as the week's: how the script knows the reader's own. Courier's are of
+   one width on every computer. */
+#stpLetters { position: absolute; visibility: hidden; font: 600 11px/12px 'Courier New', monospace; white-space: nowrap; }
 @media screen and (min-width: 1025px) {
   main:has(> .content-wrap > #stpRoot:not([data-flow])) { container: stp-main / size; }
 }

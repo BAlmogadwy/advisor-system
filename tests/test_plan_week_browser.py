@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_design_contrast_browser import MEASURE
-from tests.test_student_planner_browser import WIDE_FONTS
+from tests.test_student_planner_browser import LETTERS_CAME, WIDE_FONTS
 from tests.week_support import WEEK_FAULTS
 
 sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
@@ -345,6 +345,10 @@ def test_a_word_too_long_for_its_class_goes_on_like_a_word(open_page):
         page.wait_for_function(
             f"(lines) => String(({NAME_LINES})()[0]) === String(lines)", arg=lines
         )
+    # Narrower letters that come after the page, in a class that is as large as before.
+    page.add_style_tag(content=".wk-nm { letter-spacing: -1px !important; }")
+    page.evaluate(LETTERS_CAME)
+    assert page.evaluate(NAME_LINES)[0] == ["Leadership and", "Entrepreneurship"]
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])

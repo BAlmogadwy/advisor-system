@@ -308,9 +308,9 @@ html[dir="rtl"] .mv-bar { transform: scaleX(-1); pointer-events: none; }
   .mv-clear { inline-size: 44px; }
   .mv-need-in:has(> .mv-clear) > .form-control { padding-inline-end: 44px !important; }
   /* Words that are pressed inside a band that is pressed whole, with a finger's place round them. */
-  .mv-note p a { position: relative; z-index: 1; padding-block: 13px; }
+  .mv-note p a { position: relative; z-index: 1; padding-block: 15px; }
   .mv-else > li { padding-block: 12px; }
-  .mv-card-h > .beside-name > a { display: inline-block; margin-block: -10px; padding-block: 10px; }
+  .mv-card-h > .beside-name > a { position: relative; z-index: 1; display: inline-block; margin-block: -14px -10px; padding-block: 14px 10px; }
 }
 @media (max-width: 640px) {
   .ph-chip.mv-when { display: block; flex-basis: 100%; white-space: normal; }

@@ -1635,8 +1635,8 @@
   const tooLong = (node) => node.scrollHeight > node.clientHeight + 1;
   /* What is drawn there has small letters in boxes of a set height. A reader whose browser draws no
      letters as small, or sets them further apart, gets the page that runs on, where nothing is cut.
-     Ten letters tell: as they were drawn for, they are 101 pixels wide and 12 high. */
-  const lettersFit = () => $('stpLetters').offsetWidth <= 107 && $('stpLetters').offsetHeight <= 13;
+     Ten letters tell: as they were drawn for, they are 66 pixels wide and 12 high. */
+  const lettersFit = () => $('stpLetters').offsetWidth <= 70 && $('stpLetters').offsetHeight <= 13;
   /* What scrolls alone is reached with the keyboard too, in every browser. */
   const alone = (list) => beside() && tooLong(list);
   function reachAll() {
@@ -2569,7 +2569,7 @@
     const sizes = new ResizeObserver(fit);
     [root, $('stpNotice'), $('stpRequest'), $('stpOutcome')].forEach((node) => sizes.observe(node));
   }
-  if (document.fonts) document.fonts.ready.then(fit);
+  document.fonts?.addEventListener('loadingdone', fit);
   // What the student unfolds can be more than its list has room for.
   root.addEventListener('toggle', reachAll, true);
 

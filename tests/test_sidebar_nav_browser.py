@@ -42,7 +42,7 @@ from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import Client, override_settings
 
 from core import sidebar_context
-from tests.test_student_planner_browser import WIDE_FONTS
+from tests.test_student_planner_browser import LETTERS_CAME, WIDE_FONTS
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 sync_playwright = playwright_api.sync_playwright
@@ -496,6 +496,10 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
                 page.set_viewport_size({"width": 1440, "height": 820})
                 page.evaluate(settle)
                 expect(badge).to_be_visible()
+                # Wider letters that come after the page.
+                page.add_style_tag(content="#navFind * { letter-spacing: 4px !important; }")
+                page.evaluate(LETTERS_CAME)
+                expect(badge).to_be_hidden()
         # A badge that simply never showed would pass everything above.
         self.assertTrue(badge_shown_at_full_width["en"], "the badge never shows")
 

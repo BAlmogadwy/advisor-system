@@ -179,27 +179,43 @@ function courseDisplayName(name) {
 /* ── A long word in a narrow card ───────────────────────────────
    A word that is wider than its card is parted where a reader would part it
    ("Leader-ship", and in the narrowest card "Entre-preneur-ship"): no browser is sure
-   to know the place. The hyphen is a soft one: it is seen only where a line ends with
-   it. Every card is measured before the first word is parted. */
+   to know the place. The hyphen is a soft one: it is seen only where a line ends with it. */
 const WORD_ENDING = /(ship|[st]ions?|ments?|tals?|tures?|tial|tive|matics|ics|security|bility|graphy|gence|gent|ming|ing)$/i;
 const WORD_START = /^(entre|environ|commu|compo|govern|represen)/i;
+const partedNames = new Set();
 function partLongWords(names) {
-  const cards = names.map(name => [name, name.clientWidth || name.parentElement.clientWidth])
-    .filter(([, room]) => room)
-    .map(([name, room]) => [name, room, getComputedStyle(name)])
-    .map(([name, room, look]) => [name, room, `${look.fontWeight} ${look.fontSize} ${look.fontFamily}`]);
-  if (!cards.length) return;
-  const pen = document.createElement('canvas').getContext('2d');
-  for (const [name, room, font] of cards) {
-    pen.font = font;
-    // A card of 91.6px says 92: one less, so that no word is taken for fitting that does not.
-    const wide = word => pen.measureText(word).width > room - 1;
-    const inParts = word => {
-      if (!wide(word)) return word;
+  names.forEach(name => partedNames.add(name));
+  partedNames.forEach(name => name.isConnected || partedNames.delete(name));
+  // Each long word and its beginning are drawn aside in the letters of their name: only so are they
+  // as wide as in the card with every browser. All are drawn before the first of them is measured.
+  const aside = document.createElement('div');
+  aside.style.cssText = 'position: fixed; inset: 0 auto auto 0; visibility: hidden; white-space: nowrap';
+  const drawn = (text, look) => {
+    const one = aside.appendChild(document.createElement('span'));
+    for (const way of ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing']) one.style[way] = look[way];
+    one.textContent = text;
+    return one;
+  };
+  const cards = names.map(name => ({ name, room: name.clientWidth || name.parentElement.clientWidth })).filter(card => card.room);
+  for (const card of cards) {
+    const look = getComputedStyle(card.name);
+    card.whole = card.name.textContent.replaceAll('\u00ad', '');
+    card.words = new Map((card.whole.match(/[A-Za-z]{9,}/g) || []).map(word => {
       const parted = word.replace(WORD_ENDING, '\u00ad$1');
-      return wide(`${parted.split('\u00ad')[0]}-`) ? parted.replace(WORD_START, '$1\u00ad') : parted;
-    };
-    const parted = name.textContent.replaceAll('\u00ad', '').replace(/[A-Za-z]{9,}/g, inParts);
-    if (parted !== name.textContent) name.textContent = parted;
+      return [word, { parted, asOne: drawn(word, look), start: drawn(`${parted.split('\u00ad')[0]}-`, look) }];
+    }));
   }
+  if (!aside.childElementCount) return;
+  document.body.append(aside);
+  const texts = cards.map(({ room, whole, words }) => whole.replace(/[A-Za-z]{9,}/g, word => {
+    const { parted, asOne, start } = words.get(word);
+    // A card of 91.6px says 92: one less, so that no word is taken for fitting that does not.
+    const wide = one => one.getBoundingClientRect().width > room - 1;
+    if (!wide(asOne)) return word;
+    return wide(start) ? parted.replace(WORD_START, '$1\u00ad') : parted;
+  }));
+  aside.remove();
+  cards.forEach(({ name }, i) => { if (texts[i] !== name.textContent) name.textContent = texts[i]; });
 }
+// The letters of the page can come after the page: then the words have another width.
+document.fonts?.addEventListener('loadingdone', () => partLongWords([...partedNames]));

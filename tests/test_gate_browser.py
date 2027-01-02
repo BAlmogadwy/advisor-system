@@ -111,6 +111,7 @@ class TheSignInPagesTests(_Browsers):
         self._ask(page)
         field = page.locator("#id_code")
         expect(field).to_be_focused()
+        page.wait_for_load_state("load")  # what is typed is looked at by the script
         page.keyboard.type("40x83")
         self.assertEqual(self._digits(page), "4083")
         page.keyboard.press("Backspace")

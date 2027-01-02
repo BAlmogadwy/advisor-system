@@ -725,7 +725,7 @@
       findBadge.hidden = findWords.scrollWidth > findWords.clientWidth;
     };
     new ResizeObserver(fitBadge).observe(findBtn);
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitBadge);
+    document.fonts?.addEventListener('loadingdone', fitBadge);
   }
 
   /* ── First run ────────────────────────────────────────────────────────── */
