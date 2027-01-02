@@ -162,6 +162,8 @@ def test_a_name_in_a_setting_is_not_enough(settings: Any, roles: bool) -> None:
     user = User.objects.create_superuser("owner", password="not-used-here")
     assert is_named_superuser(user, {"owner"})
     assert not is_named_superuser(user, {"other"})
+    # Every page asks for its menu: as long as nobody is named, nothing of whoever opens it.
+    assert not is_named_superuser(object(), frozenset())
     for lost in ("is_superuser", "is_active"):
         User.objects.filter(pk=user.pk).update(is_superuser=True, is_active=True)
         User.objects.filter(pk=user.pk).update(**{lost: False})
