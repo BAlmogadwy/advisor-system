@@ -416,6 +416,7 @@
     q('phResult').hidden = true;
     if (!valid) {
       said.textContent = TROUBLE.number;
+      allow();
       q('phNumber').focus();
       return;
     }

@@ -580,7 +580,7 @@ PORTAL_HELPER_USERS=<user name>
 - **Afterwards the local copy is the older one.** Files made from it leave out who was read later on the
   live site. Read the students there too before the local copy is worked with.
 - **New advisors** need their sign-ins as after a student delta: the page says how many there are and
-  leads to Seed Advisors.
+  leads to Advisor Admin.
 - **Taking the line out** switches it off again. What was read stays.
 - **A rollback to a release before migration 0114** leaves the new tables and the new column where they
   are. The older program does not know who was read later on the live site, so make no file with it.

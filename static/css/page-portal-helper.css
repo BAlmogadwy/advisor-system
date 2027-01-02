@@ -46,6 +46,11 @@
 .ph-found:has(> #phResult:not([hidden]), > .ph-all > #phCount:not([hidden])) > .empty-state { display: none; }
 .ph-found > .empty-state { min-block-size: 300px; }
 
+/* On a phone a reason, and the days and times of a class, have the whole width. */
+@media (max-width: 768px) {
+  .ph-not tbody td, .ph-week tbody td:last-child { grid-column: 1 / -1; }
+}
+
 /* How far it is, along the upper edge. */
 .ph-bar { display: block; inline-size: 100%; block-size: 4px; border: 0; background: var(--surface-2); appearance: none; }
 .ph-bar::-webkit-progress-bar { background: var(--surface-2); }
