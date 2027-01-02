@@ -663,6 +663,9 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
         foot = """() => { const box = document.getElementById('caPicked').getBoundingClientRect();
           const on = document.elementFromPoint((box.left + box.right) / 2, box.top + 4);
           return { bottom: innerHeight - box.bottom, seen: document.getElementById('caPicked').contains(on) }; }"""
+        # How much there is to scroll to under the last thing on the page.
+        empty = """() => { const main = document.querySelector('main'), seen = [...main.children].filter((one) => one.getClientRects().length);
+          return Math.round(main.getBoundingClientRect().top - main.scrollTop + main.scrollHeight - Math.max(...seen.map((one) => one.getBoundingClientRect().bottom))); }"""
         self._more_courses(30)
         teach: dict[str, list[str]] = {"CS111": [], "STAT103": ["Dr Hala Omar"]}
         for width, height, one in (
@@ -672,8 +675,13 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
         ):
             page = self._page("en", width, height, courses=COURSES + 30)
             expect(page.locator("#caPicked")).to_be_hidden()
+            self.assertLessEqual(page.evaluate(empty), 1, f"{width}px")
             for code in ("CS111", "STAT103"):
-                page.locator(f'tr[data-course="{code}"] .pick label').click()
+                box = page.locator(f'tr[data-course="{code}"] .pick label')
+                box.scroll_into_view_if_needed()
+                stood = box.bounding_box()
+                box.click()
+                self.assertEqual(box.bounding_box(), stood, f"{width}px: a tick moves no row")
             expect(page.locator("#caPickedCount")).to_have_text("2")
             page.evaluate("scrollTo(0, 0)")
             at = page.evaluate(foot)

@@ -330,13 +330,15 @@ def instructor_management_page(request: HttpRequest) -> HttpResponse:
         return deny
     defaults = load_defaults()
     scope = _manage_scope(request)
+    programs = [p for p in KNOWN_PROGRAMS if scope is None or p in scope]
     ctx = {
         **get_sidebar_context(request),
         # Only the programmes this user may assign teachers for.
-        "programs": [p for p in KNOWN_PROGRAMS if scope is None or p in scope],
+        "programs": programs,
         "teacher_access": {
             "can_assign": not enabled() or access_of(request.user).has(TEACHERS_ASSIGN),
             "can_edit": not enabled() or access_of(request.user).has(TEACHERS_EDIT),
+            "sides": _sides_seen(request, programs),
         },
         "default_year": defaults["academic_year"],
         "default_term": defaults["term"],
@@ -345,6 +347,17 @@ def instructor_management_page(request: HttpRequest) -> HttpResponse:
         "timetables_keep_teachers": is_one_teacher_active(),
     }
     return render(request, "core/instructor_management.html", ctx)
+
+
+def _sides_seen(request: HttpRequest, programs: list[str]) -> dict[str, list[str]] | None:
+    """By programme, the sides whose teachers this user may see; None is both, of every one."""
+    if not enabled():
+        return None
+    access = access_of(request.user)
+    return {
+        code: [side for side in "MF" if side in access.sides(TEACHERS_VIEW, code)]
+        for code in programs
+    }
 
 
 def _time_rules_enforced() -> bool:
