@@ -114,6 +114,8 @@ def test_a_course_of_another_college_has_a_list_for_each_department(people):
     assert in_timetable(ALGEBRA, "AI") == ((a, 3),)
     assert in_timetable(ALGEBRA, "IS") == ((b, None), (a, 2))
     assert in_timetable(ALGEBRA, "AI", "IS", "CS") == ((a, 2), (b, None))
+    # Nor for a section that has no name.
+    assert in_timetable("MATH243", "AI") == ((a, 3),)
 
 
 def test_two_courses_of_one_code_have_lists_of_their_own(people):
@@ -355,7 +357,7 @@ def test_the_lists_of_the_programmes_become_one_for_each_course(people):
     """First who was named by the department that teaches the course, then the others, each with
     the smallest number they had. The rows of before stay as they were."""
     a, b, c = people
-    plan("CS111", "FUNDAMENTALS OF PROGRAMMING", "CS2", "IS2", "AI2")
+    plan("CS111", "FUNDAMENTALS OF PROGRAMMING", "CS2", "IS2", "AI2", "DS2")
     plan("CS112", "PROGRAMMING II", "IS")
     plan("CS112", "PROGRAMMING I", "IS2")
     plan("MATH243", "LINEAR ALGEBRA", "AI", "DS", "IS")
@@ -365,6 +367,7 @@ def test_the_lists_of_the_programmes_become_one_for_each_course(people):
     for program, code, side, who, role, most in (
         ("AI2", "CS111", "M", c, "primary", None),
         ("AI2", "CS111", "M", a, "co", 2),
+        ("DS2", "CS111", "M", a, "co", 5),
         ("CS2", "CS111", "M", b, "co", None),
         ("CS2", "CS111", "M", a, "primary", 3),
         ("IS2", "CS111", "M", b, "primary", 4),

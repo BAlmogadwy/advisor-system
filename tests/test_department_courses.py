@@ -131,16 +131,17 @@ def test_an_elective_that_only_an_offer_has_is_listed_for_every_term():
 
 def test_an_elective_of_the_women_is_listed_for_the_men():
     """Somebody can be named for it before the men are offered it."""
-    plan("AI", "AI1", 9)
+    plan("AI", "GSE1", 9)
     map_elective(
         academic_year="1448",
         term=1,
         programme="AI",
-        placeholder_code="AI1",
-        elective=elective("", "AI470"),
+        placeholder_code="GSE1",
+        elective=elective("", "GS203"),
         sides="F",
     )
-    assert listed("AIDS")["AI470"]["offered_this_term"] is False
+    its = listed("AIDS")["GS203"]
+    assert (its["terms"], its["offered_this_term"]) == ({"AI": [9]}, False)
 
 
 def test_a_second_plan_goes_by_the_electives_of_the_first():
