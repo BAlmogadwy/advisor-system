@@ -1000,7 +1000,8 @@ html[lang="ar"] .et-part { grid-template-columns: 132px minmax(0, 1fr); }
 /* Pressing Add says the same again, beside the button. */
 .et-add-dialog:has(#examAddCoursesError:not([hidden])) #examAddCoursesMissing { display: none; }
 .et-add-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 20px; border-block-end: 1px solid var(--line); }
-.et-add-tools > .fb-search { flex: 0 1 240px; }
+/* It gives way before the count of chosen courses takes a second line: that would push the course just ticked under the foot. */
+.et-add-tools > .fb-search { flex: 1 1 160px; max-inline-size: 240px; }
 .et-add-tools > .et-add-show { flex: none; }
 .et-add-tools > p { margin: 0; margin-inline-start: auto; color: var(--t3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .et-add-body > .et-add-list { flex: 1 1 auto; position: relative; min-block-size: min(200px, 40vh); overflow-y: auto; overscroll-behavior-y: contain; }

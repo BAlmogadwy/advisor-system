@@ -214,7 +214,9 @@ class ExamAddCoursesBrowserTests(ExamPageBrowserCase):
                 self._in_view(page, "examAddCoursesSearch", where, focused=True)
                 page.keyboard.press("Tab")
                 self._in_view(page, "examAddCoursesShow", where, focused=True)
-                # The last course, reached by the keyboard, stands clear of the foot.
+                # The last course, reached by the keyboard, stands clear of the foot. The count gets
+                # longer as it is ticked, in the letters of the web more than here: the list stays.
+                page.add_style_tag(content="#examAddCoursesCount { padding-inline-start: 30px; }")
                 last = page.locator("#examAddCoursesList input[type=checkbox]").last
                 last.focus()
                 page.keyboard.press("Space")

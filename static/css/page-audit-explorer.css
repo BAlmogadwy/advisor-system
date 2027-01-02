@@ -23,7 +23,7 @@
 .audit-rows thead .audit-action { inline-size: 26%; }
 .audit-rows thead .audit-state { inline-size: 84px; }
 /* The line of a day runs on through the column that a narrow pane leaves out. */
-.audit-rows .table-group-row > .audit-role { height: 30px; background: var(--surface); }
+.audit-rows .table-group-row > .audit-role { height: 30px; border-color: var(--line); background: var(--surface); }
 .audit-rows tbody :is(.audit-id, .audit-when, .audit-role, .audit-what, .audit-state) { color: var(--t2); }
 .audit-rows tbody .audit-id { color: var(--t3); font-weight: 400; }
 .audit-rows :is(.audit-who, .audit-what, .audit-action, .audit-role) { overflow-wrap: anywhere; }

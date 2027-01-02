@@ -340,6 +340,19 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
     def test_nothing_is_cut_in_a_wide_font_in_arabic(self) -> None:
         self._assert_whole("ar", wide_font=True)
 
+    def test_the_longest_name_of_a_day_has_room_on_the_smallest_phone(self) -> None:
+        """In Arabic it is 44 px wide in the letters from the web, wider than in installed ones."""
+        page = self._page("ar")
+        page.locator("#imTabBtnRoster").click()
+        page.locator(f'[data-im-rules="{self.hala.pk}"]').click()
+        expect(page.locator("#imRulesDialog .im-week").first).to_be_visible()
+        self._sized(page, 320)
+        rooms = page.locator("#imRulesDialog .im-week thead th:not(:first-child)").evaluate_all(
+            "(days) => days.map((day) => day.getBoundingClientRect().width)"
+        )
+        self.assertEqual(len(rooms) % 5, 0)
+        self.assertGreaterEqual(min(rooms), 44)
+
     def test_a_window_keeps_its_head_and_its_button_in_sight(self) -> None:
         """However low the screen is, with why it was refused: what is between them scrolls."""
         out_of_sight = """(part) => [...document.querySelectorAll(`${part} :is(.ux-dialog-title, .ux-dialog-head > .btn, .ux-dialog-foot > *)`)]

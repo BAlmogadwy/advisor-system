@@ -166,6 +166,8 @@
   .ga-panel { padding-inline: 12px; }
   .ga-grid { border-spacing: 3px; }
   .ga-grid tr > :first-child { inline-size: 42px; }
+  /* The longest name of a day in Arabic needs 45 px, and a phone of 320 px has no more. */
+  .ga-grid thead th { padding-inline: 0; }
   .ga-cell-button { padding-inline: 8px; }
   .ga-grid[data-grid="timeline"] .ga-cell { block-size: 46px; }
   .ga-grid[data-grid="timeline"] .ga-cell-button { padding-block-start: 5px; }

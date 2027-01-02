@@ -131,6 +131,8 @@ body:has(#imTabAssignments:not([hidden]) input[name="pick"]:checked) .back-to-to
 .im-week thead th { text-align: center; }
 .im-week th:first-child { inline-size: 42px; text-align: start; font-variant-numeric: tabular-nums; }
 .im-week td { block-size: 24px; padding: 0; border-radius: 3px; }
+/* The smallest phone: the longest name of a day in Arabic needs 44 px. */
+@media (max-width: 340px) { .im-week { inline-size: calc(100% + 16px); margin-inline: -8px; border-spacing: 2px 3px; } }
 .im-week-key { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--t2); font-size: var(--text-xs); }
 .im-week-key > span { display: inline-flex; align-items: center; gap: 6px; }
 .im-week-key i { box-sizing: border-box; inline-size: 13px; block-size: 13px; border-radius: 3px; }

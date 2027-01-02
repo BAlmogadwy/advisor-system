@@ -824,6 +824,23 @@ class GroupAvailabilityBrowserTests(StaticLiveServerTestCase):
     def test_nothing_is_cut_in_a_wide_font_in_arabic(self) -> None:
         self._assert_whole("ar", wide_font=True)
 
+    def test_the_longest_name_of_a_day_has_room_on_the_smallest_phone(self) -> None:
+        """In Arabic it is 45 px wide in the letters from the web, wider than in installed ones."""
+        ids = self._seed_group()
+        page = self._page("ar")
+        self._compute(page, ids)
+        self._sized(page, 320)
+        room = """(days) => days.filter((day) => day.checkVisibility()).map((day) => {
+          const pads = getComputedStyle(day);
+          return day.getBoundingClientRect().width - parseFloat(pads.paddingLeft) - parseFloat(pads.paddingRight);
+        })"""
+        for tab in page.locator(".ga-tabs > .ux-seg-item").all():
+            tab.click()
+            rooms = page.locator(".ga-grid thead tr > :not(:first-child)").evaluate_all(room)
+            with self.subTest(tab.inner_text()):
+                self.assertEqual(len(rooms), 5)
+                self.assertGreaterEqual(min(rooms), 45)
+
     def _assert_readable(self, theme: str) -> None:
         ids = self._seed_group_and_who_is_not_counted()
         page = self._page("en", 1440, theme=theme)

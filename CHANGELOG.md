@@ -29,8 +29,9 @@ and how each change was checked. How a change gets online is in
 - **A page prints whole** (#520): without menus and buttons, and light also when the screen is dark.
 - **Names are easier to read** (#520). A course or a person whose name is stored in capitals, or
   stretched in Arabic, is shown in normal letters. Nothing stored changes.
-- **Two fonts are left: Inter and Noto Naskh Arabic** (#520). Names of courses and people in the other
-  language stand on the side of the page they are read from.
+- **Two fonts are left: Inter and Noto Naskh Arabic** (#520). Until they have come, letters of the same
+  size stand in for them, so nothing jumps. Names of courses and people in the other language stand on
+  the side of the page they are read from.
 - **What was begun is not lost** (#520). An answer or a choice of roles begun beside a list stays when
   another record is saved, for half an hour in the same tab. It goes at the next sign-in, and it never
   covers what a colleague has changed meanwhile: the page says who changed it. The times being edited
