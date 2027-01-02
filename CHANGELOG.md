@@ -18,6 +18,8 @@ Three releases went online on this day:
 - **C0102** (commit `49a2ee93`, migrations `0116` and `0117`): the department that teaches a course names
   its teachers, once for everybody (#528). Three older faults are repaired (#530), and so are the dots
   under an Arabic name (#527). The lists of sections from the portal (#529) went along, switched off.
+  Both portal buttons, this one and the one for the students (#521), were switched on for the owner's
+  account at 14:48.
 
 ### A new look for every page
 
