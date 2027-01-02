@@ -977,3 +977,6 @@
   list ("Change teacher"). A finished timetable keeps its teachers (ADR-034).
   The number beside a teacher and the weekly hours hold within one timetable. Two departments that
   build theirs apart do not see that a teacher has a class in the other one at that time.
+  Five courses stand in two plans with a small difference in the name: CS424, IS377, MATH243, MGT324 and
+  STAT301. They have one list, but a timetable of both plans still makes two courses of each, so the
+  number beside a teacher holds there for each of the two. One spelling in the plans would end that.

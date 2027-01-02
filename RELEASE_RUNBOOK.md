@@ -499,6 +499,8 @@ Migrations 0116 and 0117 give each course one list of teachers for the men and o
   the release. What was saved since stays on file and is there again with the newer program. What is
   saved in the **older** one is not taken over: save it again after going forward. The audit log names
   every list that was changed (`course_instructor_set`).
+- **While the older program runs, join no two teachers** (*People and Roles*). It does not know the new
+  lists, and the database refuses to delete somebody who stands there.
 - **A release seed taken in by the older program** empties the new table: the import clears every table,
   and an older seed has nothing for this one. After going forward nobody is named for any course until
   the departments have done it again.
