@@ -815,6 +815,8 @@ html[dir="rtl"] .page-header-module { font-weight: 700; letter-spacing: 0; }
    keep their row's gap. */
 .page-header-chips:not(:has(> :not(.d-none, [hidden]))) { display: none; }
 .page-header-chips > .ux-info { align-self: center; margin-block: -12px; margin-inline-start: -8px; }
+/* Alone beside the name, the sign has no words whose line it could stand on. */
+.page-header-chips:has(> .ux-info:first-child) { align-self: center; }
 @media (max-width: 768px), (pointer: coarse) { .page-header-chips > .ux-info { margin-inline-start: -20px; } }
 .page-header-right { flex: none; display: flex; align-items: center; gap: 8px; }
 .page-header-right:empty { display: none; }

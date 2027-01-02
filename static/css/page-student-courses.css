@@ -18,6 +18,14 @@ html[dir="rtl"] .cl-table thead .cl-said { inline-size: 28%; }
 .cl-table thead .cl-act { inline-size: 96px; }
 .cl-table td { overflow-wrap: break-word; }
 /* The width of the list decides, which the panel and the sidebar leave it. */
+/* Beside the panel on a small computer: what the others can spare is the name's. */
+@container cl (min-width: 761px) and (max-width: 860px) {
+  .cl-table.cl-table.cl-table thead .cl-code { inline-size: 90px; }
+  .cl-table.cl-table.cl-table thead .cl-hours { inline-size: 60px; }
+  .cl-table.cl-table.cl-table thead .cl-said { inline-size: 21%; }
+  .cl-table.cl-table.cl-table thead .cl-for { inline-size: 94px; }
+  .cl-table.cl-table.cl-table thead .cl-act { inline-size: 92px; }
+}
 @container cl (max-width: 760px) {
   /* By its words: a column that is hidden would keep its share, for the heads of the groups
      reach over all of them. */

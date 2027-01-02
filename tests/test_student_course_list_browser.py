@@ -64,6 +64,15 @@ class TheListOfTheCoursesTests(_Browsers):
                             self.assertGreater(found["lines"], 8, where)
         self.assertEqual(self.trouble, [])
 
+    def test_on_a_small_laptop_the_name_has_the_most_room(self) -> None:
+        for language in ("en", "ar"):
+            page = self._open(language, viewport={"width": 1366, "height": 768})
+            expect(page.locator("#clSide")).to_be_visible()
+            widths = page.eval_on_selector_all(
+                ".cl-table thead tr:first-child > th", "(all) => all.map((one) => one.offsetWidth)"
+            )
+            self.assertEqual(max(widths), widths[1], widths)
+
     def test_every_text_can_be_read_in_light_and_dark(self) -> None:
         for theme in ("light", "dark"):
             page = self._open(theme=theme)

@@ -163,6 +163,20 @@ FILLED = """() => [...document.querySelectorAll('.place')].map((place) => {
     aside: drawing.scrollWidth - drawing.clientWidth, over: place.scrollHeight - place.clientHeight, hour: nine - eight };
 })"""
 
+#: The lines of each name, as they are read. A soft hyphen is seen only where a line ends with it.
+NAME_LINES = """() => [...document.querySelectorAll('.wk-nm')].map((name) => {
+  const text = name.firstChild, range = document.createRange(), lines = [];
+  let top = -Infinity;
+  for (let i = 0; i < text.length; i += 1) {
+    range.setStart(text, i);
+    range.setEnd(text, i + 1);
+    const box = [...range.getClientRects()].filter((one) => one.width).pop();
+    if (box && box.top > top + 6) { lines.push(''); top = box.top; }
+    lines[lines.length - 1] += text.data[i];
+  }
+  return lines.map((line) => line.trim());
+})"""
+
 UNREADABLE = (
     "() => {"
     + MEASURE
@@ -315,6 +329,22 @@ def test_where_a_class_has_no_room_to_say_the_line_is_the_names(open_page, langu
         found = page.evaluate(WEEK_FAULTS)
         assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
         assert page.evaluate(TOO_LONG) == []
+
+
+def test_a_word_too_long_for_its_class_goes_on_like_a_word(open_page):
+    page = open_page("en")
+    page.add_script_tag(url="/js/shared-utils.js")
+    one = _class("MGT405", "SUN", "13:00", "14:40", section="M7", room="")
+    week = [{**one, "name": "Leadership and Entrepreneurship"}]
+    page.evaluate(DRAW, [[600, week, {}]])
+    in_two = ["Leadership and", "Entrepreneur\u00ad", "ship"]
+    page.wait_for_function(f"(lines) => String(({NAME_LINES})()[0]) === String(lines)", arg=in_two)
+    # And as the week gets wider or narrower again, without being drawn again.
+    for width, lines in ((680, ["Leadership and", "Entrepreneurship"]), (600, in_two)):
+        page.evaluate("(w) => { document.body.firstChild.style.inlineSize = `${w}px`; }", width)
+        page.wait_for_function(
+            f"(lines) => String(({NAME_LINES})()[0]) === String(lines)", arg=lines
+        )
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])

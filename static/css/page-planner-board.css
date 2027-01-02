@@ -12,6 +12,11 @@
   .page-header:has(.plb-load) > .page-header-right { flex: 1 0 calc(100% - 180px); justify-content: flex-end; }
   .page-header:has(.plb-load) :is(.page-header-module, .page-header-chips) { order: 1; }
 }
+/* Just wide enough for one line: everything a little closer, so that a long name keeps to it. */
+@container plbpage (min-width: 960px) and (max-width: 1049px) {
+  .page-header:has(.plb-load) :is(.page-header-left, .page-header-chips) { column-gap: 10px; }
+  .page-header:has(.plb-load) .ph-chip + .ph-chip { padding-inline-start: 10px; }
+}
 .plb-load { flex: none; margin: 0; }
 .plb-id { inline-size: 168px; padding-inline-end: 5px; }
 .plb-id > label { flex: none; margin: 0; color: var(--t3); }

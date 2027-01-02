@@ -42,6 +42,7 @@ os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
 import pytest
 from django.conf import settings
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+from django.template import Context, Template
 
 from tests.test_exam_rosters_browser import WIDE_FONT
 from tests.timetable_workspace_browser_support import WorkspaceBrowserMixin
@@ -710,6 +711,31 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
         self.assertEqual(box["overlay"], [0, 0, 1440, 900])
         # Absolutely positioned children keep the column as their anchor.
         self.assertEqual(box["wrapPosition"], "relative")
+
+    def test_a_sign_alone_beside_the_title_stands_in_its_middle(self) -> None:
+        page = self.browser.new_page(viewport={"width": 1440, "height": 900})
+        self.addCleanup(page.close)
+        page.goto(f"{self.live_server_url}/static/css/global.css")
+        sign = Template('{% load icons %}{% info "why" %}What it is for.{% endinfo %}')
+        for language, title in (("en", "Timetable feedback"), ("ar", "ملاحظات الجداول")):
+            page.set_content(
+                f"""<!doctype html><html dir="{"rtl" if language == "ar" else "ltr"}" lang="{language}"><head>
+                <link rel="stylesheet" href="{self.live_server_url}/static/css/global.css"></head><body>
+                <header class="page-header"><div class="page-header-left">
+                <h1 class="page-header-module">{title}</h1>
+                <div class="page-header-chips">{sign.render(Context())}</div>
+                </div></header></body></html>"""
+            )
+            page.wait_for_function(
+                "getComputedStyle(document.querySelector('.page-header')).display === 'flex'"
+            )
+            above = page.evaluate(
+                """() => {
+                  const [title, sign] = ['h1', '.ux-info'].map((one) => document.querySelector(one).getBoundingClientRect());
+                  return (title.top + title.bottom - sign.top - sign.bottom) / 2;
+                }"""
+            )
+            self.assertLessEqual(abs(above), 1, language)
 
     def test_the_column_is_the_same_anchor_on_every_page(self) -> None:
         # Nothing moves the column into place, so no transform holds its fixed

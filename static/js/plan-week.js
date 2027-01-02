@@ -412,6 +412,12 @@
       if (evening.length) week.append(at(el('div', 'wk-onc', evening.map((item) => block(item, words, press))), i + 2, rows + 2));
     });
 
+    const names = [...week.querySelectorAll('.wk-nm')];
+    if (names.length && typeof partLongWords === 'function' && typeof ResizeObserver === 'function') {
+      // A word too long for its class is parted where a reader would part it, at every width.
+      new ResizeObserver(() => partLongWords(names)).observe(week);
+    }
+
     // The frame, whose width decides the layout: the page's own where its key stands in it too.
     if (!host.closest('.wk')) host.classList.add('wk');
     if (press) {
