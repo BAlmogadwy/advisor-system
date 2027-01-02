@@ -947,6 +947,9 @@
   out, until the next term is the planning term: with one term on file a passed course would stay studied
   (ADR-024). They are out when three students have shown one on the portal. One or two may be odd cases:
   they wait, and the others are read.
+  The page reads every student of the site, or those of a CSV file that is handed in there: nobody can put
+  a file into a folder of the live site, as on the scraping computer. Students whom the site does not have
+  yet come from such a file, which says their program and section.
   Each student has the time of the last reading (`Student.portal_read_at`), on both sites. A file made
   from the local copy, and a release seed, never replaces a later one. There is no way from the live site
   to the local copy: after a reading online the local copy is the older one until the students are read

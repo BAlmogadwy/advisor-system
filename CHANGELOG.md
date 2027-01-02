@@ -5,6 +5,20 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
+## Waiting for the next release
+
+### Reading the students on the live site
+
+- **The students of a file** (#533). On "Read from the portal" a CSV file is chosen, or dropped on the
+  page: until now it had to lie in a folder of the computer that reads, and nobody can put one into a
+  folder of the live site. At once the page says how many students the file has, how many of them the
+  site does not have yet, and how many it has in another program or section. One press then reads exactly
+  these, and adds who is new. It stops and goes on beside the list of all students, which stays as it is.
+- **A wrong file is refused before anybody is read** (#533). The page names the lines that are wrong and
+  says why. `scrape_students --csv` goes by the same rules now. It also takes files it refused before:
+  with more columns than the three, with a semicolon or a tab between them, or saved by Excel on an
+  Arabic Windows.
+
 ## 2 January 2027
 
 Three releases went online on this day:

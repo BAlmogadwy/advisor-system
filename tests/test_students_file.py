@@ -125,6 +125,13 @@ def test_a_workbook_of_excel_says_how_it_becomes_one(begins: bytes) -> None:
         read_students_file(begins + bytes(range(256)))
 
 
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16", "cp1256"])
+def test_an_arabic_word_of_the_file_is_named_as_it_stands_there(encoding: str) -> None:
+    raw = f"{HEAD}4990101,علوم الحاسب,M\n".encode(encoding)
+    with pytest.raises(NotAStudentsFile, match="^Line 2: علوم الحاسب is not one of the programs"):
+        read_students_file(raw)
+
+
 def test_a_file_that_is_too_large_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
     raw = (HEAD + LINES).encode()
     monkeypatch.setattr(students_file, "MOST_BYTES", len(raw))

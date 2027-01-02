@@ -176,9 +176,9 @@ use is in `core/services/extensions/`.
 ### 12. Students from the portal
 `manage.py scrape_students` reads study plans and timetables on a computer where somebody is signed
 in to the university portal, and two files bring them to the live site. *Read from the portal*
-(`/ops/portal-helper/`) reads them on the live site itself, through a small helper in that person's
-own Chrome. The same helper fetches the college's lists of sections for *Sections Import*
-(`/ops/sections-import/`). Switched on with `PORTAL_HELPER_USERS`; how is in
+(`/ops/portal-helper/`) reads them on the live site itself, all of them or those of a CSV file,
+through a small helper in that person's own Chrome. The same helper fetches the college's lists of
+sections for *Sections Import* (`/ops/sections-import/`). Switched on with `PORTAL_HELPER_USERS`; how is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md), "Reading the students on the live site".
 
 ## Key endpoints

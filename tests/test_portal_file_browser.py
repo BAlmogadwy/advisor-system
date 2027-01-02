@@ -6,6 +6,7 @@ How such a reading fails, waits and ends is the same for every list: test_portal
 
 from __future__ import annotations
 
+import re
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -111,7 +112,9 @@ class PortalFileBrowserTests(PortalHelperBrowser):
         expect(go_on).to_have_text("Go on")
         self._ends(page, "students.csv")
         expect(go_on).to_be_enabled()
+        # Both lists have such a button now: green is the one of the file.
         self.assertEqual(self._green(page), ["Go on"])
+        expect(go_on).to_have_class(re.compile("btn-primary"))
         go_on.click()
         self._ends(page, "Finished.")
         self._count(page, "3 of 3", read=3, fresh=3, refused=0, failed=0)
@@ -164,6 +167,29 @@ class PortalFileBrowserTests(PortalHelperBrowser):
         self._press(page, THESE)
         self._ends(page, "Finished.")
         self.assertEqual(self.portal.plans_of, [STUDENT, NEW])
+
+    def test_a_late_answer_about_an_earlier_file_changes_nothing(self) -> None:
+        page = self._open()
+        self._sign_in(page)
+        held: list[Any] = []
+
+        def hold_the_first(route: Any) -> None:
+            if route.request.method == "POST" and not held:
+                held.append(route)
+            else:
+                route.continue_()
+
+        page.route("**/ops/portal-helper/file/", hold_the_first)
+        self._write(*OTHERS)
+        with page.expect_request("**/ops/portal-helper/file/"):
+            page.locator("#phFile").set_input_files(self.file)
+        self._ends(page, "Checking the file…")
+        self._choose(page, NEW, new=1)
+        with page.expect_response("**/ops/portal-helper/file/"):
+            held[0].continue_()
+        self._press(page, THESE)
+        self._ends(page, "Finished.")
+        self.assertEqual(self.portal.plans_of, [NEW])
 
     def test_a_file_is_dropped_on_the_box_and_lost_nowhere_else(self) -> None:
         page = self._open()

@@ -4,7 +4,8 @@ The super-admin dashboard supports two explicit student sources:
 
 - **Current database students** builds a reviewed roster directly from the
   `Student` table. No CSV upload is required.
-- **CSV file** preserves the existing `data/students_list.csv` workflow.
+- **CSV file** preserves the existing `data/students_list.csv` workflow. On the live site nobody can
+  put a file into that folder: [choose it on the page](#the-students-of-a-file).
 
 ## Signing in: you do it, once
 
@@ -86,6 +87,23 @@ It is off until the server's settings name an account: "Reading the students on 
 `RELEASE_RUNBOOK.md`. The same page on a copy of the site on your own computer needs the address
 `http://helper.localhost:8036`, the only other one that the helper answers. So does *Fetch both lists* on
 Sections Import, which brings the college's lists of sections in the same way.
+
+#### The students of a file
+
+The same page reads the students of a CSV file, and nobody else. Its first line names the columns
+`student_id`, `program` and `section`, in any order; other columns are not read. Choose the file on the
+page or drop it there. At once the page says how many students it has, how many of them the site does
+not have yet, and how many the site has in another program or section. Or it names the lines that are
+wrong, and then reads none of them: correct the file and choose it again.
+
+Nothing is read before you press *Read these students*. Students who are not on the site yet are added,
+with the program and the section that the file says. Whoever is on the site gets these two from the file
+as well. This list stands beside the one of all students: each stops and goes on by itself. The next
+file takes the place of the last one.
+
+`scrape_students --csv` takes the same files and refuses the same lines.
+
+#### Which copy is the later one
 
 Each site has its own reading. Who was read later on the live site is left out of the files that come from
 the local copy, and the local copy learns nothing of it: read the students there too before you work
