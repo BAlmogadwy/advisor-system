@@ -64,6 +64,9 @@
   written only when the operator names their number. A section takes the programmes
   of the local copy where production has none of its own for it, and one that the
   file creates brings them. Files of the older version are refused.
+- **Addendum (2027-01-02, the later reading stays):** the live site can read students itself
+  (ADR-041). So a file leaves out whoever was read there later than in the local copy, and the
+  sections of these students stay as they are online. The file is now `academic_timetable_delta.v3`.
 
 ## ADR-006: A prerequisite naming a course outside its programme's plan is a defect
 - **Decision:** Treat any `Prerequisite` row whose `course_code` or
@@ -158,6 +161,8 @@
   the whole import. A new advisor gets no account; the dry-run counts the students
   whose advisor no active account holds, and `seed_advisors`, run in production
   after the import, gives each of those advisors one sign-in (ADR-009).
+- **Addendum (2027-01-02, the later reading stays):** as in ADR-005. The file is now
+  `academic_student_delta.v3`.
 - **Addendum (2026-12-25, whose name it is):** an exact full name was not enough.
   One more space in it made a second advisor without a sign-in and moved the
   students there. The file (now v2) also carries the other spellings the local list
@@ -874,3 +879,29 @@
   in the page's address, so a link, a reload and Back keep the place; unsaved changes hold the page where
   it is. At the end the Generate window opens filled in, for whoever may make the timetable.
   `tests/test_term_setup.py` generates a timetable of the same choice and compares the sections one by one.
+
+## ADR-041: Online the students are read in the Chrome of a person who is signed in to the portal
+- **Decision:** The live site can read the students from the portal without the scraping computer. A
+  small helper in Chrome (`core/chrome_helper/`) fetches the study plan and the timetable of one student,
+  in the browser of the person who has signed in to the portal there, and the page
+  `/ops/portal-helper/` hands them to the site. What is done with them is what every scrape does: the same
+  functions check and store them. The page is off until `PORTAL_HELPER_USERS` names an account, and
+  that account must be a superuser too.
+- **Status:** Accepted
+- **Date:** 2027-01-02
+- **Rationale:** The portal does not let the server in, and only a person can sign in there. Until now
+  that took the scraping computer, its copy of the site and two files carried by hand. To keep a portal
+  session on the server was the other choice. The session is a credential, and the portal refuses the
+  server with it as well. A program on the computer that sends the files by itself would need a key to
+  the live site lying on that computer.
+- **Consequences:** Neither the site nor the helper sees a password. The helper asks the portal for two
+  pages and no others, and takes links, scripts and fields out of them before they leave the browser.
+  It answers only this page, on the live address and on a copy on one's own computer.
+  Nothing is stored online without a backup of last night. Nor from the first result of the running term
+  on, until the next term is the planning term: with one term on file a passed course would stay studied
+  (ADR-024).
+  Each student has the time of the last reading (`Student.portal_read_at`), on both sites. A file made
+  from the local copy, and a release seed, never replaces a later one. There is no way from the live site
+  to the local copy: after a reading online the local copy is the older one until the students are read
+  there as well. A change of the helper needs a higher `version` in its `manifest.json`: the page
+  then asks for the new one.

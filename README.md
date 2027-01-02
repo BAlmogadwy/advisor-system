@@ -173,6 +173,13 @@ whoever receives it checks it at `/check/`. Switched on with `EXTENSIONS_ENABLED
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md), "Services of the departments". What the next service can
 use is in `core/services/extensions/`.
 
+### 12. Students from the portal
+`manage.py scrape_students` reads study plans and timetables on a computer where somebody is signed
+in to the university portal, and two files bring them to the live site. *Read from the portal*
+(`/ops/portal-helper/`) reads them on the live site itself, through a small helper in that person's
+own Chrome. Switched on with `PORTAL_HELPER_USERS`; how is in
+[RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md), "Reading the students on the live site".
+
 ## Key endpoints
 
 | Method | Path | Purpose |
@@ -269,6 +276,8 @@ workspace and the exam timetable are something else and have their own.
   `manage.py portal_login`; the saved session is reused and is gitignored.
 - `.portal_session.json` is a live credential — never copy it to a server. If it
   leaks, sign out of the portal to invalidate it.
+- The Chrome helper (`core/chrome_helper/`) works in the browser of the person who signed in. It sees
+  no password, asks the portal for two pages only and answers no site but this one.
 - The opt-in unattended path (`PORTAL_UNATTENDED_LOGIN`) fails closed when
   Microsoft requires MFA, CAPTCHA, device approval, or any interactive step.
 - Rotate any leaked credentials immediately

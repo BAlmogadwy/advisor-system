@@ -74,6 +74,22 @@ file of their own, one term at a time: "Production-safe timetable delta sync" in
 Which sections the registrar has closed is known from the registrar's page alone: upload it on
 the Sections Import page of each site, the local one and the live one.
 
+### Or read them on the live site, through Chrome
+
+*Read from the portal* (`/ops/portal-helper/`, ADR-041) needs no scraping computer. You sign in to the
+portal in your own Chrome, and a small helper there fetches the two pages of each student and hands them
+to the site, which stores them as a scrape does. The page shows one student before anything is saved,
+or reads all of them, one after the other: on a copy of the site 3,900 students took 45 minutes. It may
+be stopped, and goes on with who is left. The list is that of **Current database students**.
+
+It is off until the server's settings name an account: "Reading the students on the live site" in
+`RELEASE_RUNBOOK.md`. The same page on a copy of the site on your own computer needs the address
+`http://helper.localhost:8036`, the only other one that the helper answers.
+
+Each site has its own reading. Who was read later on the live site is left out of the files that come from
+the local copy, and the local copy learns nothing of it: read the students there too before you work
+with it.
+
 ### Advisors: what a scrape stores, and what comes next
 
 Every scrape stores the advisor the portal shows (ADR-009):

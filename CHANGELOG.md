@@ -20,6 +20,19 @@ and how each change was checked. How a change gets online is in
 - **Students with their last academic warning are read too** (#519). The list of who is read from the
   portal left three of them out, although they study like the others.
 
+### Reading the students on the live site
+
+- **"Read from the portal" needs no scraping computer** (#521). You sign in to the portal in your own
+  Chrome. A small helper there fetches the study plan and the timetable of each student, and the page
+  stores them as every scrape does: one student, after a look at what is new, or all of them, one after
+  the other. It is switched off: nobody finds it until the server's settings name who may use it
+  (ADR-041).
+- **It stores nothing where that would do harm** (#521): not without a backup of last night, and not
+  from the first results of a term on until the next term is the planning term.
+- **An older copy never replaces what was read later on the live site** (#521). Each student has the
+  time of the last reading. The files made from the local copy leave out whoever was read later online, and
+  a release seed is refused. Files made with the older program have to be made again.
+
 ### Setting up a term, step by step
 
 - **"Term setup", one page for what a department decides before a timetable** (#517). First the term,
