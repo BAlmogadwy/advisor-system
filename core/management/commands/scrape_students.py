@@ -37,6 +37,7 @@ from core.services import real_sections
 from core.services.advisor_names import is_numeric_advisor_id
 from core.services.scrape_student_source import ScrapeStudentRow, load_database_students
 from core.services.section_snapshot_guard import section_snapshot_operation_guard
+from core.services.students_file import NotAStudentsFile, read_students_file
 
 try:
     from playwright.async_api import TimeoutError as PlaywrightTimeoutError
@@ -1168,61 +1169,10 @@ class Command(BaseCommand):
         return str(settings.PORTAL_LOGIN_URL)
 
     def _read_csv(self, csv_path: str) -> list[ScrapeStudentRow]:
-        with open(csv_path, encoding="utf-8-sig", newline="") as f:
-            reader = csv.DictReader(f)
-            raw_rows = list(reader)
-        expected = {"student_id", "program", "section"}
-        fieldnames = reader.fieldnames or []
-        if len(fieldnames) != len(set(fieldnames)):
-            raise RuntimeError("CSV contains duplicate column names")
-        actual = set(fieldnames)
-        missing = expected - actual
-        if missing:
-            raise RuntimeError(f"CSV missing columns: {missing}")
-        unexpected = actual - expected
-        if unexpected:
-            raise RuntimeError(f"CSV contains unexpected columns: {unexpected}")
-
-        rows: list[ScrapeStudentRow] = []
-        seen_students: dict[str, tuple[str, str, int]] = {}
-        for line_number, raw in enumerate(raw_rows, start=2):
-            if None in raw:
-                raise RuntimeError(f"CSV line {line_number} has too many columns")
-            student_id = _sid_to_str(raw.get("student_id", ""))
-            program = str(raw.get("program") or "").strip().upper()
-            section = str(raw.get("section") or "").strip().upper()
-            if not student_id and not program and not section:
-                # Oracle/Excel exports can contain explicit `,,` spacer rows.
-                # They are not students and must never become portal requests.
-                continue
-            if not re.fullmatch(r"[0-9]+", student_id):
-                raise RuntimeError(
-                    f"CSV line {line_number} has an invalid student_id: {student_id!r}"
-                )
-            if not program or not section:
-                raise RuntimeError(f"CSV line {line_number} must include program and section")
-
-            previous = seen_students.get(student_id)
-            if previous is not None:
-                previous_program, previous_section, previous_line = previous
-                if (program, section) != (previous_program, previous_section):
-                    raise RuntimeError(
-                        f"CSV line {line_number} conflicts with line {previous_line} "
-                        f"for student {student_id}"
-                    )
-                continue
-            seen_students[student_id] = (program, section, line_number)
-            rows.append(
-                {
-                    "student_id": student_id,
-                    "program": program,
-                    "section": section,
-                }
-            )
-
-        if not rows:
-            raise RuntimeError("CSV contains no valid student rows")
-        return rows
+        try:
+            return read_students_file(Path(csv_path).read_bytes())
+        except NotAStudentsFile as exc:
+            raise RuntimeError(f"{Path(csv_path).name}: {exc}") from exc
 
     async def _force_relogin(
         self,

@@ -6,7 +6,7 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'css/name-question.css' %}?v=2">
-<link rel="stylesheet" href="{% static 'css/page-sections-import.css' %}?v=11">
+<link rel="stylesheet" href="{% static 'css/page-sections-import.css' %}?v=12">
 {% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}استيراد الشعب{% else %}Sections Import{% endif %}{% endblock %}
@@ -37,10 +37,10 @@
     <div class="side-sec">
       <div class="ux-field">
         <span class="ux-field-label">{% if LANGUAGE_CODE == 'ar' %}الملف{% else %}File{% endif %}</span>
-        <div class="si-file" id="siDropzone">
+        <div class="file-box" id="siDropzone">
           {% icon "file" 18 %}
           <input type="file" id="oracleFile" class="visually-hidden" accept=".html,.htm,.mhtml,.mht" aria-describedby="oracleFileHint">
-          <label class="si-file-pick" for="oracleFile"><bdi id="oracleFileName">{% if LANGUAGE_CODE == 'ar' %}اختر ملفًا أو أسقطه هنا{% else %}Choose a file or drop it here{% endif %}</bdi><small id="oracleFileHint">{% if LANGUAGE_CODE == 'ar' %}<bdi dir="ltr">HTML</bdi> أو <bdi dir="ltr">MHTML</bdi>، حتى 10 ميجابايت{% else %}HTML or MHTML, up to 10 MB{% endif %}</small><small id="oracleFileSize" hidden></small></label>
+          <label class="file-box-pick" for="oracleFile"><bdi id="oracleFileName">{% if LANGUAGE_CODE == 'ar' %}اختر ملفًا أو أسقطه هنا{% else %}Choose a file or drop it here{% endif %}</bdi><small id="oracleFileHint">{% if LANGUAGE_CODE == 'ar' %}<bdi dir="ltr">HTML</bdi> أو <bdi dir="ltr">MHTML</bdi>، حتى 10 ميجابايت{% else %}HTML or MHTML, up to 10 MB{% endif %}</small><small id="oracleFileSize" hidden></small></label>
           <button type="button" class="btn-circle" id="oracleFileClear" aria-label="{% if LANGUAGE_CODE == 'ar' %}إزالة الملف{% else %}Remove the file{% endif %}" hidden>{% icon "close" 16 %}</button>
         </div>
       </div>
@@ -178,7 +178,8 @@
   };
 </script>
 <script src="{% static 'js/name-question.js' %}?v=1"></script>
-<script src="{% static 'js/page-sections-import.js' %}?v=12"></script>
+<script src="{% static 'js/file-box.js' %}?v=1"></script>
+<script src="{% static 'js/page-sections-import.js' %}?v=13"></script>
 {% if can_read_portal %}<script src="{% static 'js/portal-helper.js' %}?v=1"></script>
 <script src="{% static 'js/sections-from-portal.js' %}?v=1"></script>{% endif %}
 {% endblock %}

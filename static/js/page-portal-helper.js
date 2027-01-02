@@ -1,9 +1,9 @@
-/* "Read students from the portal" (core/portal_helper_views.py): one student, or all, through the
-   Chrome helper.
+/* "Read students from the portal" (core/portal_helper_views.py): all students, those of a file, or
+   one, through the Chrome helper.
 
    The helper (core/chrome_helper/) is asked through portal-helper.js. The pages it brings go to
    this site. Of one student the site says what is new in them, and keeps nothing until "Save" is
-   pressed. When all are read, each is kept at once. */
+   pressed. When many are read, each is kept at once. */
 (() => {
   'use strict';
 
@@ -39,7 +39,9 @@
     found: { courses: 'مقررات الخطة الدراسية', term: 'الفصل', sections: 'الشعب' },
     saving: 'جارٍ الحفظ…', saved: 'تم الحفظ.', notSaved: 'لم يُحفظ شيء.',
     lost: 'لم يصل رد هذا الموقع. اقرأ بيانات الطالب مرة أخرى لترى هل حُفظت.',
-    readAll: 'قراءة جميع الطلاب', goOn: 'متابعة', stop: 'إيقاف', stopping: 'جارٍ الإيقاف…',
+    checking: 'جارٍ فحص الملف…',
+    readAll: 'قراءة جميع الطلاب', readThese: 'قراءة هؤلاء الطلاب',
+    goOn: 'متابعة', stop: 'إيقاف', stopping: 'جارٍ الإيقاف…',
     counts: { students: 'الطلاب', read: 'قُرئ', fresh: 'لديه جديد', refused: 'رُفض', failed: 'تعذّر', minutes: 'الدقائق المتبقية' },
     of: (one, all) => `${one} من ${all}`, about: n => `نحو ${n}`,
     keepOpen: 'أبقِ هذه الصفحة وتبويب البوابة مفتوحين.',
@@ -47,7 +49,7 @@
     finished: 'اكتملت القراءة.', stopped: 'توقفت القراءة.',
     someFailed: 'سُئل عن الجميع. تعيد «متابعة» قراءة من تعذّرت قراءتهم.',
     inARow: n => `تعذّرت قراءة ${n} طلاب على التوالي. انتظر بضع دقائق قبل المتابعة.`,
-    elsewhere: 'تجري قراءتهم في تبويب آخر من هذه الصفحة.',
+    elsewhere: 'تجري قراءة طلاب في تبويب آخر من هذه الصفحة.',
     title: { waits: 'بانتظارك', stopped: 'توقفت', finished: 'اكتملت' },
   } : {
     here: 'It is in this Chrome.',
@@ -65,7 +67,9 @@
     found: { courses: 'Courses of the study plan', term: 'Term', sections: 'Sections' },
     saving: 'Saving…', saved: 'Saved.', notSaved: 'Nothing was saved.',
     lost: 'No answer came from this site. Read the student again to see whether it was saved.',
-    readAll: 'Read all students', goOn: 'Go on', stop: 'Stop', stopping: 'Stopping…',
+    checking: 'Checking the file…',
+    readAll: 'Read all students', readThese: 'Read these students',
+    goOn: 'Go on', stop: 'Stop', stopping: 'Stopping…',
     counts: { students: 'Students', read: 'Read', fresh: 'With something new', refused: 'Refused', failed: 'Failed', minutes: 'Minutes left' },
     of: (one, all) => `${one} of ${all}`, about: n => `about ${n}`,
     keepOpen: 'Keep this page and the portal’s tab open.',
@@ -73,7 +77,7 @@
     finished: 'Finished.', stopped: 'Stopped.',
     someFailed: 'Everybody was asked. “Go on” asks again for those who failed.',
     inARow: n => `${n} students failed one after the other. Wait a few minutes before you go on.`,
-    elsewhere: 'They are being read in another tab of this page.',
+    elsewhere: 'Students are being read in another tab of this page.',
     title: { waits: 'Waiting for you', stopped: 'Stopped', finished: 'Finished' },
   };
 
@@ -85,9 +89,11 @@
       : 'The portal does not show the page that asks for a student number. Press the button again.',
   };
 
-  /* Why a student was not read or not kept: the words of the helper, and of the site. */
+  /* Why a student was not read or not kept, or a file not taken: the words of the helper, and of the
+     site. */
   const TROUBLE = { ...window.PortalHelper.TROUBLE, ...(AR ? {
     number: 'رقم الطالب من 7 أرقام.',
+    file: 'تعذّر على Chrome فتح هذا الملف. إن كان مفتوحاً في برنامج آخر فأغلقه فيه، ثم اختره مرة أخرى.',
     no_student: 'لا يوجد في البوابة طالب بهذا الرقم.',
     server: 'لم يرد هذا الموقع. حاول مرة أخرى بعد دقيقة.',
     site_out: 'انتهت جلستك في هذا الموقع. أعد تحميل هذه الصفحة وسجّل الدخول.',
@@ -99,6 +105,7 @@
     results_out: 'صدرت نتائج هذا الفصل، ولم يصبح الفصل القادم فصل التخطيط بعد، فلا يُحفظ شيء.',
   } : {
     number: 'A student number has 7 digits.',
+    file: 'Chrome could not open this file. If it is open in another program, close it there and choose it again.',
     no_student: 'The portal has no student with this number.',
     server: 'This site did not answer. Try again in a minute.',
     site_out: 'You are signed out of this site. Reload this page and sign in.',
@@ -174,15 +181,22 @@
   let turn = 0;
   let ready = false;
   let reading = false;
-  /* All are being read, and the person has pressed "Stop". */
-  let going = false;
+
+  /* The lists that are read one student after the other: all students, and those of a file. Each has
+     its button, what is said under it, and the names of its parts beside that (portal_list.html).
+     `as` tells the site whose list a student is handed in for. `far` is how far the reading is, as
+     the site says: before it has, nobody can begin, which would forget who was read already. */
+  const ALL = { as: true, address: root.dataset.list, go: q('phAll'), said: q('phListSaid'), of: 'ph' };
+  const FILE = { as: 'file', address: root.dataset.file, go: q('phFileRead'), said: q('phFileSaid'), of: 'phFile' };
+  const begun = ({ far }) => Boolean(far) && far.left.length + far.again.length > 0;
+  /* The one that is being read, and whether the person has pressed "Stop". */
+  let going;
   let stopping = false;
-  /* The portal has signed the person out in the middle of it, or its tab is gone: it goes on by
+  /* The portal has signed the person out in the middle of this one, or its tab is gone: it goes on by
      itself as soon as they are signed in there. */
-  let waits = false;
-  /* How far the reading of all is, as the site says. Before it has, nobody can begin: that would
-     forget who was read already. */
-  let list;
+  let waits;
+  /* The file whose students the button would read: the site has looked at it. */
+  let chosen;
 
   /* Green is one button at a time, the next to press: and never one that is switched off, which in
      the dark theme would look like one that works. */
@@ -194,10 +208,14 @@
 
   const allow = () => {
     q('phRead').disabled = q('phAnew').disabled = !ready || reading;
-    q('phAll').disabled = going ? stopping : !ready || reading || !list;
+    q('phFileBox').inert = going === FILE;
     const toSave = !q('phResult').hidden && !q('phSave').hidden;
     green(q('phOpen'), !ready && !toSave);
-    green(q('phAll'), !going && !toSave);
+    const next = chosen || begun(FILE) ? FILE : ALL;
+    for (const one of [ALL, FILE]) {
+      one.go.disabled = one === going ? stopping : !ready || reading || !one.far;
+      green(one.go, one === next && !going && !toSave);
+    }
   };
 
   async function look() {
@@ -209,7 +227,7 @@
     ready = state === 'ready';
     mark(q('phPortal'), ready ? 'ok' : 'act', PORTAL[state] || TROUBLE[why] || PORTAL.other);
     allow();
-    if (ready && waits && !reading) start(false);
+    if (ready && waits && !reading) start(waits);
     if (state && !ready && state !== 'closed' && left > 0) {
       left -= 1;
       timer = setTimeout(look, LOOK_EVERY);
@@ -250,7 +268,7 @@
   /* What the site answers: what was asked for, or an error, in a word of TROUBLE or in a sentence.
      `away`: another try in a moment may be enough. */
   async function site(address, body) {
-    const post = {
+    const post = body instanceof FormData ? { method: 'POST', body } : {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -405,13 +423,14 @@
     allow();
   });
 
-  /* ── all students ── */
+  /* ── many students ── */
 
   const TITLE = document.title;
   /* How many the last start has settled. One that brought nobody is not repeated by itself: it would
      end and begin for ever. */
   let settled = 0;
   const some = count => count.toLocaleString('en');
+  const part = (one, name) => q(one.of + name);
   /* "Stop" ends it. */
   let wake;
   const pause = time =>
@@ -422,14 +441,14 @@
 
   /* How many were asked, and what became of them. The minutes are known after some of them only.
      The bar leaves out who failed: they are asked again. */
-  function count(minutes) {
-    const { total, read, new: fresh, refused, failed } = list;
+  function count(one, minutes) {
+    const { total, read, new: fresh, refused, failed } = one.far;
     const { counts } = WORDS;
     const over = read + refused;
-    q('phBar').hidden = q('phCount').hidden = !total;
+    part(one, 'List').hidden = !total;
     if (!total) return;
-    q('phBar').max = total;
-    q('phBar').value = over;
+    part(one, 'Bar').max = total;
+    part(one, 'Bar').value = over;
     const named = [
       [counts.students, WORDS.of(some(over + failed), some(total))],
       [counts.read, some(read)],
@@ -438,50 +457,55 @@
       [counts.failed, some(failed)],
     ];
     if (minutes) named.push([counts.minutes, WORDS.about(some(minutes))]);
-    facts(q('phCount'), named);
-    if (going) document.title = `${Math.floor((100 * over) / total)}% · ${TITLE}`;
+    facts(part(one, 'Count'), named);
+    if (one === going) document.title = `${Math.floor((100 * over) / total)}% · ${TITLE}`;
   }
 
   /* Asks the site how far it is, or (with a body) for a new list. What goes wrong is given back. */
-  async function renew(body) {
-    const found = await site(root.dataset.list, body);
+  async function renew(one, body) {
+    const found = await site(one.address, body);
     if (!found.ok) return found.error;
-    list = found;
-    count();
-    q('phAdvisors').hidden = !list.new_advisors;
-    q('phAdvisors').querySelector('strong').textContent = some(list.new_advisors);
-    q('phNotRead').hidden = !list.not_read.length;
-    q('phNotRead').querySelector('tbody').replaceChildren();
-    for (const { id, name, program, why } of list.not_read) {
-      line(q('phNotRead').querySelector('table'), { words: name, small: `${id} · ${program}` }, { words: inWords(why) });
+    one.far = found;
+    count(one);
+    if (found.file) part(one, 'ListName').replaceChildren(alone(found.file));
+    q('phAdvisors').hidden = !found.new_advisors;
+    q('phAdvisors').querySelector('strong').textContent = some(found.new_advisors);
+    const not = part(one, 'NotRead');
+    not.hidden = !found.not_read.length;
+    not.querySelector('tbody').replaceChildren();
+    for (const { id, name, program, why } of found.not_read) {
+      /* Whoever is not on the site has no name here. */
+      const who = name ? { words: name, small: `${id} · ${program}` } : { words: id, small: program };
+      line(not.querySelector('table'), who, { words: inWords(why) });
     }
     return '';
   }
 
-  async function handIn(sent) {
-    let found = await site(root.dataset.read, { ...sent, list: true });
+  async function handIn(one, pages) {
+    const sent = { ...pages, list: one.as };
+    let found = await site(root.dataset.read, sent);
     for (const time of SITE_BACK_AFTER) {
       if (!found.away || stopping) break;
       await pause(time);
-      found = await site(root.dataset.read, { ...sent, list: true });
+      found = await site(root.dataset.read, sent);
     }
     return found;
   }
 
   /* One after the other. Gives back why it ended before the last. */
-  async function through(students, most = Infinity) {
+  async function through(one, students, most = Infinity) {
     const began = Date.now();
     let failed = 0;
     for (const [index, student] of students.entries()) {
       if (stopping) return WORDS.stopped;
-      const sent = await bring(student);
-      if (ENDS_IT.has(sent.why)) return sent.why;
-      const found = await handIn(sent);
+      const pages = await bring(student);
+      if (ENDS_IT.has(pages.why)) return pages.why;
+      const found = await handIn(one, pages);
       if (!found.ok) return found.error;
-      Object.assign(list, found);
+      Object.assign(one.far, found);
       if (found.state !== 'failed') settled += 1;
       const each = (Date.now() - began) / (index + 1);
-      count(index < 9 ? 0 : Math.ceil((each * (students.length - index - 1)) / 60000));
+      count(one, index < 9 ? 0 : Math.ceil((each * (students.length - index - 1)) / 60000));
       failed = found.state === 'failed' ? failed + 1 : 0;
       if (failed === most) return WORDS.inARow(most);
       if (failed) await pause(Math.min(failed, IN_A_ROW) * 5000);
@@ -489,93 +513,168 @@
     return '';
   }
 
-  const begun = () => list.left.length + list.again.length > 0;
-
   /* The other tabs of this page are told when it begins here: none of them waits any more. Stopped
      here, it would begin there by itself. */
   const tabs = new BroadcastChannel('portal-list');
   tabs.addEventListener('message', () => {
     if (!waits) return;
-    waits = false;
-    document.title = TITLE;
-    q('phListSaid').textContent = WORDS.elsewhere;
+    waits.said.textContent = WORDS.elsewhere;
+    waitNoMore();
   });
+  const waitNoMore = () => {
+    waits = null;
+    document.title = TITLE;
+  };
 
-  async function readAll(anew) {
-    going = reading = true;
+  /* `anew`: what makes its new list. */
+  async function read(one, anew) {
+    going = one;
+    reading = true;
     stopping = false;
     settled = 0;
     tabs.postMessage('begins');
-    q('phAll').textContent = WORDS.stop;
-    q('phAnew').hidden = true;
-    q('phListSaid').textContent = WORDS.keepOpen;
-    /* What is shown of one student will be older than what is saved now. */
+    one.go.textContent = WORDS.stop;
+    if (one === ALL) q('phAnew').hidden = true;
+    one.said.textContent = WORDS.keepOpen;
+    /* What is shown of one student will be older than what is saved now. What comes of this list is
+       in sight, over the other one. */
     q('phResult').hidden = true;
+    q('phAdvisors').after(part(one, 'List'));
+    part(one, 'List').parentElement.scrollTop = 0;
     allow();
     /* Asked first: in another tab it may have gone on, or come to its end, since this page was
        opened. A button that says "Go on" never begins anew. */
-    const goesOn = begun();
-    let why = await renew();
-    if (!why && (anew || !(goesOn || begun()))) why = await renew({});
-    why ||= await through(list.left, IN_A_ROW);
+    const goesOn = begun(one);
+    let why = await renew(one);
+    if (!why && (anew || !(goesOn || begun(one)))) why = await renew(one, anew || {});
+    /* The site has its list now. */
+    if (!why && one === FILE) emptyTheBox();
+    why ||= await through(one, one.far.left, IN_A_ROW);
     /* Whoever failed is asked once more, now that some time has passed. Each of them: they stood
        here and there on the list, so it says nothing that they fail one after the other now. */
-    why ||= await renew();
-    if (!why && list.again.length) {
-      q('phListSaid').textContent = WORDS.onceMore;
-      why = await through(list.again);
+    why ||= await renew(one);
+    if (!why && one.far.again.length) {
+      one.said.textContent = WORDS.onceMore;
+      why = await through(one, one.far.again);
     }
-    const lost = await renew();
+    const lost = await renew(one);
     why ||= lost;
-    going = reading = false;
+    going = null;
+    reading = false;
     /* Said at the very end: until here the person could press "Stop". */
-    waits = settled > 0 && !stopping && Object.hasOwn(GOES_ON, why);
+    waits = settled > 0 && !stopping && Object.hasOwn(GOES_ON, why) ? one : null;
     const { title } = WORDS;
     document.title = `${waits ? title.waits : why ? title.stopped : title.finished} · ${TITLE}`;
-    offer();
-    const end = list.failed ? WORDS.someFailed : WORDS.finished;
-    q('phListSaid').textContent = (waits ? GOES_ON[why] : why && inWords(why)) || end;
+    const end = one.far.failed ? WORDS.someFailed : WORDS.finished;
+    one.said.textContent = (waits ? GOES_ON[why] : why && inWords(why)) || end;
     allow();
+    offer();
     look();
   }
 
+  /* What the buttons would do. The list that is being read has "Stop" meanwhile. */
   function offer() {
-    q('phAll').textContent = begun() ? WORDS.goOn : WORDS.readAll;
-    q('phAnew').hidden = !begun();
+    if (going !== ALL) {
+      q('phAll').textContent = begun(ALL) ? WORDS.goOn : WORDS.readAll;
+      q('phAnew').hidden = !begun(ALL);
+    }
+    if (going !== FILE) {
+      q('phFileRead').textContent = chosen ? WORDS.readThese : WORDS.goOn;
+      const nothing = !chosen && !begun(FILE);
+      /* With the keyboard one goes on from the box, and not from the top of the page. */
+      if (nothing && document.activeElement === q('phFileRead')) q('phFile').focus();
+      q('phFileRead').hidden = nothing;
+    }
   }
 
   /* One tab of this page at a time, or each student would be read twice. */
-  const start = anew =>
+  const start = (one, anew) =>
     navigator.locks.request('portal-list', { ifAvailable: true }, lock => {
-      if (lock) return readAll(anew);
-      q('phListSaid').textContent = WORDS.elsewhere;
+      if (lock) return read(one, anew);
+      one.said.textContent = WORDS.elsewhere;
       return null;
     });
 
-  q('phAll').addEventListener('click', ({ detail }) => {
-    /* The second press of a double click would stop what the first has begun. */
-    if (detail > 1) return;
-    if (!going) {
-      start(false);
-      return;
-    }
-    stopping = true;
-    q('phAll').textContent = WORDS.stopping;
-    allow();
-    wake?.();
-  });
-  q('phAnew').addEventListener('click', () => start(true));
+  for (const one of [ALL, FILE]) {
+    one.go.addEventListener('click', ({ detail }) => {
+      /* The second press of a double click would stop what the first has begun. */
+      if (detail > 1) return;
+      if (!going) {
+        start(one, one === FILE && chosen && asForm(chosen, true));
+        return;
+      }
+      stopping = true;
+      one.go.textContent = WORDS.stopping;
+      allow();
+      wake?.();
+    });
+  }
+  q('phAnew').addEventListener('click', () => start(ALL, {}));
 
   /* Chrome asks before the page is left. */
   window.addEventListener('beforeunload', event => {
     if (going) event.preventDefault();
   });
 
-  renew().then(lost => {
-    q('phListSaid').textContent = lost && inWords(lost);
-    /* The style sheet takes it away as soon as there is something. */
-    q('phNothing').hidden = Boolean(lost);
-    if (!lost) offer();
+  /* ── the file ── */
+
+  /* The site takes 5 MB. One byte more is enough for it to say so. */
+  const MOST_BYTES = 5 * 1024 * 1024 + 1;
+  let choices = 0;
+
+  const asForm = (file, begin) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('begin', begin);
+    return form;
+  };
+
+  const emptyTheBox = () => q('phFile').dispatchEvent(new Event('change'));
+
+  q('phFile').addEventListener('change', async () => {
+    const [file] = q('phFile').files;
+    choices += 1;
+    const mine = choices;
+    chosen = null;
+    q('phFileHolds').hidden = true;
+    if (going === FILE) return;
+    if (waits === FILE) waitNoMore();
+    offer();
+    allow();
+    FILE.said.textContent = file ? WORDS.checking : whatGoesOn();
+    if (!file) return;
+    /* A copy: once the file is changed on the computer, Chrome gives nothing of it any more. And
+       only when the field is empty again does it notice that the same file is chosen once more. */
+    const inside = await file.slice(0, MOST_BYTES).arrayBuffer().catch(() => null);
+    if (mine !== choices) return;
+    q('phFile').value = '';
+    const copy = inside && new File([inside], file.name);
+    const found = copy ? await site(FILE.address, asForm(copy, false)) : { error: 'file' };
+    if (mine !== choices) return;
+    FILE.said.textContent = found.ok ? '' : inWords(found.error);
+    if (!found.ok) return;
+    chosen = copy;
+    const holds = [found.students, found.new, found.moved];
+    for (const [at, place] of q('phFileHolds').querySelectorAll('dd').entries()) {
+      place.textContent = some(holds[at]);
+    }
+    q('phFileHolds').hidden = false;
+    offer();
     allow();
   });
+
+  /* Under "Go on": which file it is. */
+  const whatGoesOn = () => (begun(FILE) ? isolate(FILE.far.file) : '');
+
+  /* ── as the page is opened ── */
+
+  (async () => {
+    const lost = (await renew(ALL)) || (await renew(FILE));
+    ALL.said.textContent = lost && inWords(lost);
+    /* The style sheet takes it away as soon as there is something. */
+    q('phNothing').hidden = Boolean(lost);
+    if (!lost && !choices) FILE.said.textContent = whatGoesOn();
+    if (!lost) offer();
+    allow();
+  })();
 })();

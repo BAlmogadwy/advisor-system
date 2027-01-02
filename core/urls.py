@@ -155,6 +155,7 @@ from .planner_views import (
 )
 from .portal_helper_views import (
     portal_helper_download_view,
+    portal_helper_file_view,
     portal_helper_list_view,
     portal_helper_read_view,
     portal_helper_view,
@@ -944,6 +945,7 @@ urlpatterns = [
     path("ops/portal-helper/", portal_helper_view, name="portal_helper"),
     path("ops/portal-helper/read/", portal_helper_read_view, name="portal_helper_read"),
     path("ops/portal-helper/list/", portal_helper_list_view, name="portal_helper_list"),
+    path("ops/portal-helper/file/", portal_helper_file_view, name="portal_helper_file"),
     path("ops/portal-helper/download/", portal_helper_download_view, name="portal_helper_download"),
     path("planner/", planner_page, name="planner_page"),
     path("advisor-portfolio/", advisor_portfolio_page, name="advisor_portfolio_page"),

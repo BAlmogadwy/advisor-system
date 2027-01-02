@@ -5,8 +5,7 @@ from __future__ import annotations
 import json
 import re
 import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -47,36 +46,6 @@ class PortalListBrowserTests(PortalHelperBrowser):
     def setUp(self) -> None:
         super().setUp()
         self._add(*OTHERS)
-
-    def _add(self, *numbers: int) -> None:
-        for number in numbers:
-            Student.objects.create(
-                student_id=number, name="Name Before", status="ACTIVE", program="CS2", section="F"
-            )
-            self.portal.students[number] = pages_of(number, f"Name {number}")
-
-    def _press(self, page: Any, name: str) -> None:
-        page.get_by_role("button", name=name, exact=True).click()
-
-    def _ends(self, page: Any, words: str) -> None:
-        expect(page.locator("#phListSaid")).to_have_text(words, timeout=40_000)
-
-    def _count(self, page: Any, asked: str, *, within: float = 20_000, **became: int) -> None:
-        """So many were asked, and what became of them, all at the same moment: ``read``, ``fresh``,
-        ``refused`` and ``failed``."""
-        names = {"Read": "read", "With something new": "fresh", "Refused": "refused"}
-        names["Failed"] = "failed"
-        facts = "".join(f"{name}{became.get(key, '[0-9]+')}" for name, key in names.items())
-        said = re.compile(f"^Students{asked}{facts}(Minutes left.*)?$")
-        expect(page.locator("#phCount")).to_have_text(said, timeout=within)
-
-    @contextmanager
-    def _in_the_middle_of(self, student: int) -> Iterator[None]:
-        """The portal answers for this student only after the block. So "Stop" is pressed in time, also
-        on a slow computer: nobody after this student is asked for meanwhile."""
-        self.portal.holds_up = student
-        yield
-        self.portal.holds_up = None
 
     def _in_a_hurry(self, folder: str, pause: int = 50, away: int = 50) -> Any:
         """Neither the helper nor the page waits as long as usual: ``pause`` after a failure, and
@@ -548,7 +517,7 @@ class PortalListBrowserTests(PortalHelperBrowser):
         other = page.context.new_page()
         other.goto(page.url)
         self._press(other, "Go on")
-        self._ends(other, "They are being read in another tab of this page.")
+        self._ends(other, "Students are being read in another tab of this page.")
         self._ends(page, "Finished.")
         self.assertEqual(self.portal.plans_of, EVERYBODY)
 
@@ -566,7 +535,7 @@ class PortalListBrowserTests(PortalHelperBrowser):
         other.goto(page.url)
         self._press(other, "Open the portal")
         self._press(other, "Go on")
-        expect(said).to_have_text("They are being read in another tab of this page.")
+        expect(said).to_have_text("Students are being read in another tab of this page.")
         self.assertRegex(page.title(), f"^{TITLE}")
         self._press(other, "Stop")
         self._ends(other, "Stopped.")

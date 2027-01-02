@@ -2704,6 +2704,23 @@ html[dir="rtl"] .ux-secret > .form-control { padding-inline: calc(var(--control-
 .ux-secret > .btn { position: absolute; inset-block: 3px; inset-inline-end: 3px; inline-size: calc(var(--control-h) - 6px); min-height: 0; block-size: auto; padding: 0; }
 .ux-secret > .form-control::-ms-reveal, .ux-secret > .form-control::-ms-clear { display: none; }
 @media (max-width: 768px) { .ux-secret > .btn { inset-block: 0; inset-inline-end: 0; inline-size: var(--control-h); } }
+/* A file that is chosen, or dropped on its box (file-box.js). */
+.file-box {
+  position: relative; display: flex; align-items: center; gap: 10px;
+  box-sizing: border-box; min-block-size: 52px; padding-block: 8px; padding-inline: 12px 8px;
+  border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); color: var(--t4);
+}
+.file-box > svg { flex: none; }
+.file-box:hover { background: var(--surface); }
+.file-box.has-file { border-style: solid; }
+.file-box[inert] { opacity: .6; }
+.file-box.dragover { border-color: var(--teal); background: var(--sel); }
+.file-box:has(> input:focus-visible) { outline: 2px solid var(--teal); outline-offset: 2px; }
+.file-box-pick { flex: 1; min-inline-size: 0; margin: 0; color: var(--t1); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; cursor: pointer; }
+/* The whole box opens the choice of a file, but for the button that takes the file away. */
+.file-box-pick::after { content: ''; position: absolute; inset: 0; }
+.file-box-pick > small { display: block; color: var(--t3); font-size: var(--text-xs); font-weight: 400; }
+.file-box > .btn-circle { position: relative; z-index: 1; flex: none; }
 /* A dialog that edits rows needs more room than one that chooses. */
 .ux-dialog-wide { width: min(800px, calc(100vw - 32px)); }
 /* A field's error, under it, named by the field's aria-describedby. */

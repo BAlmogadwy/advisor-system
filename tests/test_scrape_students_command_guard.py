@@ -50,7 +50,7 @@ def test_read_csv_rejects_partially_populated_invalid_student(
         encoding="utf-8",
     )
 
-    with pytest.raises(RuntimeError, match=r"CSV line 2.*invalid student_id"):
+    with pytest.raises(RuntimeError, match=r"students\.csv: Line 2: a student number has 7 digits"):
         scrape_students.Command()._read_csv(str(csv_path))
 
 
@@ -65,7 +65,7 @@ def test_read_csv_rejects_non_ascii_student_id(
         encoding="utf-8",
     )
 
-    with pytest.raises(RuntimeError, match="invalid student_id"):
+    with pytest.raises(RuntimeError, match="a student number has 7 digits"):
         scrape_students.Command()._read_csv(str(csv_path))
 
 
@@ -76,7 +76,7 @@ def test_read_csv_rejects_missing_program_or_section(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    with pytest.raises(RuntimeError, match="must include program and section"):
+    with pytest.raises(RuntimeError, match="the program is missing"):
         scrape_students.Command()._read_csv(str(csv_path))
 
 
@@ -87,7 +87,7 @@ def test_read_csv_rejects_conflicting_duplicate_student(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    with pytest.raises(RuntimeError, match=r"line 3 conflicts with line 2"):
+    with pytest.raises(RuntimeError, match="Line 3: the student of line 2, with another program"):
         scrape_students.Command()._read_csv(str(csv_path))
 
 
@@ -103,9 +103,9 @@ def test_read_csv_rejects_ambiguous_shape(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    with pytest.raises(RuntimeError, match="duplicate column names"):
+    with pytest.raises(RuntimeError, match="names a column twice: program"):
         scrape_students.Command()._read_csv(str(duplicate_header))
-    with pytest.raises(RuntimeError, match="too many columns"):
+    with pytest.raises(RuntimeError, match="it has more columns than the first line"):
         scrape_students.Command()._read_csv(str(overflow))
 
 
@@ -116,7 +116,7 @@ def test_read_csv_rejects_file_with_only_blank_spacer_rows(tmp_path: Path) -> No
         encoding="utf-8",
     )
 
-    with pytest.raises(RuntimeError, match="CSV contains no valid student rows"):
+    with pytest.raises(RuntimeError, match="There is no student in the file"):
         scrape_students.Command()._read_csv(str(csv_path))
 
 

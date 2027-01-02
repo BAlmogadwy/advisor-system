@@ -120,7 +120,7 @@ _REPORTS = (
 _IMPORT = (
     "scrape_start scrape_source_summary scrape_status scrape_stop oracle_students_csv "
     "sections_import_page sections_import_preview sections_import_insert "
-    "portal_helper portal_helper_read portal_helper_list portal_helper_download "
+    "portal_helper portal_helper_read portal_helper_list portal_helper_file portal_helper_download "
     "db_import_program_plan db_import_legacy_exact db_preview_oracle_plan "
     "db_import_oracle_plan"
 )

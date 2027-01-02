@@ -3,7 +3,7 @@
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}قراءة الطلاب من البوابة{% else %}Read students from the portal{% endif %}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-portal-helper.css' %}?v=4">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-portal-helper.css' %}?v=5">{% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}قراءة الطلاب من البوابة{% else %}Read students from the portal{% endif %}{% endblock %}
 
@@ -16,7 +16,7 @@
   which talks to the Chrome helper (core/chrome_helper/) and then to this site. Chrome's own buttons
   are named in the language of the page and in English: Chrome may be in either.
 {% endcomment %}
-<div class="work app-fill ph" id="phRoot" data-version="{{ version }}" data-read="{% url 'portal_helper_read' %}" data-list="{% url 'portal_helper_list' %}">
+<div class="work app-fill ph" id="phRoot" data-version="{{ version }}" data-read="{% url 'portal_helper_read' %}" data-list="{% url 'portal_helper_list' %}" data-file="{% url 'portal_helper_file' %}">
 
 <div class="ph-steps">
   <section class="side-sec" aria-labelledby="phReadyTitle">
@@ -52,8 +52,25 @@
     <p class="ph-said" id="phListSaid" role="status"></p>
   </section>
 
+  <section class="side-sec" aria-labelledby="phFileTitle">
+    <h2 class="side-h"><span id="phFileTitle">3. {% if LANGUAGE_CODE == 'ar' %}أو طلاب من ملف{% else %}Or students from a file{% endif %}</span>{% info "phFileMeans" %}{% if LANGUAGE_CODE == 'ar' %}ملف <bdi>CSV</bdi> يذكر سطره الأول أسماء الأعمدة <bdi>student_id</bdi> و<bdi>program</bdi> و<bdi>section</bdi>، ولا تُقرأ الأعمدة الأخرى. ومن ليس في الموقع بعد يُضاف إليه.{% else %}A CSV file whose first line names the columns student_id, program and section. Other columns are not read. Students who are not on the site yet are added to it.{% endif %}{% endinfo %}</h2>
+    <div class="file-box" id="phFileBox">
+      {% icon "file" 18 %}
+      <input type="file" id="phFile" class="visually-hidden" accept=".csv,.tsv,.txt" aria-describedby="phFileHint phFileSaid">
+      <label class="file-box-pick" for="phFile"><bdi>{% if LANGUAGE_CODE == 'ar' %}اختر ملفًا أو أسقطه هنا{% else %}Choose a file or drop it here{% endif %}</bdi><small id="phFileHint"><bdi>CSV</bdi></small><small hidden></small></label>
+      <button type="button" class="btn-circle" aria-label="{% if LANGUAGE_CODE == 'ar' %}إزالة الملف{% else %}Remove the file{% endif %}" hidden>{% icon "close" 16 %}</button>
+    </div>
+    <dl class="facts at-end" id="phFileHolds" hidden>
+      <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd></dd></div>
+      <div><dt>{% if LANGUAGE_CODE == 'ar' %}ليسوا في الموقع بعد{% else %}Not on the site yet{% endif %}</dt><dd></dd></div>
+      <div><dt>{% if LANGUAGE_CODE == 'ar' %}برنامج أو شطر آخر{% else %}Other program or section{% endif %}{% info "phMovesMeans" %}{% if LANGUAGE_CODE == 'ar' %}لهؤلاء في الموقع برنامج أو شطر غير الذي في الملف. وعند قراءتهم يأخذ الموقع ما في الملف.{% else %}The site has these students in another program or section than the file. Once they are read, it has what the file says.{% endif %}{% endinfo %}</dt><dd></dd></div>
+    </dl>
+    <button type="button" class="btn btn-outline-secondary" id="phFileRead" disabled hidden>{% if LANGUAGE_CODE == 'ar' %}قراءة هؤلاء الطلاب{% else %}Read these students{% endif %}</button>
+    <p class="ph-said" id="phFileSaid" role="status"></p>
+  </section>
+
   <section class="side-sec" aria-labelledby="phStudentTitle">
-    <h2 class="side-h" id="phStudentTitle">3. {% if LANGUAGE_CODE == 'ar' %}أو طالب واحد{% else %}Or one student{% endif %}</h2>
+    <h2 class="side-h" id="phStudentTitle">4. {% if LANGUAGE_CODE == 'ar' %}أو طالب واحد{% else %}Or one student{% endif %}</h2>
     <form id="phForm" novalidate>
       <label class="ux-field-label" for="phNumber">{% if LANGUAGE_CODE == 'ar' %}رقم الطالب{% else %}Student number{% endif %}</label>
       <div class="ph-acts"><input class="form-control" type="text" id="phNumber" inputmode="numeric" maxlength="7" dir="ltr" autocomplete="off" aria-describedby="phSaid"><button type="submit" class="btn btn-outline-secondary" id="phRead" disabled>{% if LANGUAGE_CODE == 'ar' %}قراءة من البوابة{% else %}Read from the portal{% endif %}</button></div>
@@ -81,18 +98,9 @@
     <div class="pane-foot" id="phKeep"><span id="phKept" role="status"></span><button type="button" class="btn btn-primary" id="phSave">{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button></div>
   </section>
 
-  <section class="ph-all" aria-labelledby="phAllTitle">
-    <progress class="ph-bar" id="phBar" aria-labelledby="phAllTitle" hidden></progress>
-    <dl class="fig-line" id="phCount" hidden></dl>
-    <div class="page-note" id="phAdvisors" data-tone="warning" hidden>{% icon "alert" 18 %}<p class="page-note-words">{% if LANGUAGE_CODE == 'ar' %}مرشدون لم يُضافوا بعد:{% else %}Advisors not added yet:{% endif %} <strong></strong></p><a class="btn btn-sm btn-outline-secondary" href="/#advisoradmin"><span>{% if LANGUAGE_CODE == 'ar' %}إدارة المرشدين{% else %}Advisor Admin{% endif %}</span>{% icon "chevron-forward" 18 %}</a></div>
-    <div id="phNotRead" hidden>
-      <h2 class="side-h"><span id="phNotReadTitle">{% if LANGUAGE_CODE == 'ar' %}من لم تُقرأ بياناتهم{% else %}Who was not read{% endif %}</span>{% info "phNotReadMeans" %}{% if LANGUAGE_CODE == 'ar' %}من رُفضت بياناته لا يُسأل عنه مرة أخرى في هذه القراءة، لأن الجواب سيكون نفسه. ومن تعذّرت قراءته يُسأل عنه مرة أخرى.{% else %}Whoever was refused is not asked for again in this reading: the answer would be the same. Whoever failed is.{% endif %}{% endinfo %}</h2>
-      <div class="table-wrap bleed"><table class="table mobile-cards ph-not" role="table" aria-labelledby="phNotReadTitle">
-        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}الطالب{% else %}Student{% endif %}</th><th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}السبب{% else %}Why{% endif %}</th></tr></thead>
-        <tbody role="rowgroup"></tbody>
-      </table></div>
-    </div>
-  </section>
+  <div class="page-note" id="phAdvisors" data-tone="warning" hidden>{% icon "alert" 18 %}<p class="page-note-words">{% if LANGUAGE_CODE == 'ar' %}مرشدون لم يُضافوا بعد:{% else %}Advisors not added yet:{% endif %} <strong></strong></p><a class="btn btn-sm btn-outline-secondary" href="/#advisoradmin"><span>{% if LANGUAGE_CODE == 'ar' %}إدارة المرشدين{% else %}Advisor Admin{% endif %}</span>{% icon "chevron-forward" 18 %}</a></div>
+  {% include "core/partials/portal_list.html" with of="ph" %}
+  {% include "core/partials/portal_list.html" with of="phFile" %}
 
   <div class="empty-state" id="phNothing" hidden>{% icon "users" 28 %}<p class="empty-title">{% if LANGUAGE_CODE == 'ar' %}لم يُقرأ شيء بعد{% else %}Nothing read yet{% endif %}</p></div>
 </div>
@@ -100,4 +108,5 @@
 {% endblock %}
 
 {% block extra_js %}<script src="{% static 'js/portal-helper.js' %}?v=1"></script>
-<script src="{% static 'js/page-portal-helper.js' %}?v=7"></script>{% endblock %}
+<script src="{% static 'js/file-box.js' %}?v=1"></script>
+<script src="{% static 'js/page-portal-helper.js' %}?v=8"></script>{% endblock %}

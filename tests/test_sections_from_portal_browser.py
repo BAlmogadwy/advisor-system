@@ -23,6 +23,7 @@ from core.services.academic_settings import save_defaults
 from tests.imitation_portal import SECTIONS, STAFF
 from tests.live_server_idle import live_server_paused
 from tests.portal_helper_support import (
+    DROPS,
     IN_A_HURRY,
     SIGNING_IN,
     PortalHelperBrowser,
@@ -59,14 +60,6 @@ def _needs_a_folder(test: Any) -> None:
     ):
         one.__enter__()
         test.addCleanup(one.__exit__, None, None, None)
-
-
-#: A file carried over this point, and dropped there: does the page keep the browser from opening it?
-DROPS = """([x, y]) => ['dragover', 'drop'].map(kind => {
-  const one = new DragEvent(kind, { bubbles: true, cancelable: true });
-  document.elementFromPoint(x, y).dispatchEvent(one);
-  return one.defaultPrevented;
-})"""
 
 
 class SectionsFromThePortalTests(PortalHelperBrowser):
