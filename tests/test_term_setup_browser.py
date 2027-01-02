@@ -1,7 +1,8 @@
 """The guided page "Term setup" in a real browser (static/js/page-term-setup.js).
 
 The department is the invented one of tests/term_setup_support.py, with names as long as names
-are here and with more courses that fit its electives.
+are here and with more courses that fit its electives. Another department teaches two of its
+courses.
 
 * Every step reads and fits, in both languages and themes, in the wide font, on a short screen
   and on a phone: as it opens, with changes, with what is refused and with the summary at the
@@ -32,7 +33,13 @@ from tests.one_teacher_support import instructor
 from tests.section_limits_support import limits_on_file, save_limit
 from tests.sight_support import SIGHT
 from tests.teachers_support import name_teachers, teachers_now
-from tests.term_setup_support import TERM, YEAR, build, with_plans
+from tests.term_setup_support import (
+    TERM,
+    YEAR,
+    beside_other_departments,
+    build,
+    with_plans,
+)
 from tests.test_timetable_workspace_frame_browser import CONTRAST
 from tests.timetable_workspace_browser_support import WorkspaceBrowserMixin
 
@@ -84,7 +91,8 @@ TEACHERS = [
     ".ts-hours li bdi",
     ".ts-hours li > span",
     ".ts-hours .side-h > a",
-    "#tsElsewhere summary",
+    "#tsOutside summary",
+    "#tsTheirs summary",
     "#tsOff summary",
 ]
 CHOOSING = [".ts-one .el-name", ".ts-one .el-note", ".ts-free"]
@@ -128,7 +136,7 @@ BAR = "stays => { document.querySelector('.page-header').style.position = stays 
 DOWN = """() => [document.scrollingElement, ...document.querySelectorAll('main, main *')]
   .filter(one => one.scrollTop > 0).map(one => `begins further down: ${one.id || one.localName}`)"""
 
-#: Where the columns of the two tables of teachers begin.
+#: Where the columns of the three tables of teachers begin.
 COLUMNS = r"""[...document.querySelectorAll('.ts-give')].map(table =>
   [...table.querySelectorAll('thead th')].map(th => Math.round(th.getBoundingClientRect()[document.dir === 'rtl' ? 'right' : 'left'])))"""
 
@@ -153,7 +161,7 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
         self.addCleanup(clear_aggregate_cache)
         _rate_buckets.clear()
         clear_aggregate_cache()
-        build(patch)
+        beside_other_departments(patch, build(patch))
         with_plans("DS", "DS2", "CS")
         save_defaults(YEAR, TERM, YEAR - 1, 2)
         ElectiveCourse.objects.filter(course_code="AI474").update(course_name=LONG)
@@ -181,9 +189,9 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
         return one.pk
 
     def _name_the_men(self) -> None:
-        for program in ("AI", "AI2"):
-            name_teachers(program, "AI331", "M", self.staff[:3])
-            name_teachers(program, "MATH205", "M", self.staff[7:8])
+        name_teachers("AI", "AI331", "M", self.staff[:3])
+        name_teachers("AI", "MATH205", "M", self.staff[7:8])
+        name_teachers("IS", "IS201", "M", self.staff[8:10])
 
     def _open(self, language: str, theme: str, width: int, height: int, address: str, **more):
         """The page as it is when its numbers have come, if there is something to count."""
@@ -252,16 +260,19 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             # From the name of the course on, and not wider than its words need.
             self.assertGreater(its, min(course - 160, 700), look)
             page.locator("#tsPick [data-add]").first.click()
-            page.locator("#tsElsewhere summary").click()
+            page.locator("#tsOutside summary").click()
+            page.locator("#tsTheirs summary").click()
             page.wait_for_function(COUNTED)
-            note("step 4, changed", *STEPS, *TEACHERS, *CHOOSING, "#tsSays", "#tsElsewhere tr > *")
-            if look[2] > 500:  # Two tables with the same columns. On a phone they are cards.
-                ours, others = page.evaluate(COLUMNS)
-                self.assertEqual(ours[:4], others, look)
+            others = ("#tsOutside tr > *", "#tsTheirs tr > *", "#tsTheirs .quiet", ".ts-for")
+            note("step 4, changed", *STEPS, *TEACHERS, *CHOOSING, "#tsSays", *others)
+            self.assertEqual(page.locator("#tsTheirs :is(button, input)").count(), 0)
+            if look[2] > 500:  # Tables with the same columns. On a phone they are cards.
+                ours, colleges, departments = page.evaluate(COLUMNS)
+                self.assertEqual((ours[:4], ours[:4]), (colleges, departments[:4]), look)
             # Cards or not, a screen reader finds the names of the columns.
             heads = page.locator("#tsPeople").get_by_role("columnheader")
-            self.assertEqual(heads.count(), 9, look)
-            page.locator("#tsGivenOthers [data-open]").first.click()
+            self.assertEqual(heads.count(), 14, look)
+            page.locator("#tsOutside [data-open]").first.click()
             note("step 4, a list in the second table", *CHOOSING)
             # Somebody else names another one meanwhile.
             with live_server_paused(self.server_thread):
@@ -345,7 +356,7 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
                 page.locator("#tsSideTop input:checked"),
             )
             bad += ask_the_sign(
-                page, page.locator("#tsHours .ux-info"), page.locator("#tsElsewhere summary")
+                page, page.locator("#tsHours .ux-info"), page.locator("#tsTheirs summary")
             )
             self.assertEqual((bad, errors), ([], []), width)
 
@@ -400,7 +411,7 @@ class TermSetupBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
         page.wait_for_function(COUNTED)
         self.assertIn("for women only", page.locator("#tsSays").inner_text())
 
-        # A teacher, found by their name, for both plans that have the course.
+        # A teacher, found by their name, for everybody who takes the course.
         tab_to("el.matches('tr[data-code=\"AI331\"] [data-open]')")
         press("Enter")
         page.wait_for_selector(".ts-one")

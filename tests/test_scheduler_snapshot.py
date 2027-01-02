@@ -639,7 +639,7 @@ def test_sections_are_planned_from_demand_and_capacity():
 # must be exercised on offerings that definitely exist, not on whatever demand
 # happens to produce, or the assertions quietly stop running.
 
-from core.models import CourseInstructor, ElectiveCourse  # noqa: E402
+from core.models import ElectiveCourse  # noqa: E402
 from core.models import Instructor as InstructorRow  # noqa: E402
 from scheduler.domain import (  # noqa: E402
     MeetingRequirement,
@@ -762,15 +762,11 @@ def test_staffing_for_a_real_elective_counts_towards_its_placeholder(programme):
         _student(sid, programme, "M")
     _room("M-1", "M")
     _map("AI463", "AI1", sides="M")
-    # Gender lives on the CourseInstructor link, not on the person (D1).
+    # A list is of one side: a person is of none (D1).
     slot = InstructorRow.objects.create(full_name="Dr Slot", normalised_name="dr slot")
     target = InstructorRow.objects.create(full_name="Dr Target", normalised_name="dr target")
-    CourseInstructor.objects.create(
-        program=programme, course_code="AI1", section="M", instructor=slot
-    )
-    CourseInstructor.objects.create(
-        program=programme, course_code="AI463", section="M", instructor=target
-    )
+    may_teach(programme, "AI1", slot)
+    may_teach(programme, "AI463", target)
     snap = build_snapshot(
         academic_year="1448", term=1, gender="M", programs=[programme], default_capacity=25
     )
@@ -799,6 +795,7 @@ from scheduler.domain.board import Board, Placement  # noqa: E402
 from scheduler.models import SchedulerPlacement, SchedulerPlan  # noqa: E402
 from scheduler.persist import config_fingerprint, save_plan  # noqa: E402
 from tests.electives_support import map_elective  # noqa: E402
+from tests.teachers_support import may_teach  # noqa: E402
 
 
 def _tiny_plan_inputs():
@@ -963,9 +960,7 @@ def test_the_seam_writes_instructor_names_into_every_meeting():
 
     instructor = InstructorRow.objects.create(full_name="Dr Named", normalised_name="dr named")
     for code in ("AI101", "AI102"):
-        CourseInstructor.objects.create(
-            program="AI", course_code=code, section="M", instructor=instructor
-        )
+        may_teach("AI", code, instructor)
 
     scenario = TimetableScenario.objects.create(academic_year="1448", term=1, name="seam-test")
     DeliveryBoard.objects.create(scenario=scenario, label="Term 1", nominal_term=1)
@@ -1179,10 +1174,8 @@ def test_an_approval_reaches_both_the_slot_and_the_course_that_fills_it():
     _room("M-1", "M")
     slot = InstructorRow.objects.create(full_name="Dr Slot", normalised_name="dr slot")
     target = InstructorRow.objects.create(full_name="Dr Target", normalised_name="dr target")
-    CourseInstructor.objects.create(program="AI", course_code="AI1", section="M", instructor=slot)
-    CourseInstructor.objects.create(
-        program="AI", course_code="AI463", section="M", instructor=target
-    )
+    may_teach("AI", "AI1", slot)
+    may_teach("AI", "AI463", target)
     snap = build_snapshot(
         academic_year="1448", term=1, gender="M", programs=["AI"], default_capacity=25
     )
@@ -1193,34 +1186,26 @@ def test_an_approval_reaches_both_the_slot_and_the_course_that_fills_it():
     )
 
 
-def test_an_approval_for_one_programme_does_not_staff_another_programmes_course():
-    """Widening who may teach what is not a rounding error. An approval is
-    granted for one programme's course; the offering it reaches must serve that
-    programme.
-
-    The direct-code path used to skip this check entirely, so an approval to
-    teach AI463 for CS counted as staffing for an AI-only AI463 offering -- the
-    exact widening the placeholder fold was written to prevent, arriving through
-    the front door instead."""
-    _plan("AI", "AI1", requirement_type="Program Elective")
+def test_who_one_department_names_for_its_students_does_not_staff_another_departments_course():
+    """Widening who may teach what is not a rounding error. For a course of another
+    college each department names the teachers of its own students; the offering
+    they reach must serve that department."""
+    _plan("AI", "MATH105")
     _plan("CS", "CS101")
-    _map("AI463", "AI1", programme="AI")
     for sid in range(4601, 4606):
         _student(sid, "AI", "M")
     _room("M-1", "M")
     outsider = InstructorRow.objects.create(full_name="Dr CS", normalised_name="dr cs")
-    CourseInstructor.objects.create(
-        program="CS", course_code="AI463", section="M", instructor=outsider
-    )
+    may_teach("CS", "MATH105", outsider)
+    mine = InstructorRow.objects.create(full_name="Dr AI", normalised_name="dr ai")
+    may_teach("AI", "MATH105", mine)
     snap = build_snapshot(
         academic_year="1448", term=1, gender="M", programs=["AI", "CS"], default_capacity=25
     )
-    real = next(o for o in snap.offerings if o.course_code == "AI463")
-    assert "CS" not in real.programs, "this fixture needs an AI-only offering to mean anything"
-    eligible = {i.id for i in snap.instructors if real.id in i.eligible_offerings}
-    assert outsider.id not in eligible, (
-        "a CS approval was counted as staffing for an AI-only course"
-    )
+    (offering,) = [o for o in snap.offerings if o.course_code == "MATH105"]
+    assert "CS" not in offering.programs, "this fixture needs an AI-only offering"
+    eligible = {i.id for i in snap.instructors if offering.id in i.eligible_offerings}
+    assert eligible == {mine.id}
 
 
 # ── two things the seam must refuse to do quietly ─────────────────────────
@@ -1350,10 +1335,12 @@ def test_no_automatic_placer_may_use_an_online_only_window():
 # "Graduation Project II" in AI.
 
 
-def _both_cs111():
+def _both_cs111(teacher_of_the_first=None):
     """The live shape, shrunk: one code, two courses, one cohort each."""
     _plan("AI2", "CS111", capacity=10, name="FUNDAMENTALS OF PROGRAMMING")
     _plan("AI", "CS111", capacity=10, name="PROGRAMMING I")
+    if teacher_of_the_first:
+        may_teach("AI2", "CS111", teacher_of_the_first)
     # IDs must start "44": the recommender reads the Hijri join year from the
     # first two digits, and a student who has not joined yet is eligible for
     # nothing at all.
@@ -1427,10 +1414,7 @@ def test_staffing_approval_does_not_cross_between_two_courses_sharing_a_code():
     """An approval to teach AI2's CS111 is not an approval to teach AI's CS111.
     With one offering per code the question could not even be asked."""
     person = InstructorRow.objects.create(full_name="Dr Split", is_active=True)
-    CourseInstructor.objects.create(
-        program="AI2", course_code="CS111", section="M", instructor=person
-    )
-    snap = _both_cs111()
+    snap = _both_cs111(person)
     fundamentals, programming = _cs111_by_name(snap)
     eligible = {i.id: i.eligible_offerings for i in snap.instructors}
     assert person.id in eligible, "the approval reached neither course"

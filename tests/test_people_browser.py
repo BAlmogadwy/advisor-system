@@ -347,6 +347,8 @@ class TheWorkOnAnAccountTests(_People):
         side = self._beside(page, TWO)
         side.get_by_label("Head of department", exact=True).check()
         side.get_by_label("Head of department: where").select_option("department:CYP")
+        # The page has its answer on what that would allow: the save below would cut it off.
+        expect(side.locator("#ppCanLead")).to_have_text("Once the changes are saved")
         other = self._beside(page, LONG)
         other.get_by_label("Timetable committee", exact=True).uncheck()
         other.get_by_role("button", name="Review and save").click()
@@ -365,6 +367,7 @@ class TheWorkOnAnAccountTests(_People):
         expect(where).to_have_value("department:CYP")
         expect(side.locator("#ppBarText")).to_have_text("Not saved yet")
         expect(side.get_by_role("button", name="Review and save")).to_be_enabled()
+        expect(side.locator("#ppCanLead")).to_have_text("Once the changes are saved")
         self.assertEqual(asked, [])
         # Changes of an account that somebody else changed meanwhile are not put over theirs.
         self._db(lambda: UserScope.objects.filter(user__username=TWO).update(access_version=99))

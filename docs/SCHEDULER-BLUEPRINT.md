@@ -365,9 +365,9 @@ was complete — it will not become complete, so a design that waits for it is a
 design that never runs. (Note the measured asymmetry: the M cohort has 19
 mappings, the F cohort has **zero**. Both must build normally.)
 
-Still relevant from the old framing: `course_instructors` is an *eligibility*
-relation (program + course_code + gender), so it says who *may* teach a course,
-not who *does* teach a section. Treating eligibility as assignment would
+Still relevant from the old framing: the lists of a course are an *eligibility*
+relation (course + gender; a course of another college also by department, ADR-042),
+so they say who *may* teach a course, not who *does* teach a section. Treating eligibility as assignment would
 manufacture both clashes and apparent coverage — `scheduler` keeps them distinct.
 
 ### D6 — Timing family follows duration; room family follows kind
@@ -549,10 +549,10 @@ lecture, and the day count returned to the floor on the end-to-end run.
 > the rest will be not linked"*
 
 An instructor may hold at most **2 sections of the same course** once that course
-runs more than 3 sections. A number stored on the instructor's link to the course
-(`CourseInstructor.max_sections`) replaces that 2 for him on that course, at any section
-count and possibly above 2; the smallest number among his rows wins and the meeting-policy
-cap still applies. Sections beyond that are simply **left unassigned** —
+runs more than 3 sections. A number beside the instructor in the list of the course
+(`CourseTeacher.max_sections`) replaces that 2 for him on that course, at any section
+count and possibly above 2; where several lists name him, the smallest number wins, and the
+meeting-policy cap still applies. Sections beyond that are simply **left unassigned** —
 consistent with D5, where unlinked is a first-class state rather than a gap.
 
 **Measured: this rule does not bind on today's data.** No course any instructor is
@@ -928,8 +928,8 @@ that abandoned it.
 #### What this measurement does not cover
 
 * **One cohort.** Male, AI/AI2/DS/DS2, one term, one machine, three seeds. The
-  **female cohort was not measured at all** — and F has no `course_instructors`
-  rows, so the headline instructor-idle result is not even defined there.
+  **female cohort was not measured at all** — and no teacher was named for F
+  then, so the headline instructor-idle result is not even defined there.
 * **"18 = floor" is observed here, not proven in this experiment** — 18 on all
   nine runs. It is also **not comparable with the 19 in D11–D13**: the section plan
   changed when sectioning moved to the project's own planner, so those sections'

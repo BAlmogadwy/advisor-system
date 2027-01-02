@@ -79,7 +79,7 @@ unrelated to prayer.)
 | `TIMETABLE_CAPACITY_BUFFER` | 1.1 | room-sizing multiplier |
 | `TIMETABLE_PR2_ROOM_ORACLE_ENABLED` | true | typed room-feasibility reasons |
 | `TIMETABLE_PR4_INSTRUCTOR_CLASH_ENABLED` | true | real instructor-clash hard filter |
-| `TIMETABLE_INSTRUCTOR_LINKS_ENABLED` | true | source instructor identity from structured `CourseInstructor` links (per-person clash) instead of free-text |
+| `TIMETABLE_INSTRUCTOR_LINKS_ENABLED` | true | source instructor identity from the lists of who may teach a course (`CourseTeacher`, per-person clash) instead of free-text |
 | `TIMETABLE_ONE_TEACHER_PER_SECTION` | **false** | charge each section to ONE linked teacher (or "to be decided") instead of every linked teacher; needs the links flag; off → byte parity |
 | `TIMETABLE_SAME_TIME_TEACHERS` | **false** | two sections of one course may stand at one time when different people teach them (`docs/TIMETABLE-CONSTRAINTS.md` §1.5); needs one teacher per section; off → byte parity |
 | `TIMETABLE_DEPARTMENT_SECTIONS` | **false** | in a timetable of several departments each opens the sections of its own students and seats them there first (`docs/TIMETABLE-CONSTRAINTS.md` §1.6); needs the switch above; off → byte parity |

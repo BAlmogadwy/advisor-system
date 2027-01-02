@@ -530,7 +530,7 @@ class Instructor(models.Model):
 
     Identity is global (a person is the same human everywhere); the
     *assignment* of who teaches what is scenario-independent and lives on the
-    ``CourseInstructor`` link (program + course + section M/F). ``normalised_name``
+    ``CourseTeacher`` name (course + side). ``normalised_name``
     is the strip+casefold of ``full_name`` (via ``normalise_instructor``) — the
     dedupe target and the join key against the legacy free-text instructor name.
     """
@@ -579,14 +579,58 @@ class Instructor(models.Model):
         return f"Instructor({self.pk}/{self.full_name})"
 
 
-class CourseInstructor(models.Model):
-    """Scenario-INDEPENDENT assignment of a global ``Instructor`` to a course,
-    keyed by ``(program, course_code, section M/F)``.
+class CourseTeacher(models.Model):
+    """One name on the list of who may teach a course: one list for the men and one for the
+    women, for every term.
 
-    This is the source of truth for "who teaches this course for this cohort".
-    The planner resolves the primary at section-generation time and writes the
-    name into ``TermSectionMeeting.instructor`` (the legacy clash key), so an
-    assignment made here is independent of any scenario.
+    The department that teaches the course names its teachers, once, whichever department's
+    students sit in the sections. Read and written only by ``core.services.course_teachers``.
+    Who *does* teach a section is a ``SectionInstructor``.
+    """
+
+    #: Code and name (``course_identity.one_course``): CS112 is two courses.
+    course_key = models.TextField()
+    side = models.CharField(max_length=1, choices=[("M", "Men"), ("F", "Women")])
+    #: The code of the department whose students it is for: each has a list of its own for a
+    #: course of another college. Empty for a course of our departments.
+    students_of = models.CharField(max_length=16, blank=True, default="")
+    instructor = models.ForeignKey(Instructor, on_delete=models.PROTECT, related_name="named_for")
+    #: The order they were named in. The first, 0, is the main one.
+    place = models.PositiveSmallIntegerField()
+    #: The most sections of the course they may have in one timetable. Empty: the general rule
+    #: (``section_teacher_assignment`` D10).
+    max_sections = models.PositiveSmallIntegerField(null=True, blank=True)
+
+    class Meta:
+        db_table = "course_teachers"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["course_key", "side", "students_of", "instructor"],
+                name="uq_course_teacher",
+            ),
+            models.UniqueConstraint(
+                fields=["course_key", "side", "students_of", "place"],
+                name="uq_course_teacher_place",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(side__in=["M", "F"]), name="ck_course_teacher_side"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(max_sections__isnull=True)
+                | models.Q(max_sections__gte=1, max_sections__lte=99),
+                name="ck_course_teacher_1_to_99",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.course_key} {self.side}: {self.instructor_id}"
+
+
+class CourseInstructor(models.Model):
+    """What ``CourseTeacher`` was while each programme had lists of its own.
+
+    Nothing reads or writes it any more. It stays as it was for one release, so that going back
+    to the program before is a change of code alone; the release after removes it.
     """
 
     program = models.TextField()
@@ -598,9 +642,6 @@ class CourseInstructor(models.Model):
         related_name="course_links",
     )
     role = models.TextField(default="primary")  # primary | co | lab
-    # The most sections of this course this teacher may hold in one timetable.
-    # NULL means the default rule (``section_teacher_assignment`` D10). Read by
-    # the one-teacher engine only; a department pin is never dropped for it.
     max_sections = models.PositiveSmallIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -608,8 +649,6 @@ class CourseInstructor(models.Model):
     class Meta:
         db_table = "course_instructors"
         constraints = [
-            # A database constraint: ``bulk_create`` and ``QuerySet.update``
-            # never call ``save()``.
             models.CheckConstraint(
                 condition=models.Q(max_sections__isnull=True)
                 | models.Q(max_sections__gte=1, max_sections__lte=99),
@@ -619,8 +658,6 @@ class CourseInstructor(models.Model):
                 fields=["program", "course_code", "section", "instructor"],
                 name="ux_course_instructor_unique",
             ),
-            # Exactly one primary per (program, course, section) so the
-            # section-generation write-through has a deterministic display name.
             models.UniqueConstraint(
                 fields=["program", "course_code", "section"],
                 condition=models.Q(role="primary"),
@@ -639,7 +676,7 @@ class CourseInstructor(models.Model):
 class SectionInstructor(models.Model):
     """Who *does* teach one section, as opposed to who *may* teach the course.
 
-    ``CourseInstructor`` records eligibility at course granularity and cannot say
+    ``CourseTeacher`` records eligibility at course granularity and cannot say
     which of CS113's thirty-one sections a person holds — the live report names
     eight different people across them.  The registrar publishes that decision per
     section (``facultySectionsAvilableSeats.do`` — استاذ المادة against الشعبة), and

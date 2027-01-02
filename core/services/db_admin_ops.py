@@ -974,6 +974,7 @@ def import_elective_catalogue(
     """
     programme = programme.strip().upper()
     backup = create_backup_snapshot()
+    keep_due()
     created = 0
     updated = 0
 

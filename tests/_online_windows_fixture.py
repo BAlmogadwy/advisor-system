@@ -28,7 +28,6 @@ from collections import defaultdict
 import pytest
 
 from core.models import (
-    CourseInstructor,
     DeliveryBoard,
     Instructor,
     ProgrammeRequirement,
@@ -39,6 +38,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.course_identity import planner_course_key
+from tests.teachers_support import may_teach
 from tests.test_one_teacher_flag_parity import build_corpus, capture_board
 from tests.test_section_day_spread import PRODUCTION_FLAGS
 
@@ -90,12 +90,7 @@ def build_online_corpus(seed: int = 11) -> TimetableScenario:
             is_online=online,
         )
     for (program, code), full_name in ONLINE_LINKS.items():
-        CourseInstructor.objects.create(
-            program=program,
-            course_code=code,
-            section="M",
-            instructor=Instructor.objects.get(full_name=full_name),
-        )
+        may_teach(program, code, Instructor.objects.get(full_name=full_name))
     first_id = 9_000_000 + seed * 1000
     demand: dict[str, int] = defaultdict(int)
     for program in ("DS", "AI", "AI2", "DS2"):

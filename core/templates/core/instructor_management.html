@@ -7,12 +7,12 @@
   {# data-im-for: the tabs a part belongs to (page-instructor-management.js). Each list keeps its own search. #}
   <div class="page-find" role="search" data-im-for="assignments"><label class="fb-search">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}المقرر أو المدرس{% else %}Course or instructor{% endif %}</span><input type="search" id="caSearch" autocomplete="off" spellcheck="false" placeholder="{% if LANGUAGE_CODE == 'ar' %}المقرر أو المدرس{% else %}Course or instructor{% endif %}"></label></div>
   <div class="page-find" role="search" data-im-for="roster report" hidden><label class="fb-search">{% icon "search" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}المدرس أو القسم{% else %}Instructor or department{% endif %}</span><input type="search" id="imInstructorSearch" autocomplete="off" spellcheck="false" placeholder="{% if LANGUAGE_CODE == 'ar' %}المدرس أو القسم{% else %}Instructor or department{% endif %}"></label></div>
-  {% if teacher_access.can_edit %}<button type="button" class="btn ph-sign" id="imCreateInstructor">{% icon "plus" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}إضافة مدرس{% else %}Add instructor{% endif %}</span></button>{% endif %}
+  {% if can_edit %}<button type="button" class="btn ph-sign" id="imCreateInstructor">{% icon "plus" 16 %}<span>{% if LANGUAGE_CODE == 'ar' %}إضافة مدرس{% else %}Add instructor{% endif %}</span></button>{% endif %}
 {% endblock %}
 {% block content_fill %} data-fill="viewport"{% endblock %}
 
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/name-question.css' %}?v=2">
-<link rel="stylesheet" href="{% static 'css/page-instructor-management.css' %}?v=1">{% endblock %}
+<link rel="stylesheet" href="{% static 'css/page-instructor-management.css' %}?v=2">{% endblock %}
 
 {% block content %}
 <div class="tab-line im-line">
@@ -22,7 +22,8 @@
     <button type="button" class="ux-tab" role="tab" id="imTabBtnReport" aria-controls="imTabReport" aria-selected="false" tabindex="-1" data-im-tab="report">{% if LANGUAGE_CODE == 'ar' %}العبء{% else %}Load{% endif %}</button>
   </div>
   <div class="tab-line-end im-line-end" data-im-for="assignments">
-    <select id="caProgram" class="form-select form-select-sm" autocomplete="off" aria-label="{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}">{% for program in programs %}<option value="{{ program }}">{{ program }}</option>{% endfor %}</select>
+    {% if departments|length > 1 %}<select id="caDepartment" class="form-select form-select-sm" autocomplete="off" aria-label="{% if LANGUAGE_CODE == 'ar' %}القسم{% else %}Department{% endif %}">{% for one in departments %}<option value="{{ one.code }}">{% if LANGUAGE_CODE == 'ar' %}{{ one.name_ar|default:one.name }}{% else %}{{ one.name }}{% endif %}</option>{% endfor %}</select>{% endif %}
+    <select id="caProgram" class="form-select form-select-sm" autocomplete="off" aria-label="{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}" hidden></select>
     <div class="ux-seg" id="caSection" role="radiogroup" aria-label="{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}">
       <label class="ux-seg-item"><input type="radio" name="caSection" value="M" autocomplete="off" checked>{% if LANGUAGE_CODE == 'ar' %}طلاب{% else %}Male{% endif %}</label>
       <label class="ux-seg-item"><input type="radio" name="caSection" value="F" autocomplete="off">{% if LANGUAGE_CODE == 'ar' %}طالبات{% else %}Female{% endif %}</label>
@@ -35,33 +36,31 @@
   </div>
 </div>
 
-<div class="work app-fill im-work" id="imWork">
-  {# Who teaches what, for one program and its men or its women. #}
+<div class="work app-fill im-work" id="imWork" data-may-edit="{{ can_edit|yesno:'1,0' }}">
+  {# Who teaches what, in one department, to the men or to the women. The script takes the ticks and the limits out for whoever only looks. #}
   <section class="list-pane" role="tabpanel" id="imTabAssignments" aria-labelledby="imTabBtnAssignments">
     <div class="table-wrap bleed">
       {# The roles are written out: as blocks the table is displayed otherwise, and a browser then drops them. #}
       <table class="table case-list ca-table" id="caTable" role="table" aria-label="{% if LANGUAGE_CODE == 'ar' %}مدرسو المقررات{% else %}Instructors of the courses{% endif %}">
         <thead role="rowgroup"><tr role="row">
-          {% if teacher_access.can_assign %}<th role="columnheader" scope="col" class="pick"><label class="tick"><input type="checkbox" id="caSelectAll" autocomplete="off"><span>{% if LANGUAGE_CODE == 'ar' %}تحديد كل المقررات الظاهرة{% else %}Select every course shown{% endif %}</span></label></th>{% endif %}
+          <th role="columnheader" scope="col" class="pick"><label class="tick"><input type="checkbox" id="caSelectAll" autocomplete="off"><span>{% if LANGUAGE_CODE == 'ar' %}تحديد كل المقررات الظاهرة{% else %}Select every course shown{% endif %}</span></label></th>
           <th role="columnheader" scope="col" class="ca-c-code">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
           <th role="columnheader" scope="col" class="ca-c-name">{% if LANGUAGE_CODE == 'ar' %}الاسم{% else %}Name{% endif %}</th>
           <th role="columnheader" scope="col" class="num ca-c-term">{% if LANGUAGE_CODE == 'ar' %}فصل الخطة{% else %}Plan term{% endif %}</th>
           <th role="columnheader" scope="col" class="num ca-c-hours">{% if LANGUAGE_CODE == 'ar' %}الساعات{% else %}Hours{% endif %}</th>
           <th role="columnheader" scope="col" class="ca-c-who"><span class="ca-teacher">
             <span class="ca-head">{% if LANGUAGE_CODE == 'ar' %}المدرس{% else %}Instructor{% endif %}{% if timetables_keep_teachers %}{% info "caAssignedMeans" %}{% if LANGUAGE_CODE == 'ar' %}تأخذ الجداول الجديدة هؤلاء المدرسين. أما الجداول المنشورة فتحتفظ بمدرسيها، وكذلك جداول الفصل الجاري وما قبله متى كان فصل التخطيط بعده: يتغيّر مدرس الشعبة فيها من الجدول نفسه.{% else %}New timetables take these instructors. Published timetables keep their own, and so do those of the running term and before while a later term is planned: there, change a section’s instructor in the timetable itself.{% endif %}{% endinfo %}{% endif %}</span>
-            {% if teacher_access.can_assign %}<span class="ca-head ca-head-limit">{% if LANGUAGE_CODE == 'ar' %}حد الشعب{% else %}Max sections{% endif %}{% info "caLimitsHelp" %}{% if LANGUAGE_CODE == 'ar' %}اتركه فارغًا للقاعدة الافتراضية: شعبتان على الأكثر من المقرر الذي تزيد شعبه على ثلاث. الشعب الزائدة على حدود المدرسين كلهم تبقى بلا مدرس.{% else %}Blank is the default: at most 2 sections of a course that runs more than 3. Sections above every instructor’s limit stay without an instructor.{% endif %}{% endinfo %}</span>{% endif %}
+            <span class="ca-head ca-head-limit">{% if LANGUAGE_CODE == 'ar' %}حد الشعب{% else %}Max sections{% endif %}{% info "caLimitsHelp" %}{% if LANGUAGE_CODE == 'ar' %}اتركه فارغًا للقاعدة الافتراضية: شعبتان على الأكثر من المقرر الذي تزيد شعبه على ثلاث. الشعب الزائدة على حدود المدرسين كلهم تبقى بلا مدرس.{% else %}Blank is the default: at most 2 sections of a course that runs more than 3. Sections above every instructor’s limit stay without an instructor.{% endif %}{% endinfo %}</span>
           </span></th>
         </tr></thead>
         <tbody role="rowgroup"></tbody>
       </table>
     </div>
     <div class="empty-state" hidden>{% icon "book" 28 %}<p class="empty-title" role="status"></p><button type="button" class="btn" data-im-again="assignments" hidden>{% if LANGUAGE_CODE == 'ar' %}إعادة المحاولة{% else %}Try again{% endif %}</button></div>
-    {% if teacher_access.can_assign %}
     <div class="list-foot picked" id="caPicked" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}المقررات المحددة{% else %}Selected courses{% endif %}">
       <p class="picked-said"><span>{% if LANGUAGE_CODE == 'ar' %}المحدد{% else %}Selected{% endif %} <b><bdi dir="ltr" id="caPickedCount">0</bdi></b></span></p>
       <button type="button" class="btn btn-sm btn-neutral" id="caBulkAssign" aria-haspopup="dialog">{% if LANGUAGE_CODE == 'ar' %}إضافة مدرس…{% else %}Add an instructor…{% endif %}</button>
     </div>
-    {% endif %}
   </section>
 
   {# The people who teach. #}
@@ -94,7 +93,6 @@
         <thead role="rowgroup"><tr role="row">
           <th role="columnheader" scope="col" class="im-c-name">{% if LANGUAGE_CODE == 'ar' %}المدرس{% else %}Instructor{% endif %}</th>
           <th role="columnheader" scope="col" class="im-c-dept">{% if LANGUAGE_CODE == 'ar' %}القسم{% else %}Department{% endif %}</th>
-          <th role="columnheader" scope="col" class="im-c-programs">{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programs{% endif %}</th>
           <th role="columnheader" scope="col" class="num im-c-courses">{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</th>
           <th role="columnheader" scope="col" class="num im-c-hours">{% if LANGUAGE_CODE == 'ar' %}الساعات{% else %}Hours{% endif %}</th>
           <th role="columnheader" scope="col" class="im-c-of">{% if LANGUAGE_CODE == 'ar' %}الحد الأسبوعي{% else %}Weekly limit{% endif %}</th>
@@ -131,7 +129,6 @@
   </aside>
 </div>
 
-{% if teacher_access.can_assign %}
 {# The instructor of a course, or of the courses that are ticked: a search, over the page. #}
 <div class="ca-pop" id="caPop" role="dialog" aria-labelledby="caPopTitle" hidden>
   <div class="ca-pop-head"><p class="ca-pop-title" id="caPopTitle"></p><button type="button" class="btn-circle" id="caPopClose">{% icon "close" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}</span></button></div>
@@ -140,7 +137,6 @@
   <div class="ca-pop-results" id="caPopResults" role="listbox" aria-label="{% if LANGUAGE_CODE == 'ar' %}المدرسون{% else %}Instructors{% endif %}"></div>
   <div class="ca-pop-foot" id="caPopFoot" hidden><button type="button" class="btn btn-sm btn-ghost" id="caPopRemove">{% if LANGUAGE_CODE == 'ar' %}إزالة{% else %}Remove{% endif %}</button><button type="button" class="btn btn-sm btn-ghost" id="caPopRemoveAll">{% if LANGUAGE_CODE == 'ar' %}إزالة الكل{% else %}Remove all{% endif %}</button><button type="button" class="btn btn-sm btn-link" id="caPopDetails">{% if LANGUAGE_CODE == 'ar' %}التفاصيل{% else %}Details{% endif %}</button></div>
 </div>
-{% endif %}
 
 {# One person's record. #}
 <dialog id="imInstructorDialog" class="ux-dialog ux-dialog-scroll im-dialog" aria-labelledby="imInstructorModalLabel">
@@ -256,8 +252,8 @@
 {% endblock %}
 
 {% block extra_js %}
-{{ teacher_access|json_script:"imAccess" }}
+{{ departments|json_script:"imDepartments" }}
 <script src="{% static 'js/instructor-time-rules.js' %}?v=2"></script>
 <script src="{% static 'js/name-question.js' %}?v=1"></script>
-<script src="{% static 'js/page-instructor-management.js' %}?v=26"></script>
+<script src="{% static 'js/page-instructor-management.js' %}?v=27"></script>
 {% endblock %}

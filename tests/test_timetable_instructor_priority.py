@@ -26,6 +26,7 @@ from core.services.timetable_v2_runner import (
     optimiser_instructor_day_regression,
     optimiser_instructor_idle_regression,
 )
+from tests.teachers_support import may_teach
 
 
 def section(sid, day, start, end, *, online=False):
@@ -423,7 +424,6 @@ def test_runner_restores_actual_board_when_total_idle_gain_hides_teacher_regress
 )
 def test_optimise_persists_instructor_gain_when_public_score_is_unchanged(monkeypatch):
     from core.models import (
-        CourseInstructor,
         DeliveryBoard,
         Instructor,
         SectionPlacement,
@@ -455,9 +455,7 @@ def test_optimise_persists_instructor_gain_when_public_score_is_unchanged(monkey
             start_time=start,
             end_time=end,
         )
-        CourseInstructor.objects.create(
-            program="CS", course_code=code, section="M", instructor=teacher, role="primary"
-        )
+        may_teach("CS", code, teacher)
     monkeypatch.setattr(
         optimizer,
         "build_student_profiles_for_scenario",

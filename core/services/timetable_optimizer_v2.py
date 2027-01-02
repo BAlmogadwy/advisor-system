@@ -544,9 +544,8 @@ def build_section_instructor_map_for_scenario(
     so the evaluator can resolve a section's instructors by direct lookup — no
     ``|``-vs-``_`` key reconciliation. Resolution is the same
     ``section_instructor_resolver`` that ``build_section_instructor_ids`` uses:
-    only **active** instructors assigned via ``CourseInstructor`` for the
-    scenario's gender, from the programmes that teach the section's own
-    ``course_key`` (CS112 PROGRAMMING II is not billed to PROGRAMMING I's
+    only **active** instructors, named for the section's own ``course_key`` on the
+    scenario's side (CS112 PROGRAMMING II is not billed to PROGRAMMING I's
     lecturers). Sections with no assignment are simply absent
     from the map (they then contribute nothing to the idle-gap metric). Returns
     ``{}`` when the scenario has no gender — the assignment model is gender-scoped.

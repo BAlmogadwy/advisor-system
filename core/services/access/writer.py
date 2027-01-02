@@ -700,8 +700,10 @@ def move_programme(actor: Actor, programme_code: str, department_code: str) -> l
     """Move a programme to another department; the usernames whose access changes.
 
     Access follows the programme, its past timetables too. The structure row is
-    locked by every save, so none is decided on the old department.
+    locked by every save, so none is decided on the old department. Its students have
+    the new department's teachers from then on, but not in a finished timetable.
     """
+    from core.services.timetable_kept_teachers import keep_due
 
     def work() -> list[str]:
         structure = AccessLock.objects.select_for_update(nowait=True).get(pk=AccessLock.STRUCTURE)
@@ -736,6 +738,7 @@ def move_programme(actor: Actor, programme_code: str, department_code: str) -> l
         )
         return affected
 
+    keep_due()  # It takes locks of its own, so before ours.
     return alone(work)
 
 

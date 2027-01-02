@@ -57,8 +57,8 @@ def build_ruled(*, ruled: str = "a"):
     key = planner_course_key("AI111", "INTRO")
     ots.budget(sc, key, 2, code="AI111")
     a, b = ots.instructor("Dr A"), ots.instructor("Dr B")
-    ots.link("AI", "AI111", a, role="primary")
-    ots.link("AI", "AI111", b, role="co")
+    ots.link("AI", "AI111", a)
+    ots.link("AI", "AI111", b)
     s1 = ots.section(sc, key, "S1")
     s2 = ots.section(sc, key, "S2")
     ots.place(board, s1, [("SUN", "13:00", "14:15"), ("TUE", "13:00", "14:15")])
@@ -840,7 +840,7 @@ def _rich_state(settings, state: str) -> None:
         _rules_outside_the_universe()
     elif state == "flag_on_rule_on_an_uncharged_teacher":
         spare = ots.instructor("Dr Spare")  # eligible for AI333 (taught by Dr D), never charged
-        ots.link("AI", "AI333", spare, role="co")
+        ots.link("AI", "AI333", spare)
         rule(spare, KIND_UNAVAILABLE, end="13:00")
 
 

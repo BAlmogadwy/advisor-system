@@ -24,7 +24,7 @@ from django.urls import reverse
 
 from core.models import (
     AcademicAdvisor,
-    CourseInstructor,
+    CourseTeacher,
     ExamRunArea,
     Instructor,
     Person,
@@ -347,7 +347,7 @@ def test_a_role_cannot_end_between_the_check_and_the_save(monkeypatch, head):
     outcomes = at_once(save=lambda: give_a_teacher(head), end=end_the_role)
     assert outcomes == {"save": 200, "end": None}
     assert order == ["asked", "saved", "ended"]
-    assert CourseInstructor.objects.count() == 1
+    assert CourseTeacher.objects.count() == 1
 
 
 def test_a_save_that_waited_for_the_end_of_the_role_saves_nothing(monkeypatch, head):
@@ -376,7 +376,7 @@ def test_a_save_that_waited_for_the_end_of_the_role_saves_nothing(monkeypatch, h
         return give_a_teacher(head)
 
     assert at_once(end=end_the_role, save=save) == {"end": None, "save": 403}
-    assert not CourseInstructor.objects.exists()
+    assert not CourseTeacher.objects.exists()
 
 
 # ── An older version that does not know these tables ─────────────

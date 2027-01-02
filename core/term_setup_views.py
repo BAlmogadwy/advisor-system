@@ -20,21 +20,20 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required, throttle
-from core.services import term_setup
+from core.services import course_department, term_setup
 from core.services.access.catalogue import (
     SECTIONS_EDIT,
     SECTIONS_VIEW,
-    TEACHERS_ASSIGN,
     TEACHERS_EDIT,
-    TEACHERS_VIEW,
     TIMETABLE_EDIT,
 )
+from core.services.access.refusals import in_language
 from core.services.access.resolver import Access, access_of, enabled, pairs_of
 from core.services.access.targets import body_of, codes_of
-from core.services.course_instructor_assignment import BadTeacherLists, teacher_lists_of
+from core.services.access.teachers import names_teachers, sees_teachers
+from core.services.course_teachers import BadTeacherLists, ListsOfAProgramme, teacher_lists_of
 from core.services.elective_lists import sides_to_save
 from core.services.elective_validation import ElectiveMappingError
-from core.services.policy import allowed_programs_for_request
 from core.services.rbac import ROLE_GENERAL_ADVISOR
 from core.services.real_sections import open_terms
 from core.services.section_teacher_assignment import (
@@ -48,19 +47,6 @@ from core.sidebar_context import get_sidebar_context
 def _access(request: HttpRequest) -> Access | None:
     """The person's roles; None while the roles are switched off and everybody here may all."""
     return access_of(request.user) if enabled() else None
-
-
-def _teachers(
-    request: HttpRequest, access: Access | None, setup: term_setup.Setup
-) -> tuple[bool, bool]:
-    """Whether the person sees who teaches the courses of a setup, and whether they may change
-    it: as on the page "Instructors"."""
-    if access is None:
-        allowed = allowed_programs_for_request(request)
-        theirs = allowed is None or allowed >= set(setup.programmes)
-        return theirs, theirs
-    pairs = pairs_of(setup.programmes, setup.side)
-    return access.covers_each(TEACHERS_VIEW, pairs), access.covers_each(TEACHERS_ASSIGN, pairs)
 
 
 @login_required(login_url="login")
@@ -107,6 +93,9 @@ def term_setup_state_view(request: HttpRequest) -> JsonResponse:
     side, and ``teachers``, lists of who teaches a course. They are counted in the place of the
     saved ones, and not saved. Other teachers are counted only for who may save them: with the
     numbers come the weekly limits of all these people.
+
+    The lists of teachers are the department's, also for its programmes that are not set up. Who
+    sees them, and who may change them, is as on the page "Instructors".
     """
     body = body_of(request)
     access = _access(request)
@@ -121,18 +110,24 @@ def term_setup_state_view(request: HttpRequest) -> JsonResponse:
         if not isinstance(lists, dict):
             raise term_setup.SetupError("BAD_LISTS", "lists must be an object.")
         teachers = teacher_lists_of(body.get("teachers") or [])
-        sees_teachers, names_teachers = _teachers(request, access, setup)
-        if teachers and not names_teachers:
+        whole = course_department.programmes_of(setup.department, course_department.homes())
+        may_name = names_teachers(request, whole, setup.side)
+        if teachers and not may_name:
             refusal = {"code": "ROLE_REQUIRED", "error": "Your roles do not include this."}
             return JsonResponse({"ok": False, **refusal}, status=403)
         found = term_setup.numbers(setup, lists)
         found["teachers"] = (
-            term_setup.teachers(setup, found["sections"], teachers) if sees_teachers else None
+            term_setup.teachers(setup, found["sections"], lists, teachers)
+            if sees_teachers(request, whole, setup.side)
+            else None
         )
     except ElectiveMappingError as exc:
         return JsonResponse(exc.as_dict(), status=400)
     except term_setup.SetupError as exc:
         return JsonResponse({"ok": False, "code": exc.code, "error": str(exc)}, status=400)
+    except ListsOfAProgramme as exc:
+        refusal = {"code": "PAGE_TOO_OLD", "error": in_language(request, exc.text)}
+        return JsonResponse({"ok": False, **refusal}, status=400)
     except BadTeacherLists as exc:
         return JsonResponse({"ok": False, "code": "BAD_LISTS", "error": str(exc)}, status=400)
     pairs = pairs_of(setup.programmes, setup.side)
@@ -145,7 +140,7 @@ def term_setup_state_view(request: HttpRequest) -> JsonResponse:
                 # A limit is saved for each programme on its own, a timetable is made for all.
                 "limits": access is None or access.covers_each(SECTIONS_EDIT, pairs),
                 "timetable": access is None or access.covers(TIMETABLE_EDIT, pairs),
-                "teachers": names_teachers,
+                "teachers": may_name,
             },
         }
     )

@@ -4,6 +4,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from functools import cached_property
+from typing import NamedTuple
 
 from core.services.arabic_text import normalise
 from core.services.student_helpers import normalize_code
@@ -78,6 +79,54 @@ def planner_course_key(course_code: object | None, course_name: object | None = 
     return f"{code}::{name}"
 
 
+#: What two plans write, or leave out, in the name of one and the same course.
+_SMALL_WORDS = frozenset({"A", "AN", "AND", "COURSE", "FOR", "IN", "OF", "ON", "THE", "TO", "WITH"})
+_IN_FULL = {"INTRO": "INTRODUCTION"}
+#: One course whose two names no rule can tell from those of two courses, as PHYSICS and
+#: PHYSICS I are. The plan of CYP2 leaves the number out; the registrar has one name for it.
+_THE_SAME = {"MATH243::LINEAR_ALGEBRA": "MATH243::LINEAR_ALGEBRA_I"}
+
+
+def one_course(course_key: object | None) -> str:
+    """A planner identity as it is for every plan that has the course.
+
+    CS424 is "INTRO TO PARALLEL COMPUTING" in one plan and "INTRODUCTION TO PARALLEL COMPUTING" in
+    another: one course. CS112 is PROGRAMMING I in the new plans and PROGRAMMING II in the old
+    ones: two. The lists of teachers are stored under it (``course_teachers``), so a change of
+    this rule takes a migration.
+    """
+    code, _, name = str(course_key or "").strip().upper().partition("::")
+    words = (_IN_FULL.get(word, word) for word in name.split("_"))
+    kept = "_".join(word for word in words if word and word not in _SMALL_WORDS)
+    course = f"{code}::{kept}" if kept else code
+    return _THE_SAME.get(course, course)
+
+
+class NamedCourse(NamedTuple):
+    """A course as a plan or the catalogue of electives has it."""
+
+    name: str
+    credit_hours: int | None
+
+
+def named_courses() -> dict[str, dict[str, NamedCourse]]:
+    """The courses that the plans and the catalogue of electives name, by their code and then as
+    ``one_course`` has them. CS112 has two."""
+    from core.models import ElectiveCourse, ProgrammeRequirement
+
+    found: dict[str, dict[str, NamedCourse]] = defaultdict(dict)
+    for model in (ProgrammeRequirement, ElectiveCourse):
+        rows = model.objects.order_by("pk").values_list(
+            "course_code", "course_name", "credit_hours"
+        )
+        for code, name, hours in rows:
+            its = found[normalize_code(code)]
+            course = one_course(planner_course_key(code, name))
+            first = its.get(course, NamedCourse(name or "", hours))
+            its[course] = first._replace(credit_hours=first.credit_hours or hours)
+    return dict(found)
+
+
 def display_course_label(course_code: object | None, course_name: object | None = None) -> str:
     code = normalize_code(course_code)
     name = str(course_name or "").strip()
@@ -132,8 +181,8 @@ def programme_course_names(program: object, codes: Iterable[object]) -> dict[str
 def programmes_serving_course(programs: Iterable[str]) -> Callable[[object], list[str]]:
     """Return ``serving(course_key)``: which of ``programs`` teach that course.
 
-    Facts keyed by ``(programme, course_code)`` — ``CourseInstructor`` above all —
-    are sound per programme, because a code is unique within one plan
+    Facts keyed by ``(programme, course_code)`` are sound per programme, because a
+    code is unique within one plan
     (``uq_programme_requirements_program_code``). They are NOT sound across
     programmes: CS112 is PROGRAMMING I in AI2/DS2 and PROGRAMMING II in AI/DS, so
     pooling every programme's CS112 row gives PROGRAMMING II the PROGRAMMING I

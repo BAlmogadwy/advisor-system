@@ -235,7 +235,7 @@ def _morning_co_course(cs_window=("09:00", "12:00"), english_teachers=True):
     e1, e2, c = ots.instructor("Dr E1"), ots.instructor("Dr E2"), ots.instructor("Dr CS")
     if english_teachers:
         ots.link("AI", "ENG102", e1)
-        ots.link("AI", "ENG102", e2, role="co")
+        ots.link("AI", "ENG102", e2)
     ots.link("AI", "CS101", c)
     rule(c, KIND_AVAILABLE_ONLY, start=cs_window[0], end=cs_window[1])
     rows = []

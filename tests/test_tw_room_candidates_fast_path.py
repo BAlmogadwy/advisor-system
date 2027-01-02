@@ -351,7 +351,7 @@ def _board(room_count: int = 8):
     other = DeliveryBoard.objects.create(scenario=sc, label="Term 4", nominal_term=4, program="AI")
     a, b = instructor("Dr A"), instructor("Dr B")
     link("AI", "AI301", a)
-    link("AI", "AI301", b, role="co")
+    link("AI", "AI301", b)
     link("AI", "AI302", a)
     for key in (x, y, z):
         budget(sc, key, 2)

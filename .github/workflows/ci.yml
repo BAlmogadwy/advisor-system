@@ -490,7 +490,7 @@ jobs:
           from core.models import (
               AcademicAdvisor,
               Course,
-              CourseInstructor,
+              CourseTeacher,
               ElectiveCourse,
               Instructor,
               InstructorTimeRule,
@@ -601,12 +601,11 @@ jobs:
               email="release-instructor@example.invalid",
               department="CS",
           )
-          CourseInstructor.objects.create(
-              program="AI",
-              course_code=planned_course.course_code,
-              section="M",
+          CourseTeacher.objects.create(
+              course_key=planned_course.course_code,
+              side="M",
               instructor=instructor,
-              role="primary",
+              place=0,
           )
           SectionInstructor.objects.create(
               scenario=None,
@@ -949,7 +948,7 @@ jobs:
           from core.models import (
               AuditLog,
               Course,
-              CourseInstructor,
+              CourseTeacher,
               InstructorTimeRule,
               SectionInstructor,
               Student,
@@ -1004,8 +1003,8 @@ jobs:
           assert set(
               section_link.term_section.program_links.values_list("program", flat=True)
           ) == {"AI"}
-          assert CourseInstructor.objects.select_related("instructor").get(
-              program="AI", course_code="CS112", section="M"
+          assert CourseTeacher.objects.select_related("instructor").get(
+              course_key="CS112", side="M"
           ).instructor.normalised_name == "release rehearsal instructor"
           # The registrar's per-section assignment must survive the flush+reload,
           # and must arrive scenario-null: TimetableScenario is outside the profile.

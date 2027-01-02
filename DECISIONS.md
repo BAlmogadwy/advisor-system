@@ -883,8 +883,8 @@
   timetable keeps its teachers (ADR-034).
 
 ## ADR-039: A list of teachers is saved only over the list its author has seen
-- **Decision:** Who may teach a course stays one list for each programme and side, for every term. There
-  is one way to save it (`save_teacher_lists`): the lists of all courses that somebody has changed, whole,
+- **Decision:** Who may teach a course stays one list for every term (ADR-042 says whose). There is one
+  way to save it (`save_teacher_lists`): the lists of all courses that somebody has changed, whole,
   all of them or none. Each comes with the version it was read in. When somebody else has saved one of
   them since, nothing is saved, and the answer has those lists as they are now.
 - **Status:** Accepted
@@ -950,3 +950,33 @@
   to the local copy: after a reading online the local copy is the older one until the students are read
   there as well. A change of the helper needs a higher `version` in its `manifest.json`: the page
   then asks for the new one.
+
+## ADR-042: The department that teaches a course names its teachers, once for every student
+- **Decision:** Who may teach a course is one list for the men and one for the women, for every term and
+  for the students of every department. The department that teaches the course names them, and the
+  letters of the code say which one that is. The other departments see the names and change nothing. Each
+  timetable shares its sections out among the people on the list, whether it is of one department or of
+  several. A course of another college, such as MATH101, has a list for each department of ours, which
+  looks for the teachers of its own students.
+- **Status:** Accepted
+- **Date:** 2027-01-02
+- **Rationale:** The owner decided it. There was a list for each programme, filled in by the department of
+  the programme. So the teachers of CS112 stood in the lists of AI, where CS had not put them, and the
+  timetable of IS had no teacher for the course although CS knew who teaches it. The other choice was that
+  CS names a teacher for each department. CS would then have to divide its people before a class has a
+  time. The timetable does that better: it knows when each of them can teach, how many hours they have
+  left and what fits the students.
+- **Consequences:** The table `course_teachers` (course, side, whose students, teacher, place, most sections)
+  takes the place of `course_instructors`. Migration 0117 copies the lists. Where the programmes had
+  different teachers for a course, all of them are on its list, each with the smallest number they had.
+  Nothing reads the old table any more. It stays as it was for the way back, and goes with a later release.
+  A course is known by its code and its name, for some codes are two courses. Small differences of a name
+  between the plans do not make two lists. `core/services/course_teachers.py` is the only module that
+  touches the table. To name the teachers of a course takes a role over the whole department that teaches
+  it, on that side. Who builds a timetable of another department gives its sections only to people on the
+  list ("Change teacher"). A finished timetable keeps its teachers (ADR-034).
+  The number beside a teacher and the weekly hours hold within one timetable. Two departments that
+  build theirs apart do not see that a teacher has a class in the other one at that time.
+  Five courses stand in two plans with a small difference in the name: CS424, IS377, MATH243, MGT324 and
+  STAT301. They have one list, but a timetable of both plans still makes two courses of each, so the
+  number beside a teacher holds there for each of the two. One spelling in the plans would end that.

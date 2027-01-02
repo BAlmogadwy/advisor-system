@@ -8,6 +8,11 @@
 /* ── the line of the tabs ── */
 .im-line-end { flex-wrap: wrap; gap: 0 14px; }
 .im-line-end > .form-select { inline-size: auto; }
+/* On a phone it is several lines, and a department has the first of them. */
+@media (max-width: 768px) {
+  .im-line-end { row-gap: 8px; }
+  #caDepartment { flex: 1 0 100%; }
+}
 /* Without room for both, what narrows a list stands in a line of its own under the tabs. */
 @media (max-width: 1024px) {
   .im-line-end { box-sizing: border-box; inline-size: calc(100% + 2 * var(--page-pad)); justify-content: flex-start; margin-inline: calc(-1 * var(--page-pad)); padding-inline: var(--page-pad); border-block-start: 1px solid var(--line); }
@@ -49,14 +54,17 @@
 .ca-table tbody .ca-c-code > .cr-id { color: var(--t0); font-weight: 600; }
 .ca-table tbody .ca-c-name { color: var(--t2); overflow-wrap: break-word; }
 .ca-kind { color: var(--t3); font-size: var(--text-xs); }
+/* The head of a part: who teaches its courses, and over the names who chooses them. */
+.ca-table > tbody > .table-group-row > td { height: 30px; padding-block: 4px; border-color: var(--line); background: var(--surface); color: var(--t3); font-size: var(--text-xs); }
+.ca-table .table-group-row .ux-info { margin-block: -8px; margin-inline-start: 2px; vertical-align: middle; }
 .ca-facts > span + span::before { content: ' · '; }
 .ca-table .ca-facts { display: none; }
 /* One line for each instructor: the name, how many sections they take at most, and after the first a
    way to add another. The heads stand over the same three. */
 .ca-teachers { display: grid; gap: 4px; }
 .ca-teacher { display: grid; grid-template-columns: minmax(0, 1fr) 76px var(--control-h-sm); align-items: center; gap: 0 8px; }
-/* For whoever only looks there is a name, and nothing to change beside it. */
-.ca-table:not(:has(thead .pick)) .ca-teacher { grid-template-columns: minmax(0, 1fr); }
+/* A row of which the reader changes nothing: a name, and no field beside it. */
+.ca-plain .ca-teacher { grid-template-columns: minmax(0, 1fr); }
 .ca-head { display: inline-flex; align-items: center; }
 .ca-head > .ux-info { margin-block: -6px; }
 .ca-head-limit { grid-column: 2 / -1; }
@@ -65,8 +73,9 @@
 .ca-teacher-name > :first-child { min-inline-size: 0; overflow-wrap: break-word; }
 .ca-teacher-name > svg { flex: none; color: var(--t4); }
 .ca-teacher-name[aria-expanded="true"] { border-color: var(--teal); }
-.ca-nobody { border-color: var(--dot-warning); color: var(--t3); }
-.ca-nobody:hover { border-color: var(--dot-warning); color: var(--t1); }
+.ca-nobody { color: var(--t3); }
+.ca-nobody:hover { color: var(--t1); }
+.ca-nobody.ca-wanted { border-color: var(--dot-warning); }
 .ca-limit { display: block; margin: 0; }
 .ca-limit > span { display: none; }
 .form-control.ca-limit-input { inline-size: 100%; padding-inline: 4px !important; text-align: center; font-variant-numeric: tabular-nums; }
@@ -90,13 +99,11 @@ body:has(#imTabAssignments:not([hidden]) input[name="pick"]:checked) .back-to-to
 .im-times-pill[data-state="any"]::before { content: none; }
 
 /* ── the load ── */
-.im-load-table thead .im-c-name { inline-size: 27%; }
-.im-load-table thead .im-c-dept { inline-size: 18%; }
+.im-load-table thead .im-c-name { inline-size: 36%; }
 .im-load-table thead .im-c-courses { inline-size: 110px; }
 .im-load-table thead .im-c-hours { inline-size: 60px; }
 .im-load-table thead .im-c-of { inline-size: 226px; }
 .im-load-table .im-c-of { padding-inline-start: 24px; }
-.im-load-table tbody .im-c-programs { color: var(--t2); }
 .im-load-table tbody small { display: inline; white-space: nowrap; }
 .im-of { display: flex; align-items: center; gap: 2px 8px; white-space: nowrap; }
 .im-of > .bar-of { flex: none; inline-size: 60px; }
@@ -192,7 +199,9 @@ html[dir="rtl"] .ca-pop-opt[aria-selected="true"] { box-shadow: inset -2px 0 0 v
 .im-rules-dialog { inline-size: min(940px, calc(100vw - 32px)); }
 .im-rules-head { display: flex; align-items: center; }
 .im-rules-head > .ux-info { margin-block: -3px; }
-@media (max-width: 768px), (pointer: coarse) { :is(.ca-head, .im-rules-head) > .ux-info { margin-inline-start: -9px; } }
+@media (max-width: 768px), (pointer: coarse) {
+  :is(.ca-head, .im-rules-head) > .ux-info, .ca-table .table-group-row .ux-info { margin-inline-start: -9px; }
+}
 .im-rules-body { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; gap: 0; padding: 0; }
 .im-rules-notes { grid-column: 1 / -1; }
 .im-rules-note { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; padding: 9px 20px; padding-inline-start: 35px; border-block-end: 1px solid var(--line); line-height: 1.5; }
@@ -256,12 +265,15 @@ html[dir="rtl"] .im-rule[aria-invalid="true"] { box-shadow: inset -2px 0 0 var(-
      the fields of a line are. */
   .ca-table.ca-table > :is(thead, tbody) > tr { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 320px); gap: 0 14px; }
   .ca-table.ca-table > tbody > tr { grid-template-rows: auto 1fr; padding-block: 8px; }
+  .ca-table.ca-table > tbody > .table-group-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; min-block-size: 40px; padding-block: 0; background: var(--surface); }
+  .list-pane > .bleed > .ca-table > tbody > .table-group-row > th { display: flex; align-items: center; }
   .ca-table tbody .pick { grid-row: 1 / span 2; }
   .ca-table tbody .ca-c-code { grid-area: 1 / 2; }
   .ca-table tbody .ca-c-name { grid-area: 2 / 2; }
   .ca-table tbody .ca-c-who { grid-area: 1 / 3 / span 2; align-self: center; }
-  /* For whoever only looks there is no tick. */
-  .ca-table:not(:has(thead .pick)) tbody :is(.ca-c-code, .ca-c-name) { grid-column: 1 / 3; }
+  /* A row without a tick begins where the ticks do. */
+  .ca-table tbody .ca-plain > .pick { display: none; }
+  .ca-table tbody .ca-plain > :is(.ca-c-code, .ca-c-name) { grid-column: 1 / 3; }
   .ca-table.ca-table > thead > tr { align-items: center; min-block-size: 36px; padding-inline: var(--page-pad); border-block-end: 1px solid var(--line); }
   .list-pane > .bleed > .ca-table > thead > tr > .pick { padding: 0; border: 0; }
   .ca-table.ca-table thead .pick > .tick > span { position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%); }
@@ -279,9 +291,8 @@ html[dir="rtl"] .im-rule[aria-invalid="true"] { box-shadow: inset -2px 0 0 var(-
   .im-load-table tbody .im-c-hours { grid-area: 1 / 2; }
   .im-load-table tbody .im-c-dept { grid-area: 2 / 1; }
   .im-load-table tbody .im-c-courses { grid-area: 2 / 2; }
-  .im-load-table tbody .im-c-programs { grid-area: 3 / 1; }
-  .im-load-table tbody .im-c-of { display: flex; grid-area: 3 / 2; align-items: center; justify-content: flex-end; gap: 6px; }
-  .im-work .case-list tbody :is(.im-c-limit, .im-c-programs, .im-c-courses, .im-c-hours, .im-c-of) { color: var(--t2); font-size: var(--text-xs); }
+  .im-load-table tbody .im-c-of { display: flex; grid-area: 3 / 1 / auto / -1; align-items: center; gap: 6px; }
+  .im-work .case-list tbody :is(.im-c-limit, .im-c-courses, .im-c-hours, .im-c-of) { color: var(--t2); font-size: var(--text-xs); }
   .im-work tbody [data-label]::before { content: attr(data-label) ': '; }
 }
 /* A phone: who teaches it under the name, over the whole width, and each limit says what it is. */
@@ -289,14 +300,13 @@ html[dir="rtl"] .im-rule[aria-invalid="true"] { box-shadow: inset -2px 0 0 var(-
   .ca-table.ca-table > tbody > tr { grid-template: auto auto / auto auto minmax(0, 1fr); gap: 10px 12px; padding-block: 12px; }
   .ca-table tbody .pick { grid-row: 1; }
   .ca-table tbody .ca-c-name { grid-area: 1 / 3; }
-  .ca-table:not(:has(thead .pick)) tbody .ca-c-name { grid-column: 3; }
+  .ca-table tbody .ca-plain > .ca-c-name { grid-column: 3; }
   .ca-table tbody .ca-c-who { grid-area: 2 / 1 / auto / -1; }
   .ca-table.ca-table > thead > tr { grid-template-columns: auto minmax(0, 1fr); }
   .list-pane > .bleed > .ca-table > thead > tr > th.ca-c-who { grid-column: 2; }
   .ca-table tbody .ca-teacher { grid-template-columns: minmax(0, 1fr) 88px var(--control-h); align-items: end; }
   .ca-nobody { grid-column: 1 / -1; }
   .ca-limit > span { display: block; margin-block-end: 2px; color: var(--t3); font-size: var(--text-xs); }
-  .im-load-table tbody .im-c-of { grid-area: 4 / 1 / auto / -1; justify-content: flex-start; }
 }
 
 /* ── no room for a panel beside the list: it stands in its place ── */

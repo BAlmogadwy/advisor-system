@@ -40,7 +40,7 @@ from core.models import (
     AcademicSettings,
     AuditLog,
     Course,
-    CourseInstructor,
+    CourseTeacher,
     Instructor,
     InstructorTimeRule,
     Student,
@@ -49,6 +49,7 @@ from core.models import (
 )
 from core.services.extensions import signatures
 from tests import training_kit
+from tests.teachers_support import may_teach
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -564,7 +565,7 @@ def test_postgres_model_load_order_is_fk_topological_and_fixture_order_independe
     positions = {label: index for index, label in enumerate(order)}
 
     assert set(order) == set(import_release_seed.ALLOWED_MODELS)
-    assert positions["core.instructor"] < positions["core.courseinstructor"]
+    assert positions["core.instructor"] < positions["core.courseteacher"]
     assert positions["core.instructor"] < positions["core.instructortimerule"]
     assert positions["core.electivecourse"] < positions["core.termelective"]
     assert positions["core.student"] < positions["core.studentcourse"]
@@ -667,12 +668,7 @@ def test_batched_loader_preserves_forward_fk_m2m_counts_and_digest(tmp_path):
         full_name="Forward Instructor",
         normalised_name="forward instructor",
     )
-    course_link = CourseInstructor.objects.create(
-        program="AI",
-        course_code=course.course_code,
-        section="M",
-        instructor=instructor,
-    )
+    named = may_teach("AI", course.course_code, instructor)
     group = Group.objects.create(name="BATCHED_RELEASE_STUDENT")
     permission = Permission.objects.get(
         content_type__app_label="core",
@@ -741,8 +737,7 @@ def test_batched_loader_preserves_forward_fk_m2m_counts_and_digest(tmp_path):
             nonempty_models = sum(count > 0 for count in expected_counts.values())
             assert statements <= nonempty_models + 3
             assert (
-                CourseInstructor.objects.using(alias).get(pk=course_link.pk).instructor_id
-                == instructor.pk
+                CourseTeacher.objects.using(alias).get(pk=named.pk).instructor_id == instructor.pk
             )
             loaded_group = Group.objects.using(alias).get(pk=group.pk)
             assert set(

@@ -72,6 +72,11 @@ EXTRA_QUERIES = {
     "AI312@AI->TUE 09:30 10:45": 2,
 }
 
+#: With one teacher per section the lists of teachers are read: so often in each part. Since
+#: ADR-042 the study plans are asked about a course only when somebody is named for it, and here
+#: nobody is. Each time that is a query fewer than the oracle recorded.
+LISTS_READ = {"room_candidates": 1, "bulk_preview": 2, "bulk_apply": 4}
+
 
 @pytest.fixture
 def scenario():
@@ -92,6 +97,11 @@ def client(scenario):
 def teacher_off(settings):
     support.set_teacher_mode(settings, False)
     return settings
+
+
+def _recorded(entry: dict, mode: str, part: str) -> int:
+    """The queries the oracle recorded, without those that are not asked any more."""
+    return entry["queries"] - (LISTS_READ[part] if dict(support.TEACHER_MODES)[mode] else 0)
 
 
 def _canonical_audit(audit: dict) -> dict:
@@ -244,10 +254,11 @@ def test_s1_without_the_flag_every_answer_is_the_oracle(settings, scenario, clie
         for name, entry in oracle[mode]["room_candidates"].items():
             got = produced[mode]["room_candidates"][name]
             _assert_same(got["response"], entry["response"], f"{mode} {name}")
-            assert got["queries"] == entry["queries"], f"{mode} {name} queries"
+            asked = _recorded(entry, mode, "room_candidates")
+            assert got["queries"] == asked, f"{mode} {name} queries"
         for part in ("bulk_preview", "bulk_apply"):
             _assert_same(produced[mode][part]["result"], oracle[mode][part]["result"], part)
-            assert produced[mode][part]["queries"] == oracle[mode][part]["queries"], part
+            assert produced[mode][part]["queries"] == _recorded(oracle[mode][part], mode, part)
         _assert_same(produced[mode]["repair"], oracle[mode]["repair"], "repair")
     _assert_same(_canonical_audit(produced["audit"]), _canonical_audit(oracle["audit"]), "audit")
 
@@ -288,7 +299,8 @@ def test_s2_the_flag_adds_only_the_audit_keys_and_its_queries(
         assert all("audit" in c for c in body["candidates"]), name
         # 12 rooms: nothing ranks past the cap, so nothing is added.
         _assert_same(support.normalise(_without_audit(body), table), entry["response"], name)
-        assert queries == entry["queries"] + EXTRA_QUERIES.get(name, 1), name
+        asked = _recorded(entry, mode, "room_candidates")
+        assert queries == asked + EXTRA_QUERIES.get(name, 1), name
 
 
 # ── S3/S4/S13: parity with the audit after a real save ────────────────────

@@ -482,6 +482,7 @@ const SERVER_SAID_AR = {
   "Somebody else has changed this section's teacher.": 'غيّر شخص آخر مدرس هذه الشعبة.',
   'This teacher is not on the list any more.': 'لم يعد هذا المدرس في القائمة.',
   'This teacher has the section already, in another role.': 'لهذا المدرس دور آخر في هذه الشعبة.',
+  'The department that teaches this course has not chosen this teacher for it.': 'هذا المدرس ليس ممن اختارهم القسم الذي يدرّس المقرر.',
   'This change cannot be undone any more.': 'لم يعد بالإمكان التراجع عن هذا التغيير.',
   'This section is not on this board.': 'هذه الشعبة ليست على هذه اللوحة.', 'A section is not on this board.': 'إحدى الشعب ليست على هذه اللوحة.',
   "Choose one of this scenario's programmes, Shared, or automatic.": 'اختر أحد برامج الجدول، أو «مشتركة»، أو «تلقائي».',

@@ -1,5 +1,5 @@
-"""Per-teacher section limits (``CourseInstructor.max_sections``): the service,
-the course-assignment API, the load report, the DB constraint and the seed."""
+"""The most sections of a course that a teacher may have (``CourseTeacher.max_sections``): the
+save of the pages, the load report and the seed."""
 
 from __future__ import annotations
 
@@ -9,12 +9,17 @@ from io import StringIO
 import pytest
 from django.contrib.auth.models import Group, User
 from django.core import serializers
-from django.db import IntegrityError, transaction
 from django.test import Client
 
-from core.models import CourseInstructor, Instructor, ProgrammeRequirement
+from core.models import CourseTeacher, Instructor, ProgrammeRequirement
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
-from tests.teachers_support import SET_URL, edited_list, name_teachers
+from tests.teachers_support import (
+    SET_URL,
+    edited_list,
+    may_teach,
+    name_teachers,
+    teachers_now,
+)
 
 LIST_URL = "/ops/instructors/course-assignments/"
 REPORT_URL = "/ops/instructors/load-report/"
@@ -40,15 +45,16 @@ def _post(http: Client, entries: object):
     return http.post(SET_URL, data=json.dumps(body), content_type="application/json")
 
 
-def _rows() -> list[tuple[int, str, int | None]]:
-    return [
-        (r.instructor_id, r.role, r.max_sections)
-        for r in CourseInstructor.objects.filter(course_code="CS112").order_by("id")
-    ]
+def _rows() -> list[tuple[int, int | None]]:
+    """The teachers of CS112, the main one first."""
+    return list(teachers_now("CS", "CS112"))
 
 
 @pytest.fixture
 def two() -> tuple[Instructor, Instructor]:
+    ProgrammeRequirement.objects.create(
+        program="CS", course_code="CS112", course_name="n", programme_term=1, credit_hours=3
+    )
     return _instructor("Teacher A"), _instructor("Teacher C")
 
 
@@ -56,10 +62,10 @@ def two() -> tuple[Instructor, Instructor]:
 
 
 @pytest.mark.django_db
-def test_service_stores_limits_in_order_with_roles(two) -> None:
+def test_service_stores_limits_in_order(two) -> None:
     a, c = two
     name_teachers("CS", "CS112", "M", [c.pk, a.pk], {a.pk: 2, c.pk: None})
-    assert _rows() == [(c.pk, "primary", None), (a.pk, "co", 2)]
+    assert _rows() == [(c.pk, None), (a.pk, 2)]
 
 
 # ── The save of the pages ────────────────────────────────────────
@@ -71,22 +77,18 @@ def test_what_is_saved_comes_back_and_stands_in_the_list(two) -> None:
     http = _client()
     resp = _post(http, [{"id": a.pk, "max_sections": 2}, {"id": c.pk, "max_sections": None}])
     assert resp.status_code == 200, resp.content
-    assert _rows() == [(a.pk, "primary", 2), (c.pk, "co", None)]
+    assert _rows() == [(a.pk, 2), (c.pk, None)]
     (saved,) = resp.json()["lists"]
     assert [(i["id"], i["max_sections"]) for i in saved["instructors"]] == [(a.pk, 2), (c.pk, None)]
 
     # an entry without the key means "no limit"; a whole-number string is accepted
     resp = _post(http, [{"id": c.pk}, {"id": a.pk, "max_sections": "3"}])
     assert resp.status_code == 200, resp.content
-    assert _rows() == [(c.pk, "primary", None), (a.pk, "co", 3)]
+    assert _rows() == [(c.pk, None), (a.pk, 3)]
 
-    ProgrammeRequirement.objects.create(
-        program="CS", course_code="CS112", course_name="n", programme_term=1, credit_hours=3
-    )
-    listing = http.get(LIST_URL, {"program": "CS", "section": "M"}).json()
+    listing = http.get(LIST_URL, {"department": "CS", "section": "M"}).json()
     row = next(r for r in listing["courses"] if r["course_code"] == "CS112")
-    assert row["instructor"]["id"] == c.pk and row["instructor"]["max_sections"] is None
-    assert [(x["id"], x["max_sections"]) for x in row["co_instructors"]] == [(a.pk, 3)]
+    assert [(x["id"], x["max_sections"]) for x in row["instructors"]] == [(c.pk, None), (a.pk, 3)]
 
 
 @pytest.mark.django_db
@@ -96,7 +98,7 @@ def test_an_empty_or_blank_string_is_no_limit(two, blank) -> None:
     name_teachers("CS", "CS112", "M", [a.pk], {a.pk: 5})
     resp = _post(_client(), [{"id": a.pk, "max_sections": blank}, {"id": c.pk}])
     assert resp.status_code == 200, resp.content
-    assert _rows() == [(a.pk, "primary", None), (c.pk, "co", None)]
+    assert _rows() == [(a.pk, None), (c.pk, None)]
 
 
 @pytest.mark.django_db
@@ -105,7 +107,7 @@ def test_exactly_what_is_sent_is_stored_and_null_takes_a_limit_away(two) -> None
     name_teachers("CS", "CS112", "M", [a.pk, c.pk], {a.pk: 4, c.pk: 3})
     resp = _post(_client(), [{"id": a.pk, "max_sections": None}, {"id": c.pk}])
     assert resp.status_code == 200, resp.content
-    assert _rows() == [(a.pk, "primary", None), (c.pk, "co", None)]
+    assert _rows() == [(a.pk, None), (c.pk, None)]
 
 
 @pytest.mark.django_db
@@ -113,7 +115,7 @@ def test_a_teacher_named_twice_keeps_the_first_number(two) -> None:
     a, c = two
     entries = [{"id": a.pk, "max_sections": 2}, {"id": c.pk}, {"id": a.pk, "max_sections": 5}]
     assert _post(_client(), entries).status_code == 200
-    assert _rows() == [(a.pk, "primary", 2), (c.pk, "co", None)]
+    assert _rows() == [(a.pk, 2), (c.pk, None)]
 
 
 @pytest.mark.django_db
@@ -152,7 +154,7 @@ def test_limits_at_the_edges_are_accepted(two) -> None:
     a, c = two
     resp = _post(_client(), [{"id": a.pk, "max_sections": 1}, {"id": c.pk, "max_sections": 99}])
     assert resp.status_code == 200
-    assert _rows() == [(a.pk, "primary", 1), (c.pk, "co", 99)]
+    assert _rows() == [(a.pk, 1), (c.pk, 99)]
 
 
 @pytest.mark.django_db
@@ -186,33 +188,7 @@ def test_load_report_links_carry_max_sections(two) -> None:
     assert by_id[c.pk]["courses"][0]["max_sections"] is None
 
 
-# ── Database constraint and release seed ─────────────────────────
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("bad", [0, 100])
-def test_check_constraint_rejects_out_of_range_on_create_and_update(two, bad) -> None:
-    a, _ = two
-    with pytest.raises(IntegrityError), transaction.atomic():
-        CourseInstructor.objects.bulk_create(
-            [
-                CourseInstructor(
-                    program="CS",
-                    course_code="CS112",
-                    section="M",
-                    instructor=a,
-                    role="primary",
-                    max_sections=bad,
-                )
-            ]
-        )
-    link = CourseInstructor.objects.create(
-        program="CS", course_code="CS112", section="M", instructor=a, role="primary", max_sections=1
-    )
-    with pytest.raises(IntegrityError), transaction.atomic():
-        CourseInstructor.objects.filter(pk=link.pk).update(max_sections=bad)
-    link.refresh_from_db()
-    assert link.max_sections == 1
+# ── Release seed ─────────────────────────────────────────────────
 
 
 @pytest.mark.django_db
@@ -220,15 +196,13 @@ def test_release_seed_carries_max_sections(two) -> None:
     """The seed uses Django's serializer on every field, so the column travels."""
     from core.management.commands.export_release_seed import ALLOWED_MODELS
 
-    assert "core.courseinstructor" in ALLOWED_MODELS
+    assert "core.courseteacher" in ALLOWED_MODELS
     a, _ = two
-    CourseInstructor.objects.create(
-        program="CS", course_code="CS112", section="M", instructor=a, role="primary", max_sections=3
-    )
+    may_teach("CS", "CS112", a, most=3)
     stream = StringIO()
     serializers.serialize(
         "json",
-        CourseInstructor.objects.all(),
+        CourseTeacher.objects.all(),
         stream=stream,
         use_natural_foreign_keys=True,
         use_natural_primary_keys=False,

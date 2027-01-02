@@ -261,7 +261,7 @@ def test_sync_preserves_free_text_instructor() -> None:
 
     sync_meetings_from_placements(scenario.id)
 
-    # No CourseInstructor link exists, so reconcile is a no-op and the
+    # Nobody is named for a course, so reconcile is a no-op and the
     # carried-forward free-text instructor must survive the rebuild.
     assert TermSectionMeeting.objects.get(term_section=ts).instructor == "Prof Freetext"
 

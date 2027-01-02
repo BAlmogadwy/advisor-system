@@ -6,6 +6,7 @@ import pytest
 from django.test import override_settings
 
 from core.services.course_identity import course_display_code
+from tests.teachers_support import may_teach
 
 
 @pytest.mark.parametrize(
@@ -25,7 +26,6 @@ def test_course_display_code_resolves_generated_and_imported_rows(key, code, num
 
 def remote_board(*, clash=False, legal_domain=True):
     from core.models import (
-        CourseInstructor,
         DeliveryBoard,
         Instructor,
         ProgrammeRequirement,
@@ -74,9 +74,7 @@ def remote_board(*, clash=False, legal_domain=True):
             section="S1",
             available_capacity=30,
         )
-        CourseInstructor.objects.create(
-            program="AI", course_code=code, section="M", instructor=instructor, role="primary"
-        )
+        may_teach("AI", code, instructor)
         start, end = ("09:00", "10:00") if index == 0 or clash else ("11:00", "12:00")
         SectionPlacement.objects.create(
             board=board,
@@ -174,7 +172,6 @@ def test_mandatory_repairs_preserve_remote_delivery_and_custom_duration(repair, 
 )
 def test_generated_offerings_with_same_prefix_can_use_parallel_repair_slot(repair):
     from core.models import (
-        CourseInstructor,
         DeliveryBoard,
         Instructor,
         SectionPlacement,
@@ -214,9 +211,7 @@ def test_generated_offerings_with_same_prefix_can_use_parallel_repair_slot(repai
             section="S1",
             available_capacity=30,
         )
-        CourseInstructor.objects.create(
-            program="AI", course_code=f"AI{number}", section="M", instructor=teacher, role="primary"
-        )
+        may_teach("AI", f"AI{number}", teacher)
     plans = [("221", "MON", "09:00", "10:15", True)]
     plans.append(
         (

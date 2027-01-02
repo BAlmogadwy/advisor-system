@@ -73,7 +73,8 @@ def _teachers(scenario_id: int) -> dict[int, tuple[str, str, list[str]]]:
         .order_by("course_key", "section")
         .prefetch_related("meetings")
     ):
-        said = list(dict.fromkeys(filter(None, (_name(one) for one in section.meetings.all()))))
+        classes = sorted(section.meetings.all(), key=lambda one: one.pk)
+        said = list(dict.fromkeys(filter(None, map(_name, classes))))
         row = shown.get(section.pk) or {"name": None, "status": STATUS_NO_LINKS}
         by_name = row["status"] in (STATUS_NO_LINKS, STATUS_FROZEN_UNKNOWN)
         teacher = row["name"] or (said[0] if by_name and said else "")
