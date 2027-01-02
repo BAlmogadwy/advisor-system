@@ -41,6 +41,11 @@ and how each change was checked. How a change gets online is in
 - **Nothing lies over the buttons at the foot of "Term setup" any more** (#528): the heads of its tables
   passed over them, and on a phone with Safari the words that say what is not saved yet.
 
+### Exam timetable
+
+- **An Arabic name keeps the dots under its last letter** (#527). The name of an opened timetable lost
+  them in the bar of the page, on a phone and, where the page is in English, on a computer too.
+
 ## 2 January 2027
 
 Two releases went online on this day:
