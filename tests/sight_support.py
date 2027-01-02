@@ -123,3 +123,23 @@ SIGHT = r"""() => {
   }
   return { faults: [...faults], scrolls, lines: lines.length };
 }"""
+
+# A box that cuts a long name must not take the dots off an Arabic letter: they hang lower than any
+# Latin one, and no test of boxes sees it. Of each box that holds one text: how many pixels of a last
+# yeh, jeem or ain are cut under its lowest line, how many of an alef with a hamza over its highest, and
+# how many of a line that is not in sight can be seen all the same. 0 or less is good.
+HANGS = r"""(selector) => [...document.querySelectorAll(selector)].filter((box) => box.checkVisibility()).map((box) => {
+  const node = document.createTreeWalker(box, NodeFilter.SHOW_TEXT).nextNode(), range = document.createRange();
+  range.selectNodeContents(node);
+  const style = getComputedStyle(node.parentElement), frame = box.getBoundingClientRect();
+  const pen = document.createElement('canvas').getContext('2d');
+  pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const own = pen.measureText(node.textContent), ascent = own.fontBoundingBoxAscent;
+  const bases = [...range.getClientRects()].filter((line) => line.width > 1)
+    .map((line) => line.top + ascent * Math.min(1, (line.bottom - line.top) / (ascent + own.fontBoundingBoxDescent)));
+  const seen = bases.filter((base) => base < frame.bottom), next = bases.filter((base) => base >= frame.bottom);
+  const low = Math.max(...['\u0646\u064A', '\u0645\u062C', '\u0645\u0639'].map((word) => pen.measureText(word).actualBoundingBoxDescent));
+  const alef = pen.measureText('\u0623').actualBoundingBoxAscent;
+  return { lines: new Set(seen.map(Math.round)).size, under: Math.max(...seen) + low - frame.bottom,
+    over: frame.top - (Math.min(...seen) - alef), next: next.length ? frame.bottom - (Math.min(...next) - alef) : 0 };
+})"""
