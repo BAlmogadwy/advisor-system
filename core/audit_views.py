@@ -23,7 +23,7 @@ from core.sidebar_context import get_sidebar_context
 NEWEST = (200, 500, 1000, 2000, 5000)
 ON_A_PAGE = (25, 50, 100, 250)
 
-#: So many of the oldest records are checked for their chain.
+#: So many of the newest records are checked for their chain.
 CHECKED = 2000
 
 
@@ -118,7 +118,6 @@ def _chain_said(chain: dict[str, Any], at: _Address) -> dict[str, Any]:
     return {
         **chain,
         "checked": f"{chain['checked']:,}",
-        "part": chain["checked"] >= CHECKED,
         "wrong": [{"id": one, "link": at.link(record=one)} for one in wrong[:10]],
         "more": len(wrong) > 10,
     }

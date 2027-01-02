@@ -36,9 +36,9 @@ def _compute_entry_hash(
     prev_hash: str,
 ) -> str:
     # NOTE: Changed from plain SHA-256 to HMAC-SHA-256 for tamper resistance.
-    # Existing entries created before this change will fail chain validation
-    # because their hashes were computed with plain SHA-256. This is acceptable
-    # since the chain validates forward from the first entry; new entries use HMAC.
+    # The entries written before this change keep the plain seal
+    # (_compute_legacy_entry_hash): validate_hash_chain takes it from the oldest
+    # ones only, never after an entry sealed with the key.
     canonical = "|".join(
         [
             prev_hash,
@@ -442,59 +442,59 @@ def export_audit_logs_csv(rows: list[dict[str, Any]]) -> str:
     return out.getvalue()
 
 
+def _sealed_fields(r: AuditLog) -> dict[str, str]:
+    """What the seal of a record is made from."""
+    return {
+        "ts_utc": str(r.ts_utc or ""),
+        "actor_username": str(r.actor_username or ""),
+        "actor_role": str(r.actor_role or ""),
+        "action": str(r.action or ""),
+        "endpoint": str(r.endpoint or ""),
+        "method": str(r.method or ""),
+        "status": str(r.status or ""),
+        "details_json": str(r.details_json or "{}"),
+        "error_text": str(r.error_text or ""),
+        "prev_hash": str(r.prev_hash or ""),
+    }
+
+
 def validate_hash_chain(limit: int = 2000) -> dict[str, Any]:
+    """Check the newest ``limit`` records, each against the one before it. Only reads.
+
+    The record before them is read too: the first of them must name its seal, and it says
+    whether the oldest kind of seal may still follow. That one needs no key, so anybody who
+    can write to the table can make it: it never counts after a record sealed with the key.
+    """
     clamped = max(1, min(limit, 10000))
-    rows = AuditLog.objects.order_by("id")[:clamped]
+    rows = list(AuditLog.objects.order_by("-id")[: clamped + 1])[::-1]
+    before = rows.pop(0) if len(rows) > clamped else None
 
     prev_expected = "GENESIS"
+    legacy_allowed = True
+    if before is not None:
+        prev_expected = str(before.entry_hash or "")
+        legacy_allowed = prev_expected == _compute_legacy_entry_hash(**_sealed_fields(before))
     invalid_ids: list[int] = []
     legacy_ids: list[int] = []
     hmac_ids: list[int] = []
-    legacy_allowed = True
-    checked = 0
     for r in rows:
-        checked += 1
-        prev_hash = str(r.prev_hash or "")
+        sealed = _sealed_fields(r)
         entry_hash = str(r.entry_hash or "")
-        recomputed_hmac = _compute_entry_hash(
-            ts_utc=str(r.ts_utc or ""),
-            actor_username=str(r.actor_username or ""),
-            actor_role=str(r.actor_role or ""),
-            action=str(r.action or ""),
-            endpoint=str(r.endpoint or ""),
-            method=str(r.method or ""),
-            status=str(r.status or ""),
-            details_json=str(r.details_json or "{}"),
-            error_text=str(r.error_text or ""),
-            prev_hash=prev_hash,
-        )
-        recomputed_legacy = _compute_legacy_entry_hash(
-            ts_utc=str(r.ts_utc or ""),
-            actor_username=str(r.actor_username or ""),
-            actor_role=str(r.actor_role or ""),
-            action=str(r.action or ""),
-            endpoint=str(r.endpoint or ""),
-            method=str(r.method or ""),
-            status=str(r.status or ""),
-            details_json=str(r.details_json or "{}"),
-            error_text=str(r.error_text or ""),
-            prev_hash=prev_hash,
-        )
-
-        if entry_hash == recomputed_hmac:
+        if entry_hash == _compute_entry_hash(**sealed):
             hmac_ids.append(r.id)
             legacy_allowed = False
-        elif legacy_allowed and entry_hash == recomputed_legacy:
+        elif legacy_allowed and entry_hash == _compute_legacy_entry_hash(**sealed):
             legacy_ids.append(r.id)
         else:
             invalid_ids.append(r.id)
 
-        if prev_hash != prev_expected:
+        if sealed["prev_hash"] != prev_expected:
             invalid_ids.append(r.id)
         prev_expected = entry_hash
 
     return {
-        "checked": checked,
+        "checked": len(rows),
+        "part": before is not None,
         "ok": len(invalid_ids) == 0,
         "invalid_ids": invalid_ids[:100],
         "legacy_count": len(legacy_ids),

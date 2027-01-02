@@ -18,7 +18,12 @@ from django.utils.html import strip_tags
 
 from core import audit_views
 from core.models import AuditLog
-from core.services.audit import _compute_entry_hash
+from core.services import dashboard_command_center
+from core.services.audit import (
+    _compute_entry_hash,
+    _compute_legacy_entry_hash,
+    validate_hash_chain,
+)
 from core.services.audit_page import by_day, code, in_words, role_in_words, status_in_words
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ensure_role_groups
 
@@ -27,7 +32,9 @@ pytestmark = pytest.mark.django_db
 PAGE = "/audit-explorer/"
 
 
-def record(stamp: str = "2026-12-31T09:15:04+00:00", **said: Any) -> AuditLog:
+def record(
+    stamp: str = "2026-12-31T09:15:04+00:00", *, seal: Any = _compute_entry_hash, **said: Any
+) -> AuditLog:
     """One more record at the end of the chain. What is not a field is one of its details."""
     row = {
         "ts_utc": stamp,
@@ -43,7 +50,7 @@ def record(stamp: str = "2026-12-31T09:15:04+00:00", **said: Any) -> AuditLog:
     row["details_json"] = json.dumps(said, ensure_ascii=False)
     before = AuditLog.objects.order_by("-id").values_list("entry_hash", flat=True).first()
     sealed = {"prev_hash": before or "GENESIS"}
-    return AuditLog.objects.create(**row, **sealed, entry_hash=_compute_entry_hash(**row, **sealed))
+    return AuditLog.objects.create(**row, **sealed, entry_hash=seal(**row, **sealed))
 
 
 def many(count: int, **said: Any) -> list[int]:
@@ -346,15 +353,84 @@ def test_the_log_is_for_the_administrator_of_the_site() -> None:
 # ── the chain ────────────────────────────────────────────────────
 
 
+def whole(client: Client, address: str = PAGE, language: str = "en") -> str:
+    """All the words of the page: what stands behind a sign is over the list."""
+    page = client.get(address, HTTP_ACCEPT_LANGUAGE=language).content.decode()
+    return " ".join(html.unescape(strip_tags(page)).split())
+
+
 def test_a_whole_chain(boss: Client, monkeypatch: pytest.MonkeyPatch) -> None:
     many(3)
-    page = boss.get(PAGE).content.decode()
-    said = " ".join(strip_tags(page).split())
-    assert "Chain unbroken, 3 records" in said
-    assert "All 3 records were checked." in said
+    for most in (2000, 3):
+        monkeypatch.setattr(audit_views, "CHECKED", most)
+        said = whole(boss)
+        assert "Chain unbroken, 3 records" in said
+        assert "All 3 records were checked." in said
+        assert "فُحصت كل السجلات، وعددها 3." in whole(boss, language="ar")
     monkeypatch.setattr(audit_views, "CHECKED", 2)
-    said = " ".join(strip_tags(boss.get(PAGE).content.decode()).split())
-    assert "Only the oldest 2 records were checked." in said
+    said = whole(boss)
+    assert "Chain unbroken, 2 records" in said
+    assert "Only the newest 2 records were checked." in said
+    assert "فُحصت أحدث السجلات فقط، وعددها 2." in whole(boss, language="ar")
+
+
+def test_the_newest_records_are_the_ones_checked(
+    boss: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    newest, *_, oldest = many(6)
+    monkeypatch.setattr(audit_views, "CHECKED", 3)
+    AuditLog.objects.filter(pk=oldest).update(actor_username="nobody")
+    assert "Only the newest 3 records were checked." in whole(boss)
+    AuditLog.objects.filter(pk=newest).update(actor_username="nobody")
+    assert f"These do not fit: {newest}" in words(boss)
+    data = boss.get("/ops/audit/explorer/").json()["chain"]
+    assert (data["ok"], data["checked"], data["invalid_ids"]) == (False, 3, [newest])
+
+
+def test_the_first_of_them_is_checked_against_the_one_before_it() -> None:
+    made = many(6)
+    AuditLog.objects.filter(pk=made[3]).delete()
+    assert validate_hash_chain(limit=3)["invalid_ids"] == [made[2]]
+    after = validate_hash_chain(limit=2)
+    assert (after["ok"], after["checked"], after["part"]) == (True, 2, True)
+
+
+def test_the_check_asks_once_and_writes_nothing(django_assert_num_queries: Any) -> None:
+    many(5)
+    before = list(AuditLog.objects.order_by("id").values())
+    with django_assert_num_queries(1) as asked:
+        validate_hash_chain(limit=3)
+    assert asked.captured_queries[0]["sql"].startswith("SELECT")
+    assert list(AuditLog.objects.order_by("id").values()) == before
+
+
+def test_the_old_seal_counts_among_the_oldest_records_alone() -> None:
+    """It needs no key, so whoever can write to the table can make one."""
+    for _ in range(3):
+        record(seal=_compute_legacy_entry_hash)
+    last = [record().id for _ in range(2)][-1]
+    for limit, old in ((9, 3), (5, 3), (4, 2), (3, 1), (2, 0)):
+        chain = validate_hash_chain(limit=limit)
+        assert (chain["ok"], chain["legacy_count"], chain["hmac_count"]) == (True, old, 2), limit
+    forged = record(seal=_compute_legacy_entry_hash).id
+    for limit in (9, 2, 1):
+        assert validate_hash_chain(limit=limit)["invalid_ids"] == [forged], limit
+    AuditLog.objects.filter(pk=last).update(actor_username="nobody")
+    assert validate_hash_chain(limit=1)["invalid_ids"] == [forged]
+
+
+def test_the_first_page_says_which_records_were_checked(
+    boss: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    many(3)
+    said = whole(boss, "/")
+    assert "No entry was changed after it was written. 3 HMAC entries, 0 older ones." in said
+    assert "لم يتغير أي سجل بعد كتابته. سجلات HMAC: 3،" in whole(boss, "/", "ar")
+    two = lambda limit: validate_hash_chain(limit=2)  # noqa: E731
+    monkeypatch.setattr(dashboard_command_center, "validate_hash_chain", two)
+    said = whole(boss, "/")
+    assert "None of the newest entries was changed after it was written. 2 HMAC entries" in said
+    assert "لم يتغير أي سجل من أحدث السجلات بعد كتابته. سجلات HMAC: 2،" in whole(boss, "/", "ar")
 
 
 def test_a_broken_chain_names_the_records_that_do_not_fit(boss: Client) -> None:

@@ -270,6 +270,7 @@ def build_dashboard_command_center(scope: dict[str, Any], *, username: str) -> d
         "audit": {
             "ok": bool(audit_chain.get("ok")),
             "checked": int(audit_chain.get("checked") or 0),
+            "part": bool(audit_chain.get("part")),
             "legacy_count": int(audit_chain.get("legacy_count") or 0),
             "hmac_count": int(audit_chain.get("hmac_count") or 0),
             "invalid_ids": audit_chain.get("invalid_ids") or [],
