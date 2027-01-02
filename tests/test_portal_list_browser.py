@@ -137,32 +137,35 @@ class PortalListBrowserTests(PortalHelperBrowser):
         self.assertEqual(self.portal.plans_of, EVERYBODY * 2)
         self.assertEqual(self.trouble, [])
 
-    def test_it_ends_at_once_when_results_are_out_and_the_next_term_is_not_planned(self) -> None:
+    def test_it_ends_when_results_are_out_and_the_next_term_is_not_planned(self) -> None:
         save_defaults(1448, 1, 1448, 1)
-        plan = self.portal.students[STUDENT]["plan"]
         taken, passed = (
             "<td></td><td></td><td>3</td><td>101</td>",
             "<td>A</td><td>95</td><td>3</td><td>101</td>",
         )
-        self.assertEqual(plan.count(taken), 1)
-        self.portal.students[STUDENT]["plan"] = plan.replace(taken, passed)
-        page = self._open()
+        *three, last = EVERYBODY
+        for number in three:
+            plan = self.portal.students[number]["plan"]
+            self.assertEqual(plan.count(taken), 1)
+            self.portal.students[number]["plan"] = plan.replace(taken, passed)
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        page = self._in_a_hurry(folder.name)
         # It is said before anybody presses anything, and where to go.
         next_term = page.locator("#phNext")
         expect(next_term).to_contain_text("1448/2 is not the planning term yet.")
         expect(next_term.get_by_role("link", name="Sections Import")).to_be_visible()
-        self._sign_in(page)
         self._press(page, "Read all students")
         words = "Results of this term are out, and the next term is not the planning term yet. So nothing is saved."
         self._ends(page, words)
-        self._count(page, "1 of 4", read=0, fresh=0, refused=0, failed=1)
-        # Who it was is said too.
-        expect(page.locator("#phNotRead tbody tr")).to_have_count(1)
-        expect(page.locator("#phNotRead tbody tr")).to_contain_text(words)
-        self.assertEqual(self.portal.plans_of, [STUDENT])
-        # One student can be looked at, and not be saved.
-        self._read(page)
-        self._shown(page)
+        self._count(page, "3 of 4", read=0, fresh=0, refused=0, failed=3)
+        # Who they were is said too.
+        expect(page.locator("#phNotRead tbody tr")).to_have_count(3)
+        expect(page.locator("#phNotRead tbody tr").first).to_contain_text(words)
+        self.assertEqual(self.portal.plans_of, three)
+        # One student can be looked at, and not be saved: also who has no result.
+        self._read(page, last)
+        expect(page.locator("#phWho")).to_contain_text(str(last), timeout=20_000)
         expect(page.locator("#phKept")).to_have_text(words)
         expect(page.get_by_role("button", name="Save")).to_be_hidden()
         self.assertEqual(self._names(), ["Name Before"] * 4)

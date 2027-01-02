@@ -328,6 +328,31 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
         expect(page.locator("#phKept")).to_have_text("Saved.")
         expect(read).to_be_enabled()
 
+    def test_when_the_answer_to_a_save_is_lost_nobody_says_what_became_of_it(self) -> None:
+        """The site may have saved it all the same."""
+        page = self._open()
+        self._sign_in(page)
+        self._read(page)
+        self._shown(page)
+        kept, save = page.locator("#phKept"), page.get_by_role("button", name="Save")
+        for lost in (lambda route: route.abort(), lambda route: route.fulfill(status=502)):
+            page.route("**/ops/portal-helper/read/", lost, times=1)
+            save.click()
+            expect(kept).to_have_text(
+                "No answer came from this site. Read the student again to see whether it was saved."
+            )
+        # An answer that says no is another matter.
+        refusal = '{"ok": false, "error": "busy"}'
+        page.route(
+            "**/ops/portal-helper/read/",
+            lambda route: route.fulfill(status=400, body=refusal),
+            times=1,
+        )
+        save.click()
+        expect(kept).to_contain_text("Nothing was saved. The site was busy")
+        save.click()
+        expect(kept).to_have_text("Saved.")
+
     def test_another_page_opened_in_the_tab_meanwhile_does_no_harm(self) -> None:
         page = self._open()
         tab = self._sign_in(page)

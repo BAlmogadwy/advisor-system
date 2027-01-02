@@ -40,8 +40,8 @@ Classes of 1448/2 start after the break. **Confirm the day with the owner**: it 
    While only one term is here, its timetable alone says what is studied, whatever result has come.
    An elective would then stay studied after its result, and the plans of 1448/2 would count on it once
    more. And once the portal shows 1448/2, a student who has not registered there yet has an empty
-   page: it would empty their week of 1448/1. *Read from the portal* on the live site sees to this
-   itself. The commands on the scraping computer do not.
+   page: it would empty their week of 1448/1. *Read from the portal* on the live site stops by itself
+   once three students have shown a result. The commands on the scraping computer do not.
 
 ## Step 1: the next term is planned
 

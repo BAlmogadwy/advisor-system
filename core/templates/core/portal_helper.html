@@ -23,7 +23,7 @@
   <ul class="ph-ready" role="list">
     <li id="phHelper"><strong>{% if LANGUAGE_CODE == 'ar' %}مساعد Chrome{% else %}Chrome helper{% endif %}</strong><span role="status">{% if LANGUAGE_CODE == 'ar' %}جارٍ البحث عنه…{% else %}Looking for it…{% endif %}</span></li>
     <li id="phPortal"><strong>{% if LANGUAGE_CODE == 'ar' %}البوابة{% else %}The portal{% endif %}</strong><span role="status">{% if LANGUAGE_CODE == 'ar' %}لم تُفتح بعد.{% else %}Not open yet.{% endif %}</span></li>
-    {% if not next_term_is_planned %}<li id="phNext" data-state="act"><strong>{% if LANGUAGE_CODE == 'ar' %}الفصل القادم{% else %}Next term{% endif %}</strong><span>{% if LANGUAGE_CODE == 'ar' %}لم يصبح <bdi>{{ following }}</bdi> فصل التخطيط بعد. ومنذ صدور أول نتائج <bdi>{{ running }}</bdi> لا تُحفظ بيانات أي طالب قبل ذلك. أضف شعبه من <a href="{% url 'sections_import_page' %}">استيراد الشعب</a>، ثم غيّر فصل التخطيط في <a href="{% url 'db_admin_page' %}">إدارة قاعدة البيانات</a>، ضمن «إعدادات النظام».{% else %}{{ following }} is not the planning term yet. From the first results of {{ running }} on, no student is saved before it is. Add its sections on <a href="{% url 'sections_import_page' %}">Sections Import</a>, then change the planning term in <a href="{% url 'db_admin_page' %}">DB Admin</a>, under “System Defaults”.{% endif %}</span></li>{% endif %}
+    {% if not next_term_is_planned %}<li id="phNext" data-state="act"><strong>{% if LANGUAGE_CODE == 'ar' %}الفصل القادم{% else %}Next term{% endif %}</strong><span>{% if LANGUAGE_CODE == 'ar' %}لم يصبح <bdi>{{ following }}</bdi> فصل التخطيط بعد. وإذا صدرت نتائج <bdi>{{ running }}</bdi> فلا تُحفظ بيانات أي طالب قبل ذلك. أضف شعبه من <a href="{% url 'sections_import_page' %}">استيراد الشعب</a>، ثم غيّر فصل التخطيط في <a href="{% url 'db_admin_page' %}">إدارة قاعدة البيانات</a>، ضمن «إعدادات النظام».{% else %}{{ following }} is not the planning term yet. Once the results of {{ running }} are out, no student is saved before it is. Add its sections on <a href="{% url 'sections_import_page' %}">Sections Import</a>, then change the planning term in <a href="{% url 'db_admin_page' %}">DB Admin</a>, under “System Defaults”.{% endif %}</span></li>{% endif %}
   </ul>
   <div class="ph-how" id="phHow" hidden>
     <p>{% if LANGUAGE_CODE == 'ar' %}أضف المساعد إلى Chrome مرة واحدة:{% else %}Add the helper to Chrome once:{% endif %}</p>
@@ -90,4 +90,4 @@
 </div>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'js/page-portal-helper.js' %}?v=4"></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/page-portal-helper.js' %}?v=5"></script>{% endblock %}

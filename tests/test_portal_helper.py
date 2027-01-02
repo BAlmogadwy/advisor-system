@@ -23,6 +23,7 @@ from core.models import (
     Course,
     ElectiveCourse,
     PortalReading,
+    PortalResult,
     ProgrammeRequirement,
     RateLimitBucket,
     Student,
@@ -454,9 +455,9 @@ def test_a_reading_that_failed_is_noted_with_what_the_helper_said(owner: Client)
 # ── when nobody may be stored ──
 
 
-def _with_result(letter: str, mark: str) -> dict[str, str]:
-    """The pages of the student once the one course they are registered in has its result."""
-    pages = pages_of(STUDENT, "Name After")
+def _with_result(letter: str, mark: str, student: int = STUDENT) -> dict[str, str]:
+    """The pages of a student once the one course they are registered in has its result."""
+    pages = pages_of(student, "Name After")
     none_yet = "<td></td><td></td><td>3</td><td>101</td><td>VX</td>"
     assert none_yet in pages["plan"]
     result = none_yet.replace("<td></td><td></td>", f"<td>{letter}</td><td>{mark}</td>")
@@ -492,7 +493,7 @@ _NO_WEEK = {"timetable": _confirmed_empty_timetable_html()}
 
 
 @pytest.mark.parametrize("empty", [False, True], ids=["in the week", "the week is gone"])
-def test_once_results_are_out_nothing_is_saved_until_the_next_term_is_planned(
+def test_who_has_a_result_is_not_saved_until_the_next_term_is_planned(
     owner: Client, empty: bool
 ) -> None:
     """With only one term here a passed course would stay studied, and an empty page would take the
@@ -507,16 +508,15 @@ def test_once_results_are_out_nothing_is_saved_until_the_next_term_is_planned(
     status, found = _send(owner, student=str(STUDENT), pages=pages, save=True)
     assert (status, found["error"], found["noted"]) == (400, "results_out", True)
     assert _everything() == before
-    # One of all: the reading ends here. The page names them, and they are asked again last: if
-    # only theirs has come yet, it can go on with the others.
+    # One of all: the page names them, and the reading goes on with the others.
     _others(4990102)
     _begin(owner)
-    status, done = _send(owner, student=str(STUDENT), pages=pages, list=True)
-    assert (status, done["ok"], done["error"]) == (400, False, "results_out")
-    assert _everything()["StudentCourse"] == before["StudentCourse"]
-    assert _everything()["StudentTermSection"] == before["StudentTermSection"]
+    before = _everything()
+    assert _hand_in(owner, STUDENT, pages=pages)["state"] == "failed"
+    assert _everything() == before
+    assert _hand_in(owner, 4990102, pages=pages_of(4990102))["state"] == "read"
     standing = _standing(owner)
-    assert (standing["left"], standing["again"]) == (["4990102"], [str(STUDENT)])
+    assert (standing["left"], standing["again"]) == ([], [str(STUDENT)])
     assert [(one["id"], one["why"]) for one in standing["not_read"]] == [
         (str(STUDENT), "results_out")
     ]
@@ -528,7 +528,56 @@ def test_once_results_are_out_nothing_is_saved_until_the_next_term_is_planned(
     assert StudentTermSection.objects.filter(student_id=STUDENT).exists()
 
 
-def test_so_does_a_result_of_a_student_who_was_never_read_in_this_term(owner: Client) -> None:
+def test_once_three_have_one_nobody_is_saved(owner: Client) -> None:
+    """Whoever has none yet may be one whose page is empty already, because they have not registered
+    for the next term: that would take their week away."""
+    save_defaults(1448, 1, 1448, 1)
+    first, second, third, other, last = range(4990102, 4990107)
+    _others(first, second, third, other, last)
+    _begin(owner)
+    # A look is enough, and one student twice is one.
+    for _twice in range(2):
+        looked = _send(owner, student=str(first), pages=_with_result("A", "95", first))
+        assert (looked[0], looked[1]["waits"]) == (200, True)
+    done = _hand_in(owner, second, pages=_with_result("A", "95", second))
+    assert done["state"] == "failed"
+    assert _hand_in(owner, other, pages=pages_of(other))["state"] == "read"
+    assert _send(owner, student=str(last), pages=pages_of(last))[1]["waits"] is False
+    before = _everything()
+    status, done = _send(owner, student=str(third), pages=_with_result("A", "95", third), list=True)
+    assert (status, done["ok"], done["error"]) == (400, False, "results_out")
+    # From here on it is everybody: one of all, one alone, and another list.
+    nobody_else = {"student": str(last), "pages": pages_of(last)}
+    for more in ({"list": True}, {"save": True}):
+        status, done = _send(owner, **nobody_else, **more)
+        assert (status, done["error"]) == (400, "results_out")
+    begun = owner.post(LIST)
+    assert (begun.status_code, begun.json()["error"]) == (400, "results_out")
+    looked = _send(owner, **nobody_else)
+    assert (looked[0], looked[1]["saved"], looked[1]["waits"]) == (200, False, True)
+    assert _everything() == before
+    # Nobody has lost their place on the list.
+    standing = _standing(owner)
+    assert (standing["left"], standing["read"]) == ([str(STUDENT), str(first), str(last)], 1)
+    assert standing["again"] == [str(second), str(third)]
+    # The next term is planned.
+    save_defaults(1448, 2, 1448, 1)
+    for number in (STUDENT, first, second, third, last):
+        assert _hand_in(owner, number, pages=pages_of(number))["state"] == "read"
+
+
+def test_results_of_an_older_term_stop_nobody(owner: Client) -> None:
+    save_defaults(1448, 1, 1448, 1)
+    numbers = (4990102, 4990103, 4990104)
+    _others(*numbers)
+    PortalResult.objects.bulk_create(
+        PortalResult(term="1447/2", student_id=number) for number in numbers
+    )
+    status, found = _send(owner, student=str(STUDENT), pages=pages_of(STUDENT), save=True)
+    assert (status, found["saved"], found["waits"]) == (200, True, False)
+
+
+def test_a_result_of_a_student_who_was_never_read_in_this_term_counts_too(owner: Client) -> None:
     """Of them only the pages themselves say what they take."""
     save_defaults(1448, 1, 1448, 1)
     pages = _with_result("A", "95")
@@ -667,9 +716,9 @@ def test_each_is_stored_at_once_and_counted(owner: Client) -> None:
     assert _standing(owner)["left"] == ["4990102"]
     row = PortalReading.objects.get(pk=STUDENT)
     assert (json.loads(row.report), row.read_at is not None) == ([{"ms": 5}], True)
-    # The same pages once more: nothing is new.
+    # Once more, when the answer to the first time was lost: they still had something new.
     again = _hand_in(owner, STUDENT, pages=pages_of(STUDENT, "Name After"))
-    assert (again["read"], again["new"]) == (1, 0)
+    assert (again["read"], again["new"]) == (1, 1)
     # Thousands would fill the log.
     assert _notes() == []
 

@@ -3,7 +3,7 @@
 The pages are the portal's own. The browser of the person who is signed in there brings them
 (``core/chrome_helper/``), so the site needs no sign-in of its own. What is done with them is what
 every scrape does: the same function checks and stores them. Here it runs first to SHOW what would
-change, and keeps nothing; with ``save`` the same is kept. All students one after the other are in
+change, and keeps none of it; with ``save`` the same is kept. All students one after the other are in
 ``portal_list.py``.
 
 What is said in two languages stands here as (English, Arabic), and ``arabic`` picks one.
@@ -17,7 +17,7 @@ from bs4 import BeautifulSoup
 from django.db import transaction
 
 from core.management.commands.scrape_students import StudentRefusedError, _process_student
-from core.models import AcademicAdvisor, Student, StudentCourse
+from core.models import AcademicAdvisor, PortalResult, Student, StudentCourse
 from core.services import real_sections
 from core.services.caretaker_marks import fresh_backup
 from core.services.course_classifier import PASSING_LETTER_GRADES, parse_course_result
@@ -57,21 +57,38 @@ _NO_TIME = ("no time yet", "بلا موعد حتى الآن")
 #: The refusals that are this page's own. Its script has the words for them.
 NOT_OURS = "not_ours"
 RESULTS_OUT = "results_out"
+#: So many different students with a result of the running term: the results are out. One or two may
+#: be odd cases. They wait themselves, and the others are read.
+SEVERAL = 3
 
 
 class ResultsAreOut(ValueError):
-    """Results of the running term are on the portal, and the next term is not planned yet. Then
+    """The results of the running term are on the portal, and the next term is not planned yet. Then
     nobody is stored (docs/CHANGE-OF-TERM.md, "Before step 1")."""
+
+    def __init__(self) -> None:
+        super().__init__(RESULTS_OUT)
 
 
 def next_term_is_planned() -> bool:
     return real_sections.planned() != real_sections.running()
 
 
-def way_back() -> None:
-    """Before anything is stored. Online a fresh backup must be there: ``BackupMissing`` if not."""
+def results_are_out() -> bool:
+    """Whether :class:`ResultsAreOut` holds, by all that was seen on the portal so far."""
+    if next_term_is_planned():
+        return False
+    seen = PortalResult.objects.filter(term=str(real_sections.running()))
+    return seen.count() >= SEVERAL
+
+
+def may_store() -> None:
+    """Asked before anything is stored. Raises ``BackupMissing`` where the site is online and has no
+    fresh backup, and :class:`ResultsAreOut`."""
     if backups_are_nightly():
         fresh_backup()
+    if results_are_out():
+        raise ResultsAreOut
 
 
 def students() -> list[ScrapeStudentRow]:
@@ -116,7 +133,8 @@ def _electives_of_this_term(sid: int, program: str) -> set[str]:
 
 def _has_a_result(plan: str, rows: set[str]) -> bool:
     """Whether one of these rows is passed by a letter. A course being taken has none on the portal,
-    also where it was passed before and is taken again."""
+    also where it was passed before and is taken again. A failing letter says nothing: at an
+    elective's row it may be of the course that was taken for it in an older term."""
     return any(
         parse_course_result(row)["grade"] in PASSING_LETTER_GRADES
         for row in parse_study_plan(plan)
@@ -206,11 +224,12 @@ def read(
     """What the two pages say, and what of it the site does not have yet.
 
     Raises ``ValueError`` with the reason where the pages must not be used. It is the scrape's
-    ``StudentRefusedError`` where the portal would only bring the same again. Where nobody may be
-    stored now, it is :class:`ResultsAreOut`, which a look says as ``waits``, or ``BackupMissing``.
+    ``StudentRefusedError`` where the portal would only bring the same again. With ``save`` it raises
+    as :func:`may_store` does. Where this student shows a result before the next term is planned,
+    nothing is ``saved``: it ``waits``, and the site remembers that it has seen one.
     """
     if save:
-        way_back()
+        may_store()
     row = next((one for one in students() if one["student_id"] == student_id), None)
     if row is None:
         raise StudentRefusedError(NOT_OURS)
@@ -227,9 +246,8 @@ def read(
         )
         # Asked when the pages are known to be this student's. Of the week of before too: when the
         # results are out the portal may show none any more.
-        waits = early and _has_a_result(plan, rows | _courses_of_this_term(sid))
-        if waits and save:
-            raise ResultsAreOut(RESULTS_OUT)
+        has_result = early and _has_a_result(plan, rows | _courses_of_this_term(sid))
+        saved = save and not has_result
         complete = found["schedule_state"] == _COMPLETE
         if complete and of == real_sections.running():
             # The last step of every scrape: which row of the plan an elective is taken for.
@@ -239,14 +257,16 @@ def read(
         after = _on_file(sid, of, arabic)
         week = _week(sid, of, arabic)
         name = Student.objects.values_list("name", flat=True).get(pk=sid)
-        if not save:
+        if not saved:
             transaction.set_rollback(True)
+    if has_result:
+        PortalResult.objects.get_or_create(term=str(real_sections.running()), student_id=sid)
     return {
         "student": {"id": student_id, "name": name, "program": row["program"]},
         "term": str(of),
         "complete": complete,
-        "saved": save,
-        "waits": waits,
+        "saved": saved,
+        "waits": has_result or results_are_out(),
         "courses": len(parse_study_plan(plan)),
         "week": week if complete else [],
         "changes": [

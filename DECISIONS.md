@@ -897,9 +897,10 @@
 - **Consequences:** Neither the site nor the helper sees a password. The helper asks the portal for two
   pages and no others, and takes links, scripts and fields out of them before they leave the browser.
   It answers only this page, on the live address and on a copy on one's own computer.
-  Nothing is stored online without a backup of last night. Nor from the first result of the running term
-  on, until the next term is the planning term: with one term on file a passed course would stay studied
-  (ADR-024).
+  Nothing is stored online without a backup of last night. Nor once the results of the running term are
+  out, until the next term is the planning term: with one term on file a passed course would stay studied
+  (ADR-024). They are out when three students have shown one on the portal. One or two may be odd cases:
+  they wait, and the others are read.
   Each student has the time of the last reading (`Student.portal_read_at`), on both sites. A file made
   from the local copy, and a release seed, never replaces a later one. There is no way from the live site
   to the local copy: after a reading online the local copy is the older one until the students are read

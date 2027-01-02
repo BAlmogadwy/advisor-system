@@ -39,6 +39,7 @@
     seconds: n => `${n} ث`,
     found: { courses: 'مقررات الخطة الدراسية', term: 'الفصل', sections: 'الشعب' },
     saving: 'جارٍ الحفظ…', saved: 'تم الحفظ.', notSaved: 'لم يُحفظ شيء.',
+    lost: 'لم يصل رد هذا الموقع. اقرأ بيانات الطالب مرة أخرى لترى هل حُفظت.',
     readAll: 'قراءة جميع الطلاب', goOn: 'متابعة', stop: 'إيقاف', stopping: 'جارٍ الإيقاف…',
     counts: { students: 'الطلاب', read: 'قُرئ', fresh: 'لديه جديد', refused: 'رُفض', failed: 'تعذّر', minutes: 'الدقائق المتبقية' },
     of: (one, all) => `${one} من ${all}`, about: n => `نحو ${n}`,
@@ -65,6 +66,7 @@
     seconds: n => `${n} s`,
     found: { courses: 'Courses of the study plan', term: 'Term', sections: 'Sections' },
     saving: 'Saving…', saved: 'Saved.', notSaved: 'Nothing was saved.',
+    lost: 'No answer came from this site. Read the student again to see whether it was saved.',
     readAll: 'Read all students', goOn: 'Go on', stop: 'Stop', stopping: 'Stopping…',
     counts: { students: 'Students', read: 'Read', fresh: 'With something new', refused: 'Refused', failed: 'Failed', minutes: 'Minutes left' },
     of: (one, all) => `${one} of ${all}`, about: n => `about ${n}`,
@@ -427,7 +429,9 @@
     const found = await site(root.dataset.read, { ...shown, save: true });
     reading = false;
     allow();
-    q('phKept').textContent = found.saved ? WORDS.saved : `${WORDS.notSaved} ${inWords(found.error)}`;
+    /* Without an answer nobody here knows whether it was saved. */
+    const not = found.away ? WORDS.lost : `${WORDS.notSaved} ${inWords(found.error)}`;
+    q('phKept').textContent = found.saved ? WORDS.saved : not;
     q('phSave').hidden = Boolean(found.saved);
   });
 

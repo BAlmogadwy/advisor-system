@@ -4799,3 +4799,22 @@ class PortalReading(models.Model):
 
     def __str__(self) -> str:
         return f"PortalReading({self.student_id})"
+
+
+class PortalResult(models.Model):
+    """A student who showed a result of the running term on the portal before the next term was
+    planned here. After some of them nobody is stored until it is
+    (``core/services/portal_helper.py``)."""
+
+    #: As "1448/1". Of any other term the row says nothing.
+    term = models.CharField(max_length=8)
+    student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="+")
+
+    class Meta:
+        db_table = "portal_results"
+        constraints = [
+            models.UniqueConstraint(fields=["term", "student"], name="uq_portal_result"),
+        ]
+
+    def __str__(self) -> str:
+        return f"PortalResult({self.term}, {self.student_id})"

@@ -28,7 +28,7 @@ and how each change was checked. How a change gets online is in
   the other. It is switched off: nobody finds it until the server's settings name who may use it
   (ADR-041).
 - **It stores nothing where that would do harm** (#521): not without a backup of last night, and not
-  from the first results of a term on until the next term is the planning term.
+  once the results of a term are out, until the next term is the planning term.
 - **An older copy never replaces what was read later on the live site** (#521). Each student has the
   time of the last reading. The files made from the local copy leave out whoever was read later online, and
   a release seed is refused. Files made with the older program have to be made again.

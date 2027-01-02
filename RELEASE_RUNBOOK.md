@@ -582,7 +582,7 @@ PORTAL_HELPER_USERS=<user name>
 - **New advisors** need their sign-ins as after a student delta: the page says how many there are and
   leads to Seed Advisors.
 - **Taking the line out** switches it off again. What was read stays.
-- **A rollback to a release before migration 0114** leaves the new table and the new column where they
+- **A rollback to a release before migration 0114** leaves the new tables and the new column where they
   are. The older program does not know who was read later on the live site, so make no file with it.
 - **`import_release_seed` refuses** when a student was read on the live site later than in the seed.
 
