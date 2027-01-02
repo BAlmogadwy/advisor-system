@@ -10,6 +10,9 @@
 .ph-acts > .form-control { flex: 1; min-inline-size: 90px; }
 .ph-steps a { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
 .side-sec > .ph-said { margin-block-start: 10px; }
+.file-box ~ :is(.facts, .btn) { margin-block-start: 12px; }
+/* Each line of a file that is wrong stands on its own. */
+.file-box ~ .ph-said { white-space: pre-line; }
 .ph-said:empty { display: none; }
 
 /* What must be there first: a dot in the colour of its state, its name, and the words that say it. */
@@ -33,7 +36,7 @@
 .ph-found :is(.side-h, .beside-name, p:not(.page-note-words, .empty-title)) { margin: 0; padding-inline: var(--page-pad); }
 .ph-found .side-h { padding-block: 16px 6px; }
 .ph-found .beside-name { padding-block: 14px 0; }
-.ph-found #phFound { padding-block-start: 10px; }
+.ph-found .beside-name + .fig-line { padding-block-start: 10px; }
 .ph-found p:not(.page-note-words, .empty-title) { padding-block-end: 16px; color: var(--t2); }
 .ph-found #phKeep { border-block-end: 1px solid var(--line); }
 .ph-found table { inline-size: 100%; table-layout: fixed; }
@@ -43,7 +46,7 @@
 .ph-found thead th:first-child { inline-size: 34%; }
 .ph-week thead th:nth-child(2) { inline-size: 90px; }
 .ph-hours { white-space: nowrap; }
-.ph-found:has(> #phResult:not([hidden]), > .ph-all > #phCount:not([hidden])) > .empty-state { display: none; }
+.ph-found:has(> section:not([hidden])) > .empty-state { display: none; }
 .ph-found > .empty-state { min-block-size: 300px; }
 
 /* On a phone a reason, and the days and times of a class, have the whole width. */
@@ -51,7 +54,7 @@
   .ph-not tbody td, .ph-week tbody td:last-child { grid-column: 1 / -1; }
 }
 
-/* How far it is, along the upper edge. */
+/* How far it is, along the upper edge of its list. */
 .ph-bar { display: block; inline-size: 100%; block-size: 4px; border: 0; background: var(--surface-2); appearance: none; }
 .ph-bar::-webkit-progress-bar { background: var(--surface-2); }
 .ph-bar::-webkit-progress-value { background: var(--teal); }

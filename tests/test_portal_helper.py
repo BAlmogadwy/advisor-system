@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db.models import F
 from django.test import Client
 from django.utils import timezone
@@ -22,6 +23,7 @@ from core.models import (
     AuditLog,
     Course,
     ElectiveCourse,
+    PortalFileReading,
     PortalReading,
     PortalResult,
     ProgrammeRequirement,
@@ -49,10 +51,11 @@ pytestmark = pytest.mark.django_db
 PAGE = "/ops/portal-helper/"
 READ = "/ops/portal-helper/read/"
 LIST = "/ops/portal-helper/list/"
+FILE = "/ops/portal-helper/file/"
 DOWNLOAD = "/ops/portal-helper/download/"
 SECTIONS = "/ops/sections-import/"
 #: What a person opens, and what the page's script asks.
-OPENED, ASKED = (PAGE, DOWNLOAD), (READ, LIST)
+OPENED, ASKED = (PAGE, DOWNLOAD), (READ, LIST, FILE)
 STUDENT = 4990101
 
 
@@ -127,13 +130,13 @@ def test_only_a_superuser_whom_the_setting_names_finds_it(
     page = owner.get(PAGE)
     assert page.status_code == 200
     assert f'href="{PAGE}"' in page.content.decode()
-    assert owner.get(LIST).status_code == 200
+    assert [owner.get(one).status_code for one in (LIST, FILE)] == [200, 200]
     # Another superuser, who may do everything else.
     other = Client()
     other.force_login(User.objects.create_superuser("other", password="not-used-here"))
     assert [other.get(one).status_code for one in OPENED] == [404, 404]
-    assert [_asks(other, one) for one in ASKED] == [404, 404]
-    assert other.get(LIST).status_code == 404
+    assert [_asks(other, one) for one in ASKED] == [404, 404, 404]
+    assert [other.get(one).status_code for one in (LIST, FILE)] == [404, 404]
     assert PAGE not in other.get("/db-admin/").content.decode()
     # And the name alone is not enough.
     User.objects.filter(username="owner").update(is_superuser=False)
@@ -153,7 +156,7 @@ def test_who_has_much_to_do_here_and_is_no_superuser_does_not(settings: Any, rol
     client = Client()
     client.force_login(head)
     assert [client.get(one).status_code for one in OPENED] == [403, 403]
-    assert [_asks(client, one) for one in ASKED] == [403, 403]
+    assert [_asks(client, one) for one in ASKED] == [403, 403, 403]
     assert not PortalReading.objects.exists()
 
 
@@ -174,7 +177,7 @@ def test_a_name_in_a_setting_is_not_enough(settings: Any, roles: bool) -> None:
 def test_it_is_off_unless_the_setting_names_somebody(owner: Client, settings: Any) -> None:
     settings.PORTAL_HELPER_USERS = frozenset()
     assert [owner.get(one).status_code for one in OPENED] == [404, 404]
-    assert [_asks(owner, one) for one in ASKED] == [404, 404]
+    assert [_asks(owner, one) for one in ASKED] == [404, 404, 404]
     assert PAGE not in owner.get("/db-admin/").content.decode()
     assert not PortalReading.objects.exists()
 
@@ -194,7 +197,7 @@ def test_whoever_is_not_signed_in_comes_to_the_form_and_then_to_the_page() -> No
     then = client.post(first["Location"], {"username": "owner", "password": "not-used-here"})
     assert (then.status_code, then["Location"]) == (302, PAGE)
     # What the page's script asks is refused, and the page says so in its own words.
-    assert [_asks(Client(), one) for one in ASKED] == [401, 401]
+    assert [_asks(Client(), one) for one in ASKED] == [401, 401, 401]
 
 
 # ── the page, and the helper to take with it ──
@@ -913,3 +916,182 @@ def test_while_something_else_is_read_in_the_student_waits(owner: Client) -> Non
     assert _everything() == before
     found = _standing(owner)
     assert (found["again"], found["not_read"][0]["why"]) == ([str(STUDENT)], "busy")
+
+
+# ── the students of a file ──
+
+
+def _bring(
+    client: Client, *lines: str, name: str = "students.csv", language: str = "en", **more: str
+) -> tuple[int, dict[str, Any]]:
+    """Hands in a file with these lines. With ``begin="true"`` its reading begins."""
+    raw = "\n".join(("student_id,program,section", *lines)).encode()
+    answer = client.post(
+        FILE, {"file": SimpleUploadedFile(name, raw), **more}, HTTP_ACCEPT_LANGUAGE=language
+    )
+    return answer.status_code, answer.json()
+
+
+def _standing_of_file(client: Client) -> dict[str, Any]:
+    return client.get(FILE).json()
+
+
+def _of_file(client: Client, number: int, **more: object) -> dict[str, Any]:
+    _status, done = _send(client, student=str(number), list="file", **more)
+    return done
+
+
+def test_a_file_says_whom_it_has_before_anything_begins(owner: Client) -> None:
+    _others(4990102)
+    lines = (f"{STUDENT},CS2,M", "4990102,CS2,M", "4990109,CS2,F")
+    status, found = _bring(owner, *lines)
+    assert (status, found) == (200, {"ok": True, "students": 3, "new": 1, "moved": 1})
+    assert not PortalFileReading.objects.exists()
+    assert not AuditLog.objects.filter(action="portal_helper_file").exists()
+
+
+def test_its_list_stands_beside_the_list_of_all(owner: Client) -> None:
+    nobody = {"total": 0, "read": 0, "new": 0, "refused": 0, "failed": 0}
+    nothing = {"ok": True, **nobody, "left": [], "again": [], "not_read": [], "new_advisors": 0}
+    assert _standing_of_file(owner) == {**nothing, "file": ""}
+    _others(4990102)
+    _begin(owner)
+    both = [str(STUDENT), "4990102"]
+    lines = (f"{STUDENT},CS2,M", "4990102,CS2,F")
+    _status, begun = _bring(owner, *lines, begin="true")
+    assert begun == {**nothing, "file": "students.csv", "total": 2, "left": both}
+    done = _of_file(owner, STUDENT, pages=pages_of(STUDENT, "Name After"), report=[{"ms": 5}])
+    assert done == {
+        "ok": True,
+        "state": "read",
+        **{"total": 2, "read": 1, "new": 1, "refused": 0, "failed": 0},
+    }
+    assert json.loads(PortalFileReading.objects.get(pk=STUDENT).report) == [{"ms": 5}]
+    assert _of_file(owner, 4990102, why="slow")["state"] == "failed"
+    # The list of all knows nothing of it, nor the other way round.
+    assert (_standing(owner)["left"], _standing(owner)["total"]) == (both, 2)
+    assert _hand_in(owner, 4990102, pages=pages_of(4990102))["read"] == 1
+    found = _standing_of_file(owner)
+    assert (found["left"], found["again"], found["read"]) == ([], ["4990102"], 1)
+    assert _begin(owner)["left"] == both
+    assert _standing_of_file(owner)["again"] == ["4990102"]
+    # Another file takes the place of this one.
+    _status, begun = _bring(owner, "4990102,CS2,F", name="x" * 120, begin="true")
+    assert (begun["file"], begun["left"]) == ("x" * 100, ["4990102"])
+    assert _standing(owner)["left"] == both
+    notes = AuditLog.objects.filter(action="portal_helper_file").order_by("pk")
+    assert [json.loads(one.details_json)["students"] for one in notes] == [2, 1]
+    # A file may be called after a student.
+    assert not any(name in one.details_json for one in notes for name in ("students.csv", "xxx"))
+
+
+def test_who_is_not_on_the_site_yet_is_added(owner: Client) -> None:
+    new = 4990109
+    # Alone they are nobody whom the site reads.
+    assert _send(owner, student=str(new), pages=pages_of(new))[1]["error"] == "not_ours"
+    _bring(owner, f"{new},CS2,F", begin="true")
+    done = _of_file(owner, new, pages=pages_of(new, "New Name"))
+    assert (done["state"], done["read"], done["new"]) == ("read", 1, 1)
+    added = Student.objects.get(pk=new)
+    assert (added.name, added.program, added.section) == ("New Name", "CS2", "F")
+    assert added.portal_read_at
+    assert StudentCourse.objects.filter(student_id=new, status="passed").exists()
+    assert StudentTermSection.objects.get(student_id=new).term_section.section == "M7"
+    # And from now on they are one of all.
+    assert str(new) in _begin(owner)["left"]
+
+
+def test_the_file_says_the_program_and_the_section(owner: Client) -> None:
+    """Also of somebody whom the reading of all leaves out."""
+    _others(4990102, program="CS", section="F", status="GRADUATED")
+    _bring(owner, "4990102,cs2,m", begin="true")
+    assert _of_file(owner, 4990102, pages=pages_of(4990102))["state"] == "read"
+    moved = Student.objects.get(pk=4990102)
+    assert (moved.program, moved.section) == ("CS2", "M")
+
+
+def test_who_was_not_read_is_named_as_far_as_the_site_knows_them(owner: Client) -> None:
+    _in_another_programme()
+    _bring(owner, f"{STUDENT},CS,M", "4990108,CS2,F", "4990109,CS2,F", begin="true")
+    before = _everything()
+    _of_file(owner, STUDENT, why="no_student")
+    _of_file(owner, 4990108, why="slow")
+    _of_file(owner, 4990109, pages=pages_of(4990109))
+    assert _everything() == before
+    first, second, third = sorted(_standing_of_file(owner)["not_read"], key=lambda one: one["id"])
+    # The program is the one that they were asked for with.
+    assert first == {
+        "id": str(STUDENT),
+        "name": "Name Before",
+        "program": "CS",
+        "why": "no_student",
+    }
+    assert second == {"id": "4990108", "name": "", "program": "CS2", "why": "slow"}
+    assert "does not match CSV programme CS2" in third["why"]
+
+
+def test_results_that_are_out_stop_a_file_too(owner: Client) -> None:
+    """Also when the site does not have those who show them."""
+    save_defaults(1448, 1, 1448, 1)
+    numbers = (4990107, 4990108, 4990109)
+    _bring(owner, *(f"{one},CS2,F" for one in numbers), f"{STUDENT},CS2,M", begin="true")
+    before = _everything()
+    for number in numbers[:2]:
+        done = _of_file(owner, number, pages=_with_result("A", "95", number))
+        assert (done["ok"], done["state"]) == (True, "failed")
+    done = _of_file(owner, numbers[2], pages=_with_result("A", "95", numbers[2]))
+    assert (done["ok"], done["error"]) == (False, "results_out")
+    assert PortalResult.objects.count() == 3
+    assert _everything() == before
+    found = _standing_of_file(owner)
+    assert {one["why"] for one in found["not_read"]} == {"has_result"}
+    assert found["left"] == [str(STUDENT)]
+    # Looking at a file changes nothing, and no other list begins.
+    assert _bring(owner, f"{STUDENT},CS2,M")[0] == 200
+    status, begun = _bring(owner, f"{STUDENT},CS2,M", begin="true")
+    assert (status, begun["error"]) == (400, "results_out")
+    assert _standing_of_file(owner) == found
+    # The next term is planned.
+    save_defaults(1448, 2, 1448, 1)
+    assert _of_file(owner, numbers[0], pages=pages_of(numbers[0]))["state"] == "read"
+
+
+def test_online_no_file_begins_without_a_backup_of_last_night(
+    owner: Client, monkeypatch: Any
+) -> None:
+    monkeypatch.setattr(portal_helper, "backups_are_nightly", lambda: True)
+    _bring(owner, f"{STUDENT},CS2,M", begin="true")
+    _a_backup(hours=30)
+    status, begun = _bring(owner, "4990109,CS2,F", begin="true")
+    assert (status, begun["code"]) == (409, "backup_missing")
+    status, done = _send(owner, student=str(STUDENT), list="file", pages=pages_of(STUDENT))
+    assert (status, done["code"]) == (409, "backup_missing")
+    assert _standing_of_file(owner)["left"] == [str(STUDENT)]
+    assert _bring(owner, "4990109,CS2,F")[0] == 200
+
+
+@pytest.mark.parametrize("begin", ["", "true"], ids=["looking", "beginning"])
+def test_a_file_that_cannot_be_used_says_why_and_changes_nothing(owner: Client, begin: str) -> None:
+    _bring(owner, f"{STUDENT},CS2,M", begin="true")
+    wrong = (f"{STUDENT},CS2,M", "4990102,CS2,")
+    status, found = _bring(owner, *wrong, begin=begin)
+    assert (status, found["error"]) == (400, "Line 3: the section has to be M or F.")
+    status, found = _bring(owner, *wrong, begin=begin, language="ar")
+    assert (status, found["error"]) == (400, "السطر 3: يجب أن يكون الشطر M أو F.")
+    # Nor does a request without any.
+    answer = owner.post(FILE, {"begin": begin})
+    assert answer.status_code == 400
+    assert "has to name the columns" in answer.json()["error"]
+    assert _standing_of_file(owner)["left"] == [str(STUDENT)]
+
+
+@pytest.mark.parametrize("number", ["4990102", "12", "x", ""])
+def test_only_who_is_in_the_file_is_handed_in_for_it(owner: Client, number: str) -> None:
+    """Also somebody who is on the list of all."""
+    _others(4990102)
+    _begin(owner)
+    _bring(owner, f"{STUDENT},CS2,M", begin="true")
+    before = _everything()
+    status, done = _send(owner, student=number, list="file", pages=pages_of(STUDENT))
+    assert (status, done["error"]) == (400, "not_listed")
+    assert _everything() == before

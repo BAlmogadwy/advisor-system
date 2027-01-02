@@ -92,6 +92,7 @@ forgets the files of a form that is shown again: say so at each of them (`extens
 | A field with its help and its error | `.ux-field`, `partials/fbk_field.html` |
 | The name of a field with its information sign | `.ux-field-named` |
 | A password with the button that shows it | `.ux-secret` |
+| A file, chosen or dropped | `.file-box` with `file-box.js`; the page listens to `change` of its field |
 | A large choice, a switch | `.ux-choice`, `.sw` |
 | A menu, a dialog | `.ux-menu`, `.ux-dialog`; `ux-controls.js` gives them their keys |
 | A table to sort | `data-sort` on the heads; only the column it is sorted by shows its arrow |

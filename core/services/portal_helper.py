@@ -3,7 +3,7 @@
 The pages are the portal's own. The browser of the person who is signed in there brings them
 (``core/chrome_helper/``), so the site needs no sign-in of its own. What is done with them is what
 every scrape does: the same function checks and stores them. Here it runs first to SHOW what would
-change, and keeps none of it; with ``save`` the same is kept. All students one after the other are in
+change, and keeps none of it; with ``save`` the same is kept. Many students one after the other are in
 ``portal_list.py``.
 
 What is said in two languages stands here as (English, Arabic), and ``arabic`` picks one.
@@ -149,7 +149,10 @@ def _as_written(text: str, arabic: bool) -> str:
 
 
 def _about(sid: int, arabic: bool) -> dict[str, str]:
-    student = Student.objects.get(pk=sid)
+    """Nothing of somebody whom the site does not have yet."""
+    student = Student.objects.filter(pk=sid).first()
+    if student is None:
+        return {}
     values = {name[arabic]: getattr(student, field) for field, name in _ABOUT.items()}
     said = {name: "" if value is None else str(value) for name, value in values.items()}
     advisor = AcademicAdvisor.objects.filter(advisor_id=student.advisor_id).first()
@@ -220,9 +223,18 @@ def _on_file(sid: int, of: real_sections.Term, arabic: bool) -> dict[tuple[str, 
 
 
 def read(
-    student_id: str, plan: str, timetable: str, *, save: bool, arabic: bool = False
+    student_id: str,
+    plan: str,
+    timetable: str,
+    *,
+    save: bool,
+    arabic: bool = False,
+    of_file: ScrapeStudentRow | None = None,
 ) -> dict[str, Any]:
     """What the two pages say, and what of it the site does not have yet.
+
+    Read are the students that every scrape reads, or one ``of_file``: with the program and the
+    section that the file says, and also when the site does not have this student yet.
 
     Raises ``ValueError`` with the reason where the pages must not be used. It is the scrape's
     ``StudentRefusedError`` where the portal would only bring the same again. With ``save`` it raises
@@ -232,7 +244,7 @@ def read(
     """
     if save:
         may_store()
-    row = next((one for one in students() if one["student_id"] == student_id), None)
+    row = of_file or next((one for one in students() if one["student_id"] == student_id), None)
     if row is None:
         raise StudentRefusedError(NOT_OURS)
     sid = int(student_id)

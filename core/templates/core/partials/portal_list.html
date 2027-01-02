@@ -1,0 +1,18 @@
+{% load icons %}
+{% comment %}
+  What came of a list of students that is read from the portal (portal_helper.html): how far it is,
+  and who was not read. `of` begins the names of its parts: "ph" is the list of all students, and
+  "phFile" the one of a file, which has the file's name. page-portal-helper.js fills them.
+{% endcomment %}
+<section class="ph-list" id="{{ of }}List" aria-labelledby="{{ of }}ListName" hidden>
+  <progress class="ph-bar" id="{{ of }}Bar" aria-labelledby="{{ of }}ListName"></progress>
+  <h2 class="beside-name" id="{{ of }}ListName">{% if of == "ph" %}{% if LANGUAGE_CODE == 'ar' %}جميع الطلاب{% else %}All students{% endif %}{% endif %}</h2>
+  <dl class="fig-line" id="{{ of }}Count"></dl>
+  <div id="{{ of }}NotRead" hidden>
+    <h3 class="side-h"><span id="{{ of }}NotReadTitle">{% if LANGUAGE_CODE == 'ar' %}من لم تُقرأ بياناتهم{% else %}Who was not read{% endif %}</span>{% info of|add:"NotReadMeans" %}{% if LANGUAGE_CODE == 'ar' %}من رُفضت بياناته لا يُسأل عنه مرة أخرى في هذه القراءة، لأن الجواب سيكون نفسه. ومن تعذّرت قراءته يُسأل عنه مرة أخرى.{% else %}Whoever was refused is not asked for again in this reading: the answer would be the same. Whoever failed is.{% endif %}{% endinfo %}</h3>
+    <div class="table-wrap bleed"><table class="table mobile-cards ph-not" role="table" aria-labelledby="{{ of }}NotReadTitle">
+      <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}الطالب{% else %}Student{% endif %}</th><th scope="col" role="columnheader">{% if LANGUAGE_CODE == 'ar' %}السبب{% else %}Why{% endif %}</th></tr></thead>
+      <tbody role="rowgroup"></tbody>
+    </table></div>
+  </div>
+</section>

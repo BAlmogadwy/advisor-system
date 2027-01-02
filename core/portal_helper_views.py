@@ -32,6 +32,12 @@ from core.services.audit import log_audit_event
 from core.services.caretaker_marks import needs_backup
 from core.services.rbac import ROLE_SUPER_ADMIN
 from core.services.section_snapshot_guard import section_snapshot_operation_guard
+from core.services.students_file import (
+    MOST_BYTES,
+    NotAStudentsFile,
+    beside_the_site,
+    read_students_file,
+)
 from core.sidebar_context import get_sidebar_context
 from core.utils import parse_json_body
 
@@ -103,8 +109,8 @@ def portal_helper_read_view(request: HttpRequest) -> JsonResponse:
     """What the pages of one student would change, or (``save``) the change itself.
 
     Without pages the helper could not read them: then only its report is kept. With ``list`` the
-    student is one of all, and is stored at once. An ``error`` is a word that the page's script
-    knows, or a sentence of the scrape's own.
+    student is one of many, and is stored at once: of all (``true``), or of a file (``"file"``). An
+    ``error`` is a word that the page's script knows, or a sentence of the scrape's own.
     """
     data, refused = parse_json_body(request)
     if refused:
@@ -113,9 +119,11 @@ def portal_helper_read_view(request: HttpRequest) -> JsonResponse:
     report = json.dumps(data.get("report"), ensure_ascii=False)[:_LONGEST_REPORT]
     pages = data.get("pages") or {}
     plan, timetable = pages.get("plan"), pages.get("timetable")
-    if data.get("list") is True:
+    of_file = data.get("list") == "file"
+    if of_file or data.get("list") is True:
         brought = (str(plan), str(timetable)) if plan and timetable else None
-        return _one_of_all(student_id, brought, why=str(data.get("why") or ""), report=report)
+        why = str(data.get("why") or "")
+        return _one_of_many(student_id, brought, why=why, report=report, of_file=of_file)
     save = data.get("save") is True
 
     def note(status: str, **more: object) -> None:
@@ -141,15 +149,15 @@ def portal_helper_read_view(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"ok": True, **found})
 
 
-def _one_of_all(
-    student_id: str, pages: tuple[str, str] | None, *, why: str, report: str
+def _one_of_many(
+    student_id: str, pages: tuple[str, str] | None, *, why: str, report: str, of_file: bool
 ) -> JsonResponse:
     """The student's row on the list says what became of it: thousands are not noted one by one."""
     with section_snapshot_operation_guard() as free:
         if not free:
             pages, why = None, _BUSY
         try:
-            done = portal_list.hand_in(student_id, pages, why=why, report=report)
+            done = portal_list.hand_in(student_id, pages, why=why, report=report, of_file=of_file)
         except ValueError as exc:
             return JsonResponse({"ok": False, "error": str(exc)}, status=400)
     return JsonResponse({"ok": True, **done})
@@ -169,3 +177,29 @@ def portal_helper_list_view(request: HttpRequest) -> JsonResponse:
         details = {"students": students}
         log_audit_event(request, action="portal_helper_list", status="success", details=details)
     return JsonResponse({"ok": True, **portal_list.standing()})
+
+
+@role_required(ROLE_SUPER_ADMIN)
+@_only_for_those_named
+@require_http_methods(["GET", "POST"])
+@needs_backup("portal_helper_file")
+def portal_helper_file_view(request: HttpRequest) -> JsonResponse:
+    """The same of the students of a file. A POST brings the file, and is told whom it has. With
+    ``begin`` their reading begins, and the file before is forgotten."""
+    if request.method == "POST":
+        brought = request.FILES.get("file")
+        name = str(brought.name) if brought else ""
+        try:
+            students = read_students_file(brought.read(MOST_BYTES + 1) if brought else b"")
+            if request.POST.get("begin") != "true":
+                return JsonResponse({"ok": True, **beside_the_site(students)})
+            portal_list.begin_file(name, students)
+        except NotAStudentsFile as exc:
+            error = exc.said(arabic=is_arabic(request))
+            return JsonResponse({"ok": False, "error": error}, status=400)
+        except ValueError as exc:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+        # Without the file's name: a file may be called after a student.
+        details = {"students": len(students)}
+        log_audit_event(request, action="portal_helper_file", status="success", details=details)
+    return JsonResponse({"ok": True, **portal_list.standing(of_file=True)})

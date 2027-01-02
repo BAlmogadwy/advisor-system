@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from django.contrib.auth.models import Group, User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management.base import CommandError
 from django.test import Client
 from pytest import MonkeyPatch
@@ -24,6 +25,7 @@ from core.services.scrape_student_source import (
     inspect_database_student_source,
     load_database_students,
 )
+from core.services.students_file import read_students_file
 
 pytestmark = pytest.mark.django_db
 
@@ -440,6 +442,24 @@ def test_start_view_forwards_database_source_and_requires_post(
     assert audit.status == "ok"
     assert '"student_source": "database"' in audit.details_json
     assert '"read_term": "1448/2"' in audit.details_json
+
+
+def test_the_list_from_oracle_becomes_a_file_that_is_read(tmp_path: Path, settings: Any) -> None:
+    """A number that no student can have is left out and counted. In the file it would stop the run."""
+    settings.BASE_DIR = tmp_path
+    numbers = ("4990101", "499010", "49901010", "٤٩٩٠١٠٢", "رقم", "4990103")
+    lines = ["العام الدراسي\tالرقم", *(f"1448\t{number}\tx" for number in numbers), "1448"]
+    file = SimpleUploadedFile("list.txt", "\n".join(lines).encode())
+    made = _superadmin_client().post(
+        "/ops/scrape/oracle-students-csv/",
+        {"file": file, "encoding": "utf-8", "program": "CS2", "section": "F"},
+    )
+    assert (made.json()["count"], made.json()["skipped"]) == (2, 5)
+    students = read_students_file((tmp_path / "data/students_list.csv").read_bytes())
+    assert [(one["student_id"], one["program"], one["section"]) for one in students] == [
+        ("4990101", "CS2", "F"),
+        ("4990103", "CS2", "F"),
+    ]
 
 
 @pytest.mark.parametrize("said", ["1447/2", "1449/1", "1448/3", "next"])

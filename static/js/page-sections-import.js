@@ -28,10 +28,6 @@
     invalidFileType: IS_AR ? 'يجب أن يكون الملف صفحة محفوظة: HTML أو HTM أو MHTML.' : 'The file must be a saved page: HTML, HTM or MHTML.',
     emptyFile: IS_AR ? 'الملف المحدد فارغ.' : 'The selected file is empty.',
     fileTooLarge: IS_AR ? 'حجم الملف أكبر من الحد المسموح (10 ميجابايت).' : 'The file exceeds the 10 MB upload limit.',
-    noFile: IS_AR ? 'اختر ملفًا أو أسقطه هنا' : 'Choose a file or drop it here',
-    size: (bytes) => (bytes >= 1024 * 1024
-      ? `${(bytes / 1024 / 1024).toFixed(1)} ${IS_AR ? 'ميجابايت' : 'MB'}`
-      : `${Math.max(1, Math.round(bytes / 1024))} ${IS_AR ? 'كيلوبايت' : 'KB'}`),
     noPreview: IS_AR ? 'لا توجد معاينة بعد' : 'No preview yet',
     reading: IS_AR ? 'جارٍ قراءة الملف…' : 'Reading the file…',
     // Words by which shared-ux.js knows a button at work.
@@ -714,37 +710,13 @@
 
   const MERGE_ONLY = q('mergeOnly').textContent;
   const pane = document.querySelector('.si-form');
-  const box = q('siDropzone');
   const file = q('oracleFile');
-  box.addEventListener('dragover', (event) => {
-    event.preventDefault();
-    box.classList.add('dragover');
-  });
-  box.addEventListener('dragleave', () => box.classList.remove('dragover'));
-  box.addEventListener('drop', (event) => {
-    event.preventDefault();
-    box.classList.remove('dragover');
-    if (!event.dataTransfer.files.length) return;
-    file.files = event.dataTransfer.files;
-    file.dispatchEvent(new Event('change'));
-  });
   file.addEventListener('change', () => {
     const chosen = file.files[0];
-    q('oracleFileName').textContent = chosen ? chosen.name : T.noFile;
-    q('oracleFileSize').textContent = chosen ? T.size(chosen.size) : '';
-    q('oracleFileSize').hidden = !chosen;
-    q('oracleFileHint').hidden = Boolean(chosen);
-    q('oracleFileClear').hidden = !chosen;
-    box.classList.toggle('has-file', Boolean(chosen));
     invalidatePreview(false);
     const error = chosen ? validateFile(chosen) : '';
     say(error ? 'warning' : 'quiet', error);
   });
-  /* While a file is written, its place takes no other one. Nor does the browser open it instead,
-     which would leave this page. */
-  for (const kind of ['dragover', 'drop']) {
-    window.addEventListener(kind, (event) => { if (pane.inert) event.preventDefault(); });
-  }
   /* For sections-from-portal.js: a list that it fetched takes the place of a file and is previewed.
      Without one the place is empty again. */
   window.SectionsImport = {
@@ -756,11 +728,6 @@
       if (list) parsePreview();
     },
   };
-  q('oracleFileClear').addEventListener('click', () => {
-    file.value = '';
-    file.dispatchEvent(new Event('change'));
-    file.focus();
-  });
 
   const tickAll = (on) => {
     checkboxes.forEach((checkbox) => { checkbox.checked = on; });

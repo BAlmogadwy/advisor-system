@@ -416,7 +416,7 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
         """What comes from the portal stays as it is, and so does the name of Chrome."""
         latin = re.compile(r"[A-Za-z]{2,}")
         data = {"Chrome", "VX", "CS", "New", "Advisor", "Validation", "Course", *NEW_NAME.split()}
-        data |= {"Before", "ACTIVE", "Active", "Saudi"}
+        data |= {"Before", "ACTIVE", "Active", "Saudi", "CSV", "students", "csv"}
         seen: set[str] = set()
 
         def look(page: Any, *words: str) -> None:
@@ -451,6 +451,21 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
         page.get_by_role("button", name="قراءة جميع الطلاب", exact=True).click()
         look(page, "اكتملت القراءة.", "1 من 1", "لديه جديد")
         self.assertEqual(page.title().partition(" · ")[0], "اكتملت")
+        rows = f"student_id,program,section\n{STUDENT},CS2,"
+        for side, said in (
+            ("", "السطر 2: يجب أن يكون الشطر M أو F."),
+            ("F", "ليسوا في الموقع بعد"),
+        ):
+            file = {
+                "name": "students.csv",
+                "mimeType": "text/csv",
+                "buffer": f"{rows}{side}".encode(),
+            }
+            page.locator("#phFile").set_input_files(file)
+            look(page, said, "كيلوبايت")
+        page.get_by_role("button", name="قراءة هؤلاء الطلاب", exact=True).click()
+        expect(page.locator("#phFileSaid")).to_have_text("اكتملت القراءة.", timeout=20_000)
+        look(page, "اختر ملفًا أو أسقطه هنا")
         self.assertEqual(self.trouble, [])
 
     def test_a_reason_of_the_site_keeps_its_order_on_the_arabic_page(self) -> None:

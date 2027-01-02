@@ -612,7 +612,10 @@ PORTAL_HELPER_USERS=<user name>
   different there: the preview, the question before storing, and the backup of last night that it needs.
 - **The page says what is missing**: the helper in this Chrome and how to add it, the sign-in at the
   portal, and the next term where it is not the planning term yet.
-- **Before all students are read**, the planning term has to be the next one if results of the running
+- **The students of a CSV file** are read on the same page, without the others: what the file needs is in
+  [the scraper's guide](docs/STUDENT-SCRAPER-OPERATIONS.md#the-students-of-a-file). The page adds students
+  whom the site does not have yet only from a file.
+- **Before students are read**, the planning term has to be the next one if results of the running
   term are out ([the change of term](docs/CHANGE-OF-TERM.md#before-step-1)), and there has to be a backup of
   last night. The page stores nothing without them.
 - **While it reads, leave the site as it is**: no release, and no import of students or sections. After
@@ -626,7 +629,8 @@ PORTAL_HELPER_USERS=<user name>
   are. The older program does not know who was read later on the live site, so make no file with it. If
   the page was used before, empty `portal_readings` and `portal_results` first: the older program cannot
   delete a student who stands there. They hold how far the last reading came and who has shown a result
-  already, and the next reading fills them again.
+  already, and the next reading fills them again. The list of a file (`portal_file_readings`, migration
+  0118) is in nobody's way.
 - **`import_release_seed` refuses** when a student was read on the live site later than in the seed.
 
 ### Disk and pruning

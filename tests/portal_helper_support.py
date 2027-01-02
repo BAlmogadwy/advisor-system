@@ -15,6 +15,8 @@ import shutil
 import tempfile
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -64,6 +66,15 @@ SIGNING_IN = {
     "GET staffLogin.do authCode",
     "GET staffWelcomePage.do",
 }
+
+#: A file carried over this point, and dropped there: does the page keep the browser from opening it?
+DROPS = """([x, y]) => ['dragover', 'drop'].map(kind => {
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(new File(['<html></html>'], 'dropped.html'));
+  const one = new DragEvent(kind, { dataTransfer, bubbles: true, cancelable: true });
+  document.elementFromPoint(x, y).dispatchEvent(one);
+  return one.defaultPrevented;
+})"""
 
 
 def changed(folder: str, file: str, *changes: tuple[str, str]) -> Path:
@@ -125,6 +136,8 @@ class SecureFront:
 @override_settings(ALLOWED_HOSTS=["*"], PORTAL_HELPER_USERS=frozenset({"owner"}))
 class PortalHelperBrowser(StaticLiveServerTestCase):
     site = SITE
+    #: What is said under the button of a list, and how far the list is: of all students.
+    list_said, list_count = "#phListSaid", "#phCount"
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -245,6 +258,36 @@ class PortalHelperBrowser(StaticLiveServerTestCase):
     def _read(self, page: Any, student: int = STUDENT) -> None:
         page.get_by_label("Student number").fill(str(student))
         page.get_by_role("button", name="Read from the portal").click()
+
+    def _add(self, *numbers: int) -> None:
+        for number in numbers:
+            Student.objects.create(
+                student_id=number, name="Name Before", status="ACTIVE", program="CS2", section="F"
+            )
+            self.portal.students[number] = pages_of(number, f"Name {number}")
+
+    def _press(self, page: Any, name: str) -> None:
+        page.get_by_role("button", name=name, exact=True).click()
+
+    def _ends(self, page: Any, words: str) -> None:
+        expect(page.locator(self.list_said)).to_have_text(words, timeout=40_000)
+
+    def _count(self, page: Any, asked: str, *, within: float = 20_000, **became: int) -> None:
+        """So many were asked, and what became of them, all at the same moment: ``read``, ``fresh``,
+        ``refused`` and ``failed``."""
+        names = {"Read": "read", "With something new": "fresh", "Refused": "refused"}
+        names["Failed"] = "failed"
+        facts = "".join(f"{name}{became.get(key, '[0-9]+')}" for name, key in names.items())
+        said = re.compile(f"^Students{asked}{facts}(Minutes left.*)?$")
+        expect(page.locator(self.list_count)).to_have_text(said, timeout=within)
+
+    @contextmanager
+    def _in_the_middle_of(self, student: int) -> Iterator[None]:
+        """The portal answers for this student only after the block. So "Stop" is pressed in time, also
+        on a slow computer: nobody after this student is asked for meanwhile."""
+        self.portal.holds_up = student
+        yield
+        self.portal.holds_up = None
 
     def _shown(self, page: Any) -> None:
         """The reading that was asked for last is on the screen: it takes the one before away."""

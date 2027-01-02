@@ -4804,11 +4804,11 @@ class StudentArabicName(models.Model):
         return f"StudentArabicName({self.student_id})"
 
 
-class PortalReading(models.Model):
-    """One student on the list of all that the Chrome helper reads from the portal.
+class ReadingFromPortal(models.Model):
+    """How it stands with one student on a list that the Chrome helper reads from the portal.
 
-    The list is made when its reading begins (``core/services/portal_list.py``), and is there
-    until the next one begins.
+    A list is made when its reading begins (``core/services/portal_list.py``), and is there until
+    the next one of its kind begins.
     """
 
     class State(models.TextChoices):
@@ -4819,9 +4819,6 @@ class PortalReading(models.Model):
         #: No answer came, or none that could be used or stored. Asked again.
         FAILED = "failed", "Failed"
 
-    student = models.OneToOneField(
-        Student, on_delete=models.CASCADE, primary_key=True, related_name="+"
-    )
     state = models.CharField(max_length=8, choices=State.choices, default=State.WAITING)
     #: Why not: a word of the helper's ("slow"), or the site's own sentence.
     why = models.TextField(blank=True, default="")
@@ -4832,10 +4829,38 @@ class PortalReading(models.Model):
     read_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        db_table = "portal_readings"
+        abstract = True
 
     def __str__(self) -> str:
-        return f"PortalReading({self.student_id})"
+        return f"{type(self).__name__}({self.pk})"
+
+
+class PortalReading(ReadingFromPortal):
+    """On the list of all students of the site."""
+
+    student = models.OneToOneField(
+        Student, on_delete=models.CASCADE, primary_key=True, related_name="+"
+    )
+
+    class Meta:
+        db_table = "portal_readings"
+
+
+class PortalFileReading(ReadingFromPortal):
+    """On the list of a file that somebody handed in (``core/services/students_file.py``).
+
+    The site may not have this student yet, so the number is no relation.
+    """
+
+    student_id = models.IntegerField(primary_key=True)
+    #: As the file says them, and as they are stored with the student.
+    program = models.CharField(max_length=8)
+    section = models.CharField(max_length=1)
+    #: The name of the file, the same in every row.
+    file = models.CharField(max_length=100)
+
+    class Meta:
+        db_table = "portal_file_readings"
 
 
 class PortalResult(models.Model):
@@ -4845,7 +4870,10 @@ class PortalResult(models.Model):
 
     #: As "1448/1". Of any other term the row says nothing.
     term = models.CharField(max_length=8)
-    student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="+")
+    #: A student of a file may not be on the site, and is not stored then either.
+    student = models.ForeignKey(
+        Student, on_delete=models.CASCADE, related_name="+", db_constraint=False
+    )
 
     class Meta:
         db_table = "portal_results"
