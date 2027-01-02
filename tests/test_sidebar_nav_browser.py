@@ -764,14 +764,17 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
     # ── Section groups ───────────────────────────────────────────────────
     def test_arabic_sidebar_lines_start_at_the_right(self) -> None:
         """Every line of every name hugs the right edge, in Arabic too. At a desk the Arabic menu is
-        wide enough for a name to stand in one line; in a narrow window the longer ones wrap."""
-        for width, wraps in ((1440, False), (900, True)):
+        wide enough for a name to stand in one line; a name that is longer than it wraps."""
+        for width, more in ((1440, ""), (900, " لكل قسم من أقسام الكلية")):
             with self.subTest(width=width):
                 context = self._context(language="ar", width=width)
                 page = self._open(context, path="/", language="ar")
                 page.evaluate(
-                    "() => document.querySelectorAll('#menu .nav-lbl[aria-expanded=false]')"
-                    ".forEach(b => b.click())"
+                    """more => {
+                      document.querySelectorAll('#menu .nav-lbl[aria-expanded=false]').forEach(b => b.click());
+                      document.querySelectorAll('#menu .nav-t').forEach(t => { t.textContent += more; });
+                    }""",
+                    more,
                 )
                 names = page.evaluate(
                     """() => [...document.querySelectorAll('#menu .nav-t, #menu .nav-lbl-t')]
@@ -784,7 +787,7 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
                 )
                 self.assertGreater(len(names), 10, names)
                 in_two = [name for name, number, lines in names if len(lines) > 1 and not number]
-                self.assertEqual(bool(in_two), wraps, in_two)
+                self.assertEqual(bool(in_two), bool(more), in_two)
                 strays = [name for name, _, lines in names if max(lines) > 1]
                 self.assertEqual(strays, [], names)
 
