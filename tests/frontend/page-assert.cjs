@@ -17,7 +17,8 @@ function isPlain(value) {
   return kind === null || Object.getPrototypeOf(kind) === null;
 }
 
-/* The value itself; where it has elements, a copy with a name and a number of its own for each. */
+/* The value itself; where it has elements, a copy with a name and a number of its own for each.
+   It looks into lists and plain objects, however deep, not into a Map, a Set or a class's object. */
 function named(value, numbers) {
   if (isElement(value)) {
     if (!numbers.has(value)) numbers.set(value, numbers.size + 1);

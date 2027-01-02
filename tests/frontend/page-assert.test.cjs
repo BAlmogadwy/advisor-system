@@ -13,7 +13,7 @@ const differ = (actual, expected, says) => assert.throws(() => assert.deepEqual(
   return true;
 });
 
-test('an element equals only itself, wherever it stands', () => {
+test('an element equals only itself, in lists and objects too, however deep', () => {
   assert.deepEqual(one, one);
   assert.deepEqual([one, { at: [two] }, 1], [one, { at: [two] }, 1]);
   assert.deepStrictEqual([page.document.activeElement], [page.document.body]);
