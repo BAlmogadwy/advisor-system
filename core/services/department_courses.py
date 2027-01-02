@@ -77,8 +77,8 @@ def courses_of(
     catalogue = list(ElectiveCourse.objects.order_by("course_code"))
     offered_for: dict[tuple[str, str], list[ElectiveCourse]] = defaultdict(list)
     for one_side in SIDES:
-        for one in offered_in_any_term(one_side).select_related("elective").order_by("pk"):
-            offered_for[one.programme, normalize_code(one.placeholder_code)].append(one.elective)
+        for its in offered_in_any_term(one_side).select_related("elective").order_by("pk"):
+            offered_for[its.programme, normalize_code(its.placeholder_code)].append(its.elective)
 
     def can_fill(program: str, slot: str) -> list[ElectiveCourse]:
         like = sorted({program, base_cohort(program)})

@@ -141,8 +141,8 @@ def reconcile_scenario_instructors(scenario, *, excluded_section_ids=(), assignm
     main_teacher = _main_teacher(scenario.gender, scenario.programs or [])
     updated = 0
     for ts in TermSection.objects.filter(scenario=scenario).exclude(id__in=excluded_section_ids):
-        name = main_teacher(ts.course_key, normalise_course_code(ts.course_code))
-        if name is not None:
-            if TermSectionMeeting.objects.filter(term_section=ts).update(instructor=name):
+        main = main_teacher(ts.course_key, normalise_course_code(ts.course_code))
+        if main is not None:
+            if TermSectionMeeting.objects.filter(term_section=ts).update(instructor=main):
                 updated += 1
     return updated

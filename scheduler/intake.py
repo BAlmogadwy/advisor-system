@@ -1009,10 +1009,10 @@ def build_snapshot(
                     held[offering.id] = min(most, held.get(offering.id, most))
     instructor_names: dict[int, str] = {}
     weekly_hours: dict[int, int] = {}
-    for teacher in InstructorRow.objects.filter(id__in=list(eligible) or [0]):
-        instructor_names[teacher.id] = teacher.full_name
-        if teacher.max_weekly_hours is not None and teacher.max_weekly_hours > 0:
-            weekly_hours[teacher.id] = teacher.max_weekly_hours
+    for person in InstructorRow.objects.filter(id__in=list(eligible) or [0]):
+        instructor_names[person.id] = person.full_name
+        if person.max_weekly_hours is not None and person.max_weekly_hours > 0:
+            weekly_hours[person.id] = person.max_weekly_hours
     # Teaching-time rules (`InstructorTimeRule`): ONE query for the snapshot's
     # instructors, and none at all when the rules are off. `None` follows the
     # same switch the classic engine reads; True/False are explicit (tests,

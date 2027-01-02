@@ -307,7 +307,7 @@ def teachers(
     weekly = {pk: most for pk in active if (most := people[pk].max_weekly_hours or 0) > 0}
 
     taught = [
-        one.taught([its for its in counted[key] if its[0] in active], ours=not key.students_of)
+        one.taught(tuple(its for its in counted[key] if its[0] in active), ours=not key.students_of)
         for key, one in own.items()
     ]
     shares = share_out(taught, weekly)

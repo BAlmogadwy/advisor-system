@@ -336,7 +336,8 @@ def instructor_management_page(request: HttpRequest) -> HttpResponse:
 def _departments_seen(request: HttpRequest) -> list[dict[str, object]]:
     """The departments of which this user sees who teaches, each with its programmes and with
     the sides they see."""
-    planned, found = known_programmes(), []
+    planned = known_programmes()
+    found: list[dict[str, object]] = []
     for one in Department.objects.filter(is_active=True).prefetch_related("programmes"):
         programmes = sorted(one.programmes.all(), key=lambda programme: programme.code)
         codes = [programme.code for programme in programmes]
