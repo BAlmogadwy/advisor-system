@@ -194,7 +194,7 @@ html body .map-clear { flex: none; gap: 4px; padding-inline: 6px; color: var(--t
 
 /* Without the scripts: every group after the other, and no tabs to choose between them. */
 @media (scripting: none) {
-  .tab-line:has(+ .cl), .map-bar, .cl-find, .cl-close { display: none; }
+  .tab-line:has(+ .cl), .map-bar, .page-find, .cl-close { display: none; }
   .cl-head, .cl-n { display: inline; font-weight: 400; white-space: normal; }
   #clList .cl-group { display: table-row-group; }
   #clList .table-group-row { display: table-row; }

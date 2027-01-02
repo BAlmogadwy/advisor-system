@@ -14,6 +14,7 @@ from collections.abc import Callable
 
 from tests.planner_board_support import (
     BASELINE,
+    OTHER_ID,
     READY,
     RECOMMENDATIONS,
     SECTIONS_CATALOG,
@@ -255,7 +256,7 @@ class PlannerBoardLayoutTests(PlannerBoardCase):
                     404,
                     {"error": {"code": "STUDENT_NOT_FOUND", "message": "no"}},
                 )
-                self._fetch(page, "4500009")
+                self._fetch(page, OTHER_ID)
                 expect(page.locator("#plbStatus")).to_have_attribute("data-kind", "error")
                 found += self._look(page, "no such student", sizes=sizes)
                 self.assertEqual(found, [])

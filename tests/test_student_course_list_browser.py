@@ -200,6 +200,8 @@ class TheListOfTheCoursesTests(_Browsers):
             page = self._open(script=False, **({"viewport": viewport} if viewport else {}))
             codes = self._shown(page)
             self.assertTrue({"SP211", "SP302", "SP201", "SP101", "SP471"} <= set(codes), codes)
+            # The field that only the script can use leaves no empty place in the bar either.
+            expect(page.locator(".page-find")).to_be_hidden()
         page = self._open(script=False)
         page.get_by_role("button", name="Add SP211").click()
         page.wait_for_url("**/student/planner/**")
