@@ -462,8 +462,8 @@ sudo docker compose exec -T advisor-web python manage.py keep_timetable_teachers
   the other one is right, change that section after `--apply`, in the timetable itself.
 - **Its output names staff.** Send it to a file that only you can read, and delete it
   afterwards.
-- **Right after the release**, before anybody changes something on the Instructors page or
-  the terms: then it happens by itself, and without a list.
+- **Right after the release**, before anybody changes something on the Instructors page, in
+  step 4 of Term setup or the terms: then it happens by itself, and without a list.
 - **After `import_release_seed`** there is nothing to do: that import leaves no
   timetables behind.
 

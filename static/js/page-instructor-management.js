@@ -57,6 +57,7 @@ const T = {
   selectInstructor:     IS_AR ? 'يرجى اختيار عضو هيئة تدريس' : 'Please select an instructor',
   selectSections:       IS_AR ? 'يرجى اختيار الشعب' : 'Please select sections',
   selectCourses:        IS_AR ? 'يرجى اختيار المقررات' : 'Please select courses',
+  alreadyNamed:         IS_AR ? 'هذا المدرس مضاف إلى هذه المقررات من قبل' : 'This instructor already teaches these courses',
 
   // ── Confirmation ──
   confirmDeactivate:    IS_AR ? 'هل تريد تعطيل هذا العضو؟' : 'Deactivate this instructor?',
@@ -194,6 +195,7 @@ async function imApiCall(endpoint, options = {}) {
       try { body = await response.json(); } catch (_) { body = null; }
       const refusal = new Error(body?.error?.message || `HTTP ${response.status}`);
       refusal.question = body?.error?.details?.question;
+      refusal.code = body?.error?.code;
       throw refusal;
     }
 
@@ -1239,6 +1241,21 @@ const ca = {
     }, '[data-ca-assign]', { closePopover: true });
   },
 
+  // Save the teachers of some courses of the table ([course, its teachers]), all of them or
+  // none. `seen` says which list was changed here: the server refuses the save when somebody
+  // else has saved another one meanwhile.
+  postLists(lists) {
+    return imApiCall('/ops/instructors/course-assignments/set/', {
+      method: 'POST',
+      body: JSON.stringify({
+        section: this.currentSection,
+        lists: lists.map(([course, instructors]) => ({
+          program: this.currentProgram, course_code: course.course_code, seen: course.version, instructors,
+        })),
+      }),
+    });
+  },
+
   // Change a course's whole teacher list (order kept: the first is the primary).
   // `build` gets the list as it stands WHEN THIS RUNS (after every earlier save and
   // its refresh) and returns the list to post, or null for no change.
@@ -1268,12 +1285,7 @@ const ca = {
           if (closePopover) this.hideAssignPopover();
           return;
         }
-        const data = await imApiCall('/ops/instructors/course-assignments/set/', {
-          method: 'POST',
-          body: JSON.stringify({ program, course_code: code, section, instructors: list })
-        });
-
-        if (!data.ok) throw new Error(data.error?.message || 'Failed to assign');
+        await this.postLists([[course, list]]);
         notify.success(T.assignmentUpdated);
         if (closePopover) this.hideAssignPopover();
         this.pendingFocus = focusSelector ? { code, selector: focusSelector } : null;
@@ -1282,6 +1294,7 @@ const ca = {
         notify.error(error.message);
         // put back what the server still holds
         this.renderTable(stored);
+        if (error.code === 'STALE') await this.loadCourses({ quiet: true });
       }
     });
   },
@@ -1314,27 +1327,7 @@ const ca = {
 
   async clearAssignment(courseCode, event) {
     event.stopPropagation();
-    const program = this.currentProgram;
-    const section = this.currentSection;
-
-    await this.enqueue(async () => {
-      if (program !== this.currentProgram || section !== this.currentSection) return;
-      try {
-        const data = await imApiCall('/ops/instructors/course-assignments/clear/', {
-          method: 'POST',
-          body: JSON.stringify({ program, course_code: courseCode, section })
-        });
-
-        if (data.ok) {
-          notify.success(T.assignmentUpdated);
-          await this.loadCourses({ quiet: true }); // refresh in place
-        } else {
-          throw new Error(data.error?.message || 'Failed to clear assignment');
-        }
-      } catch (error) {
-        notify.error(error.message);
-      }
-    });
+    await this.saveTeachers(courseCode, list => (list.length ? [] : null), '[data-ca-assign]');
   },
 
   // ── Bulk assignment ──
@@ -1367,29 +1360,33 @@ const ca = {
         return;
       }
 
-      const instructor = matches[0];
-      const courseCodes = Array.from(this.selectedCourses);
-
-      const body = JSON.stringify({
-        program: this.currentProgram,
-        section: this.currentSection,
-        course_codes: courseCodes,
-        instructor_id: instructor.id
-      });
-      // After any save still running, so no later save works from an older table.
-      const data = await this.enqueue(() => imApiCall('/ops/instructors/course-assignments/assign-bulk/', { method: 'POST', body }));
-
-      if (data.ok) {
-        notify.success(T.bulkAssignCompleted + ': ' + T.nAssigned(data.updated || courseCodes.length));
+      const { id } = matches[0];
+      const program = this.currentProgram;
+      const section = this.currentSection;
+      await this.enqueue(async () => {
+        // Its turn, after every earlier save: from the lists as they are by now.
+        if (this.stale) await this.loadCourses({ quiet: true });
+        if (this.stale || program !== this.currentProgram || section !== this.currentSection) return;
+        // Who teaches one of the courses already stays there.
+        const lists = this.courses
+          .filter(course => this.selectedCourses.has(course.course_code))
+          .map(course => [course, this.teacherPayload(this.teachersOf(course))])
+          .filter(([, teachers]) => !teachers.some(t => t.id === id))
+          .map(([course, teachers]) => [course, [...teachers, { id, max_sections: null }]]);
+        if (lists.length) {
+          await this.postLists(lists);
+          notify.success(T.bulkAssignCompleted + ': ' + T.nAssigned(lists.length));
+        } else {
+          notify.warning(T.alreadyNamed);
+        }
         this.selectedCourses.clear();
         this.updateBulkBar();
         typeahead.value = '';
-        await this.enqueue(() => this.loadCourses({ quiet: true }));
-      } else {
-        throw new Error(data.error?.message || 'Failed to bulk assign');
-      }
+        await this.loadCourses({ quiet: true });
+      });
     } catch (error) {
       notify.error(error.message);
+      if (error.code === 'STALE') await this.enqueue(() => this.loadCourses({ quiet: true }));
     }
   }
 };

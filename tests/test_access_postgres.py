@@ -39,6 +39,7 @@ from core.services.access.structure import ensure_structure
 from core.services.access.write_guard import WriteGuard
 from core.services.access.writer import RoleChangeRefused
 from tests.access_kit import ACTOR, department, exam_run, person, role, student
+from tests.teachers_support import edited_list
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -310,8 +311,8 @@ def head() -> User:
 def give_a_teacher(user: User) -> int:
     client = Client(raise_request_exception=False)
     client.force_login(user)
-    body = {"program": "IS", "section": "M", "course_code": "IS201"}
-    body["instructor_ids"] = [Instructor.objects.get().pk]
+    teacher = [{"id": Instructor.objects.get().pk}]
+    body = {"section": "M", "lists": [edited_list("IS", "IS201", teacher)]}
     return client.post(
         reverse("course_assignment_set"), json.dumps(body), content_type="application/json"
     ).status_code

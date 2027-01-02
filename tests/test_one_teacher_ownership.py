@@ -33,6 +33,7 @@ from tests.one_teacher_support import (
     scenario,
     section,
 )
+from tests.teachers_support import name_teachers
 
 
 @pytest.fixture
@@ -304,8 +305,6 @@ def _names(sc) -> list[tuple]:
 
 @pytest.mark.django_db
 def test_i16_link_edits_deactivation_and_renames_write_nothing(flags) -> None:
-    from core.services.course_instructor_assignment import set_course_instructors
-
     sc, x, a, b = _persisted_pair()
     rows, names = _rows(sc), _names(sc)
     assert {t for t in sta.load_assignment(sc.id).teacher.values()} == {a.id, b.id}
@@ -313,14 +312,14 @@ def test_i16_link_edits_deactivation_and_renames_write_nothing(flags) -> None:
     client = _admin_client()
 
     with sta.pinned_assignment(sc.id, in_force):  # a running job
-        set_course_instructors("AI", "AI301", "M", [b.id])  # Dr A's link removed
+        name_teachers("AI", "AI301", "M", [b.id])  # Dr A's link removed
         assert sta.load_assignment(sc.id) is in_force
     assert (_rows(sc), _names(sc)) == (rows, names)
     after_edit = sta.load_assignment(sc.id)
     assert after_edit.report["stale_rows_ignored"] == 1  # Dr A's row, read as invalid
     assert a.id not in after_edit.teacher.values()
 
-    set_course_instructors("AI", "AI301", "M", [a.id, b.id])
+    name_teachers("AI", "AI301", "M", [a.id, b.id])
     response = client.post(
         "/ops/instructors/set-active/",
         data=json.dumps({"id": b.id, "is_active": False}),
@@ -341,14 +340,12 @@ def test_i16_link_edits_deactivation_and_renames_write_nothing(flags) -> None:
 
 @pytest.mark.django_db
 def test_i16_a_published_scenario_keeps_its_teachers(flags) -> None:
-    from core.services.course_instructor_assignment import set_course_instructors
-
     sc, *_rest, b = _persisted_pair()
     sc.status = "published"
     sc.save()
     rows, names = _rows(sc), _names(sc)
 
-    set_course_instructors("AI", "AI301", "M", [b.id])
+    name_teachers("AI", "AI301", "M", [b.id])
 
     # The same rows, no longer the engine's to change (test_timetable_kept_teachers.py).
     assert _rows(sc) == [(*row[:-1], "kept") for row in rows]
