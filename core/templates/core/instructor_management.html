@@ -59,7 +59,7 @@
     {% if teacher_access.can_assign %}
     <div class="list-foot picked" id="caPicked" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}المقررات المحددة{% else %}Selected courses{% endif %}">
       <p class="picked-said"><span>{% if LANGUAGE_CODE == 'ar' %}المحدد{% else %}Selected{% endif %} <b><bdi dir="ltr" id="caPickedCount">0</bdi></b></span></p>
-      <button type="button" class="btn btn-sm btn-neutral" id="caBulkAssign" aria-haspopup="dialog">{% if LANGUAGE_CODE == 'ar' %}تكليف مدرس…{% else %}Assign to…{% endif %}</button>
+      <button type="button" class="btn btn-sm btn-neutral" id="caBulkAssign" aria-haspopup="dialog">{% if LANGUAGE_CODE == 'ar' %}إضافة مدرس…{% else %}Add an instructor…{% endif %}</button>
     </div>
     {% endif %}
   </section>
@@ -135,7 +135,6 @@
 {# The instructor of a course, or of the courses that are ticked: a search, over the page. #}
 <div class="ca-pop" id="caPop" role="dialog" aria-labelledby="caPopTitle" hidden>
   <div class="ca-pop-head"><p class="ca-pop-title" id="caPopTitle"></p><button type="button" class="btn-circle" id="caPopClose">{% icon "close" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}</span></button></div>
-  <p class="ca-pop-warn" id="caPopWarn" hidden></p>
   <label class="fb-search ca-pop-find">{% icon "search" 16 %}<input type="search" id="caPopSearch" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="caPopResults" aria-autocomplete="list" aria-label="{% if LANGUAGE_CODE == 'ar' %}اسم المدرس أو بريده{% else %}Name or email of the instructor{% endif %}" placeholder="{% if LANGUAGE_CODE == 'ar' %}الاسم أو البريد{% else %}Name or email{% endif %}"></label>
   <p class="ca-pop-said" id="caPopSaid" role="status"></p>
   <div class="ca-pop-results" id="caPopResults" role="listbox" aria-label="{% if LANGUAGE_CODE == 'ar' %}المدرسون{% else %}Instructors{% endif %}"></div>
@@ -260,5 +259,5 @@
 {{ teacher_access|json_script:"imAccess" }}
 <script src="{% static 'js/instructor-time-rules.js' %}?v=2"></script>
 <script src="{% static 'js/name-question.js' %}?v=1"></script>
-<script src="{% static 'js/page-instructor-management.js' %}?v=24"></script>
+<script src="{% static 'js/page-instructor-management.js' %}?v=25"></script>
 {% endblock %}

@@ -22,7 +22,8 @@
 >
 > The endpoint list is likewise stale: `ops/instructors/{sections,assign,unassign}` and the
 > `ops/tw/...` drawer routes were removed. Current routes are
-> `ops/instructors/course-assignments/{,set,clear,assign-bulk,reconcile}`.
+> `ops/instructors/course-assignments/{,set,reconcile}`; `clear` and `assign-bulk` were removed
+> in January 2027 (ADR-039).
 
 A real instructor-assignment feature: a global `Instructor` entity, scenario-scoped
 section links, an assignment UI, a teaching-load report, and an opt-in multi-instructor
@@ -154,6 +155,15 @@ planner charges clashes and the daily cap to that teacher only.
   name fits any more stays "to be decided" (reason `same_time`). The pairs of supposed
   teachers are kept with the map while a run works with it, and worked out again on the
   finished week.
+- **Saving who may teach** (ADR-039). `save_teacher_lists`
+  (`core/services/course_instructor_assignment.py`) is the one way: whole lists, the primary first, as
+  many courses at once as were changed, all of them or none. Each has the version it was read in
+  (`list_version`); when somebody else has saved one of them since, nothing is saved and the answer is
+  HTTP 409 (`STALE`) with those lists as they are now. The Instructors page and "Term setup" both use it.
+- **Before there is a timetable.** "Term setup" says how many sections of each course would have no
+  teacher. `core/services/teacher_cover.py` shares them out with the hard limits above that do not hang on
+  times (D10 and the own number, 15 sessions a week, the weekly credit hours). A timetable can
+  leave more of them without one, for a clash or a full day.
 - **Link edits.** Adding, removing or deactivating a link writes nothing into a timetable that follows
   the list: a stored row that no longer holds is ignored when the map is read, and the section gets a
   teacher it can have. Timetables that are finished are settled first (next line).

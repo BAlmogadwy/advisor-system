@@ -61,6 +61,7 @@ async function imApi(url, body) {
   if (response?.ok && data?.ok) return data;
   const refusal = new Error(data?.error?.message || T.noAnswer);
   refusal.question = data?.error?.details?.question;
+  refusal.code = data?.error?.code;
   throw refusal;
 }
 
@@ -636,9 +637,6 @@ const ca = {
     all.disabled = !shown.length;
     $('caPickedCount').textContent = this.ticked.size;
   },
-  /* The ticked courses that have an instructor. */
-  taught() { return [...this.ticked].filter(code => this.teachersOf(this.courseOf(code)).length); },
-
   tick(code, on) {
     if (on) this.ticked.add(code); else this.ticked.delete(code);
     this.drawTicks();
@@ -687,18 +685,15 @@ const ca = {
   openPicker(how, { code = '', old = 0 } = {}) {
     this.closePicker({ focus: false });
     this.picker = { how, code, old, selector: old ? `[data-ca-who="${old}"]` : '[data-ca-assign]' };
-    const pop = $('caPop'), course = this.courseOf(code), taught = this.taught().length;
+    const pop = $('caPop'), course = this.courseOf(code);
     // Over the page, not inside a list that scrolls in its own box.
     if (pop.parentElement !== document.body) document.body.append(pop);
     const isle = safeHtml`<bdi dir="ltr">${code}</bdi>`;
     const now = this.teachersOf(course).find(one => one.id === old);
     $('caPopTitle').innerHTML = how === 'bulk'
-      ? safeHtml`${say(this.ticked.size === 1 ? 'Instructor of 1 course' : `Instructor of ${this.ticked.size} courses`, `مدرس المقررات المحددة: ${this.ticked.size}`)}`
+      ? safeHtml`${say(this.ticked.size === 1 ? 'Add an instructor to 1 course' : `Add an instructor to ${this.ticked.size} courses`, `إضافة مدرس إلى المقررات المحددة: ${this.ticked.size}`)}`
       : how === 'replace' ? safeHtml`${isle}${say(', instead of ', '، بدلًا من ')}<bdi>${now?.full_name}</bdi>`
         : this.teachersOf(course).length ? safeHtml`${isle}${say(': one more instructor', ': مدرس إضافي')}` : safeHtml`${isle}${say(': instructor', ': المدرس')}`;
-    $('caPopWarn').textContent = how === 'bulk' && taught
-      ? say(`${taught} of them ${taught === 1 ? 'has' : 'have'} an instructor now. The new one takes ${taught === 1 ? 'that' : 'their'} place.`, `مقررات لها مدرس الآن: ${taught}. يحل المدرس الجديد محله.`) : '';
-    $('caPopWarn').hidden = !(how === 'bulk' && taught);
     $('caPopFoot').hidden = how !== 'replace';
     $('caPopRemoveAll').hidden = this.teachersOf(course).length < 2;
     $('caPopSearch').value = '';
@@ -766,11 +761,13 @@ const ca = {
   },
 
   showPeople(people, none) {
-    const linked = this.picker.how === 'bulk' ? [] : this.teachersOf(this.courseOf(this.picker.code)).map(one => one.id);
+    const codes = this.picker.how === 'bulk' ? [...this.ticked] : [this.picker.code];
+    const has = codes.length > 1 ? say('Has these courses', 'لديه هذه المقررات') : say('Has this course', 'لديه هذا المقرر');
+    const lists = codes.map(code => this.teachersOf(this.courseOf(code)).map(one => one.id));
     $('caPopSaid').textContent = people.length ? '' : none;
     $('caPopResults').innerHTML = safeHtml`${people.map((person, i) => {
-      const here = linked.includes(person.id);
-      return safeHtml`<div class="ca-pop-opt" role="option" id="caPopOpt${i}" data-id="${person.id}" aria-selected="false" aria-disabled="${String(here)}"><bdi>${person.full_name}</bdi><span>${here ? say('Has this course', 'لديه هذا المقرر') : imDept(person)}</span></div>`;
+      const here = lists.every(ids => ids.includes(person.id));
+      return safeHtml`<div class="ca-pop-opt" role="option" id="caPopOpt${i}" data-id="${person.id}" aria-selected="false" aria-disabled="${String(here)}"><bdi>${person.full_name}</bdi><span>${here ? has : imDept(person)}</span></div>`;
     })}`;
     $('caPopResults').scrollTop = 0;
     this.mark(null);
@@ -811,6 +808,19 @@ const ca = {
   },
 
   // ── saved as it is chosen ──
+  /* The instructors of a course, as a save takes them. */
+  listOf(course) {
+    return this.teachersOf(course).map(one => ({ id: one.id, max_sections: Number.isInteger(one.max_sections) ? one.max_sections : null }));
+  },
+  /* Saves the instructors of some courses ([course, its list]), all of them or none. `seen` says which
+     list was changed here: nothing is saved when somebody else has saved another one meanwhile. */
+  postLists(lists) {
+    return imApi('/ops/instructors/course-assignments/set/', {
+      section: this.side,
+      lists: lists.map(([course, instructors]) => ({ program: this.program, course_code: course.course_code, seen: course.version, instructors })),
+    });
+  },
+
   /* Changes the whole list of a course's instructors (its order stays: the first is the primary).
      `build` gets the list as it stands WHEN THIS RUNS, after every earlier save and its refresh, and
      returns the one to save, or null for no change. An empty one is the course without anybody. */
@@ -825,16 +835,14 @@ const ca = {
         if (this.stale) { this.renderTable(stored); return; }
       }
       const course = this.courseOf(code);
-      const list = course && build(this.teachersOf(course).map(one => ({ id: one.id, max_sections: Number.isInteger(one.max_sections) ? one.max_sections : null })));
+      const list = course && build(this.listOf(course));
       if (!list) return;
-      const body = { program, course_code: code, section: side };
       try {
-        await (list.length
-          ? imApi('/ops/instructors/course-assignments/set/', { ...body, instructors: list })
-          : imApi('/ops/instructors/course-assignments/clear/', body));
+        await this.postLists([[course, list]]);
       } catch (error) {
         notify.error(error.message);
         this.renderTable(stored);   // what the server still holds
+        if (error.code === 'STALE') await this.loadCourses({ quiet: true });   // the list of somebody else
         return;
       }
       notify.success(T.saved);
@@ -870,23 +878,29 @@ const ca = {
     return this.saveTeachers(code, list => (list.length ? [] : null), { selector: '[data-ca-assign]', from });
   },
 
-  /* All that are ticked, in one request; whoever taught one of them is replaced. */
+  /* One more instructor for all that are ticked, in one save. Who teaches them already stays. */
   assignTicked(id) {
     const { program, side } = this, codes = [...this.ticked];
     this.closePicker();
     return this.enqueue(async () => {
+      // From the lists as they are by now, as any other save.
+      if (this.stale) await this.loadCourses({ quiet: true });
+      if (this.stale || program !== this.program || side !== this.side) return;
+      const lists = this.courses.filter(course => codes.includes(course.course_code)).map(course => [course, this.listOf(course)])
+        .filter(([, list]) => !list.some(one => one.id === id)).map(([course, list]) => [course, [...list, { id, max_sections: null }]]);
       try {
-        const { updated } = await imApi('/ops/instructors/course-assignments/assign-bulk/', { program, section: side, course_codes: codes, instructor_id: id });
-        notify.success(say(`Courses assigned: ${updated}`, `المقررات المسندة: ${updated}`));
+        if (lists.length) await this.postLists(lists);
       } catch (error) {
         notify.error(error.message);
+        if (error.code === 'STALE') await this.loadCourses({ quiet: true });
         return;
       }
-      imChanged();
-      if (program !== this.program || side !== this.side) return;
+      if (lists.length) notify.success(say(`Added to ${lists.length} course${lists.length === 1 ? '' : 's'}`, `أُضيف إلى المقررات: ${lists.length}`));
+      else notify.warning(say('Has these courses already', 'لديه هذه المقررات من قبل'));
       // What was done is seen in their rows; they are not ticked any more.
       for (const code of codes) { this.ticked.delete(code); this.kept.add(code); }
       this.pendingFocus = { code: codes[0], selector: `[data-ca-who="${id}"]`, from: '' };
+      if (lists.length) imChanged();
       await this.loadCourses({ quiet: true });
     });
   },

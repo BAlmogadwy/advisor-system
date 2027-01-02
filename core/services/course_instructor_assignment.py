@@ -10,10 +10,15 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from hashlib import sha256
+from typing import Any
 
-from django.db import transaction
+from django.db import connection
 
 from core.models import CourseInstructor, Instructor
+from core.services.audit import audited_transaction
 from core.services.course_identity import programmes_serving_course
 from core.services.timetable_online import normalise_course_code
 
@@ -231,19 +236,145 @@ def build_assignable_course_list(
     return rows
 
 
-def serialize_course_instructors(
-    program: str, course_code: str, section: str
-) -> list[dict[str, object]]:
-    """The instructors assigned to one (program, course, section), primary first."""
-    links = (
-        CourseInstructor.objects.filter(
-            program=program, course_code=normalise_course_code(course_code), section=section
-        )
+# ── The lists of teachers ────────────────────────────────────────────────
+#
+# A list is who may teach one course, for one programme and one side: ``(instructor id, most
+# sections of the course)``, the primary first. No number is the default rule.
+
+#: The programme and the course code of a list.
+ListKey = tuple[str, str]
+Teachers = tuple[tuple[int, int | None], ...]
+
+#: The highest number of sections a teacher can be given in a list.
+MAX_SECTIONS_LIMIT = 99
+
+#: PostgreSQL: the number of the lock that lets one save of such lists in at a time.
+_LOCK = int.from_bytes(b"TEACHERS", "big")
+
+
+@dataclass(frozen=True)
+class TeacherList:
+    """One list as somebody wants it saved. ``seen`` is the ``list_version`` of the one they
+    changed."""
+
+    program: str
+    course_code: str
+    teachers: Teachers
+    seen: str
+
+    @property
+    def key(self) -> ListKey:
+        return self.program, self.course_code
+
+
+class BadTeacherLists(ValueError):
+    """Lists that cannot be read, and why."""
+
+
+class UnknownTeacher(ValueError):
+    """A list names somebody who is not among the instructors."""
+
+
+class TeacherListsChanged(Exception):
+    """Somebody else has saved one of the lists since it was read. ``lists`` has each of those
+    as it is now."""
+
+    def __init__(self, lists: dict[ListKey, list[CourseInstructor]]) -> None:
+        super().__init__("The teachers were changed by somebody else meanwhile.")
+        self.lists = lists
+
+
+def lists_on_file(side: str, programs: Iterable[str]) -> dict[ListKey, list[CourseInstructor]]:
+    """The lists of these programmes, by course; one without a teacher is not there."""
+    found: dict[ListKey, list[CourseInstructor]] = defaultdict(list)
+    for link in (
+        CourseInstructor.objects.filter(section=side, program__in=set(programs))
         .select_related("instructor")
-        .order_by("-role", "id")  # 'primary' < 'co' alphabetically → -role puts primary first
+        .order_by("id")
+    ):
+        found[link.program, normalise_course_code(link.course_code)].append(link)
+    for links in found.values():
+        links.sort(key=lambda link: link.role != "primary")
+    return dict(found)
+
+
+def teachers_in(links: Iterable[CourseInstructor]) -> Teachers:
+    return tuple((link.instructor_id, link.max_sections) for link in links)
+
+
+def list_version(teachers: Teachers) -> str:
+    """Changes with every change of a list. Who reads a list to edit it gets it, and sends it
+    back with the edited one."""
+    return sha256(repr(tuple(teachers)).encode()).hexdigest()[:16]
+
+
+def teacher_lists_of(raw: object) -> list[TeacherList]:
+    """The lists of a request, to save them or to count with them, each of them once.
+
+    ``[{"program", "course_code", "instructors": [{"id", "max_sections"}], "seen"}]``, the
+    primary first. Raises ``BadTeacherLists``. Whether there is such a programme is for the
+    caller to know.
+    """
+    if not isinstance(raw, list) or not all(isinstance(one, dict) for one in raw):
+        raise BadTeacherLists("lists must be a list of objects")
+    lists: dict[ListKey, TeacherList] = {}
+    for one in raw:
+        program, code = str(one.get("program") or ""), normalise_course_code(one.get("course_code"))
+        seen = one.get("seen")
+        if not code:
+            raise BadTeacherLists("course_code is required")
+        if not isinstance(seen, str) or not seen:
+            raise BadTeacherLists("seen is required")
+        if (program, code) in lists:
+            raise BadTeacherLists(f"{code} is there twice")
+        teachers = _teachers_of(one.get("instructors"))
+        lists[program, code] = TeacherList(program, code, teachers, seen)
+    return list(lists.values())
+
+
+def _teachers_of(raw: object) -> Teachers:
+    if not isinstance(raw, list):
+        raise BadTeacherLists("instructors must be a list")
+    found: dict[int, int | None] = {}
+    for entry in raw:
+        pk = entry.get("id") if isinstance(entry, dict) else None
+        # Within what the database can hold as a number: a longer one would not query.
+        if not isinstance(pk, int) or isinstance(pk, bool) or not 0 < pk < 2**63:
+            raise BadTeacherLists("each instructor needs an integer id")
+        found.setdefault(pk, _most_of(pk, entry.get("max_sections")))  # Twice: the first counts.
+    return tuple(found.items())
+
+
+def _most_of(pk: int, value: object) -> int | None:
+    """The number beside a teacher: also typed as text, and an empty field is none."""
+    if isinstance(value, str):
+        text = value.strip()
+        value = int(text) if text.isascii() and text.isdigit() and len(text) < 4 else text or None
+    if value is None:
+        return None
+    if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_SECTIONS_LIMIT:
+        return value
+    raise BadTeacherLists(
+        f"max_sections for instructor {pk} must be a whole number "
+        f"from 1 to {MAX_SECTIONS_LIMIT}, or empty"
     )
-    # role values: primary | co | lab. Sort primary first explicitly.
-    rows = [
+
+
+def lists_to_wire(lists: Mapping[ListKey, list[CourseInstructor]]) -> list[dict[str, Any]]:
+    """Lists as a page gets them, each with the version that goes back with a save of it."""
+    return [
+        {
+            "program": program,
+            "course_code": code,
+            "version": list_version(teachers_in(links)),
+            "instructors": serialize_links(links),
+        }
+        for (program, code), links in lists.items()
+    ]
+
+
+def serialize_links(links: Iterable[CourseInstructor]) -> list[dict[str, Any]]:
+    return [
         {
             "id": link.instructor_id,
             "full_name": link.instructor.full_name,
@@ -254,58 +385,67 @@ def serialize_course_instructors(
         }
         for link in links
     ]
-    rows.sort(key=lambda r: (r["role"] != "primary", r["id"]))
-    return rows
 
 
-@transaction.atomic
-def set_course_instructors(
-    program: str,
-    course_code: str,
-    section: str,
-    instructor_ids: list[int],
-    limits: dict[int, int | None] | None = None,
-) -> list[dict[str, object]]:
-    """Replace the instructor set for one (program, course, section).
+def _one_save_at_a_time() -> None:
+    """Until the transaction ends. A SQLite transaction already is alone (IMMEDIATE)."""
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s)", [_LOCK])
 
-    The first id becomes the ``primary`` (its name is what the planner writes
-    through); the rest are ``co``. An empty list clears the assignment. Returns
-    the serialised links. ``limits`` maps instructor id -> the most sections of
-    this course that teacher may hold (``None``/absent = the default rule) and is
-    stored exactly as given. Without ``limits`` (the legacy ``instructor_ids``
-    form, bulk assign) a teacher who is already linked keeps his stored limit and
-    a newly added one gets none.
+
+def save_teacher_lists(
+    side: str,
+    lists: Sequence[TeacherList],
+    *,
+    record: Callable[[TeacherList, Teachers], object],
+) -> dict[ListKey, list[CourseInstructor]]:
+    """Save these lists of one side, all of them or none. Answers each as it is on file now.
+
+    When somebody else has saved one of them since it was read, ``TeacherListsChanged`` is
+    raised and nothing is saved. A list that is on file already as it is wanted stays as it is,
+    whoever saved it. ``record`` gets each list that changed with the teachers it had, in the
+    same transaction: what it raises undoes the whole save.
 
     A timetable that is finished keeps the teachers it has (``timetable_kept_teachers``).
     """
     from core.services.timetable_kept_teachers import keep_due
 
-    code = normalise_course_code(course_code)
-    resolved: list[Instructor] = []
-    seen: set[int] = set()
-    for iid in instructor_ids or []:
-        instructor = Instructor.objects.filter(pk=iid).first()
-        if instructor is None:
-            raise ValueError(f"Instructor {iid} not found")
-        if instructor.pk not in seen:
-            seen.add(instructor.pk)
-            resolved.append(instructor)
+    keep_due()  # It locks timetables, so it comes before the audit lock.
+    programs = {one.program for one in lists}
+    with audited_transaction():
+        _one_save_at_a_time()
+        held = lists_on_file(side, programs)
+        old = {one.key: teachers_in(held.get(one.key, ())) for one in lists}
+        changed = [one for one in lists if one.teachers != old[one.key]]
+        if others := [one for one in changed if one.seen != list_version(old[one.key])]:
+            raise TeacherListsChanged({one.key: held.get(one.key, []) for one in others})
+        _know_everybody(changed)
+        for one in changed:
+            CourseInstructor.objects.filter(
+                pk__in=[link.pk for link in held.get(one.key, ())]
+            ).delete()
+            CourseInstructor.objects.bulk_create(
+                CourseInstructor(
+                    program=one.program,
+                    course_code=one.course_code,
+                    section=side,
+                    instructor_id=instructor_id,
+                    role="co" if place else "primary",
+                    max_sections=most,
+                )
+                for place, (instructor_id, most) in enumerate(one.teachers)
+            )
+            record(one, old[one.key])
+        now = lists_on_file(side, programs)
+        return {one.key: now.get(one.key, []) for one in lists}
 
-    keep_due()
-    links = CourseInstructor.objects.filter(program=program, course_code=code, section=section)
-    if limits is None:
-        limits = {link.instructor_id: link.max_sections for link in links}
-    links.delete()
-    for idx, instructor in enumerate(resolved):
-        CourseInstructor.objects.create(
-            program=program,
-            course_code=code,
-            section=section,
-            instructor=instructor,
-            role="primary" if idx == 0 else "co",
-            max_sections=limits.get(instructor.pk),
-        )
-    return serialize_course_instructors(program, code, section)
+
+def _know_everybody(lists: Iterable[TeacherList]) -> None:
+    named = {instructor_id for one in lists for instructor_id, _most in one.teachers}
+    known = set(Instructor.objects.filter(pk__in=named).values_list("pk", flat=True))
+    if unknown := named - known:
+        raise UnknownTeacher(f"Instructor {min(unknown)} not found")
 
 
 def _one_teacher_name(assignment, ts, names: dict | None = None) -> tuple[bool, str]:

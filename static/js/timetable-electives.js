@@ -6,6 +6,7 @@
                                     courses are added, taken away and copied from the other side
      start(page)                    the window "Elective courses" of the timetable workspace and
                                     its split view (core/partials/timetable_electives.html)
+     chooser(box, words, pick)      a list to choose from, under a field that narrows it
 
    The page "Term setup" draws the same boards, with how many students need each elective and how
    many of them can take each course.
@@ -252,8 +253,8 @@
       return safeHtml`<button type="button" class="btn btn-sm btn-neutral" data-elective-open aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="${idOf(elective)}">${!isOpen && PLUS}${isOpen ? WORDS.close : WORDS.add}</button>
         ${elective.copy.length > 0 && safeHtml`<button type="button" class="btn btn-sm btn-neutral" data-elective-copy>${WORDS.copy[shown.side]}</button>`}`;
     }
-    const offerHtml = elective => safeHtml`<div class="el-search"><div class="fb-search fb-sm el-find"><input type="search" data-elective-find aria-label="${WORDS.find}" placeholder="${WORDS.find}" autocomplete="off"></div></div>
-      <ul class="el-options" data-part="options">${optionsHtml(elective)}</ul><p class="ux-choice-status" data-part="no-match" role="status"></p>`;
+    const offerHtml = elective => safeHtml`<div class="el-search"><div class="fb-search fb-sm el-find"><input type="search" aria-label="${WORDS.find}" placeholder="${WORDS.find}" autocomplete="off"></div></div>
+      <ul class="el-options">${optionsHtml(elective)}</ul><p class="ux-choice-status" role="status"></p>`;
     const optionsHtml = elective => [...elective.others].sort((one, two) => order.indexOf(one.code) - order.indexOf(two.code)).map(course => safeHtml`<li data-filter="${foldSearch(`${course.code} ${course.name}`)}"><button type="button" class="el-row el-option" data-elective-add="${course.code}">${courseHtml({ ...course, fits: true })}</button></li>`);
 
     function electiveHtml(elective) {
@@ -297,12 +298,12 @@
       part(slot, 'courses').innerHTML = String(coursesHtml(elective));
       part(slot, 'actions').innerHTML = String(actionsHtml(elective));
       // A course added in one elective is pointed out in the list of another.
-      if (open) part(open, 'options').innerHTML = String(safeHtml`${optionsHtml(electives.find(one => one.code === open))}`);
+      if (open) offer.list().innerHTML = String(safeHtml`${optionsHtml(electives.find(one => one.code === open))}`);
       electives.forEach(count);
-      if (open) narrow();
+      if (open) offer.narrow();
     }
     const opener = slot => part(slot, 'actions')?.querySelector('[data-elective-open]');
-    const field = () => part(open, 'offer').querySelector('[data-elective-find]');
+    const offer = chooser(box, { none: () => WORDS.noneFits, noMatch: WORDS.noMatch }, button => change(open, [button.dataset.electiveAdd], true));
 
     function toggle(slot) {
       const before = open;
@@ -311,25 +312,16 @@
       const can = (open && needOf(open)?.can) || {};
       order = [...electives.find(one => one.code === slot).fits].sort((one, two) => (can[two] || 0) - (can[one] || 0));
       [before, open].filter(Boolean).forEach(one => {
-        const offer = part(one, 'offer');
+        const place = part(one, 'offer');
         const elective = electives.find(each => each.code === one);
-        offer.hidden = one !== open;
-        offer.innerHTML = offer.hidden ? '' : String(offerHtml(elective));
+        place.hidden = one !== open;
+        place.innerHTML = place.hidden ? '' : String(offerHtml(elective));
         part(one, 'actions').innerHTML = String(actionsHtml(elective));
         count(elective);
       });
-      if (open) narrow();
-      (open ? field() : opener(slot)).focus();
+      if (open) offer.narrow();
+      (open ? offer.field() : opener(slot)).focus();
     }
-    /* Only the courses with every word typed. */
-    function narrow() {
-      const typed = foldSearch(field().value).split(' ');
-      const rows = [...part(open, 'options').children];
-      rows.forEach(row => { row.hidden = !typed.every(word => row.dataset.filter.includes(word)); });
-      const none = !rows.length ? WORDS.noneFits : rows.every(row => row.hidden) ? WORDS.noMatch : '';
-      if (part(open, 'no-match').textContent !== none) part(open, 'no-match').textContent = none;
-    }
-    const offered = () => [...part(open, 'options').querySelectorAll('li:not([hidden]) > button')];
     function change(slot, codes, chosen) {
       shown.lists.set(shown.programme, shown.side, slot, codes, chosen);
       redraw(slot);
@@ -345,27 +337,13 @@
       else if ('electiveCopy' in button.dataset) {
         change(slot, view().electives.find(one => one.code === slot).copy, true);
         opener(slot).focus();
-      } else if (electiveAdd) {
-        const at = offered().indexOf(button);
-        change(slot, [electiveAdd], true);
-        (offered()[at] || offered().at(-1) || field()).focus();
-      } else if (electiveDrop) {
+      } else if (electiveAdd) offer.pick(button);
+      else if (electiveDrop) {
         const buttons = () => [...part(slot, 'courses').querySelectorAll('[data-elective-drop]')];
         const at = buttons().indexOf(button);
         change(slot, [electiveDrop], false);
         (buttons()[at] || buttons().at(-1) || opener(slot)).focus();
       }
-    });
-    box.addEventListener('input', event => { if (event.target.matches('[data-elective-find]')) narrow(); });
-    // Enter adds the one course left, and never saves.
-    box.addEventListener('keydown', event => {
-      if (event.key !== 'Enter' || event.isComposing || !event.target.matches('[data-elective-find]')) return;
-      event.preventDefault();
-      const left = offered();
-      if (left.length !== 1) return;
-      change(open, [left[0].dataset.electiveAdd], true);
-      field().value = '';
-      narrow();
     });
 
     return {
@@ -400,8 +378,50 @@
          it did either. */
       stepBack() {
         if (!open || !part(open, 'offer').contains(document.activeElement)) return false;
-        if (field().value) { field().value = ''; narrow(); } else toggle(open);
+        if (!offer.clear()) toggle(open);
         return true;
+      },
+    };
+  }
+
+  /* ── A list to choose from, under a field that narrows it ────── */
+
+  /* One list at a time is open in `box`: its field (.el-find), its rows (.el-options), each with
+     the words it is found by (data-filter) and a button, and the line that says why there is none.
+     `pick` gets the button of the row that was chosen. */
+  function chooser(box, words, pick) {
+    const list = () => box.querySelector('.el-options'), field = () => box.querySelector('.el-find > input');
+    const left = () => [...list().querySelectorAll('li:not([hidden]) > button')];
+    /* Only the rows with every word typed. */
+    function narrow() {
+      const typed = foldSearch(field().value).split(' '), rows = [...list().children], line = list().nextElementSibling;
+      rows.forEach(row => { row.hidden = !typed.every(word => row.dataset.filter.includes(word)); });
+      const none = !rows.length ? words.none() : rows.every(row => row.hidden) ? words.noMatch : '';
+      if (line.textContent !== none) line.textContent = none;
+    }
+    /* Whether there was a text to clear. */
+    function clear() {
+      if (!field().value) return false;
+      field().value = '';
+      narrow();
+      return true;
+    }
+    box.addEventListener('input', event => { if (event.target === field()) narrow(); });
+    // Enter chooses the one row left, and never saves.
+    box.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing || event.target !== field()) return;
+      event.preventDefault();
+      if (left().length !== 1) return;
+      pick(left()[0]);
+      clear();
+    });
+    return {
+      list, field, narrow, clear,
+      /* A press on a row: the keyboard goes to the row that comes into its place. */
+      pick(button) {
+        const at = left().indexOf(button);
+        pick(button);
+        (left()[at] || left().at(-1) || field()).focus();
       },
     };
   }
@@ -561,5 +581,5 @@
     return { open, sync };
   }
 
-  window.TimetableElectives = { lists, board, start, named, why, OUTDATED, WORDS };
+  window.TimetableElectives = { lists, board, chooser, start, named, why, OUTDATED, WORDS };
 })();

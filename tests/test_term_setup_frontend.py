@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -21,15 +22,25 @@ from django.test import Client
 from django.urls import reverse
 
 from core.authz import _rate_buckets
-from core.models import ElectiveCourse, ProgrammeRequirement, Student, TermElective
+from core.models import (
+    Course,
+    ElectiveCourse,
+    Instructor,
+    ProgrammeRequirement,
+    Student,
+    TermElective,
+)
 from core.services.academic_settings import save_defaults
 from core.services.reporting import clear_aggregate_cache
 from tests.access_kit import college, person, programme, role
+from tests.one_teacher_support import instructor
 from tests.section_limits_support import limits_on_file, save_limit
+from tests.teachers_support import SET_URL, name_teachers, teachers_now
 from tests.term_setup_support import TERM, YEAR, build, with_plans
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITE = "tests/frontend/term-setup.test.cjs"
+EVERYBODY = "/ops/instructors/list/?picker=1"
 
 pytestmark = pytest.mark.django_db
 
@@ -74,11 +85,13 @@ class _Told:
         side: str = "M",
         program: str = "AI,AI2",
         status: int = 200,
+        teachers: Iterable[dict[str, Any]] = (),
         **lists: Any,
     ) -> Any:
         body = {"year": str(YEAR), "semester": str(TERM), "section": side, "program": program}
         url = reverse("term_setup_state")
-        return self.ask(name, url, {**body, "lists": lists}, status=status)
+        unsaved = {"lists": lists, "teachers": list(teachers)}
+        return self.ask(name, url, {**body, **unsaved}, status=status)
 
     def save_list(self, name: str, seen: str, rows: list[dict], **more: Any) -> Any:
         body = {"academic_year": str(YEAR), "term": str(TERM), "programme": "AI", "section": "M"}
@@ -96,6 +109,9 @@ class _Told:
         if token is not None:
             body["preview_token"] = token
         return self.ask(name, reverse("section_plan_save_limits"), body, status=status)
+
+    def save_names(self, name: str, lists: list[dict[str, Any]], **more: Any) -> Any:
+        return self.ask(name, SET_URL, {"section": "M", "lists": lists}, **more)
 
 
 def _rows(*pairs: tuple[str, str]) -> list[dict[str, str]]:
@@ -156,6 +172,69 @@ def _story(boss: _Told, other: _Told) -> None:
     boss.numbers("the men with one limit for both")
 
 
+def _staff() -> tuple[int, ...]:
+    """Who there is to teach. Amal has 8 hours a week and Carim 12, and Dalal teaches no more."""
+    people = []
+    for name, arabic, of, most in (
+        ("Amal", "أمل", "AI, AI2", 8),
+        ("Badr", "بدر", "AI2", None),
+        ("Carim", "كريم", "CS", 12),
+        ("Dalal", "دلال", "AI", None),
+        ("Zaki", "", "Languages", None),
+    ):
+        one = instructor(f"Dr {name}", active=name != "Dalal")
+        more = {"full_name_ar": arabic and f"د. {arabic}", "department": of}
+        Instructor.objects.filter(pk=one.pk).update(**more, max_weekly_hours=most)
+        people.append(one.pk)
+    return tuple(people)
+
+
+def _changed(
+    found: dict[str, Any], *codes: str, add: Iterable[int] = (), drop: Iterable[int] = ()
+) -> list[dict[str, Any]]:
+    """The lists of some courses in the form in which the page saves them: somebody is added to
+    each, or taken off those that name them. ``found`` has them as they are on file."""
+    lists = []
+    for one in (one for course in found["teachers"]["courses"] for one in course["lists"]):
+        before = {each["id"]: each["max_sections"] for each in one["instructors"]}
+        its = {pk: most for pk, most in before.items() if pk not in drop}
+        its |= {pk: None for pk in add if pk not in its}
+        if one["course_code"] in codes and its != before:
+            named = [{"id": pk, "max_sections": most} for pk, most in its.items()]
+            key = {"program": one["program"], "course_code": one["course_code"]}
+            lists.append({**key, "instructors": named, "seen": one["version"]})
+    return sorted(lists, key=lambda one: f"{one['program']} {one['course_code']}")
+
+
+def _the_teachers(boss: _Told, other: _Told, staff: tuple[int, ...]) -> None:
+    """Then the teachers of these men are named, and ``other`` names somebody meanwhile."""
+    amal, badr, carim, dalal, zaki = staff
+    name_teachers("AI", "AI331", "M", [amal, dalal], {amal: 3})
+    name_teachers("AI2", "AI331", "M", [amal])
+    name_teachers("AI", "MATH205", "M", [zaki])
+    found = boss.numbers("the men with teachers")
+    boss.ask("everybody", EVERYBODY)
+    boss.numbers("Badr for AI331", teachers=_changed(found, "AI331", add=[badr]))
+    boss.numbers("nobody for AI331", teachers=_changed(found, "AI331", drop=[amal, dalal]))
+    everywhere = _changed(found, "AI331", "AI472", "AI474", add=[badr])
+    boss.numbers("Badr for all", teachers=everywhere)
+    boss.save_names("the names are saved", everywhere)
+    after = boss.numbers("the men after the names")
+
+    # Meanwhile somebody else names Carim for the course from which Amal is being taken.
+    without_amal = _changed(after, "AI331", drop=[amal])
+    boss.numbers("Amal off AI331", teachers=without_amal)
+    other.save_names("another name", _changed(after, "AI331", add=[carim]))
+    boss.save_names("the names are others", without_amal, status=409)
+    theirs = boss.numbers("the men after another name")
+    both = _changed(theirs, "AI331", drop=[amal])
+    boss.numbers("Amal off the other names", teachers=both)
+    boss.save_names("both names are saved", both)
+    boss.numbers("the men after both names")
+    assert teachers_now("AI", "AI331") == ((dalal, None), (badr, None), (carim, None))
+    assert teachers_now("AI2", "AI331") == ((badr, None), (carim, None))
+
+
 @pytest.mark.parametrize("language", ["en", "ar"])
 def test_the_page_as_it_is_used(
     language: str, settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -170,6 +249,9 @@ def test_the_page_as_it_is_used(
     # Two courses of one code, with other limits in each programme, and somebody with no side.
     later = ProgrammeRequirement.objects.filter(program="AI2", course_code="MATH205")
     later.update(course_name="MATH205 FOR LATER")
+    # The catalogue has the electives under a name of its own.
+    for code in ("AI471", "AI472"):
+        Course.objects.create(course_code=code, description="IN THE CATALOGUE")
     save_limit("AI", "MATH205", 45)
     save_limit("AI2", "MATH205", 35, sides="M")
     Student.objects.create(student_id=541000099, program="AI", section="")
@@ -180,13 +262,19 @@ def test_the_page_as_it_is_used(
     )
     dean = _Told(person("dean", role("vice_dean", college())), language)
     pages = {"college": boss.page(), "department": head.page()}
-    _story(boss, _Told(User.objects.create_superuser("somebody.else"), language))
-    dean.numbers("for who may only look")
+    other = _Told(User.objects.create_superuser("somebody.else"), language)
+    staff = _staff()
+    _story(boss, other)
+    _the_teachers(boss, other, staff)
+    numbers = dean.numbers("for who may only look")
+    dean.save_names("who may only look saves", _changed(numbers, "AI331", add=staff), status=403)
+    head.ask("everybody, for a head", EVERYBODY)
     assert limits_on_file()[("AI", "AI331", "M")] == 12
     of_men = TermElective.objects.filter(side="M")
     assert {row.elective.course_code for row in of_men} == {"AI474", "AI472"}
 
-    told = {"language": language, "pages": pages, "answers": boss.answers | dean.answers}
+    answers = boss.answers | dean.answers | head.answers
+    told = {"language": language, "pages": pages, "answers": answers}
     (tmp_path / "told.json").write_text(json.dumps(told, ensure_ascii=False), encoding="utf-8")
     result = subprocess.run(
         [node, "--test", SUITE],

@@ -102,8 +102,6 @@ from .group_availability_views import (
     group_availability_page,
 )
 from .instructor_views import (
-    course_assignment_bulk_view,
-    course_assignment_clear_view,
     course_assignment_reconcile_view,
     course_assignment_set_view,
     course_assignments_view,
@@ -1634,16 +1632,6 @@ urlpatterns = [
         "ops/instructors/course-assignments/set/",
         course_assignment_set_view,
         name="course_assignment_set",
-    ),
-    path(
-        "ops/instructors/course-assignments/clear/",
-        course_assignment_clear_view,
-        name="course_assignment_clear",
-    ),
-    path(
-        "ops/instructors/course-assignments/assign-bulk/",
-        course_assignment_bulk_view,
-        name="course_assignment_bulk",
     ),
     path(
         "ops/instructors/course-assignments/reconcile/",

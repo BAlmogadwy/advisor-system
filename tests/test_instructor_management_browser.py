@@ -649,13 +649,19 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
             self.assertEqual(self._taught("AI361"), [])
             page.context.close()
 
-    def test_the_ticked_courses_are_given_to_one_instructor(self) -> None:
-        """What can be done with them stays at the foot of the window, under a list of any length."""
+    def test_an_instructor_is_added_to_the_ticked_courses(self) -> None:
+        """Who taught them stays. What can be done with them stays at the foot of the window, under
+        a list of any length."""
         foot = """() => { const box = document.getElementById('caPicked').getBoundingClientRect();
           const on = document.elementFromPoint((box.left + box.right) / 2, box.top + 4);
           return { bottom: innerHeight - box.bottom, seen: document.getElementById('caPicked').contains(on) }; }"""
         self._more_courses(30)
-        for width, height in ((1440, 900), (1440, 560), (390, 640)):
+        teach: dict[str, list[str]] = {"CS111": [], "STAT103": ["Dr Hala Omar"]}
+        for width, height, one in (
+            (1440, 900, self.nada),
+            (1440, 560, self.sami),
+            (390, 640, self.hala),
+        ):
             page = self._page("en", width, height, courses=COURSES + 30)
             expect(page.locator("#caPicked")).to_be_hidden()
             for code in ("CS111", "STAT103"):
@@ -666,15 +672,16 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
             self.assertTrue(at["seen"], f"{width}px: {at}")
             self.assertAlmostEqual(at["bottom"], 0, delta=1.5, msg=f"{width}px: {at}")
             page.locator("#caBulkAssign").click()
-            expect(page.locator("#caPopWarn")).to_be_visible()
+            expect(page.locator("#caPopResults .ca-pop-opt")).to_have_count(4)
             whole = page.locator("#caPop").evaluate(WHOLE)
             self.assertTrue(whole["inside"] and whole["over"], f"{width}px: {whole}")
-            page.locator(f'#caPopResults [data-id="{self.nada.pk}"]').click()
-            for code in ("CS111", "STAT103"):
-                expect(page.locator(f'tr[data-course="{code}"] [data-ca-who]')).to_have_text(
-                    "Dr Nada Saleh"
-                )
-                self.assertEqual([one[0] for one in self._taught(code)], ["Dr Nada Saleh"])
+            page.locator(f'#caPopResults [data-id="{one.pk}"]').click()
+            for code, names in teach.items():
+                if one.full_name not in names:
+                    names.append(one.full_name)
+                who = page.locator(f'tr[data-course="{code}"] [data-ca-who]')
+                expect(who).to_have_text(names)
+                self.assertEqual([name for name, *_rest in self._taught(code)], names)
             expect(page.locator("#caPicked")).to_be_hidden()
             page.context.close()
 

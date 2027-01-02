@@ -24,6 +24,7 @@ from django.urls import reverse
 
 from core.authz import _rate_buckets
 from core.models import (
+    Course,
     Department,
     ElectiveMappingScope,
     Programme,
@@ -42,11 +43,13 @@ from tests.access_kit import college, department, person, role
 from tests.electives_support import save_electives, version_now
 from tests.section_limits_support import save_limit
 from tests.term_setup_support import (
+    LATER,
     MEN,
     TERM,
     WOMEN,
     YEAR,
     build,
+    in_plan,
     on_the_list,
     passed,
     with_plans,
@@ -292,6 +295,22 @@ def test_an_elective_without_a_limit_has_the_one_of_what_it_fills() -> None:
     assert _limits(_numbers("M"), "AI471") == (33, 15, {"AI": 33, "AI2": 33})
 
 
+def test_what_fills_an_elective_has_the_name_it_was_chosen_by(monkeypatch) -> None:
+    """The catalogue may have it in Arabic only. AI2 has another course of the same code."""
+    Course.objects.create(course_code="AI471", description="ARABIC ONLY")
+    in_plan("AI2", "AI471")
+    later = ProgrammeRequirement.objects.filter(program="AI2", course_code="AI471")
+    later.update(course_name="ANOTHER COURSE")
+    wants = dict.fromkeys(MEN, ["AI331", "AI1"]) | dict.fromkeys(LATER, ["AI471"])
+    _recommend_each(monkeypatch, wants, builder=True)
+
+    assert {row["course_key"]: row["title"] for row in _numbers("M")["sections"]} == {
+        "AI331::AI331_NAME": "AI331 NAME",
+        "AI471::ARABIC_ONLY": "AI471 NAME",
+        "AI471::ANOTHER_COURSE": "ANOTHER COURSE",
+    }
+
+
 def test_a_course_names_the_programmes_its_limit_is_saved_for(client: Client) -> None:
     """The save takes each course for just these programmes, and refuses one that names none."""
     ProgrammeRequirement.objects.filter(program="AI2", course_code="AI331").delete()
@@ -406,6 +425,7 @@ def test_everybody_is_told_what_they_may_change(roles, name, electives, limits, 
         "electives": {"AI": electives, "AI2": electives},
         "limits": limits,
         "timetable": timetable,
+        "teachers": timetable,
     }
 
 

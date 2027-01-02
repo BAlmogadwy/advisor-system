@@ -25,6 +25,12 @@ SIGHT = r"""() => {
   const within = (box) => box.left >= frame.left - 1 && box.right <= frame.right + 1 && box.bottom <= frame.bottom + 1;
   const above = (node) => { const all = []; for (let up = node; up && up !== main; up = up.parentElement) all.push(up); return all; };
   const alone = (node) => ['auto', 'scroll'].includes(getComputedStyle(node).overflowY) && getComputedStyle(node).display !== 'contents' && node.scrollHeight > node.clientHeight + 1;
+  // Where the head of a table ends that stays while its rows scroll: what has gone under it is out
+  // of sight, like what a list keeps back.
+  const under = (node) => {
+    const head = node.closest('tbody')?.parentElement.tHead?.querySelector('th');
+    return head && getComputedStyle(head).position === 'sticky' ? head.getBoundingClientRect().bottom : -Infinity;
+  };
   // Words for a screen reader alone.
   const unseen = (node) => above(node).some((up) => getComputedStyle(up).clipPath.startsWith('inset(50%'));
   // What is drawn of a line: the box of a font is a good deal taller. On an
@@ -78,6 +84,8 @@ SIGHT = r"""() => {
         seen = { left: Math.max(seen.left, box.left), right: Math.min(seen.right, box.right), top: Math.max(seen.top, box.top), bottom: Math.min(seen.bottom, box.bottom) };
       }
       if (gone) { if (!kept && !parent.closest('.wk-b')) faults.add(`${says} is not shown`); continue; }
+      seen.top = Math.max(seen.top, under(parent));
+      if (seen.top >= seen.bottom) continue;
       if (higher <= 0 && !within(seen)) faults.add(`${says} is outside the window`);
       lines.push({ parent, says, box: seen });
     }
@@ -109,7 +117,7 @@ SIGHT = r"""() => {
     const list = above(control.parentElement).find(alone);
     const room = list ? list.getBoundingClientRect() : frame;
     // At the very edge of a list a press meets the edge.
-    if (y < room.top + 2 || y > room.bottom - 2 || (menu && !menu.contains(control))) continue;
+    if (y < Math.max(room.top, under(control)) + 2 || y > room.bottom - 2 || (menu && !menu.contains(control))) continue;
     const met = document.elementFromPoint(x, y);
     if (!met || !(control.contains(met) || met.closest('label')?.contains(control))) faults.add(`${name} is there, and a press meets ${met ? met.id || met.className || met.tagName : 'nothing'}`);
   }

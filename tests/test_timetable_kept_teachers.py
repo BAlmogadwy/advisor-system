@@ -34,7 +34,6 @@ from core.models import (
 from core.services import db_admin_ops, planner_job_runner, timetable_kept_teachers
 from core.services import section_teacher_assignment as sta
 from core.services.academic_settings import save_defaults
-from core.services.course_instructor_assignment import set_course_instructors
 from core.services.timetable_kept_teachers import is_due, keep, keep_due, settle
 from core.services.timetable_scenario_copy import copy_timetable_scenario
 from tests.access_kit import department, keep_superuser, person, role
@@ -48,6 +47,7 @@ from tests.one_teacher_support import (
     scenario,
     section,
 )
+from tests.teachers_support import SET_URL, edited_list, name_teachers
 from tests.test_one_teacher_pipeline import _admin_client
 from tests.tw_incomplete_english_support import IncompleteEnglishScenario
 from tests.tw_scenario_seating_support import PRODUCTION
@@ -205,10 +205,10 @@ def _free_times(people):
 #: Without AI202, which is then the data science programme's alone.
 PLAN = "course_code,programme_term,credit_hours,type\nAI201,2,3,Mandatory\n"
 CHANGES = {
-    "another teacher": lambda people: set_course_instructors(
+    "another teacher": lambda people: name_teachers(
         "AI", "AI201", "M", [people["C"].pk, people["B"].pk]
     ),
-    "nobody": lambda people: set_course_instructors("AI", "AI201", "M", []),
+    "nobody": lambda people: name_teachers("AI", "AI201", "M", []),
     "a teacher is switched off": lambda people: _post(
         _admin_client(),
         "/ops/instructors/set-active/",
@@ -292,13 +292,8 @@ def test_a_head_switches_a_teacher_off_while_a_timetable_is_finished(settings, p
         ("/ops/instructors/update/", {"id": people["B"].pk, "max_weekly_hours": 9}),
         ("/ops/instructors/set-active/", {"id": people["A"].pk, "is_active": False}),
         (
-            "/ops/instructors/course-assignments/set/",
-            {
-                "program": "AI",
-                "section": "M",
-                "course_code": "AI201",
-                "instructor_ids": [people["C"].pk],
-            },
+            SET_URL,
+            {"section": "M", "lists": [edited_list("AI", "AI201", [{"id": people["C"].pk}])]},
         ),
     ):
         TimetableScenario.objects.update(**timetable_kept_teachers.NOT_KEPT)
@@ -479,7 +474,7 @@ def test_one_that_was_finished_earlier_keeps_what_was_stored_for_it(people, monk
     if how == "the command":
         call_command("keep_timetable_teachers", "--apply", stdout=StringIO())
     elif how == "the next change":
-        set_course_instructors("AI", "AI202", "M", [people["B"].pk])
+        name_teachers("AI", "AI202", "M", [people["B"].pk])
     elif how == "a moved term":
         assert _terms(planned=(1449, 1), running=NEXT).kept == [sc.pk]
     elif how == "publishing it":
@@ -749,7 +744,7 @@ def test_a_term_moved_by_mistake_and_set_back_changes_nothing(people):
     assert (shown(draft), sources(draft)) == first
     draft.refresh_from_db()
     assert draft.teachers_kept_courses is None
-    set_course_instructors("AI", "AI202", "M", [people["C"].pk])
+    name_teachers("AI", "AI202", "M", [people["C"].pk])
     assert shown(draft)["AI202 S1"].startswith("Dr C")
     assert shown(published) == AS_MADE
 
@@ -853,7 +848,7 @@ def test_a_copy_of_a_finished_term_keeps_the_teachers_too(people):
     settle()
     copy = copy_timetable_scenario(source.pk, name="Copy").scenario
     assert kept(copy)
-    set_course_instructors("AI", "AI201", "M", [])
+    name_teachers("AI", "AI201", "M", [])
     assert shown(copy) == AS_MADE
     assert sources(copy) == sources(source)
 
@@ -867,7 +862,7 @@ def test_a_copy_of_a_published_timetable_of_the_planned_term_follows_the_list(pe
     assert (copy.teachers_kept_at, copy.teachers_kept_courses) == (None, None)
     assert set(sources(copy).values()) == {"engine"}
     assert shown(copy) == AS_MADE
-    set_course_instructors("AI", "AI202", "M", [people["C"].pk])
+    name_teachers("AI", "AI202", "M", [people["C"].pk])
     assert shown(copy)["AI202 S1"].startswith("Dr C")
     assert shown(source) == AS_MADE
 

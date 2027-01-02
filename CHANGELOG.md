@@ -12,7 +12,7 @@ and how each change was checked. How a change gets online is in
 - **Every page is drawn anew from one set of parts** (#520). A white working surface, thin lines in
   place of cards, one green for the main action and for what is chosen, other colours only for a state
   or a clash. What the pages do, who may see them and how anything is worked out has not changed
-  (ADR-039). The rules and the parts are in `docs/DESIGN-GUIDE.md`.
+  (ADR-040). The rules and the parts are in `docs/DESIGN-GUIDE.md`.
 - **The work begins at the top of the page** (#520). Explanations stand behind an information sign, and
   a page has one title, one line of filters and one main button. On a computer a pressed row opens
   beside its list; on a phone it opens its page.
@@ -58,17 +58,31 @@ and how each change was checked. How a change gets online is in
 
 ### Setting up a term, step by step
 
-- **"Term setup", one page for what a department decides before a timetable** (#517). First the term,
-  the side and the programmes. Then the courses of the electives, then the sections with the most
-  students in each. At the end the Generate window opens, filled in. The page keeps nothing of its
-  own: it shows and saves the same values as Section Planning and the timetable workspace (ADR-038).
+- **"Term setup", one page for what a department decides before a timetable** (#517, #522). First the
+  term, the side and the programmes. Then the courses of the electives, the sections with the most
+  students in each, and who teaches them. At the end the Generate window opens, filled in. The page
+  keeps nothing of its own: it shows and saves the same values as Section Planning, the timetable
+  workspace and the Instructors page (ADR-038).
 - **Every elective says who needs it** (#517). Beside each course stands how many of those students can
   take it. The numbers follow the choice before it is saved. "Elective courses" in the timetable
   workspace has the same lists.
 - **A limit shows what it does while it is typed** (#517): "3 → 4" sections. Nothing is saved until the
   button is pressed. If somebody else has changed the same number meanwhile, the page says so first.
+- **The step of the teachers says how many sections still have nobody** (#522). Beside each teacher of a
+  course stands how many of its sections they would get, and next to the courses the weekly hours of
+  everybody named. The numbers follow each change before it is saved. They go by the limits that
+  Generate goes by. Courses that other departments teach stand apart and do not count as missing a
+  teacher.
 - **Whoever may look but not change gets the same steps without the fields** (#517).
 - **On a phone the buttons of every confirm window are high enough for a finger** (#517).
+
+### Who may teach a course
+
+- **Two people who change the teachers of one course no longer overwrite each other** (#522). The
+  second one is told, and nothing of theirs is saved over the other's list. On the Instructors page
+  they see the new list; in "Term setup" their own changes stand on it, ready to save (ADR-039).
+- **"Assign to N courses" on the Instructors page adds the teacher** (#522). It used to take everybody
+  else off these courses without a word.
 
 ### How many sections a course gets
 

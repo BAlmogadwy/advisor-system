@@ -5,7 +5,7 @@ page is made for the hundredth visit. It shows the work at once, explains nothin
 already say, and works the same way as every other page.
 
 Read this before you make or change a page. The decision behind it is
-[ADR-039](../DECISIONS.md). The parts themselves are in `static/css/global.css`, each with a comment.
+[ADR-040](../DECISIONS.md). The parts themselves are in `static/css/global.css`, each with a comment.
 
 ## Rules
 

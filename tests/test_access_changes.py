@@ -21,7 +21,7 @@ from django.test import Client, RequestFactory
 from django.urls import resolve, reverse
 from django.utils import timezone
 
-from core import authz, instructor_views, timetable_workspace_views
+from core import authz, timetable_workspace_views
 from core.models import (
     AdvisorConversation,
     AdvisorEscalation,
@@ -75,6 +75,7 @@ from tests.access_kit import (
     timetable,
 )
 from tests.electives_support import version_now
+from tests.teachers_support import edited_list
 
 pytestmark = pytest.mark.django_db
 
@@ -174,17 +175,8 @@ def _set_weekly_meetings(client, **change):
 
 
 def _give_a_course_its_teacher(client):
-    body = {"program": "IS", "section": "M", "course_code": "IS201"}
-    return post(
-        client, "course_assignment_set", {**body, "instructor_ids": [Instructor.objects.get().pk]}
-    )
-
-
-def _give_a_teacher_many_courses(client):
-    body = {"program": "IS", "section": "M", "course_codes": ["IS201"]}
-    return post(
-        client, "course_assignment_bulk", {**body, "instructor_id": Instructor.objects.get().pk}
-    )
+    lists = [edited_list("IS", "IS201", [{"id": Instructor.objects.get().pk}])]
+    return post(client, "course_assignment_set", {"section": "M", "lists": lists})
 
 
 def _change_a_teacher(client):
@@ -333,10 +325,6 @@ CHANGES: dict[str, tuple[Callable[[Client], Any], Callable[[], bool]]] = {
     ),
     "a course's teacher": (
         _give_a_course_its_teacher,
-        lambda: _exists(CourseInstructor.objects.all()),
-    ),
-    "a teacher's courses": (
-        _give_a_teacher_many_courses,
         lambda: _exists(CourseInstructor.objects.all()),
     ),
     "change a teacher": (
@@ -988,43 +976,32 @@ def test_the_write_guard_knows_a_change_when_it_sees_one(sql, changes):
     assert WriteGuard._is_change(sql) is changes
 
 
-def test_each_later_transaction_of_one_request_asks_again(monkeypatch):
-    """Many courses in one request: each is a transaction of the same decorated function."""
-    _bulk_with_the_role_ended_after_the_first(monkeypatch)
+def test_each_later_transaction_of_one_request_asks_again():
+    """Several saves in one request: each is a transaction of the same decorated function."""
+    _saves_with_the_role_ended_after_the_first()
 
 
 @pytest.mark.django_db(transaction=True)
-def test_the_same_with_transactions_that_really_end(monkeypatch):
-    _bulk_with_the_role_ended_after_the_first(monkeypatch)
+def test_the_same_with_transactions_that_really_end():
+    _saves_with_the_role_ended_after_the_first()
 
 
-def _bulk_with_the_role_ended_after_the_first(monkeypatch) -> None:
-    codes = ["IS201", "IS202", "IS203"]
-    for code in codes[1:]:
-        ProgrammeRequirement.objects.create(
-            program="IS", course_code=code, course_name=code, programme_term=3, credit_hours=3
-        )
-    user = person("head.is", role("head", department("IS")))
-    real, done = instructor_views.set_course_instructors, []
+def _saves_with_the_role_ended_after_the_first() -> None:
+    head, tried = person("head.is", role("head", department("IS"))), []
 
-    def then_the_role_ends(program, code, *rest):
-        found = real(program, code, *rest)
-        done.append(code)
-        if len(done) == 1:
-            WriteGuard._is_change, kept = staticmethod(lambda sql: False), WriteGuard._is_change
-            writer.set_roles(ACTOR, user.pk, [])
-            WriteGuard._is_change = staticmethod(kept)
-        return found
+    @transaction.atomic
+    def save(name: str) -> None:
+        tried.append(name)
+        Instructor.objects.create(full_name=name, normalised_name=name.lower())
 
-    monkeypatch.setattr(instructor_views, "set_course_instructors", then_the_role_ends)
-    body = {"program": "IS", "section": "M", "course_codes": codes}
-    answer = post(
-        client_of(user),
-        "course_assignment_bulk",
-        {**body, "instructor_id": Instructor.objects.get().pk},
-    )
-    assert answer.status_code == 403
-    if connection.in_atomic_block:
-        connection.set_rollback(False)
-    assert done == ["IS201"]
-    assert list(CourseInstructor.objects.values_list("course_code", flat=True)) == ["IS201"]
+    def meanwhile():
+        save("First")
+        RoleAssignment.objects.filter(user=head).update(ended_at=timezone.now())
+        with pytest.raises(AccessRevoked):
+            save("Second")
+
+    address = reverse("tw_scenario_publish", args=[timetable("Mine", ["IS"]).pk])
+    assert not saves_after(head, address, meanwhile)
+    assert tried == ["First", "Second"]
+    names = Instructor.objects.exclude(full_name="Dr Data").values_list("full_name", flat=True)
+    assert list(names) == ["First"]

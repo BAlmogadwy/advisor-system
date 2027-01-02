@@ -855,10 +855,10 @@
 ## ADR-038: One page leads through the setup of a term, and keeps nothing of its own
 - **Decision:** "Term setup" leads a department to the Generate window of a term, one side at a time:
   the term and the programmes, the courses of their electives, the sections and the most students in
-  each. The page has no values of its own. It saves through the same addresses as Section Planning and
-  the timetable workspace, with the same rights, and its numbers come from the functions that Generate
-  goes by. Only the main button saves. While somebody is still choosing courses, the numbers are those
-  the choice would give.
+  each, and who teaches them. The page has no values of its own. It saves through the same addresses as
+  Section Planning, the timetable workspace and the Instructors page, with the same rights, and its
+  numbers come from the functions that Generate goes by. Only the main button saves. While somebody is
+  still choosing courses or teachers, the numbers are those the choice would give.
 - **Status:** Accepted
 - **Date:** 2027-01-01
 - **Rationale:** The owner asked for clear steps, because these decisions stand on many screens, and for
@@ -874,8 +874,32 @@
   in the page's address, so a link, a reload and Back keep the place; unsaved changes hold the page where
   it is. At the end the Generate window opens filled in, for whoever may make the timetable.
   `tests/test_term_setup.py` generates a timetable of the same choice and compares the sections one by one.
+  Who may teach a course is said for every term, here as on the Instructors page, and a finished
+  timetable keeps its teachers (ADR-034).
 
-## ADR-039: One look for every page, made for people who come back
+## ADR-039: A list of teachers is saved only over the list its author has seen
+- **Decision:** Who may teach a course stays one list for each programme and side, for every term. There
+  is one way to save it (`save_teacher_lists`): the lists of all courses that somebody has changed, whole,
+  all of them or none. Each comes with the version it was read in. When somebody else has saved one of
+  them since, nothing is saved, and the answer has those lists as they are now.
+- **Status:** Accepted
+- **Date:** 2027-01-01
+- **Rationale:** There were three addresses: for the list of one course, to empty one, and to put one
+  teacher on many courses, which took everybody else off them. Whoever saved last won, without a word.
+  Since a department names the teachers of all its courses on one page (ADR-038), two people at the
+  same lists in the same week are nothing unusual. The version is worked out from the list itself. A
+  counter in the database was the other choice: it needs a migration, and a list that an import or a
+  command writes would keep its old number.
+- **Consequences:** `POST /ops/instructors/course-assignments/set/` is the only address left; a page that was
+  open before the update is told to reload. A list that is on file already as it is wanted is no
+  conflict, whoever saved it. Each list that changed has a row of its own in the audit log, with the
+  teachers it had, and without that row nothing is saved. PostgreSQL lets one such save in at a time.
+  `core/services/teacher_cover.py` says how many sections stay without a teacher before there is a
+  timetable: it shares the sections out within the limits of the timetable's own pick (sections of one
+  course, classes of a week, credit hours). It knows no times, so a timetable can leave more of them
+  without one.
+
+## ADR-040: One look for every page, made for people who come back
 - **Decision:** All pages are drawn anew from one set of parts: a white working surface, thin lines
   instead of cards, one green for the main action and for what is chosen, and other colours for a
   state or a clash only. Explanations stand behind an information sign. Lists open their rows beside

@@ -25,8 +25,6 @@ const copy = value => JSON.parse(JSON.stringify(value));
 const LIST = '/ops/instructors/list/';
 const COURSES_OF = '/ops/instructors/course-assignments/?';
 const SET = '/ops/instructors/course-assignments/set/';
-const CLEAR = '/ops/instructors/course-assignments/clear/';
-const BULK = '/ops/instructors/course-assignments/assign-bulk/';
 const LOAD = '/ops/instructors/load-report/';
 
 const FREE = { count: 0, state: 'any', open: { lecture: 35, lab: 25 }, total: { lecture: 35, lab: 25 } };
@@ -37,8 +35,8 @@ const INSTRUCTORS = [
 ];
 const NAMES = Object.fromEntries(INSTRUCTORS.map(one => [one.id, one.full_name]));
 const COURSES = [
-  { course_code: 'CS101', course_name: 'INTRODUCTION TO COMPUTER SCIENCE II', programme_term: 1, credit_hours: 3, instructor: null },
-  { course_code: "X'1", course_name: 'Already Mixed Case', programme_term: 2, credit_hours: 2, instructor: { id: 1, full_name: 'Dr Hala Omar' } },
+  { course_code: 'CS101', course_name: 'INTRODUCTION TO COMPUTER SCIENCE II', programme_term: 1, credit_hours: 3, version: 'v-none', instructor: null },
+  { course_code: "X'1", course_name: 'Already Mixed Case', programme_term: 2, credit_hours: 2, version: 'v-hala', instructor: { id: 1, full_name: 'Dr Hala Omar' } },
 ];
 
 /* `answer` gives the server's answer to a request, or undefined for the usual one. */
@@ -451,7 +449,7 @@ test('a code with a quote stays data, and reaches the server as written', async 
   assert.ok(h.row("X'1"));
   await h.press(h.row("X'1").querySelector('[data-ca-who]'));
   await h.press(h.$('caPopRemove'));
-  assert.deepEqual(h.posts.at(-1), { url: CLEAR, body: { program: 'CS', course_code: "X'1", section: 'M' } });
+  assert.deepEqual(h.posts.at(-1), { url: SET, body: { section: 'M', lists: [{ program: 'CS', course_code: "X'1", seen: 'v-hala', instructors: [] }] } });
 });
 
 test('a course is found by its code, its name and any of its instructors; only those without one can be asked for', async t => {
@@ -485,7 +483,7 @@ test('the answer for a program somebody has left never takes the place of the ne
 test('a slot without a course takes nobody; a course that no timetable has any more only loses who it has', async t => {
   const h = await page(t, { courses: [
     { course_code: 'CS1', course_name: 'Elective 1', is_placeholder: true, instructor: null },
-    { course_code: 'CS300', course_name: 'Gone', is_orphan: true, instructor: { id: 1, full_name: 'Dr Hala Omar' }, co_instructors: [{ id: 2, full_name: 'ابراهيم فتحي' }] },
+    { course_code: 'CS300', course_name: 'Gone', is_orphan: true, version: 'v-gone', instructor: { id: 1, full_name: 'Dr Hala Omar' }, co_instructors: [{ id: 2, full_name: 'ابراهيم فتحي' }] },
   ] });
   assert.match(words(h.row('CS1')), say(/Elective slot/, /خانة اختيارية/));
   assert.match(words(h.row('CS1')), say(/Map a course to this slot first/, /اربط مقررًا بهذه الخانة أولًا/));
@@ -494,7 +492,7 @@ test('a slot without a course takes nobody; a course that no timetable has any m
   assert.deepEqual([...h.d.querySelectorAll('#caTable tbody input[name="pick"]')].map(box => box.disabled), [true, true]);
   assert.equal(h.$('caSelectAll').disabled, true);
   await h.press(h.row('CS300').querySelector('[data-ca-clear]'));
-  assert.deepEqual(h.posts.at(-1), { url: CLEAR, body: { program: h.$('caProgram').value, course_code: 'CS300', section: 'M' } });
+  assert.deepEqual(h.posts.at(-1), { url: SET, body: { section: 'M', lists: [{ program: h.$('caProgram').value, course_code: 'CS300', seen: 'v-gone', instructors: [] }] } });
 });
 
 test('a name with quotes stays text: nothing it holds becomes an attribute', async t => {
@@ -543,12 +541,11 @@ test('the ticks: every course shown at once, kept through a search, and gone wit
   assert.deepEqual(ticked(), [], 'another program: the ticks do not go with it');
 });
 
-test('the instructor of several courses: never the first of several names, and a warning before somebody is replaced', async t => {
+test('the instructor of several courses is never the first of several names', async t => {
   const h = await page(t);
   await h.tick(h.d.querySelector('[data-ca-course="CS101"]'));
   await h.press(h.$('caBulkAssign'));
-  assert.equal(words(h.$('caPopTitle')), say('Instructor of 1 course', 'مدرس المقررات المحددة: 1'));
-  assert.equal(h.$('caPopWarn').hidden, true, 'nobody teaches it');
+  assert.equal(words(h.$('caPopTitle')), say('Add an instructor to 1 course', 'إضافة مدرس إلى المقررات المحددة: 1'));
   assert.equal(options(h).length, 2, 'the active ones of the roster');
   h.key(h.$('caPopSearch'), 'Enter');
   await settle();
@@ -557,12 +554,61 @@ test('the instructor of several courses: never the first of several names, and a
   assert.equal(options(h).length, 1);
   h.key(h.$('caPopSearch'), 'Enter');
   await settle();
-  assert.deepEqual(h.posts.at(-1), { url: BULK, body: { program: h.$('caProgram').value, section: 'M', course_codes: ['CS101'], instructor_id: 1 } });
+  assert.deepEqual(h.posts.at(-1), { url: SET, body: { section: 'M', lists: [
+    { program: h.$('caProgram').value, course_code: 'CS101', seen: 'v-none', instructors: [{ id: 1, max_sections: null }] },
+  ] } });
   assert.equal(h.$('caPop').hidden, true);
   assert.equal(h.d.querySelectorAll('#caTable tbody input:checked').length, 0, 'what was done is not ticked any more');
-  await h.tick(h.$('caSelectAll'));
+});
+
+/* Ticks these courses, opens the search of the ticked ones and chooses somebody. */
+async function giveTicked(h, codes, id) {
+  for (const code of codes) await h.tick(h.row(code).querySelector('input[name="pick"]'));
   await h.press(h.$('caBulkAssign'));
-  assert.match(words(h.$('caPopWarn')), say(/^1 of them has an instructor now/, /^مقررات لها مدرس الآن: 1/));
+  await pick(h, id);
+  await settle();
+}
+const SEVERAL = [...COURSES, {
+  course_code: 'CS301', course_name: 'Databases', programme_term: 3, credit_hours: 3, version: 'v-two',
+  instructor: { id: 3, full_name: 'Dr Old Name', max_sections: 2 }, co_instructors: [{ id: 1, full_name: 'Dr Hala Omar', max_sections: null }],
+}];
+
+test('the instructor of several courses joins those who teach them already, all in one save', async t => {
+  const h = await page(t, { courses: SEVERAL }), program = h.$('caProgram').value;
+  await giveTicked(h, ['CS101', "X'1", 'CS301'], 2);
+  assert.equal(h.posts.length, 1, 'all of them or none');
+  assert.deepEqual(h.posts[0].body, { section: 'M', lists: [
+    { program, course_code: 'CS101', seen: 'v-none', instructors: [{ id: 2, max_sections: null }] },
+    { program, course_code: "X'1", seen: 'v-hala', instructors: [{ id: 1, max_sections: null }, { id: 2, max_sections: null }] },
+    { program, course_code: 'CS301', seen: 'v-two', instructors: [{ id: 3, max_sections: 2 }, { id: 1, max_sections: null }, { id: 2, max_sections: null }] },
+  ] });
+  assert.deepEqual(h.notices.at(-1), { type: 'success', text: say('Added to 3 courses', 'أُضيف إلى المقررات: 3') });
+  assert.equal(h.$('caPickedCount').textContent, '0');
+});
+
+test('courses that somebody teaches already stay as they are, and who teaches all of them cannot be chosen', async t => {
+  const h = await page(t, { courses: SEVERAL });
+  await giveTicked(h, ['CS101', 'CS301'], 1);
+  assert.deepEqual(h.posts.map(post => post.body.lists.map(one => one.course_code)), [['CS101']]);
+  assert.equal(h.notices.at(-1).text, say('Added to 1 course', 'أُضيف إلى المقررات: 1'));
+  await giveTicked(h, ["X'1", 'CS301'], 1);
+  const [hala, other] = [1, 2].map(id => options(h).find(one => one.dataset.id === String(id)));
+  assert.deepEqual([hala, other].map(one => one.getAttribute('aria-disabled')), ['true', 'false']);
+  assert.equal(words(hala.querySelector('span')), say('Has these courses', 'لديه هذه المقررات'));
+  assert.equal(h.posts.length, 1, 'nothing to save');
+});
+
+test('when one of the lists is another by now, none is saved, the lists are read again and the ticks stay', async t => {
+  const server = liveServer(SEVERAL), h = await livePage(t, server), read = h.reads(COURSES_OF).length;
+  server.courses[0].version = 'v-theirs';
+  await giveTicked(h, ['CS101', "X'1"], 2);
+  assert.deepEqual(h.notices.at(-1), { type: 'error', text: 'Changed meanwhile.' });
+  assert.equal(h.reads(COURSES_OF).length, read + 1);
+  assert.deepEqual([...h.d.querySelectorAll('#caTable tbody input:checked')].map(box => box.dataset.caCourse), ['CS101', "X'1"]);
+  await h.press(h.$('caBulkAssign'));
+  await pick(h, 2);
+  await settle();
+  assert.equal(h.notices.at(-1).type, 'success', 'the second try is of the lists as they are now');
 });
 
 test('the ticked courses are given to somebody: nothing takes away whom they have', async t => {
@@ -576,13 +622,18 @@ test('the ticked courses are given to somebody: nothing takes away whom they hav
 
 // ── The instructors of one course, and how many sections each takes ──
 const TWO_TEACHERS = [{
-  course_code: 'CS112', course_name: 'Programming', programme_term: 2, credit_hours: 3,
+  course_code: 'CS112', course_name: 'Programming', programme_term: 2, credit_hours: 3, version: 'v-1',
   instructor: { id: 1, full_name: 'Dr Hala Omar', role: 'primary', max_sections: 2 },
   co_instructors: [{ id: 2, full_name: 'ابراهيم فتحي', role: 'co', max_sections: null }],
 }];
 const limitsPage = (t, courses = TWO_TEACHERS) => page(t, { courses });
 const posted = (h, url) => h.posts.filter(post => post.url === url);
 const lastSet = h => posted(h, SET).at(-1);
+/* The instructors of the one list that a save has. */
+const teachersIn = post => {
+  assert.equal(post.body.lists.length, 1);
+  return post.body.lists[0].instructors;
+};
 const limitBox = (h, id) => h.d.querySelector(`#caTable [data-ca-limit="${id}"]`);
 const change = (h, field, value) => {
   field.value = value;
@@ -610,10 +661,10 @@ test('one more instructor: the whole list is sent, the new one last, the limits 
   await find(h, 'old');
   assert.equal(h.reads(LIST).at(-1), '/ops/instructors/list/?q=old&picker=1', 'the server looks among everybody');
   await pick(h, 3);
-  assert.deepEqual(lastSet(h).body, {
-    program: h.$('caProgram').value, course_code: 'CS112', section: 'M',
+  assert.deepEqual(lastSet(h).body, { section: 'M', lists: [{
+    program: h.$('caProgram').value, course_code: 'CS112', seen: 'v-1',
     instructors: [{ id: 1, max_sections: 2 }, { id: 2, max_sections: null }, { id: 3, max_sections: null }],
-  });
+  }] });
 });
 
 test('whoever has the course already cannot be chosen for it again', async t => {
@@ -635,7 +686,7 @@ test('another instructor in the place of one: the line keeps its place and its l
   assert.equal(words(h.$('caPopTitle')), say('CS112, instead of Dr Hala Omar', 'CS112، بدلًا من Dr Hala Omar'));
   await find(h, 'old');
   await pick(h, 3);
-  assert.deepEqual(lastSet(h).body.instructors, [{ id: 3, max_sections: 2 }, { id: 2, max_sections: null }]);
+  assert.deepEqual(teachersIn(lastSet(h)), [{ id: 3, max_sections: 2 }, { id: 2, max_sections: null }]);
 });
 
 test('the search goes away with Escape, a second press and a press elsewhere, and the keyboard goes back', async t => {
@@ -659,10 +710,10 @@ test('a limit that is changed is sent with the whole list; an empty one is no li
   const h = await limitsPage(t);
   change(h, limitBox(h, 2), '3');
   await settle();
-  assert.deepEqual(lastSet(h).body.instructors, [{ id: 1, max_sections: 2 }, { id: 2, max_sections: 3 }]);
+  assert.deepEqual(teachersIn(lastSet(h)), [{ id: 1, max_sections: 2 }, { id: 2, max_sections: 3 }]);
   change(h, limitBox(h, 1), '');
   await settle();
-  assert.deepEqual(lastSet(h).body.instructors, [{ id: 1, max_sections: null }, { id: 2, max_sections: null }]);
+  assert.deepEqual(teachersIn(lastSet(h)), [{ id: 1, max_sections: null }, { id: 2, max_sections: null }]);
 });
 
 test('a limit that is not a whole number from 1 to 99 is refused in the page and nothing is sent', async t => {
@@ -692,14 +743,15 @@ test('without its first instructor a course keeps the rest in order, so the next
     { id: 2, full_name: 'ابراهيم فتحي', max_sections: 3 }, { id: 3, full_name: 'Dr Old Name', max_sections: null }] }]);
   await h.press(h.d.querySelector('[data-ca-who="1"]'));
   await h.press(h.$('caPopRemove'));
-  assert.deepEqual(lastSet(h).body.instructors, [{ id: 2, max_sections: 3 }, { id: 3, max_sections: null }]);
+  assert.deepEqual(teachersIn(lastSet(h)), [{ id: 2, max_sections: 3 }, { id: 3, max_sections: null }]);
 });
 
 test('the last instructor who is removed leaves the course without one', async t => {
   const h = await limitsPage(t, [{ ...TWO_TEACHERS[0], co_instructors: [] }]);
   await h.press(h.d.querySelector('[data-ca-who="1"]'));
   await h.press(h.$('caPopRemove'));
-  assert.deepEqual(h.posts.map(post => post.url), [CLEAR]);
+  assert.equal(h.posts.length, 1);
+  assert.deepEqual(teachersIn(lastSet(h)), []);
 });
 
 test('Remove all leaves a course without anybody, at once; one instructor needs no such button', async t => {
@@ -710,7 +762,8 @@ test('Remove all leaves a course without anybody, at once; one instructor needs 
   assert.equal(h.$('caPopRemoveAll').hidden, false);
   await h.press(h.$('caPopRemoveAll'));
   await settle();
-  assert.deepEqual(h.posts, [{ url: CLEAR, body: { program: h.$('caProgram').value, course_code: 'CS112', section: 'M' } }]);
+  assert.equal(h.posts.length, 1);
+  assert.deepEqual([lastSet(h).body.lists[0].course_code, teachersIn(lastSet(h))], ['CS112', []]);
   assert.equal(h.confirms.length, 0);
   assert.deepEqual(['CS112', 'CS113'].map(code => h.row(code).querySelectorAll('[data-ca-who]').length), [0, 1]);
   assert.equal(h.d.activeElement, h.row('CS112').querySelector('[data-ca-assign]'), 'the keyboard goes on to who comes next');
@@ -733,28 +786,29 @@ function deferred() {
   const promise = new Promise(resolve => { release = resolve; });
   return { promise, release };
 }
-/* A server that keeps what it is sent. `gates` holds the next saves until they are released, one
- * promise each; `getGate` holds the reads of the courses the same way. */
+/* A server that keeps what it is sent, and refuses a save when one of its lists is another by now.
+ * `gates` holds the next saves until they are released, one promise each; `getGate` holds the reads
+ * of the courses the same way. */
 function liveServer(courses = [TWO_TEACHERS[0]]) {
-  const server = { courses: copy(courses), gates: [], getGate: null, fail: false, getFail: false };
-  const store = (code, list) => {
-    const course = server.courses.find(one => one.course_code === code);
-    const [first, ...rest] = list.map(one => ({ id: one.id, full_name: NAMES[one.id], max_sections: one.max_sections ?? null }));
-    Object.assign(course, { instructor: first || null, co_instructors: rest });
+  const server = { courses: copy(courses), gates: [], getGate: null, fail: false, getFail: false, saves: 1 };
+  const courseOf = list => server.courses.find(one => one.course_code === list.course_code);
+  const store = list => {
+    const [first, ...rest] = list.instructors.map(one => ({ id: one.id, full_name: NAMES[one.id], max_sections: one.max_sections }));
+    Object.assign(courseOf(list), { instructor: first || null, co_instructors: rest, version: `v-${++server.saves}` });
   };
   server.answer = async (url, opts) => {
     if (url.startsWith(COURSES_OF)) {
       if (server.getGate) await server.getGate.promise;
       return server.getFail ? { ok: false, error: { message: 'Down' } } : { ok: true, courses: copy(server.courses) };
     }
-    if (![SET, CLEAR, BULK].includes(url)) return undefined;
+    if (url !== SET) return undefined;
     const gate = server.gates.shift();
     if (gate) await gate;
-    if (server.fail) return { ok: false, error: { message: 'Boom' } };
-    const body = JSON.parse(opts.body);
-    if (url === BULK) for (const code of body.course_codes) store(code, [{ id: body.instructor_id }]);
-    else store(body.course_code, body.instructors || []);
-    return { ok: true, updated: body.course_codes?.length };
+    if (server.fail) return { httpError: 503, ok: false, error: { message: 'Boom' } };
+    const { lists } = JSON.parse(opts.body);
+    if (lists.some(list => list.seen !== courseOf(list).version)) return { httpError: 409, ok: false, error: { code: 'STALE', message: 'Changed meanwhile.' } };
+    lists.forEach(store);
+    return { ok: true };
   };
   return server;
 }
@@ -775,8 +829,8 @@ test('two limits changed before the first save is back are sent in order, the se
   await settle();
   const posts = setPosts(h);
   assert.equal(posts.length, 2);
-  assert.deepEqual(posts[0].body.instructors, [{ id: 1, max_sections: 3 }, { id: 2, max_sections: null }]);
-  assert.deepEqual(posts[1].body.instructors, [{ id: 1, max_sections: 3 }, { id: 2, max_sections: 4 }], 'built after the first save, not before it');
+  assert.deepEqual(teachersIn(posts[0]), [{ id: 1, max_sections: 3 }, { id: 2, max_sections: null }]);
+  assert.deepEqual(teachersIn(posts[1]), [{ id: 1, max_sections: 3 }, { id: 2, max_sections: 4 }], 'built after the first save, not before it');
   assert.deepEqual([limitBox(h, 1).value, limitBox(h, 2).value], ['3', '4']);
 });
 
@@ -857,7 +911,36 @@ test('a save that fails is said, and the field shows what is stored', async t =>
   server.fail = false;
   change(h, limitBox(h, 1), '3');   // the next save still runs
   await settle();
-  assert.deepEqual(setPosts(h).at(-1).body.instructors, [{ id: 1, max_sections: 3 }, { id: 2, max_sections: null }]);
+  assert.deepEqual(teachersIn(setPosts(h).at(-1)), [{ id: 1, max_sections: 3 }, { id: 2, max_sections: null }]);
+});
+
+test('a list that somebody else has changed is not saved over: theirs is shown, and the next change works', async t => {
+  const server = liveServer(), h = await livePage(t, server);
+  Object.assign(server.courses[0], { co_instructors: [{ id: 3, full_name: 'Dr Old Name', max_sections: null }], version: 'v-theirs' });
+  change(h, limitBox(h, 1), '5');
+  await settle();
+  await settle();
+  assert.equal(h.notices.filter(one => one.type === 'error').at(-1).text, 'Changed meanwhile.');
+  assert.equal(limitBox(h, 2), null, 'whom they took off is gone');
+  assert.deepEqual([limitBox(h, 1).value, limitBox(h, 3).value], ['2', ''], 'and nothing was saved over');
+  change(h, limitBox(h, 1), '5');
+  await settle();
+  await settle();
+  assert.deepEqual(teachersIn(setPosts(h).at(-1)), [{ id: 1, max_sections: 5 }, { id: 3, max_sections: null }]);
+  assert.equal(limitBox(h, 1).value, '5');
+});
+
+test('the instructor of several courses joins the lists as they are by now, also after a read that failed', async t => {
+  const server = liveServer([{ ...TWO_TEACHERS[0], co_instructors: [] }]), h = await livePage(t, server);
+  server.getFail = true;
+  change(h, limitBox(h, 1), '3');   // saved; the list on the screen still holds 2
+  await settle();
+  await giveTicked(h, ['CS112'], 2);
+  assert.equal(setPosts(h).length, 1, 'nothing is added to lists that may be out of date');
+  server.getFail = false;
+  await giveTicked(h, ['CS112'], 2);
+  await settle();
+  assert.deepEqual(teachersIn(setPosts(h).at(-1)), [{ id: 1, max_sections: 3 }, { id: 2, max_sections: null }]);
 });
 
 test('when the new list does not come, the next save reads it first and does not undo the save before', async t => {
@@ -870,7 +953,7 @@ test('when the new list does not come, the next save reads it first and does not
   change(h, limitBox(h, 2), '4');
   await settle();
   await settle();
-  assert.deepEqual(setPosts(h).at(-1).body.instructors, [{ id: 1, max_sections: 3 }, { id: 2, max_sections: 4 }], 'the first save is kept');
+  assert.deepEqual(teachersIn(setPosts(h).at(-1)), [{ id: 1, max_sections: 3 }, { id: 2, max_sections: 4 }], 'the first save is kept');
   assert.deepEqual([limitBox(h, 1).value, limitBox(h, 2).value], ['3', '4']);
 });
 
@@ -889,7 +972,7 @@ test('while the list cannot be read a change is not sent, and the field shows wh
 
 test('a field with the keyboard that nobody typed in takes the new value', async t => {
   const server = liveServer([TWO_TEACHERS[0], {
-    course_code: 'CS113', course_name: 'Programming II', programme_term: 3, credit_hours: 3,
+    course_code: 'CS113', course_name: 'Programming II', programme_term: 3, credit_hours: 3, version: 'v-old',
     instructor: { id: 3, full_name: 'Dr Old Name', role: 'primary', max_sections: null }, co_instructors: [],
   }]);
   const h = await livePage(t, server);
@@ -916,4 +999,18 @@ test('a choice that waits is dropped when another program is opened, and its sea
   await settle();
   await settle();
   assert.equal(setPosts(h).length, 1, 'what was meant for the first list is not sent for the other one');
+});
+
+test('the instructor of several courses is dropped when another program is opened before its turn', async t => {
+  const server = liveServer([{ ...TWO_TEACHERS[0], co_instructors: [] }]), h = await livePage(t, server), gate = deferred();
+  server.gates.push(gate.promise);
+  change(h, limitBox(h, 1), '3');   // held by the server
+  await settle();
+  await giveTicked(h, ['CS112'], 2);   // waits for it
+  await h.choose('CS');
+  gate.release();
+  await settle();
+  await settle();
+  assert.equal(setPosts(h).length, 1);
+  assert.equal(h.notices.some(one => one.type === 'warning'), false, 'nor is anything said of the other program');
 });

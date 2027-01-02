@@ -152,8 +152,6 @@ body:has(#imTabAssignments:not([hidden]) input[name="pick"]:checked) .back-to-to
 .ca-pop-head { display: flex; align-items: flex-start; gap: 8px; padding: 8px 8px 6px; padding-inline-start: 14px; }
 .ca-pop-title { flex: 1; min-inline-size: 0; margin: 0; padding-block: 4px; color: var(--t0); font-weight: 600; line-height: 1.5; overflow-wrap: break-word; }
 .ca-pop-head > .btn-circle { flex: none; }
-.ca-pop-warn { position: relative; margin: 0 14px 8px; padding-inline-start: 15px; line-height: 1.5; }
-.ca-pop-warn::before { content: ''; position: absolute; inset-block-start: calc(.75em - 3.5px); inset-inline-start: 0; box-sizing: border-box; inline-size: 7px; block-size: 7px; border: 3.5px solid var(--dot-warning); border-radius: 50%; }
 .ca-pop > .fb-search { display: flex; margin: 0 14px; }
 .ca-pop-said { margin: 0; color: var(--t3); }
 .ca-pop-said:not(:empty) { padding: 12px 14px; }

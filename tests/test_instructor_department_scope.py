@@ -22,6 +22,7 @@ from core.services.rbac import (
     ensure_role_groups,
     set_user_scope,
 )
+from tests.teachers_support import SET_URL, edited_list
 
 pytestmark = pytest.mark.django_db
 
@@ -106,11 +107,22 @@ def test_picker_finds_everyone_but_others_by_name_only(people) -> None:
         "full_name_ar",
         "is_active",
         "department",
+        "programmes",
         "can_manage",
     }
+    assert other["programmes"] == ["IS", "IS2"]
     assert rows["Dr Cs"]["can_manage"] is True
     assert rows["Dr Cs"]["email"] == "cs@example.test"
     assert "time_rules" in rows["Dr Cs"]
+
+
+def test_nobody_is_left_out_of_a_long_list() -> None:
+    Instructor.objects.bulk_create(
+        Instructor(full_name=f"Dr {n:03}", normalised_name=f"dr {n:03}", department="CS")
+        for n in range(501)
+    )
+    for client, query in ((_admin(), ""), (_head(), ""), (_head("IS"), "?picker=1")):
+        assert len(_names(client.get(f"/ops/instructors/list/{query}"))) == 501
 
 
 # ── Changing an instructor ───────────────────────────────────────
@@ -224,6 +236,10 @@ def test_head_sets_their_own_instructors_times(people) -> None:
 # ── Course assignments ───────────────────────────────────────────
 
 
+def _save(http: Client, *lists: dict):
+    return _post(http, SET_URL, {"section": "M", "lists": list(lists)})
+
+
 def test_head_cannot_touch_another_programmes_assignments(people) -> None:
     head, mine = _head(), people["cs"]
     CourseInstructor.objects.create(
@@ -231,24 +247,11 @@ def test_head_cannot_touch_another_programmes_assignments(people) -> None:
     )
     responses = [
         head.get("/ops/instructors/course-assignments/?program=IS&section=M"),
-        _post(
-            head,
-            "/ops/instructors/course-assignments/set/",
-            {"program": "IS", "section": "M", "course_code": "IS101", "instructor_ids": [mine.pk]},
-        ),
-        _post(
-            head,
-            "/ops/instructors/course-assignments/clear/",
-            {"program": "IS", "section": "M", "course_code": "IS101"},
-        ),
-        _post(
-            head,
-            "/ops/instructors/course-assignments/assign-bulk/",
-            {"program": "IS", "section": "M", "instructor_id": mine.pk, "course_codes": ["IS101"]},
-        ),
+        _save(head, edited_list("IS", "IS101", [{"id": mine.pk}])),
+        _save(head, edited_list("IS", "IS101", [])),
         head.get("/ops/instructors/load-report/?program=IS"),
     ]
-    assert [r.status_code for r in responses] == [403] * 5
+    assert [r.status_code for r in responses] == [403] * 4
     assert list(CourseInstructor.objects.values_list("instructor_id", flat=True)) == [
         people["is"].pk
     ]
@@ -260,12 +263,7 @@ def test_head_works_on_their_own_programmes_assignments(people) -> None:
         program="CS", course_code="MATH101", section="M", instructor=people["blank"]
     )
     assert head.get("/ops/instructors/course-assignments/?program=CS&section=M").status_code == 200
-    cleared = _post(
-        head,
-        "/ops/instructors/course-assignments/clear/",
-        {"program": "CS", "section": "M", "course_code": "MATH101"},
-    )
-    assert cleared.status_code == 200
+    assert _save(head, edited_list("CS", "MATH101", [])).status_code == 200
     assert not CourseInstructor.objects.exists()
 
 

@@ -4,8 +4,9 @@ One department, some of its programmes and one side at a time. The page has no v
 (ADR-038). It shows and saves those of the other screens, and its numbers come from the functions
 that Section Planning and Generate go by, so a step says what a timetable made now would have.
 
-Lists of electives that somebody is still choosing can stand in the place of the saved ones. They
-are counted by the same functions too, so the page says the same before and after the save.
+Lists of electives or of teachers that somebody is still choosing can stand in the place of the
+saved ones. They are counted by the same functions too, so the page says the same before and after
+the save.
 """
 
 from __future__ import annotations
@@ -17,8 +18,17 @@ from typing import Any
 
 from django.db.models import Count
 
-from core.models import Department, Student
+from core.models import Department, Instructor, Student
 from core.services import course_department
+from core.services.course_identity import programmes_serving_course
+from core.services.course_instructor_assignment import (
+    ListKey,
+    TeacherList,
+    Teachers,
+    lists_on_file,
+    lists_to_wire,
+    teachers_in,
+)
 from core.services.elective_lists import lists_to_edit
 from core.services.elective_validation import (
     ElectiveSelection,
@@ -35,8 +45,12 @@ from core.services.reporting import (
 from core.services.section_limits import known_programmes, saved_limits, teaches
 from core.services.section_plan_pipeline import size_demand
 from core.services.section_planning import Sizes, size_by_rule, slot_declared_limits
+from core.services.section_teacher_assignment import most_sections, weekly_sessions
 from core.services.student_sections import cohort_of_student_section
+from core.services.teacher_cover import Taught, share_out
 from core.services.term_electives import SIDES
+from core.services.timetable_online import normalise_course_code
+from core.services.timetable_pr4_instructor import resolvers_of
 
 
 class SetupError(ValueError):
@@ -133,7 +147,9 @@ def numbers(setup: Setup, chosen: Mapping[str, Any]) -> dict[str, Any]:
         )
         for code in setup.programmes
     }
-    sized = size_demand(demands.values(), capacity_programs=setup.programmes, rules=Sizes())
+    sized = size_demand(
+        demands.values(), capacity_programs=setup.programmes, rules=Sizes(), with_programs=True
+    )
     return {
         "programmes": [
             _programme(code, setup, plans[code], demands[code]) for code in setup.programmes
@@ -144,7 +160,7 @@ def numbers(setup: Setup, chosen: Mapping[str, Any]) -> dict[str, Any]:
         "without_elective": sum(
             bool(slots) for demand in demands.values() for slots in demand.dropped_of.values()
         ),
-        "sections": _sections(sized["plan"], setup, demands.values()),
+        "sections": _sections(sized["plan"], setup, plans, demands.values()),
         "summary": sized["summary"],
     }
 
@@ -194,9 +210,15 @@ def _programme(
 
 
 def _sections(
-    rows: list[dict[str, Any]], setup: Setup, demands: Iterable[PlanningDemand]
+    rows: list[dict[str, Any]],
+    setup: Setup,
+    plans: Mapping[str, ElectiveSelection],
+    demands: Iterable[PlanningDemand],
 ) -> list[dict[str, Any]]:
     """The rows of the plan, each with what the programmes say of it themselves.
+
+    ``title`` is the name to show: a course that fills an elective has the one it was chosen by.
+    Its ``course_name`` is the catalogue's, which may be in Arabic only.
 
     ``limit_programmes`` are the programmes a limit of that course is saved for,
     ``programme_limits`` has the limit of each that has one, and ``default_max`` is the one that
@@ -209,9 +231,16 @@ def _sections(
     teaching = teaches(codes)
     picks = [pick for demand in demands for pick in demand.elective_picks]
     of_slots = slot_declared_limits(picks, {}, sides=sides, own_limits=False)
+    titles = {
+        (program, code): option["course_name"]
+        for program, _slot, code, _students in picks
+        if (option := plans[program].catalogue_option(code)[0])
+    }
     home = course_department.homes()
     for row in rows:
         code = row["course_code"]
+        chosen = (titles.get((program, code)) for program in row["programs"])
+        row["title"] = next(filter(None, chosen), row["course_name"])
         row["ours"] = course_department.taught_by(code, home) == setup.department
         row["limit_programmes"] = [
             program for program in setup.programmes if program in teaching.get(code, {})
@@ -223,3 +252,108 @@ def _sections(
         }
         row["default_max"] = of_slots.get(code, {}).get("limit") or size_by_rule(row)
     return rows
+
+
+def teachers(
+    setup: Setup, rows: Iterable[Mapping[str, Any]], chosen: Iterable[TeacherList]
+) -> dict[str, Any]:
+    """Who may teach each course that a timetable gives times to, and how many of its sections
+    each of them would get (``teacher_cover``). ``rows`` are the ``sections`` of ``numbers``.
+
+    The ``lists`` of a course are as they are saved, and its ``hours`` are those of one section.
+    The numbers are counted with the ``chosen`` ones, which are not saved yet, in the place of
+    those: ``given`` by teacher, ``without`` for the sections that have nobody, and the ``hours``
+    everybody would have in all these courses.
+    """
+    rows = [row for row in rows if not row["off_timetable"] and not row["no_course"]]
+    chosen = list(chosen)
+    if {one.program for one in chosen} - set(setup.programmes):
+        raise SetupError("UNKNOWN_PROGRAMME", "A list is of a programme that is not set up.")
+    on_file = lists_on_file(setup.side, setup.programmes)
+    counted = {key: teachers_in(links) for key, links in on_file.items()}
+    counted |= {one.key: one.teachers for one in chosen}
+    serving = programmes_serving_course(setup.programmes)
+    lists = [_lists_of(row, serving, counted) for row in rows]
+
+    people = {
+        link.instructor_id: link.instructor
+        for keys in lists
+        for key in keys
+        for link in on_file.get(key, ())
+    }
+    added = {pk for one in chosen for pk, _most in one.teachers}
+    people |= Instructor.objects.in_bulk(added)
+    if added - people.keys():
+        raise SetupError("UNKNOWN_TEACHER", "One of these teachers is not an instructor any more.")
+    active = {pk: one for pk, one in people.items() if one.is_active}
+    weekly = {pk: most for pk, one in active.items() if (most := one.max_weekly_hours or 0) > 0}
+
+    resolve, limit = resolvers_of(
+        ((*key, pk, most) for key, its in counted.items() for pk, most in its if pk in active),
+        serving,
+    )
+    taught = [
+        _taught(row, [pk for key in keys for pk, _most in counted.get(key, ())], resolve, limit)
+        for row, keys in zip(rows, lists, strict=True)
+    ]
+    shares = share_out(taught, weekly)
+    hours: Counter[int] = Counter()
+    for one, share in zip(taught, shares, strict=True):
+        hours.update({pk: number * one.hours for pk, number in share.items()})
+    return {
+        "courses": [
+            {
+                "course_key": row["course_key"],
+                "course_code": row["course_code"],
+                "lists": lists_to_wire({key: on_file.get(key, []) for key in keys}),
+                "hours": one.hours,
+                "given": share,
+                "without": one.sections - sum(share.values()),
+            }
+            for row, keys, one, share in zip(rows, lists, taught, shares, strict=True)
+        ],
+        "people": [
+            {
+                "id": pk,
+                "full_name": one.full_name,
+                "full_name_ar": one.full_name_ar,
+                "is_active": one.is_active,
+                "max_weekly_hours": weekly.get(pk),
+                "hours": hours[pk],
+            }
+            for pk, one in sorted(people.items())
+        ],
+    }
+
+
+def _lists_of(
+    row: Mapping[str, Any],
+    serving: Callable[[object], list[str]],
+    counted: Mapping[ListKey, Teachers],
+) -> list[ListKey]:
+    """The lists that name a course's teachers: one of each programme whose students sit in it,
+    when that programme teaches it, or has such a list all the same."""
+    code = normalise_course_code(row["course_code"])
+    keys = [(program, code) for program in serving(row["course_key"])]
+    return [key for key in keys if key[0] in row["limit_programmes"] or key in counted]
+
+
+def _taught(
+    row: Mapping[str, Any],
+    named: Iterable[int],
+    resolve: Callable[[object, object], set[int]],
+    limit: Callable[[object, object], dict[int, int]],
+) -> Taught:
+    """A course as the timetable itself reads it: what a section of it takes of a teacher's
+    week, who of those ``named`` may teach it, and how many sections of it."""
+    key, code, sections = row["course_key"], row["course_code"], row["num_sections"]
+    classes, policy = weekly_sessions(code, key, row["credit_hours"], "")
+    anybody, own = most_sections(sections, policy, limit(key, code).items())
+    most, may = dict(own), resolve(key, code)
+    return Taught(
+        sections=sections,
+        classes=classes,
+        hours=row["credit_hours"] or 3,
+        most={pk: most.get(pk, anybody or sections) for pk in named if pk in may},
+        ours=row["ours"],
+    )
