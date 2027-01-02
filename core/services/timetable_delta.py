@@ -19,6 +19,8 @@ WHAT DOES NOT. Anything of another term, a section that nobody is registered in,
 the mark that a section is closed. Those come from the college's page, which is read into each
 site by itself. A student whose record differs on the two sides is left out too, and so is one
 who is on one side only: the student records travel first (``core.services.student_delta``).
+Nor does anything older than what is online, where students are read from the portal too: a
+student who was read later there, and a section whose students were.
 """
 
 from __future__ import annotations
@@ -37,10 +39,10 @@ from typing import Any
 
 from core.services.real_sections import Term, as_term
 
-DELTA_SCHEMA_VERSION = "academic_timetable_delta.v2"
+DELTA_SCHEMA_VERSION = "academic_timetable_delta.v3"
 STATE_SCHEMA_VERSION = "academic_timetable_state.v2"
 CANONICALIZATION_VERSION = "json-sort-keys-ascii-v1"
-EXPORTER_VERSION = "2"
+EXPORTER_VERSION = "3"
 MIGRATION_APP = "core"
 REGISTRAR_SOURCE = "scraper_timetable"
 MEETING_DAYS = frozenset({"SUN", "MON", "TUE", "WED", "THU"})
@@ -73,6 +75,9 @@ LEFT_OUT = {
         "student(s) are not on production's list. Send the student records first."
     ),
     "students_not_in_the_copy": "student(s) are not in the local copy.",
+    "students_read_later_online": (
+        "student(s) were read from the portal later online than here: what is online is newer."
+    ),
     "students_without_programme": "student(s) have no programme, here or online.",
     "students_programme_differs": (
         "student(s) have another programme online. Send the student records first."
@@ -87,6 +92,9 @@ LEFT_OUT = {
     "registrations_not_removed": "registration(s) of these students are not removed.",
     "registrations_of_other_sources": (
         "registration(s) differ and were not scraped (an expected plan, an entry by hand)."
+    ),
+    "sections_read_later_online": (
+        "section(s) stay as they are: a student of theirs was read later online than any here."
     ),
     "sections_without_times": "section(s) have a time online and none in the local copy: it stays.",
     "sections_not_online": (
@@ -190,13 +198,29 @@ def registrar_link(student_id: int, key: SectionKey) -> dict[str, Any]:
     return {"student_id": student_id, **section_key_dict(key), "source": REGISTRAR_SOURCE}
 
 
+def read_at(value: object) -> str:
+    """When a student was read from the portal, in one form that sorts by time. "" if nobody noted
+    it. SQLite has the time as text, without its zone: UTC."""
+
+    if not value:
+        return ""
+    try:
+        when = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+    except ValueError as exc:
+        raise TimetableDeltaError(f"{value!r} is no time of a reading.") from exc
+    when = when if when.tzinfo else when.replace(tzinfo=UTC)
+    return when.astimezone(UTC).isoformat(timespec="microseconds")
+
+
 def roster_entry(row: Mapping[str, Any]) -> dict[str, str]:
-    """What must be the same of a student on both sides before their registrations travel."""
+    """What is compared of a student before their registrations travel. Programme, side and status
+    must be the same on both sides, and the reading online not the later one."""
 
     return {
         "program": str(row["program"] or "").strip().upper(),
         "section": str(row["section"] or "").strip().upper(),
         "status": str(row["status"] or "").strip().lower(),
+        "portal_read_at": read_at(row["portal_read_at"]),
     }
 
 
@@ -496,7 +520,8 @@ def capture_sqlite_timetable_state(path: Path, term: Term) -> CapturedTimetableS
             student_roster = {
                 int(row["student_id"]): roster_entry(row)
                 for row in _read_rows(
-                    connection, "SELECT student_id, program, section, status FROM students"
+                    connection,
+                    "SELECT student_id, program, section, status, portal_read_at FROM students",
                 )
             }
     except sqlite3.DatabaseError as exc:
@@ -602,6 +627,8 @@ def _left_out_because(online: Mapping[str, str] | None, local: Mapping[str, str]
         return "students_not_online"
     if local is None:
         return "students_not_in_the_copy"
+    if online["portal_read_at"] > local["portal_read_at"]:
+        return "students_read_later_online"
     if not online["program"] or not local["program"]:
         return "students_without_programme"
     for field, reason in (
@@ -612,6 +639,18 @@ def _left_out_because(online: Mapping[str, str] | None, local: Mapping[str, str]
         if online[field] != local[field]:
             return reason
     return ""
+
+
+def _newest_reading(
+    links: Mapping[int, set[SectionKey]], roster: Mapping[int, Mapping[str, str]]
+) -> dict[SectionKey, str]:
+    """When a student of the section was last read from the portal: its times are as new as that."""
+    newest: dict[SectionKey, str] = defaultdict(str)
+    for student_id, sections in links.items():
+        read = roster[student_id]["portal_read_at"] if student_id in roster else ""
+        for key in sections:
+            newest[key] = max(newest[key], read)
+    return newest
 
 
 def delta_scope(term: Term) -> dict[str, Any]:
@@ -692,11 +731,16 @@ def build_timetable_delta(
             left_with_none += not after
         sent |= after
 
+    read_online = _newest_reading(online.links, base.student_roster)
+    read_here = _newest_reading(local.links, target.student_roster)
+    newer = {key for key in sent if read_online[key] > read_here[key]}
+    left_out["sections_read_later_online"] = len(newer)
+
     upserts: list[dict[str, Any]] = []
     meetings: dict[str, list[dict[str, Any]]] = {"additions": [], "updates": [], "removals": []}
     programmes = dict.fromkeys(PROGRAMMES, 0)
     created = programs_added = programs_updated = 0
-    for key in sorted(sent):
+    for key in sorted(sent - newer):
         is_new = key not in online.sections
         final.sections[key] = section = dict(local.sections[key])
         if not is_new:

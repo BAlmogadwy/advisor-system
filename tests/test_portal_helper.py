@@ -265,8 +265,11 @@ def test_looking_shows_what_is_new_and_keeps_nothing(owner: Client) -> None:
 def test_saving_keeps_what_was_shown_and_then_nothing_is_new(owner: Client) -> None:
     pages = pages_of(STUDENT, "Name After")
     _status, shown = _send(owner, student=str(STUDENT), pages=pages)
+    began = timezone.now()
     _status, kept = _send(owner, student=str(STUDENT), pages=pages, save=True)
     assert (kept["saved"], kept["changes"]) == (True, shown["changes"])
+    read_at = Student.objects.get(pk=STUDENT).portal_read_at
+    assert read_at and began <= read_at <= timezone.now()
     assert Student.objects.get(pk=STUDENT).name == "Name After"
     assert StudentTermSection.objects.get().term_section.section == "M7"
     _status, again = _send(owner, student=str(STUDENT), pages=pages)
@@ -274,6 +277,7 @@ def test_saving_keeps_what_was_shown_and_then_nothing_is_new(owner: Client) -> N
     # Another room is new as well.
     pages["timetable"] = pages["timetable"].replace("R101", "R999")
     _status, moved = _send(owner, student=str(STUDENT), pages=pages)
+    assert Student.objects.get(pk=STUDENT).portal_read_at == read_at, "a look is no reading"
     assert moved["changes"] == [
         {
             "part": "Timetable of 1448/1",

@@ -73,6 +73,10 @@ class Student(models.Model):
     program = models.TextField(null=True, blank=True)  # noqa: DJ001
     section = models.TextField(blank=True, default="")
     advisor_id = models.TextField(blank=True, default="")
+    # When the study plan and the timetable were last read from the portal, on whichever computer.
+    # A transfer between the local copy and the live site never puts an older reading in the place
+    # of a newer one (student_delta, timetable_delta, import_release_seed). NULL: never noted.
+    portal_read_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "students"
