@@ -16,7 +16,7 @@ PAGE_TESTS = ROOT / "tests" / "frontend"
 # The ways to node's own comparisons.
 NODES_OWN = re.compile(
     r"""(?:require\s*\(|\bfrom|\bimport)\s*\(?\s*['"`](?:node:)?assert(?:/strict)?['"`]"""
-    r"""|\bassert\b[^;\n]*=\s*require\s*\(\s*['"`]node:test['"`]"""
+    r"""|\{[^{}]*\bassert\b[^{}]*\}\s*(?:=\s*require\s*\(|from)\s*['"`]node:test['"`]"""
     r"|\bt\.assert\b|isDeepStrictEqual|partialDeepStrictEqual"
 )
 
@@ -59,6 +59,8 @@ def test_every_page_test_takes_its_assert_from_there() -> None:
         "import assert from 'node:assert/strict';",
         "const assert = await import('node:assert/strict');",
         "const { test, assert } = require('node:test');",
+        "const {\n  test,\n  assert,\n} = require('node:test');",
+        "import { assert, test } from 'node:test';",
         "test('a card', t => t.assert.deepStrictEqual([one], [two]));",
         "assert.ok(util.isDeepStrictEqual(one, two));",
         "assert.partialDeepStrictEqual([one], [two]);",
@@ -73,6 +75,7 @@ def test_every_way_to_the_other_assert_is_known(line: str) -> None:
     [
         "const assert = require('./page-assert.cjs');",
         "const { test } = require('node:test');\nassert.deepEqual([one], [two]);",
+        "/* What the assert is for. */\nconst { test } = require('node:test');",
         "card.classList.add('assert');",
     ],
 )
