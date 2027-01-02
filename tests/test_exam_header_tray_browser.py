@@ -20,6 +20,7 @@ from core.services.academic_settings import save_defaults
 from tests.exam_page_browser_case import DAYS, LABEL, P1, P2, ExamPageBrowserCase, expect
 from tests.exam_source_factory import EXAM_TERM
 from tests.live_server_idle import live_server_paused
+from tests.sight_support import HANGS
 from tests.test_design_contrast_browser import MEASURE
 
 #: The bar: everything in it that is pressed, and the name. What is outside the bar or the window,
@@ -319,6 +320,20 @@ class ExamHeaderTrayBrowserTests(ExamPageBrowserCase):
                 expect(listed).to_have_text(name)
                 expect(listed).to_be_visible()
                 self.assertEqual(listed.evaluate(ENDS), [True, True], where)
+                page.context.close()
+
+    def test_the_dots_under_the_last_letter_of_an_arabic_name_are_not_cut(self) -> None:
+        for language in ("en", "ar"):
+            for width, lines in ((1440, 1), (390, 2)):
+                page = self.open_page(language, width)
+                title = page.locator("#examRunTitle")
+                for name, shown in (("الاختبار النهائي", 1), (LONG_NAMES["en"], lines)):
+                    title.evaluate("(node, name) => { node.textContent = name; }", name)
+                    where = f"{language} {width}px, {shown} lines"
+                    [facts] = page.evaluate(HANGS, "#examRunTitle")
+                    self.assertEqual(facts["lines"], shown, where)
+                    for side in ("under", "over", "next"):
+                        self.assertLessEqual(facts[side], 0.3, f"{where}: {facts}")
                 page.context.close()
 
     def test_a_row_of_the_saved_timetables_keeps_its_date_and_term_inside_on_a_phone(self) -> None:

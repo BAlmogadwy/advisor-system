@@ -45,9 +45,10 @@ html[data-theme="dark"] #matrixPanel {
 }
 
 /* ── 2. The bar ────────────────────────────────────────────────────────── */
-/* A name too long for the bar is cut at its end, also a Latin one in Arabic: its box runs as it does. */
+/* A name too long for the bar is cut at its end, also a Latin one in Arabic: its box runs as it does.
+   Its end only: what hangs under the line in Arabic, such as the dots of a last yeh, has room in the box. */
 .exam-builder-page .page-header-module { display: flex; align-items: baseline; gap: .28em; min-width: 0; white-space: nowrap; }
-#examRunTitle { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+#examRunTitle { min-inline-size: 0; overflow: hidden; padding-block: .2em; text-overflow: ellipsis; }
 .et-parent { color: var(--t3); font-weight: 500; text-decoration: none; }
 .et-parent:hover { color: var(--t0); text-decoration: underline; text-underline-offset: 3px; }
 .et-parent-slash { margin-inline: 2px; color: var(--t3); font-weight: 400; }
@@ -77,7 +78,7 @@ main.exam-builder-page[data-run="open"] .et-only-new { display: none; }
 @container et-bar (max-width: 820px) { .exam-builder-page[data-run="none"] :is(#examRosterTabReason, #examRosterLink[aria-disabled="true"]) { display: none; } }
 @container et-bar (max-width: 568px) {
   .et-wordy { display: none; }
-  .exam-builder-page[data-run="open"] #examRunTitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; white-space: normal; }
+  .exam-builder-page[data-run="open"] #examRunTitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding-block: 0 .08em; line-height: 1.5; white-space: normal; }
 }
 /* Two lines: the name with Save, and under them the rest. */
 @container et-bar (max-width: 820px) {
