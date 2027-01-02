@@ -42,8 +42,8 @@ function page(t, { arabic = false } = {}) {
 const el = (h, name) => h.d.getElementById(`teacherChange${name}`);
 const text = (h, name) => plain(el(h, name).textContent);
 const open = (h, p = SECTION) => h.api.open(p, () => h.d.getElementById('origin'));
-const answer = (now = 5, teachers = PEOPLE(), name = '') => ({ data: { term_section_id: 110, teacher_id: now, name, teachers } });
-const opened = async (t, { now = 5, teachers, name, arabic, p } = {}) => { const h = page(t, { arabic }); open(h, p); await h.reads.at(-1).reply(answer(now, teachers, name)); return h; };
+const answer = (now = 5, teachers = PEOPLE(), name = '', by = null) => ({ data: { term_section_id: 110, teacher_id: now, name, chosen_by: by, teachers } });
+const opened = async (t, { now = 5, teachers, name, by, arabic, p } = {}) => { const h = page(t, { arabic }); open(h, p); await h.reads.at(-1).reply(answer(now, teachers, name, by)); return h; };
 const inSight = node => !node.closest('[hidden]');
 const rows = h => [...h.d.querySelectorAll('#teacherChangeList .ux-choice')].filter(inSight);
 const names = h => rows(h).map(row => plain(row.querySelector('.ux-choice-title').textContent));
@@ -108,6 +108,29 @@ test('somebody with another class at that time, or who does not teach then, is p
     choose(h, id);
     assert.equal(el(h, 'Save').disabled, false, `teacher ${id}`);
   }
+});
+
+test('of a course that another department teaches, those it has chosen are offered, and it is said whose choice it is', async t => {
+  const by = { name: 'Computer Science', name_ar: 'علوم الحاسب' }, theirs = h => el(h, 'Theirs') && text(h, 'Theirs');
+  for (const [arabic, some, none] of [[false, 'Computer Science chooses the teachers of this course.', 'Computer Science chooses the teachers of this course, and has chosen nobody yet.'],
+    [true, 'يختار قسم علوم الحاسب مدرسي هذا المقرر.', 'يختار قسم علوم الحاسب مدرسي هذا المقرر، ولم يختر أحداً بعد.']]) {
+    const h = await opened(t, { teachers: PEOPLE().slice(0, 2), by, arabic });
+    assert.deepEqual([lists(h).map(([, ...its]) => its.length), theirs(h)], [[1, 2], some], 'nobody, or one of the two');
+    // Nobody is chosen and nobody has the section: there is nothing to filter and nothing to save.
+    const empty = await opened(t, { now: null, teachers: [], by, arabic });
+    assert.deepEqual([names(empty), theirs(empty), el(empty, 'NoMatch').hidden, el(empty, 'Save').disabled], [[], none, true, true]);
+  }
+  // Whoever has the section now is there too, apart from those who are chosen.
+  const other = await opened(t, { now: 3, teachers: PEOPLE().slice(0, 3), by });
+  assert.deepEqual(lists(other).slice(1), [['Teachers of this course (2)', 'ابتسام سعد', 'أحمد علي'], ['Other teachers (1)', 'آمنة حسن']]);
+  assert.equal(theirs(await opened(t)), null, 'everybody can be chosen: nothing to say');
+
+  // Somebody is taken off the list while the window is open.
+  const late = await opened(t, { teachers: PEOPLE().slice(0, 2), by });
+  choose(late, 9);
+  await save(late);
+  await late.writes[0].reply({ code: 'TEACHER_NOT_NAMED' });
+  assert.deepEqual([alert(late), late.reads.length], ['This teacher is not one of this course’s teachers any more.', 2]);
 });
 
 test('the filter takes every word typed, whatever its hamza or capitals, in either name', async t => {

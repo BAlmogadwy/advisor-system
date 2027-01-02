@@ -22,6 +22,7 @@ from __future__ import annotations
 from django.test import TransactionTestCase, override_settings
 
 from core.services.timetable_optimizer_v2 import optimise_current_timetable
+from tests.teachers_support import may_teach
 
 # Include baseline_score/best_score: baseline_score is the tuple the safety-gate
 # rollback compares final_score against, so a length mismatch THERE is exactly the
@@ -134,7 +135,7 @@ class TestInstructorGapTelemetry(TransactionTestCase):
     the flag is OFF)."""
 
     def _setup(self):
-        from core.models import CourseInstructor, Instructor, SectionPlacement, TermSection
+        from core.models import Instructor, SectionPlacement, TermSection
         from core.services.timetable_pr4_instructor import normalise_instructor
         from tests.pr5_fixture_loader import load_pr5_fixture
 
@@ -163,9 +164,7 @@ class TestInstructorGapTelemetry(TransactionTestCase):
             SectionPlacement.objects.create(
                 board=board, term_section=ts, day="SUN", start_time=start, end_time=end, room="R1"
             )
-            CourseInstructor.objects.create(
-                program="CS", course_code=course, section="M", instructor=instr, role="primary"
-            )
+            may_teach("CS", course, instr)
         return scenario
 
     @override_settings(TIMETABLE_INSTRUCTOR_GAP_PENALTY_ENABLED=True)

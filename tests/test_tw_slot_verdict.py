@@ -930,7 +930,7 @@ def _teacher_board():
     dr_a, dr_b = instructor("Dr A"), instructor("Dr B")
     for code in ("AI201", "AI202", "AI205", "AI207"):
         link("AI", code, dr_a)
-    link("AI", "AI201", dr_b, role="co")
+    link("AI", "AI201", dr_b)
     link("AI", "AI210", dr_b)
     for code, key in keys.items():
         budget(sc, key, 4 if code == "AI207" else 1)

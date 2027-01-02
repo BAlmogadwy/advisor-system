@@ -26,6 +26,7 @@ from core.services.timetable_pr4_instructor import (
     get_instructor_daily_cap,
     is_instructor_daily_cap_enabled,
 )
+from tests.teachers_support import may_teach
 
 
 def _section(section_id, course_code, meetings):
@@ -212,7 +213,6 @@ def _overload_board():
     no students (the structural relocation is what we assert). Returns the
     scenario."""
     from core.models import (
-        CourseInstructor,
         DeliveryBoard,
         Instructor,
         SectionPlacement,
@@ -233,9 +233,7 @@ def _overload_board():
     mon_times = [("09:00", "10:15"), ("10:30", "11:45"), ("13:00", "14:15"), ("14:30", "15:45")]
     for i, (start, end) in enumerate(mon_times, start=1):
         code = f"C{i}"
-        CourseInstructor.objects.create(
-            program="AI", course_code=code, section="M", instructor=instr, role="primary"
-        )
+        may_teach("AI", code, instr)
         ts = TermSection.objects.create(
             scenario=scenario,
             course_key=code,
@@ -327,7 +325,6 @@ def _overload_board_multimeeting():
     a student unresolved (expensive), so relocation always won there.
     """
     from core.models import (
-        CourseInstructor,
         DeliveryBoard,
         Instructor,
         SectionPlacement,
@@ -353,9 +350,7 @@ def _overload_board_multimeeting():
         ("C2", "S2", "14:30", "15:45", "SUN"),
     ]
     for code, sec, thu_start, thu_end, other_day in plan:
-        CourseInstructor.objects.get_or_create(
-            program="AI", course_code=code, section="M", instructor=instr, role="primary"
-        )
+        may_teach("AI", code, instr)
         ts = TermSection.objects.create(
             scenario=scenario,
             course_key=f"{code}{sec}",
@@ -477,7 +472,6 @@ def test_optimise_current_reconciles_meetings_on_the_no_improve_branch(monkeypat
     sync inside the improve branch only.
     """
     from core.models import (
-        CourseInstructor,
         DeliveryBoard,
         Instructor,
         ScenarioStudentCourseRequest,
@@ -502,9 +496,7 @@ def test_optimise_current_reconciles_meetings_on_the_no_improve_branch(monkeypat
     solo = Instructor.objects.create(
         full_name="Dr Solo", normalised_name=normalise_instructor("Dr Solo")
     )
-    CourseInstructor.objects.create(
-        program="AI", course_code="C9", section="M", instructor=solo, role="primary"
-    )
+    may_teach("AI", "C9", solo)
     ts9 = TermSection.objects.create(
         scenario=scenario,
         course_key="C9",
@@ -707,7 +699,6 @@ def test_repair_does_not_crash_on_a_ghost_after_unplacing_a_shared_section() -> 
     setup is symmetric, so the crash does not depend on processing order.
     """
     from core.models import (
-        CourseInstructor,
         DeliveryBoard,
         Instructor,
         SectionPlacement,
@@ -737,10 +728,8 @@ def test_repair_does_not_crash_on_a_ghost_after_unplacing_a_shared_section() -> 
     y = Instructor.objects.create(full_name="Dr Y", normalised_name=normalise_instructor("Dr Y"))
 
     def _place(course, start, end, instrs):
-        for inst, role in instrs:
-            CourseInstructor.objects.create(
-                program="AI", course_code=course, section="M", instructor=inst, role=role
-            )
+        for inst in instrs:
+            may_teach("AI", course, inst)
         ts = TermSection.objects.create(
             scenario=scenario,
             course_key=course,
@@ -767,11 +756,11 @@ def test_repair_does_not_crash_on_a_ghost_after_unplacing_a_shared_section() -> 
 
     # cap=1. X: E1,E2 (+ shared C) = 3; Y: D1,D2 (+ shared C) = 3. C is latest, so
     # it sorts first in each instructor's reverse-by-start day_ps → unplaced first.
-    _place("E1", "09:00", "10:15", [(x, "primary")])
-    _place("E2", "10:30", "11:45", [(x, "primary")])
-    _place("D1", "09:00", "10:15", [(y, "primary")])
-    _place("D2", "10:30", "11:45", [(y, "primary")])
-    _place("C", "13:00", "14:15", [(x, "co"), (y, "primary")])  # union {X, Y}, latest
+    _place("E1", "09:00", "10:15", [x])
+    _place("E2", "10:30", "11:45", [x])
+    _place("D1", "09:00", "10:15", [y])
+    _place("D2", "10:30", "11:45", [y])
+    _place("C", "13:00", "14:15", [y, x])  # union {X, Y}, latest
 
     # Must NOT raise (pre-fix: ValueError on the re-selected ghost aborts the run).
     report = repair_instructor_daily_overloads(scenario.id)

@@ -36,7 +36,6 @@ from pathlib import Path
 import pytest
 
 from core.models import (
-    CourseInstructor,
     DeliveryBoard,
     Instructor,
     ProgrammeRequirement,
@@ -61,6 +60,7 @@ from tests._online_windows_fixture import (
     capture_repair_domains,
     run_greedy_case,
 )
+from tests.teachers_support import may_teach
 from tests.test_one_teacher_flag_parity import build_corpus
 from tests.test_section_day_spread import GREEDY_CASES as DAY_SPREAD_GREEDY_CASES
 from tests.test_section_day_spread import _model_fingerprint, make_capture_models
@@ -969,9 +969,7 @@ def _overloaded_online_teacher() -> TimetableScenario:
     scenario = _tiny_online_scenario(planned=3)
     teacher = Instructor.objects.create(full_name="Dr Online", normalised_name="dr online")
     for code in ("GS101", "CS101"):
-        CourseInstructor.objects.create(
-            program="AI", course_code=code, section="M", instructor=teacher
-        )
+        may_teach("AI", code, teacher)
     board = DeliveryBoard.objects.get(scenario=scenario)
 
     def put(code, section, day, start, end, locked=False):

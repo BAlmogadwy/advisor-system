@@ -16,6 +16,7 @@ from core.services.timetable_constraints import (
     has_instructor_clash,
     list_instructor_clashes,
 )
+from tests.teachers_support import may_teach
 
 
 def _state(section_id: str, meetings: list[tuple[int, int, int]]) -> SectionState:
@@ -125,7 +126,6 @@ class TestEndToEndAgainstTheDatabase:
     @staticmethod
     def _scenario_with_shared_instructor(*, same_slot: bool):
         from core.models import (
-            CourseInstructor,
             DeliveryBoard,
             Instructor,
             ScenarioSectionBudget,
@@ -175,9 +175,7 @@ class TestEndToEndAgainstTheDatabase:
                 end_time=end,
                 room="UNASSIGNED",
             )
-            CourseInstructor.objects.create(
-                program=program, course_code=code, section="M", instructor=instr, role="primary"
-            )
+            may_teach(program, code, instr)
         return scenario
 
     def test_report_runs_end_to_end_on_a_real_scenario(self, monkeypatch):

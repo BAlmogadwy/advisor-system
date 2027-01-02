@@ -2000,9 +2000,9 @@ def _auto_place_board(
     #   ``section_instructors`` — ``{section_code_full: {instructor_id, ...}}``
     #       (a SET — a section may have several instructors).
     #
-    # ``instructor_id`` is an int from structured ``CourseInstructor`` assignments
-    # when ``TIMETABLE_INSTRUCTOR_LINKS_ENABLED`` is on AND the section has
-    # links (true multi-instructor: any assigned person clashing rejects the
+    # ``instructor_id`` is an int from the lists of who may teach a course
+    # when ``TIMETABLE_INSTRUCTOR_LINKS_ENABLED`` is on AND the course has
+    # one (true multi-instructor: any person named there clashing rejects the
     # option); otherwise it is the legacy normalised opaque free-text string
     # (single instructor, A6 discipline). Per section it is one source or the
     # other, never both. Both maps stay empty when the clash flag is off, so the
@@ -3385,8 +3385,8 @@ def _auto_place_board(
                         english_balance = reseeded
 
             # Course-level instructor → legacy free-text clash key. Resolve the
-            # primary CourseInstructor for this scenario's gender + program and
-            # fan its name into the section's meeting rows, so the default
+            # main teacher of the course on this scenario's side and
+            # fan their name into the section's meeting rows, so the default
             # INSTRUCTOR_CLASH path works with zero scenario coupling.
             if av_released is None:
                 _apply_course_instructor(ts, scenario, board, display_code)

@@ -7,9 +7,30 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+### The department that teaches a course names its teachers
+
+- **The teachers of a course are named once, for the students of every department** (#528). Until now each
+  programme had a list of its own, and the department of the programme filled it in. Now Computer Science
+  names who teaches CS111, and each timetable shares its sections out among them, by their times, their
+  weekly hours and what fits. Men and women keep separate lists (ADR-042).
+- **The other departments see the names** (#528), on the Instructors page and in "Term setup", with the
+  department that chose them. A timetable of Information Systems now has the teachers that Computer
+  Science named, where it had none.
+- **A course of another college keeps a list for each department** (#528), which looks for the teachers of
+  its own students.
+- **The Instructors page goes by department** (#528): first the courses it teaches, then those of other
+  colleges, then those of the other departments. One programme can be shown alone.
+- **"Change teacher" in a finished timetable offers a course's own teachers** (#528). Whoever names them
+  may still take anybody.
+- **Nobody is lost in the change** (#528). Where two programmes had different teachers for a course, all of
+  them are on its list now. So a department may find people there whom another one had named, and can
+  take them off.
+- **Nothing lies over the buttons at the foot of "Term setup" any more** (#528): the heads of its tables
+  passed over them, and on a phone with Safari the words that say what is not saved yet.
+
 ### The four boards
 
-- **The field "Add a teacher by name" is gone** (#529). It had saved nothing since June 2026, when the
+- **The field "Add a teacher by name" is gone** (#530). It had saved nothing since June 2026, when the
   address it wrote to was taken away. Teachers are given on the Instructors page and, in a finished
   timetable, with "Change teacher" in the Timetable Workspace. Where one teacher per section is switched
   off, the line "Teachers" goes with the field. It always said "None" there, while the class times under
@@ -17,13 +38,13 @@ and how each change was checked. How a change gets online is in
 
 ### The audit log
 
-- **The newest records are checked for changes, not the oldest** (#529). The check takes 2,000 records,
+- **The newest records are checked for changes, not the oldest** (#530). The check takes 2,000 records,
   and it took the first ever written, so a change to a later one was never seen. Now it takes the
   newest, each against the one before it. The page and the first page say which records were checked.
 
 ### The reports
 
-- **The address of a report reads the join year as its page does** (#529). In a link kept from before or
+- **The address of a report reads the join year as its page does** (#530). In a link kept from before or
   typed by hand, `1445` found nobody, and a word that is no year gave a report on everybody. Now `45`,
   `1445` and several years are read alike, and anything else is refused with a clear message, as the
   pages do at the field.

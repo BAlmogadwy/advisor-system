@@ -1,10 +1,9 @@
-"""Instructor management — page shell, roster CRUD, advisor-seed, course-level
-assignment (program + section M/F → course → instructor), teaching-time rules,
-and a load report.
+"""Instructor management — page shell, roster CRUD, advisor-seed, who may teach each
+course, teaching-time rules, and a load report.
 
-Assignment is scenario-INDEPENDENT: a ``CourseInstructor`` row ties an instructor
-to ``(program, course_code, section M/F)``. RBAC mirrors section planning
-(``ROLE_GENERAL_ADVISOR`` admits Super Admin); all writes are audited.
+Who may teach a course is said once for every term and every timetable, by the
+department that teaches it (``core.services.course_teachers``). RBAC mirrors section
+planning (``ROLE_GENERAL_ADVISOR`` admits Super Admin); all writes are audited.
 """
 
 from __future__ import annotations
@@ -22,15 +21,16 @@ from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required
-from core.models import CourseInstructor, Instructor, InstructorTimeRule, ProgrammeRequirement
-from core.services import people_names
+from core.models import Department, Instructor, InstructorTimeRule
+from core.services import course_department, people_names
 from core.services.academic_settings import load_defaults
 from core.services.access.catalogue import TEACHERS_ASSIGN, TEACHERS_EDIT, TEACHERS_VIEW
-from core.services.access.gate import passed
+from core.services.access.gate import passed, refuse
 from core.services.access.guards import check_pairs, check_place
-from core.services.access.refusals import in_language
+from core.services.access.refusals import in_language, is_arabic, why_not
 from core.services.access.resolver import access_of, enabled, pairs_of
 from core.services.access.targets import Place
+from core.services.access.teachers import names_teachers, sees_teachers
 from core.services.audit import (
     AuditUnavailable,
     audit_actor,
@@ -38,21 +38,18 @@ from core.services.audit import (
     log_audit_event,
     record_audit_event,
 )
-from core.services.course_instructor_assignment import (
+from core.services.course_teachers import (
     BadTeacherLists,
+    ListsOfAProgramme,
     TeacherList,
+    TeacherLists,
     TeacherListsChanged,
     Teachers,
     UnknownTeacher,
-    build_assignable_course_list,
-    list_version,
-    lists_on_file,
-    lists_to_wire,
     save_teacher_lists,
-    serialize_links,
     teacher_lists_of,
-    teachers_in,
 )
+from core.services.department_courses import teachers_of
 from core.services.instructor_availability import (
     KINDS,
     MAX_NOTE_LENGTH,
@@ -71,15 +68,12 @@ from core.services.instructor_availability import (
 )
 from core.services.policy import allowed_programs_for_request
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, get_user_role
+from core.services.section_limits import known_programmes
+from core.services.term_electives import SIDES
 from core.services.timetable_flags import is_one_teacher_active
 from core.services.timetable_kept_teachers import keep_due
-from core.services.timetable_online import normalise_course_code
 from core.services.timetable_pr4_instructor import normalise_instructor
 from core.sidebar_context import get_sidebar_context
-
-# The 12 real programmes (DBGPROG is a debug fixture, excluded from the picker).
-KNOWN_PROGRAMS = ("AI", "AI2", "COE", "COE2", "CS", "CS2", "CYP", "CYP2", "DS", "DS2", "IS", "IS2")
-VALID_SECTIONS = ("M", "F")
 
 
 def _ok(data: dict[str, object], status: int = 200) -> JsonResponse:
@@ -110,19 +104,16 @@ def _require_general_advisor(request: HttpRequest) -> JsonResponse | None:
 # A General Advisor is the head of their own department(s): the programmes on
 # their account (``UserScope.departments``), the same scope that limits which
 # students they may open (``core.services.policy``). Here it limits which
-# instructors they may see in full and change, and which programmes' course
-# assignments they may read and write. Super Admin is not limited (scope None).
+# instructors they may see in full and change, and whose courses they may see and
+# name the teachers of (``access.teachers``). Super Admin is not limited (scope None).
 # An instructor belongs to a department when their ``department`` names at
 # least one of its programmes; an instructor with no department belongs to no
 # head, so only a Super Admin can change them until one is set.
-
-
 #
 # While the roles decide (``core.services.access``) the same questions are asked of
 # them: whoever covers one of a teacher's programmes sees the teacher; changing the
 # teacher's own details and teaching times takes one role over all of them, because the
-# other department's timetable reads them too. Linking a teacher to a course asks
-# about the course's programme and side alone.
+# other department's timetable reads them too.
 
 
 def _manage_scope(request: HttpRequest) -> frozenset[str] | None:
@@ -195,12 +186,23 @@ def _refuse_department(request: HttpRequest, before: object, after: object) -> H
     return check_pairs(request, TEACHERS_EDIT, pairs_of(_programmes(after)), thing="teacher")
 
 
-def _refuse_course(
-    request: HttpRequest, ability: str, program: str, section: str
+def _refuse_lists(
+    request: HttpRequest, ability: str, department: str, section: str
 ) -> HttpResponse | None:
+    """Refuse whoever may not see, or not name, the teachers of a department's courses."""
+    programmes = course_department.programmes_of(department, course_department.homes())
+    place = Place(pairs_of(programmes, section), thing="teachers")
+    if enabled() and ability == TEACHERS_ASSIGN:
+        return check_place(request, ability, lambda: place)
+    may = names_teachers if ability == TEACHERS_ASSIGN else sees_teachers
+    if may(request, programmes, section):
+        return None
     if not enabled():
-        return _program_outside_scope(program, _manage_scope(request))
-    return check_pairs(request, ability, pairs_of([program], section), thing="programme")
+        return _err(
+            "These courses are outside your department", code="OUTSIDE_DEPARTMENT", status=403
+        )
+    text = why_not(access_of(request.user), ability, place, arabic=is_arabic(request))
+    return refuse(request, text, code="OUTSIDE_AREA", place=place)
 
 
 def _outside_department() -> JsonResponse:
@@ -232,17 +234,6 @@ def _department_change_error(
             details={"allowed_programs": sorted(scope)},
         )
     return None
-
-
-def _program_outside_scope(program: str, scope: frozenset[str] | None) -> JsonResponse | None:
-    if scope is None or program in scope:
-        return None
-    return _err(
-        "This programme is outside your department",
-        code="OUTSIDE_DEPARTMENT",
-        status=403,
-        details={"allowed_programs": sorted(scope)},
-    )
 
 
 def _safe_json(request: HttpRequest) -> tuple[dict[str, object], JsonResponse | None]:
@@ -329,17 +320,10 @@ def instructor_management_page(request: HttpRequest) -> HttpResponse:
     if deny:
         return deny
     defaults = load_defaults()
-    scope = _manage_scope(request)
-    programs = [p for p in KNOWN_PROGRAMS if scope is None or p in scope]
     ctx = {
         **get_sidebar_context(request),
-        # Only the programmes this user may assign teachers for.
-        "programs": programs,
-        "teacher_access": {
-            "can_assign": not enabled() or access_of(request.user).has(TEACHERS_ASSIGN),
-            "can_edit": not enabled() or access_of(request.user).has(TEACHERS_EDIT),
-            "sides": _sides_seen(request, programs),
-        },
+        "departments": _departments_seen(request),
+        "can_edit": not enabled() or access_of(request.user).has(TEACHERS_EDIT),
         "default_year": defaults["academic_year"],
         "default_term": defaults["term"],
         "time_rules_enforced": _time_rules_enforced(),
@@ -349,15 +333,26 @@ def instructor_management_page(request: HttpRequest) -> HttpResponse:
     return render(request, "core/instructor_management.html", ctx)
 
 
-def _sides_seen(request: HttpRequest, programs: list[str]) -> dict[str, list[str]] | None:
-    """By programme, the sides whose teachers this user may see; None is both, of every one."""
-    if not enabled():
-        return None
-    access = access_of(request.user)
-    return {
-        code: [side for side in "MF" if side in access.sides(TEACHERS_VIEW, code)]
-        for code in programs
-    }
+def _departments_seen(request: HttpRequest) -> list[dict[str, object]]:
+    """The departments of which this user sees who teaches, each with its programmes and with
+    the sides they see."""
+    planned = known_programmes()
+    found: list[dict[str, object]] = []
+    for one in Department.objects.filter(is_active=True).prefetch_related("programmes"):
+        programmes = sorted(one.programmes.all(), key=lambda programme: programme.code)
+        codes = [programme.code for programme in programmes]
+        if sides := [side for side in SIDES if sees_teachers(request, codes, side)]:
+            shown = [its.code for its in programmes if its.is_active and its.code in planned]
+            found.append(
+                {
+                    "code": one.code,
+                    "name": one.name,
+                    "name_ar": one.name_ar,
+                    "programmes": shown,
+                    "sides": sides,
+                }
+            )
+    return found
 
 
 def _time_rules_enforced() -> bool:
@@ -620,78 +615,44 @@ def instructor_advisors_view(request: HttpRequest) -> JsonResponse:
 # ── Course assignment ────────────────────────────────────────────
 
 
-def _validate_program_section(program: str, section: str) -> JsonResponse | None:
-    if program not in KNOWN_PROGRAMS:
-        return _err("Unknown program", code="VALIDATION", status=400)
-    if section not in VALID_SECTIONS:
-        return _err("section must be M or F", code="VALIDATION", status=400)
-    return None
+def _page_too_old(request: HttpRequest) -> JsonResponse:
+    return _err(in_language(request, ListsOfAProgramme.text), code="PAGE_TOO_OLD", status=400)
 
 
 @role_required(ROLE_GENERAL_ADVISOR)
 @require_GET
 def course_assignments_view(request: HttpRequest) -> HttpResponse:
-    """A program's teachable courses (for one M/F section) with their instructor.
+    """A department's courses and who may teach them, on one side (``teachers_of``).
 
-    Elective placeholders (AI1, IS1, GSE1 …) are resolved to the real courses
-    the planner actually schedules for the term — assigning to a placeholder can
-    never reach a section (see ``build_assignable_course_list``). Every course is
-    returned; unassigned ones carry ``instructor: null`` so the UI can show the
-    full list and the assignment state in one table. ``version`` goes back with a
-    save of that course's teachers.
+    ``may_change`` is whether this user names the teachers of this department's courses. The
+    term says which electives are ``offered_this_term``: the planning term, or the one asked
+    for with ``?year=`` and ``?term=``.
     """
-    program = (request.GET.get("program") or "").strip()
+    if "program" in request.GET:
+        return _page_too_old(request)
+    department = (request.GET.get("department") or "").strip()
     section = (request.GET.get("section") or "").strip().upper()
-    bad = _validate_program_section(program, section) or _refuse_course(
-        request, TEACHERS_VIEW, program, section
-    )
-    if bad:
-        return bad
-
-    # Term drives which electives are "offered this term"; default to the
-    # configured planning term, with optional query overrides.
+    programmes = course_department.programmes_of(department, course_department.homes())
+    if not programmes:
+        return _err("Unknown department", code="VALIDATION", status=400)
+    if section not in SIDES:
+        return _err("section must be M or F", code="VALIDATION", status=400)
+    refused = _refuse_lists(request, TEACHERS_VIEW, department, section)
+    if refused:
+        return refused
     defaults = load_defaults()
     year = (request.GET.get("year") or "").strip() or defaults["academic_year"]
     term = _parse_int_or_none(request.GET.get("term"))
     if term is None:
         term = defaults["term"]
-
-    courses = build_assignable_course_list(program, year, term, side=section)
-    by_code = {normalise_course_code(c["course_code"]): c for c in courses}
-
-    # overlay current assignments (keyed by the real/resolved course code). An
-    # assignment whose code isn't in the resolved list (e.g. a legacy row keyed
-    # to a now-resolved placeholder) is surfaced as an ``is_orphan`` row so it
-    # stays visible and clearable rather than being silently stranded in the DB.
-    for course in courses:
-        course["version"] = list_version(())
-    for (_program, code), links in lists_on_file(section, [program]).items():
-        row = by_code.get(code)
-        if row is None:
-            row = {
-                "course_code": code,
-                "course_name": "",
-                "programme_term": None,
-                "credit_hours": None,
-                "is_online": False,
-                "is_elective": False,
-                "is_placeholder": False,
-                "is_orphan": True,
-                "instructor": None,
-            }
-            courses.append(row)
-        teachers = serialize_links(links)
-        row["version"] = list_version(teachers_in(links))
-        row["instructor"] = next((one for one in teachers if one["role"] == "primary"), None)
-        row["co_instructors"] = [one for one in teachers if one["role"] != "primary"]
-
     return _ok(
         {
-            "program": program,
+            "department": department,
             "section": section,
             "year": year,
             "term": term,
-            "courses": courses,
+            "may_change": names_teachers(request, programmes, section),
+            "courses": teachers_of(department, year, term, side=section),
         }
     )
 
@@ -713,8 +674,8 @@ def _record_list(request: HttpRequest, section: str) -> Callable[[TeacherList, T
             status="success",
             details={
                 "actor_user_id": request.user.pk,
-                "program": one.program,
-                "course_code": one.course_code,
+                "course": one.key.course,
+                "students_of": one.key.students_of,
                 "section": section,
                 "before": notes(before),
                 "instructors": notes(one.teachers),
@@ -724,10 +685,6 @@ def _record_list(request: HttpRequest, section: str) -> Callable[[TeacherList, T
     return record
 
 
-_PAGE_TOO_OLD = (
-    "This page is from before an update. Reload it, then save.",
-    "هذه الصفحة أقدم من آخر تحديث. أعد تحميلها، ثم احفظ.",
-)
 _TEACHERS_CHANGED = (
     "Somebody else has changed these teachers meanwhile. Nothing was saved.",
     "غيّر شخص آخر هؤلاء المدرسين في هذه الأثناء. لم يُحفظ شيء.",
@@ -743,29 +700,35 @@ _NOT_RECORDED = (
 def course_assignment_set_view(request: HttpRequest) -> HttpResponse:
     """Save who teaches some courses of one side: all of these lists, or none of them.
 
-    ``{"section": "M", "lists": [{"program", "course_code", "instructors": [{"id",
+    ``{"section": "M", "lists": [{"course", "students_of", "instructors": [{"id",
     "max_sections"}], "seen"}]}``. ``seen`` is the ``version`` the list had when it was read,
     here or in "Term setup". When somebody else has saved one of them since, the answer is 409
     ``STALE``, with each of those as it is now in ``details.lists``.
+
+    Only the department that teaches a course names its teachers, or for a course of another
+    college the one whose students take it.
     """
     payload, err = _safe_json(request)
     if err:
         return err
     if "lists" not in payload:
-        return _err(in_language(request, _PAGE_TOO_OLD), code="PAGE_TOO_OLD", status=400)
+        return _page_too_old(request)
     section = _text(payload.get("section")).upper()
-    if section not in VALID_SECTIONS:
+    if section not in SIDES:
         return _err("section must be M or F", code="VALIDATION", status=400)
     try:
         lists = teacher_lists_of(payload["lists"])
+    except ListsOfAProgramme:
+        return _page_too_old(request)
     except BadTeacherLists as exc:
         return _err(str(exc), code="VALIDATION", status=400)
     if not lists:
         return _err("lists must name at least one course", code="VALIDATION", status=400)
-    if any(one.program not in KNOWN_PROGRAMS for one in lists):
-        return _err("Unknown program", code="VALIDATION", status=400)
-    for program in sorted({one.program for one in lists}):
-        refused = _refuse_course(request, TEACHERS_ASSIGN, program, section)
+    on_file = TeacherLists(section)
+    if unknown := [one.key.code for one in lists if not on_file.can_be(one.key)]:
+        return _err(f"There is no list for {unknown[0]}", code="NOT_FOUND", status=404)
+    for department in sorted({on_file.in_charge(one.key) for one in lists}):
+        refused = _refuse_lists(request, TEACHERS_ASSIGN, department, section)
         if refused:
             return refused
     try:
@@ -777,11 +740,11 @@ def course_assignment_set_view(request: HttpRequest) -> HttpResponse:
             in_language(request, _TEACHERS_CHANGED),
             code="STALE",
             status=409,
-            details={"lists": lists_to_wire(exc.lists)},
+            details={"lists": exc.lists},
         )
     except AuditUnavailable:
         return _err(in_language(request, _NOT_RECORDED), code="AUDIT_UNAVAILABLE", status=503)
-    return _ok({"section": section, "lists": lists_to_wire(saved)})
+    return _ok({"section": section, "lists": [saved.to_wire(one.key) for one in lists]})
 
 
 # Scenario-wide: it rewrites the names of every programme's sections, so it
@@ -1114,83 +1077,58 @@ def _notes_changed(before: list[dict[str, Any]], after: list[dict[str, Any]]) ->
 @role_required(ROLE_GENERAL_ADVISOR)
 @require_GET
 def instructor_load_report_view(request: HttpRequest) -> JsonResponse:
-    """Per-instructor teaching-load report over course assignments.
+    """What each instructor has been named for, and the credit hours it comes to.
 
-    One row per instructor with at least one ``CourseInstructor`` assignment:
-    courses taught (count + list), distinct courses, total credit hours (summed
-    from ``ProgrammeRequirement``), programs, and a load-status vs
-    ``max_weekly_hours``. Optional ``?program=``/``?section=`` filters.
+    A course counts once for each list that names them: one for the men and one for the women,
+    and for a course of another college one for each department (``students_of`` has its
+    names). The hours are held against ``max_weekly_hours`` (``load_status``). ``?section=`` is
+    for one side alone.
     """
-    program = (request.GET.get("program") or "").strip()
-    section = (request.GET.get("section") or "").strip().upper()
-    scope = _manage_scope(request)
-    if program:
-        refused = _program_outside_scope(program, scope)
-        if refused:
-            return refused
-
-    links = CourseInstructor.objects.select_related("instructor")
-    if program:
-        links = links.filter(program=program)
-    if section in VALID_SECTIONS:
-        links = links.filter(section=section)
-
-    # credit-hours lookup keyed by (program, normalised course_code)
-    credit: dict[tuple[str, str], int] = {}
-    for prog, cc, cr in ProgrammeRequirement.objects.exclude(credit_hours__isnull=True).values_list(
-        "program", "course_code", "credit_hours"
-    ):
-        credit[(prog, normalise_course_code(cc))] = cr
-
-    per: dict[int, dict] = {}
-    for link in links.order_by("instructor__full_name"):
-        instr = link.instructor
-        acc = per.setdefault(
-            instr.pk,
-            {
-                "instructor": instr,
-                "courses": [],
-                "course_keys": set(),
-                "programs": set(),
-                "pairs": set(),
-                "credit": 0,
-            },
-        )
-        acc["courses"].append(
-            {
-                "program": link.program,
-                "course_code": link.course_code,
-                "section": link.section,
-                "role": link.role,
-                "max_sections": link.max_sections,
-                "credit_hours": credit.get((link.program, normalise_course_code(link.course_code))),
-            }
-        )
-        acc["course_keys"].add(normalise_course_code(link.course_code))
-        acc["programs"].add(link.program)
-        acc["pairs"] |= pairs_of([link.program], link.section)
-        acc["credit"] += credit.get((link.program, normalise_course_code(link.course_code)), 0)
-
-    if scope is not None:
-        # A head sees the teachers of their department and of their programmes,
-        # each with their whole load, so a shared teacher is not over-booked.
-        per = {
-            pk: acc
-            for pk, acc in per.items()
-            if _can_manage(acc["instructor"], scope)
-            or (
-                access_of(request.user).touches(TEACHERS_VIEW, acc["pairs"])
-                if enabled()
-                else acc["programs"] & scope
+    asked = (request.GET.get("section") or "").strip().upper()
+    scope, titles = _manage_scope(request), course_department.titles()
+    per: dict[int, dict[str, Any]] = {}
+    for side in [asked] if asked in SIDES else SIDES:
+        lists = TeacherLists(side)
+        seen = {
+            department: sees_teachers(
+                request, course_department.programmes_of(department, lists.homes), side
             )
+            for department in set(lists.homes.values())
         }
+        for key in lists.keys():
+            hours = lists.about(key).credit_hours
+            for teacher, most in lists.teachers(key):
+                instructor = lists.people[teacher]
+                acc = per.setdefault(
+                    teacher,
+                    {
+                        "instructor": instructor,
+                        "courses": [],
+                        # A head sees the teachers of their department and of its courses,
+                        # each with their whole load, so a shared teacher is not over-booked.
+                        "seen": _can_manage(instructor, scope),
+                    },
+                )
+                acc["seen"] |= seen.get(lists.in_charge(key), scope is None)
+                acc["courses"].append(
+                    {
+                        "course": key.course,
+                        "course_code": key.code,
+                        "section": side,
+                        "students_of": titles.get(key.students_of),
+                        "max_sections": most,
+                        "credit_hours": hours,
+                    }
+                )
 
     rows: list[dict[str, object]] = []
     tot_courses = tot_credit = 0
-    for acc in per.values():
+    for acc in sorted(per.values(), key=lambda one: one["instructor"].full_name):
+        if not acc["seen"]:
+            continue
         instr = acc["instructor"]
         max_h = instr.max_weekly_hours
-        load = acc["credit"]
+        load = sum(one["credit_hours"] or 0 for one in acc["courses"])
         if max_h is None:
             load_status = "na"
         elif load > max_h:
@@ -1207,15 +1145,14 @@ def instructor_load_report_view(request: HttpRequest) -> JsonResponse:
                 "department": instr.department,
                 "course_count": len(acc["courses"]),
                 "courses": acc["courses"],
-                "distinct_courses": len(acc["course_keys"]),
-                "programs": sorted(acc["programs"]),
-                "total_credit_hours": acc["credit"],
+                "distinct_courses": len({one["course"] for one in acc["courses"]}),
+                "total_credit_hours": load,
                 "max_weekly_hours": max_h,
                 "load_status": load_status,
             }
         )
         tot_courses += len(acc["courses"])
-        tot_credit += acc["credit"]
+        tot_credit += load
 
     return _ok(
         {

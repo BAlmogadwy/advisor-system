@@ -16,6 +16,7 @@ from core.services.timetable_pr4_instructor import (
     count_instructor_clashes,
     has_instructor_clash,
 )
+from tests.teachers_support import may_teach
 
 
 def _sec(section_id, course_code, meetings):
@@ -68,7 +69,6 @@ _SLOTS = [
 def _clashed_board():
     """One instructor teaching two DIFFERENT courses both at MON 09:00 (clash)."""
     from core.models import (
-        CourseInstructor,
         DeliveryBoard,
         Instructor,
         SectionPlacement,
@@ -95,9 +95,7 @@ def _clashed_board():
         full_name="Dr Clash", normalised_name=normalise_instructor("Dr Clash")
     )
     for code in ("C1", "C2"):  # both MON 09:00 → instructor double-booked
-        CourseInstructor.objects.create(
-            program="AI", course_code=code, section="M", instructor=instr, role="primary"
-        )
+        may_teach("AI", code, instr)
         ts = TermSection.objects.create(
             scenario=scenario,
             course_key=code,
@@ -187,7 +185,6 @@ def _interval_clashed_board():
     starts (MON 10:30-11:45 and MON 10:50-12:05) — an interval clash the old
     exact-start detection missed. Mirrors ``_clashed_board`` otherwise."""
     from core.models import (
-        CourseInstructor,
         DeliveryBoard,
         Instructor,
         SectionPlacement,
@@ -214,9 +211,7 @@ def _interval_clashed_board():
         full_name="Dr Overlap", normalised_name=normalise_instructor("Dr Overlap")
     )
     for code, start, end in (("C1", "10:30", "11:45"), ("C2", "10:50", "12:05")):
-        CourseInstructor.objects.create(
-            program="AI", course_code=code, section="M", instructor=instr, role="primary"
-        )
+        may_teach("AI", code, instr)
         ts = TermSection.objects.create(
             scenario=scenario,
             course_key=code,

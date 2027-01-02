@@ -22,12 +22,13 @@ MEN, WOMEN, LATER = (
 )
 
 
-def build(monkeypatch: pytest.MonkeyPatch) -> None:
+def build(monkeypatch: pytest.MonkeyPatch) -> dict[int, list[str]]:
     """40 men and 30 women of AI, and 20 men of AI2 with half of their courses.
 
     AI1 and AI3 are electives of both plans. AI1 has AI471 on both lists, AI3 nothing, and
     nobody needs AI5. AI331 has 4 hours, MATH205 is another college's, and AI492 is a project.
-    Half of the men of AI have passed what AI472 asks for.
+    Half of the men of AI have passed what AI472 asks for. Answers what each student is
+    recommended.
     """
     Course.objects.create(course_code="MATH205", description="CALCULUS II", is_external=True)
     for program in ("AI", "AI2"):
@@ -52,6 +53,17 @@ def build(monkeypatch: pytest.MonkeyPatch) -> None:
     wants = {sid: ["AI331", "MATH205", "AI1", "AI3", "AI492"] for sid in (*MEN, *WOMEN)}
     wants |= {sid: ["MATH205", "AI1"] for sid in LATER}
     _recommend_each(monkeypatch, wants, builder=True)
+    return wants
+
+
+def beside_other_departments(monkeypatch: pytest.MonkeyPatch, wants: dict[int, list[str]]) -> None:
+    """The men of AI need two courses that IS teaches, and 20 men of IS need AI331."""
+    in_plan("IS", "AI331", hours=4)
+    for code in ("IS201", "IS202"):
+        in_plan("AI", code)
+    theirs = dict.fromkeys(_students("IS", 545000001, 20, section="M"), ["AI331"])
+    ours = {sid: [*codes, "IS201", "IS202"] for sid, codes in wants.items() if sid in MEN}
+    _recommend_each(monkeypatch, wants | ours | theirs, builder=True)
 
 
 def in_plan(program: str, code: str, *, hours: int = 3, kind: str = "Mandatory") -> None:

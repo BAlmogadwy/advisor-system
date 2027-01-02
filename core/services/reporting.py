@@ -84,6 +84,8 @@ class PlanningDemand:
 
 
 _planning_cache: dict[tuple, tuple[float, PlanningDemand]] = {}
+#: Every programme for both sides is 24 of them, and "Term setup" asks for a whole side at once.
+_PLANNING_CACHE_MOST = 60
 
 
 def clear_aggregate_cache() -> None:
@@ -202,7 +204,7 @@ def build_planning_demand(
     if unsaved:
         return demand
     _planning_cache[cache_key] = (time.time(), demand)
-    if len(_planning_cache) > 20:
+    if len(_planning_cache) > _PLANNING_CACHE_MOST:
         oldest = min(_planning_cache, key=lambda k: _planning_cache[k][0])
         del _planning_cache[oldest]
     return demand

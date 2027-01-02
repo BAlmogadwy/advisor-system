@@ -132,11 +132,11 @@ ONE_TEACHER_PER_SECTION_SETTING = "TIMETABLE_ONE_TEACHER_PER_SECTION"
 def is_one_teacher_active() -> bool:
     """Charge each section to exactly one teacher (or to nobody) — default OFF.
 
-    A ``CourseInstructor`` link says who MAY teach a course. With this off every
-    linked teacher is charged with every section of it at once, as before. On,
-    ``core.services.section_teacher_assignment`` picks one teacher per section
-    and every instructor rule reads that map. It needs the links flag too: the
-    eligible teachers come from the links, and with links off there are none.
+    The list of a course (``course_teachers``) says who MAY teach it. With this
+    off every teacher named there is charged with every section of it at once, as
+    before. On, ``core.services.section_teacher_assignment`` picks one teacher per
+    section and every instructor rule reads that map. It needs the links flag too:
+    the eligible teachers come from the lists, and with it off there are none.
     """
     return bool(getattr(settings, ONE_TEACHER_PER_SECTION_SETTING, False)) and bool(
         getattr(settings, "TIMETABLE_INSTRUCTOR_LINKS_ENABLED", False)

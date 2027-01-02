@@ -7,9 +7,9 @@
 >
 > 1. **`SectionInstructor` as described here was deleted** two and a half hours after it
 >    landed (`2ba5bae`, migration `0035`, `DeleteModel` with no data migration). It was
->    replaced by course-level `CourseInstructor(program, course_code, section M/F)`. The
->    reason was a product rejection of scenario-scoped assignment and of the UI, not a
->    defect. A **new, differently-keyed** `SectionInstructor` exists again since migration
+>    replaced by a list for each course, today `CourseTeacher(course, side, students_of)`
+>    (ADR-042). The reason was a product rejection of scenario-scoped assignment and of the
+>    UI, not a defect. A **new, differently-keyed** `SectionInstructor` exists again since migration
 >    `0067` — see *Per-section assignment (2026-09)* below. It is not this one.
 > 2. **`TIMETABLE_INSTRUCTOR_LINKS_ENABLED` defaults to `true`**, not `false` — changed
 >    2026-07-16 (`config/settings.py`). The flag table below is wrong. There is no
@@ -110,8 +110,10 @@ suite green.
 
 ## One teacher per section (`TIMETABLE_ONE_TEACHER_PER_SECTION`, default off)
 
-`CourseInstructor` still says who *may* teach a course. With the flag on (it needs
-`TIMETABLE_INSTRUCTOR_LINKS_ENABLED`), each section is taught by exactly **one** of those
+The lists of a course (`core/services/course_teachers.py`) still say who *may* teach it: one for the
+men and one for the women, for the students of every department (ADR-042). Of a course of another
+college each department has one for its own students; a timetable of several departments joins
+them. With the flag on (it needs `TIMETABLE_INSTRUCTOR_LINKS_ENABLED`), each section is taught by exactly **one** of those
 teachers, or by nobody yet ("teacher to be decided", reported as missing coverage), and the
 planner charges clashes and the daily cap to that teacher only.
 
@@ -122,8 +124,8 @@ planner charges clashes and the daily cap to that teacher only.
 - **Who picks it.** `core/services/section_teacher_assignment.py`, a staged CP-SAT solve
   (fewest sections without a teacher, then the soft 12-session load, then fewer campus days,
   then less idle, then stability). Hard: no clash, the daily cap, at most 15 sessions a week, and
-  D10 (a course with more than 3 sections gives one teacher at most 2 of them; a number stored on
-  his link, `max_sections`, replaces the 2 for him on that course, at any section count). A section not
+  D10 (a course with more than 3 sections gives one teacher at most 2 of them; a number beside
+  his name in the list, `max_sections`, replaces the 2 for him on that course, at any section count). A section not
   placed yet goes only to a teacher who keeps one of its placer options free of clash and the
   cap, so the required-section retry can still place it; a section no teacher can keep a time
   for is "to be decided" (reason clash or cap). The placer keeps the same rule while it places:
@@ -156,17 +158,18 @@ planner charges clashes and the daily cap to that teacher only.
   name fits any more stays "to be decided" (reason `same_time`). The pairs of supposed
   teachers are kept with the map while a run works with it, and worked out again on the
   finished week.
-- **Saving who may teach** (ADR-039). `save_teacher_lists`
-  (`core/services/course_instructor_assignment.py`) is the one way: whole lists, the primary first, as
-  many courses at once as were changed, all of them or none. Each has the version it was read in
-  (`list_version`); when somebody else has saved one of them since, nothing is saved and the answer is
-  HTTP 409 (`STALE`) with those lists as they are now. The Instructors page and "Term setup" both use it.
+- **Saving who may teach** (ADR-039). `save_teacher_lists` (`core/services/course_teachers.py`) is the one
+  way: whole lists, the main teacher first, as many courses at once as were changed, all of them or
+  none. Each has the version it was read in (`list_version`); when somebody else has saved one of them
+  since, nothing is saved and the answer is HTTP 409 (`STALE`) with those lists as they are now. The
+  Instructors page and "Term setup" both use it. Only the department that teaches a course may save its
+  list (`core/services/access/teachers.py`).
 - **Before there is a timetable.** "Term setup" says how many sections of each course would have no
   teacher. `core/services/teacher_cover.py` shares them out with the hard limits above that do not hang on
   times (D10 and the own number, 15 sessions a week, the weekly credit hours). A timetable can
   leave more of them without one, for a clash or a full day.
-- **Link edits.** Adding, removing or deactivating a link writes nothing into a timetable that follows
-  the list: a stored row that no longer holds is ignored when the map is read, and the section gets a
+- **Changes of a list.** Adding, removing or deactivating a teacher writes nothing into a timetable that
+  follows the list: a stored row that no longer holds is ignored when the map is read, and the section gets a
   teacher it can have. Timetables that are finished are settled first (next line).
 - **A finished timetable keeps its teachers** (ADR-034, `core/services/timetable_kept_teachers.py`).
   Published, or of a term that runs or is over while a later one is planned: its map is stored as it

@@ -19,6 +19,7 @@ import pytest
 
 from core.models import DeliveryBoard, SectionPlacement, TermSection, TimetableScenario
 from core.services.timetable_optimisation_policy import DayOffPolicy
+from tests.teachers_support import may_teach
 
 BASE = (0, 0, 0, 0, 1000, 0, 0, 0, 0)
 GAIN = (0, 0, 0, 0, 990, 0, 0, 0, 0)
@@ -260,7 +261,7 @@ def test_optimise_current_keeps_an_r4_trade_only_under_the_policy(
     """Called directly (no runner, so no anchor handed in), Optimise Current
     starts from its own baseline. The search moves teacher 1's idle 120 -> 0
     and teacher 2's 0 -> 30; the strict veto refuses it, the policy keeps it."""
-    from core.models import CourseInstructor, Instructor
+    from core.models import Instructor
     from core.services import timetable_optimizer_v2 as optimizer
     from core.services.timetable_assignment_models import RiskTier, SectionMeeting, StudentProfile
     from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
@@ -281,9 +282,7 @@ def test_optimise_current_keeps_an_r4_trade_only_under_the_policy(
         n: Instructor.objects.create(full_name=f"T{n}", normalised_name=f"t{n}") for n in (1, 2)
     }
     for code, n in IDLE_TEACHERS.items():
-        CourseInstructor.objects.create(
-            program="CS", course_code=code, section="M", instructor=people[n], role="primary"
-        )
+        may_teach("CS", code, people[n])
     monkeypatch.setattr(
         optimizer,
         "build_student_profiles_for_scenario",
