@@ -6,7 +6,7 @@
  * the page and the server are the test's, and an answer comes when the test gives it. Then
  * the two pages whole (timetable-classic-harness.cjs, split-page-harness.cjs): where the
  * window starts from, what the page sends and says. */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const { read, settle, plain, inLanguage } = require('./student-groups-harness.cjs');

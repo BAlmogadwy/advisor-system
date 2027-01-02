@@ -2,7 +2,10 @@
 
    For node's own deepEqual two different buttons are the same: what tells them apart is kept by
    jsdom where a comparison does not look. So a test of which card has the keyboard passed with
-   any card. Every file here takes its assert from this one (tests/test_frontend_assert.py). */
+   any card. Every file here takes its assert from this one, and a test holds that.
+
+   The name is no ordinary word on purpose: the choice of tests for GitHub knows the files of
+   this folder by their names, and "assert" stands in many tests. */
 const assert = require('node:assert/strict');
 
 const isElement = value => typeof value?.nodeType === 'number' && typeof value.nodeName === 'string';

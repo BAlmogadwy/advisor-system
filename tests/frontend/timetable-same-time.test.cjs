@@ -5,7 +5,7 @@
    sections the same person has; the publish check says how many more people a course
    needs; and the generator that does not know the rule is not offered. The server's
    side: tests/test_same_time_teachers_pages.py. */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const classic = require('./timetable-classic-harness.cjs');
 const split = require('./split-page-harness.cjs');

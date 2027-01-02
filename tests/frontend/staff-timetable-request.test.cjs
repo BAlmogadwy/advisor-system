@@ -5,7 +5,7 @@
  * Time, the clock of a press, the connection and what a browser does with a submitted form are
  * played here, so nothing waits and nothing depends on how fast the machine is.
  */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

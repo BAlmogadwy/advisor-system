@@ -1,5 +1,5 @@
 /* Real rendered user-management forms and production JavaScript, in EN and AR. */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');

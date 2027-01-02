@@ -5,7 +5,7 @@
    again after a pause; a refusal stops at once; a scenario switch stops the
    loop. A finished plan's cards name every new time, and a two-section item
    says both sections move together. */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

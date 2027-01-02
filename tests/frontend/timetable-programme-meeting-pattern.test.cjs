@@ -33,7 +33,7 @@
  *   split's sidebar cards. The academic department stays as it was.
  *
  * The real page scripts and templates; controlled HTTP answers; no server. */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

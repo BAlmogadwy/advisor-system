@@ -1,6 +1,6 @@
-/* The assert that every page test uses (assert.cjs): an element equals only itself, and all else
- * is compared as node:assert/strict does it. */
-const assert = require('./assert.cjs');
+/* The assert that every page test uses: an element equals only itself, and all else is compared
+ * as node:assert/strict does it. */
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 

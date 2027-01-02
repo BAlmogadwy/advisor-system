@@ -10,7 +10,7 @@
  * seats, named "seats: …", with replies from a day on which the college's page counts. Above
  * them no seat is known.
  */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

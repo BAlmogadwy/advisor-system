@@ -1,4 +1,4 @@
-"""The page tests compare elements by what they are (tests/frontend/assert.cjs).
+"""The page tests compare elements by what they are (tests/frontend/page-assert.cjs).
 
 For node's own ``deepEqual`` two different buttons of a jsdom page are the same, so a test of
 which one has the keyboard passes with any of them.
@@ -19,7 +19,7 @@ def test_an_element_equals_only_itself() -> None:
     if not node:
         pytest.skip("Frontend regressions require Node.js")
     result = subprocess.run(
-        [node, "--test", "tests/frontend/assert.test.cjs"],
+        [node, "--test", "tests/frontend/page-assert.test.cjs"],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -37,6 +37,6 @@ def test_every_page_test_takes_its_assert_from_there() -> None:
     strays = [
         path.name
         for path in files
-        if path.name != "assert.cjs" and nodes_own.search(path.read_text(encoding="utf-8"))
+        if path.name != "page-assert.cjs" and nodes_own.search(path.read_text(encoding="utf-8"))
     ]
-    assert strays == [], f"Write `const assert = require('./assert.cjs');` in {strays}"
+    assert strays == [], f"Write `const assert = require('./page-assert.cjs');` in {strays}"

@@ -6,7 +6,7 @@
  * case gives them, the facts: by the legacy rule, and (5c-audit) by the
  * quality audit for an answer that carries it. The module runs alone, with
  * only what base.html loads on every page. */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

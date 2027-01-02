@@ -5,7 +5,7 @@
  * with a class time, in which one student is registered; and two electives for the men,
  * one for the women.
  */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

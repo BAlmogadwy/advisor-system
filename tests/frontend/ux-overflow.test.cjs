@@ -7,7 +7,7 @@
  * widths in a 300px strip, scrollLeft clamped as a browser clamps it (0..max
  * left to right, -max..0 right to left). The real layout is pinned in
  * tests/test_ux_layout_primitives_browser.py. */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

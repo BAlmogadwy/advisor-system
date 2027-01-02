@@ -5,7 +5,7 @@
  * suite draws (student-groups-harness.cjs); controlled HTTP; no server.
  * The rules both pages share are tested in timetable-student-groups.test.cjs,
  * the drawn page in tests/test_timetable_split_groups_browser.py. */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const vm = require('node:vm');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');

@@ -2,7 +2,7 @@
  * static/js/page-instructor-management.js): the page on the design system's
  * tabs, segmented radio and dialog; a status that is only a status; a
  * deactivation that asks first; a form whose Active box and errors work. */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

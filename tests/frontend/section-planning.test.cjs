@@ -17,7 +17,7 @@
  * that section's too: what is typed for the men is never shown, used or saved
  * for the women.
  */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

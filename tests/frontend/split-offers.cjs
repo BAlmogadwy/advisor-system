@@ -2,7 +2,7 @@
 /* What the two tests of the split view's suggested moves share (timetable-split-panels.test.cjs
    and timetable-split-unjudged.test.cjs): the page, what the pretend server answers about the
    times of a class, and how an offered move reads on the page. */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const { open } = require('./split-page-harness.cjs');
 const { nothingAgainst, outcome } = require('./split-page-server.cjs');
 

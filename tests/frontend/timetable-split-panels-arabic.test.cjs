@@ -3,7 +3,7 @@
    issues, students, capacity), the guided fix and the fix queue, the drawer, a new
    section, the optimiser and the windows. What the check asks for is said in
    timetable-split-boards-arabic. */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { PANEL_SCREENS, open, walk, shown, english, inArabic } = require('./split-page-harness.cjs');
 

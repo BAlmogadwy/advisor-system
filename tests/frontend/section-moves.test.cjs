@@ -4,7 +4,7 @@
  * run unmodified. The server's answers, where things stand on the screen and what a browser
  * does with a link are played here, so nothing waits on a clock.
  */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

@@ -5,7 +5,7 @@
    They ask what each time does to the students: without that none counts as safe either.
    And before one press makes a move the exact analysis is asked about that very move.
    On the whole page, against the pretend server (split-page-server.cjs). */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { ACTIONS, answerTo, CAPACITY, NO_ANSWER, outcome, QUICK_TIMES, refusal, ROOMS, TIMES } = require('./split-page-server.cjs');
 const { analysed, ANALYSE, ANALYSED, analysis, box, BUILDING, BY_A_RULE, fix, giveAll, helping, LOSES, moves, NO_ROOM, NOBODY_GAINS, NOTHING, notSolved,

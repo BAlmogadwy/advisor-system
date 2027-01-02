@@ -8,7 +8,7 @@
    the windows and the optimiser are in timetable-split-panels-arabic, the repair panel
    in timetable-split-repair-arabic. Every text the server can send is in
    tests/test_timetable_split_page_arabic.py. */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const { test } = require('node:test');
 const { BOARD_SCREENS, open, walk, shown, english, miscounted, inArabic } = require('./split-page-harness.cjs');
 

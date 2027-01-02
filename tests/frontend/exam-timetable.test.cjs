@@ -3,7 +3,7 @@
  * use the current Django template. All DOM interactions execute the unmodified
  * production page script; only HTTP responses and global notifications are fake.
  */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

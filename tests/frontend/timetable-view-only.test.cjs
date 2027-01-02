@@ -1,7 +1,7 @@
 /* A timetable the person may open and not change (can_edit: false), on the workspace and
  * on the split view: nothing is offered that the server would refuse, nothing is sent, and
  * the page says why. The same steps on one they may change do send, so the test sees both. */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

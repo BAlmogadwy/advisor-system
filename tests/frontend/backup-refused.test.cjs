@@ -6,7 +6,7 @@
  * unmodified; HTTP answers and the confirmation dialog are scripted, and any
  * request the suite does not expect fails it.
  */
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');

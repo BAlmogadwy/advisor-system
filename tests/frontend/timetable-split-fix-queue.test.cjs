@@ -6,7 +6,7 @@
  * before a write. Full split script and template, controlled HTTP responses,
  * no database. */
 'use strict';
-const assert = require('./assert.cjs');
+const assert = require('./page-assert.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
