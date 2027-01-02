@@ -828,6 +828,28 @@ test('a failed save reports the error and the box shows what is stored', async t
   assert.deepEqual(teachersIn(setPosts(h).at(-1)), [{ id: 1, max_sections: 3 }, { id: 2, max_sections: null }]);
 });
 
+test('the courses of a programme that is no longer chosen do not come back when a save fails then', async t => {
+  const server = liveServer();
+  const h = await livePage(t, server);
+  const gate = deferred();
+  server.gates.push(gate.promise);
+  server.fail = true;
+  change(h, limitBox(h, 2), '4');
+  await settle();
+  h.$('caProgram').value = '';
+  h.$('caProgram').dispatchEvent(new h.w.Event('change'));
+  const rows = () => [...h.$('caTable').tBodies[0].rows].map(row => row.textContent);
+  const none = rows();
+  assert.equal(none.length, 1);
+  gate.release();
+  await settle();
+  assert.equal(h.notices.at(-1).text, 'Boom');
+  assert.deepEqual(rows(), none);
+  h.$('caSearch').value = 'nobody';
+  h.$('caSearch').dispatchEvent(new h.w.Event('input'));
+  assert.deepEqual(rows(), none, 'there is nothing to search in');
+});
+
 test('a list somebody else has changed is not saved over: the table shows theirs, and the next change works', async t => {
   const server = liveServer();
   const h = await livePage(t, server);

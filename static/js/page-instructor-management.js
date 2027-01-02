@@ -853,6 +853,10 @@ const ca = {
   // ── Table rendering ──
   // discardTyped {code, selector}: that control shows what is stored, not what was typed.
   renderTable({ discardTyped = null } = {}) {
+    if (!this.currentProgram) {
+      this.renderEmptyTable();
+      return;
+    }
     const tbody = $('caTable').querySelector('tbody');
     const kept = this.captureFocus(tbody, discardTyped);
 
@@ -1008,6 +1012,7 @@ const ca = {
   },
 
   renderEmptyTable() {
+    this.courses = [];
     const tbody = $('caTable').querySelector('tbody');
     tbody.innerHTML = '<tr><td colspan="7" class="empty-note">' + T.selectProgram + '</td></tr>';
     this.updateStatusPills(0, 0);
