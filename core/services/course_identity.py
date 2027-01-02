@@ -82,6 +82,9 @@ def planner_course_key(course_code: object | None, course_name: object | None = 
 #: What two plans write, or leave out, in the name of one and the same course.
 _SMALL_WORDS = frozenset({"A", "AN", "AND", "COURSE", "FOR", "IN", "OF", "ON", "THE", "TO", "WITH"})
 _IN_FULL = {"INTRO": "INTRODUCTION"}
+#: One course whose two names no rule can tell from those of two courses, as PHYSICS and
+#: PHYSICS I are. The plan of CYP2 leaves the number out; the registrar has one name for it.
+_THE_SAME = {"MATH243::LINEAR_ALGEBRA": "MATH243::LINEAR_ALGEBRA_I"}
 
 
 def one_course(course_key: object | None) -> str:
@@ -95,7 +98,8 @@ def one_course(course_key: object | None) -> str:
     code, _, name = str(course_key or "").strip().upper().partition("::")
     words = (_IN_FULL.get(word, word) for word in name.split("_"))
     kept = "_".join(word for word in words if word and word not in _SMALL_WORDS)
-    return f"{code}::{kept}" if kept else code
+    course = f"{code}::{kept}" if kept else code
+    return _THE_SAME.get(course, course)
 
 
 class NamedCourse(NamedTuple):

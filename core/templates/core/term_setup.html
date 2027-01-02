@@ -156,7 +156,7 @@
 
 <div class="pane-foot ts-foot" id="tsBar">
   <button type="button" class="btn btn-neutral" id="tsBack">{% if LANGUAGE_CODE == 'ar' %}رجوع{% else %}Back{% endif %}</button>
-  <p id="tsSays" role="status"><span class="ux-tone-icon" data-tone="warning" aria-hidden="true"></span><span></span></p>
+  <p id="tsSays" role="status" data-quiet><span class="ux-tone-icon" data-tone="warning" aria-hidden="true"></span><span></span></p>
   <button type="button" class="btn btn-neutral" id="tsUndo" hidden>{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}</button>
   <button type="button" class="btn btn-primary" id="tsNext"></button>
 </div>

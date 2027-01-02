@@ -484,6 +484,25 @@ release.
 - **The lists from here to the local copy**: `manage.py term_electives`
   ([the change of term](docs/CHANGE-OF-TERM.md#step-1-the-next-term-is-planned), step 1.3).
 
+### One list of teachers for each course
+
+Migrations 0116 and 0117 give each course one list of teachers for the men and one for the women
+(ADR-042). They are made from the lists of the programmes, which stay as they are.
+
+- **Before them**, in the web container of the release that is still running:
+  `manage.py keep_timetable_teachers` has to say `Nothing to do.` If it names a timetable, settle that
+  first ([as above](#timetables-that-keep-their-teachers)). Otherwise the new lists decide about what is
+  still open in it.
+- **Where two programmes had different teachers for a course**, all of them are on its list now. Tell the
+  department that teaches it: it takes off whom it does not want there.
+- **After a way back** the older program goes by the lists of the programmes as they were on the day of
+  the release. What was saved since stays on file and is there again with the newer program. What is
+  saved in the **older** one is not taken over: save it again after going forward. The audit log names
+  every list that was changed (`course_instructor_set`).
+- **A release seed taken in by the older program** empties the new table: the import clears every table,
+  and an older seed has nothing for this one. After going forward nobody is named for any course until
+  the departments have done it again.
+
 ### The list of people
 
 Every advisor and every teacher has one person on the list, with the account that is

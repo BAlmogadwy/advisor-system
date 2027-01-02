@@ -17,7 +17,9 @@ def one_list_for_each_course(apps, schema_editor):
     number they had. A course of another college keeps a list for each department.
 
     The name of the course is the one in the plan of the programme, or in the catalogue of
-    electives: the CS112 of the old plans and that of the new ones are two courses.
+    electives: the CS112 of the old plans and that of the new ones are two courses. Where neither
+    has it, it is the one that every other plan has. A code that is two courses there says nothing,
+    so the list stays under the code alone, where the page shows it by itself.
     """
     database = schema_editor.connection.alias
 
@@ -36,6 +38,9 @@ def one_list_for_each_course(apps, schema_editor):
             "ProgrammeRequirement", "program", "course_code", "course_name"
         )
     }
+    in_any_plan = defaultdict(set)
+    for (_program, code), name in in_plan.items():
+        in_any_plan[code].add(one_course(planner_course_key(code, name)))
     links = []
     for program, raw, side, teacher, role, most in rows(
         "CourseInstructor",
@@ -50,9 +55,10 @@ def one_list_for_each_course(apps, schema_editor):
         letters = re.match(r"[A-Z]*", code)[0]
         teaches = department_of.get(PROGRAMME_OF.get(letters, letters), "")
         students = department_of.get(program, "")
-        course = one_course(
-            planner_course_key(code, in_plan.get((program, code)) or in_catalogue.get(code))
-        )
+        name = in_plan.get((program, code)) or in_catalogue.get(code)
+        course = one_course(planner_course_key(code, name))
+        if not name and len(in_any_plan[code]) == 1:
+            (course,) = in_any_plan[code]
         key = course, side, "" if teaches else students
         links.append((teaches != students, program, role != "primary", key, teacher, most))
     lists = defaultdict(dict)

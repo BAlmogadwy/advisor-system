@@ -449,6 +449,7 @@
 
     const now = busy ? { words: busy } : answer && failure && !said?.bad ? { words: [said?.words, failure].filter(Boolean).join('. '), bad: true } : said || { words: left };
     setText(q('tsSays').querySelector('span:last-child'), now.words);
+    q('tsSays').toggleAttribute('data-quiet', !now.words);
     q('tsSays').dataset.tone = now.bad ? 'warning' : now.words && now.words === left ? 'unsaved' : '';
     q('tsBack').hidden = step === 1;
     q('tsUndo').hidden = !left;

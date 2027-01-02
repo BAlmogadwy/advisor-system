@@ -325,7 +325,7 @@ html[lang="ar"] .ts-plan { --state: 10rem; }
   .ts-one > .ts-free { grid-column: 2; grid-row: 1 / span 2; }
 
   .ts-foot > p { flex: 1 0 100%; order: -1; }
-  .ts-foot > p:has(> span:last-child:empty) { position: absolute; }
+  .ts-foot > p[data-quiet] { position: absolute; }
   .ts-foot > .btn { flex: 1 1 auto; }
 }
 

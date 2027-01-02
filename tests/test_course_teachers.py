@@ -21,7 +21,7 @@ from core.models import (
     Instructor,
     ProgrammeRequirement,
 )
-from core.services.course_identity import one_course
+from core.services.course_identity import one_course, planner_course_key
 from core.services.course_teachers import (
     ListKey,
     TeacherList,
@@ -36,7 +36,7 @@ from core.services.course_teachers import (
 pytestmark = pytest.mark.django_db
 
 FIRST, SECOND = "CS112::PROGRAMMING_I", "CS112::PROGRAMMING_II"
-ALGEBRA = "MATH243::LINEAR_ALGEBRA"
+ALGEBRA = "MATH243::LINEAR_ALGEBRA_I"
 
 
 def teacher(name: str, **details) -> int:
@@ -107,7 +107,7 @@ def test_a_course_of_another_college_has_a_list_for_each_department(people):
     """A timetable of two departments has the teachers of both, each once and with the smaller of
     their numbers. A department whose students do not take the course is not asked."""
     a, b, c = people
-    plan("MATH243", "LINEAR ALGEBRA", "AI", "IS")
+    plan("MATH243", "LINEAR ALGEBRA I", "AI", "IS")
     named(ALGEBRA, (a, 3), students_of="AIDS")
     named(ALGEBRA, b, (a, 2), students_of="IS")
     named(ALGEBRA, c, students_of="CS")
@@ -131,15 +131,22 @@ def test_two_courses_of_one_code_have_lists_of_their_own(people):
     assert in_timetable("CS112", "IS") == ((a, None), (b, None))
 
 
-def test_a_course_in_two_spellings_has_one_list(people):
+@pytest.mark.parametrize(
+    ("code", "first", "second"),
+    [
+        ("CS424", "INTRO TO PARALLEL COMPUTING", "INTRODUCTION TO PARALLEL COMPUTING"),
+        ("MATH243", "LINEAR ALGEBRA I", "LINEAR ALGEBRA"),
+    ],
+)
+def test_a_course_in_two_spellings_has_one_list(people, code, first, second):
     a, *_ = people
-    plan("CS424", "INTRO TO PARALLEL COMPUTING", "CS")
-    plan("CS424", "INTRODUCTION TO PARALLEL COMPUTING", "CS2")
+    plan(code, first, "CYP")
+    plan(code, second, "CYP2")
     lists = TeacherLists("M")
-    spellings = ("CS424::INTRO_TO_PARALLEL_COMPUTING", "CS424::INTRODUCTION_TO_PARALLEL_COMPUTING")
-    (key,) = {lists.key_of(one, "CS") for one in spellings}
-    named(key.course, a)
-    assert {in_timetable(one, "CS", "CS2") for one in spellings} == {((a, None),)}
+    spellings = [planner_course_key(code, name) for name in (first, second)]
+    (key,) = {lists.key_of(one, "CYP") for one in spellings}
+    named(key.course, a, students_of=key.students_of)
+    assert {in_timetable(one, "CYP", "CYP2") for one in spellings} == {((a, None),)}
 
 
 @pytest.mark.parametrize(
@@ -149,6 +156,9 @@ def test_a_course_in_two_spellings_has_one_list(people):
         ("IS482::COMPUTING_ETHICS_AND_SOCIETY", "IS482::COMPUTING_ETHICS_SOCIETY"),
         (FIRST, FIRST),
         (SECOND, SECOND),
+        ("PHYS103::PHYSICS", "PHYS103::PHYSICS"),
+        ("PHYS103::PHYSICS_I", "PHYS103::PHYSICS_I"),
+        ("MATH243::LINEAR_ALGEBRA", ALGEBRA),
         (" cs112 ", "CS112"),
         ("CS112::", "CS112"),
         ("CS112::THE", "CS112"),
@@ -196,7 +206,7 @@ def test_a_list_says_nothing_when_its_code_has_two_courses_by_now(people):
 
 def test_a_list_of_another_department_never_stands_in_for_one(people):
     a, *_ = people
-    plan("MATH243", "LINEAR ALGEBRA", "AI", "IS")
+    plan("MATH243", "LINEAR ALGEBRA I", "AI", "IS")
     named("MATH243::ALGEBRA", a, students_of="IS")
     assert in_timetable(ALGEBRA, "IS") == ((a, None),)
     assert in_timetable(ALGEBRA, "AI") == ()
@@ -255,7 +265,7 @@ def test_the_department_that_teaches_a_course_names_its_teachers(
 def test_which_lists_there_can_be(people, course, students_of, there):
     """One that has teachers is there even when no plan has its course any more."""
     plan("CS111", "FUNDAMENTALS OF PROGRAMMING", "CS2")
-    plan("MATH243", "LINEAR ALGEBRA", "IS")
+    plan("MATH243", "LINEAR ALGEBRA I", "IS")
     named("CS998::LEFT_ALL_PLANS", people[0])
     assert TeacherLists("M").can_be(ListKey(course, students_of)) is there
 
@@ -360,7 +370,8 @@ def test_the_lists_of_the_programmes_become_one_for_each_course(people):
     plan("CS111", "FUNDAMENTALS OF PROGRAMMING", "CS2", "IS2", "AI2", "DS2")
     plan("CS112", "PROGRAMMING II", "IS")
     plan("CS112", "PROGRAMMING I", "IS2")
-    plan("MATH243", "LINEAR ALGEBRA", "AI", "DS", "IS")
+    plan("MATH243", "LINEAR ALGEBRA I", "AI", "DS", "IS")
+    plan("CS281", "INTRO TO SOFTWARE ENGINEERING", "CS")
     ElectiveCourse.objects.create(
         programme="AI", course_code="AI463", course_name="INFORMATION RETRIEVAL", credit_hours=3
     )
@@ -380,6 +391,11 @@ def test_the_lists_of_the_programmes_become_one_for_each_course(people):
         ("AI", "AI463", "M", a, "primary", None),
         ("AI", "AI499", "M", a, "primary", None),
         ("IS", "CYB386", "M", a, "primary", None),
+        # In no plan of IS, and CS has one course by that code.
+        ("IS", "CS281", "M", a, "primary", None),
+        ("CS", "CS281", "M", b, "primary", None),
+        # In no plan of COE, and the others have two.
+        ("COE", "CS112", "M", c, "primary", None),
     ):
         CourseInstructor.objects.create(
             program=program,
@@ -404,6 +420,8 @@ def test_the_lists_of_the_programmes_become_one_for_each_course(people):
         ("AI463::INFORMATION_RETRIEVAL", ""): ((a, None),),
         ("AI499", ""): ((a, None),),
         ("CYB386", ""): ((a, None),),
+        ("CS281::INTRODUCTION_SOFTWARE_ENGINEERING", ""): ((b, None), (a, None)),
+        ("CS112", ""): ((c, None),),
     }
     assert {key: women.teachers(key) for key in women.keys()} == {
         ("CS111::FUNDAMENTALS_PROGRAMMING", ""): ((c, None),)
