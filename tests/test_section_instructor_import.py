@@ -1,6 +1,6 @@
 """Per-section instructor assignment — parser, model constraints, and importer.
 
-``CourseInstructor`` records who *may* teach a course; it cannot say which of
+``CourseTeacher`` records who *may* teach a course; it cannot say which of
 CS113's thirty-one sections a person holds.  ``SectionInstructor`` records the
 registrar's actual per-section decision, parsed from
 ``facultySectionsAvilableSeats.do``.
@@ -326,14 +326,14 @@ def test_import_keeps_an_assignment_whose_section_we_do_not_have(report):
 
 #: Every table the importer could plausibly reach.  Whole rows, not chosen
 #: columns: an earlier version of this test snapshotted four of the nine meeting
-#: fields and compared ``CourseInstructor`` counts that were both zero, so it
+#: fields and compared counts of who may teach that were both zero, so it
 #: would have passed while the import rewrote start_time, room or the section
 #: itself.
 _MUST_NOT_CHANGE = (
     "TermSection",
     "TermSectionMeeting",
     "TermSectionProgram",
-    "CourseInstructor",
+    "CourseTeacher",
     "StudentTermSection",
 )
 

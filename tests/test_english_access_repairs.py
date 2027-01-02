@@ -88,7 +88,7 @@ REPAIR_SLOTS = _slots(
 
 def _board(name: str, plan, *, slots: list[dict], seats: dict[str, int], blocked=()):
     """One scenario and board. ``plan``: ``(course, label, meetings, teacher,
-    locked)`` rows; a course with a teacher gets a primary CourseInstructor row
+    locked)`` rows; a course with a teacher gets a list with that one
     and the name fanned onto its meetings. ``seats``: max_per_section by course.
     ``blocked``: (day, start) cells of the scenario's blocked slots."""
     scenario = TimetableScenario.objects.create(
