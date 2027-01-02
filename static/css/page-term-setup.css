@@ -201,6 +201,8 @@ html[lang="ar"] .ts-plan { --state: 10rem; }
 .ts-hours li > span { color: var(--t2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
 
 /* ── under every step ── */
+/* Over the heads of the tables, which stay in sight (2) and would pass over its buttons. */
+.ts-foot { z-index: 3; }
 .ts-foot > p { display: flex; flex: 1 1 240px; align-items: flex-start; gap: 7px; margin: 0; color: var(--t2); line-height: 1.5; }
 .ts-foot > p > .ux-tone-icon { display: none; margin-block-start: 3px; }
 .ts-foot > p[data-tone="warning"] { color: var(--sev-warning); font-weight: 500; }

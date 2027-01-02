@@ -2,6 +2,9 @@
  * English and in Arabic: run through tests/test_instructor_management_frontend.py. Only the
  * answers of the server and the question before something is taken away are scripted.
  *
+ * A course has one list of instructors for the men and one for the women. The department that
+ * teaches it chooses them, and the others see whom it has chosen.
+ *
  * Who teaches a course is saved as it is chosen, one save after another: each list of
  * instructors is built from what the server held after the save before it. */
 const assert = require('./page-assert.cjs');
@@ -34,21 +37,29 @@ const INSTRUCTORS = [
   { id: 3, full_name: 'Dr Old Name', full_name_ar: '', email: '', employee_no: '', department: '', max_weekly_hours: null, is_active: false, can_manage: true, time_rules: FREE },
 ];
 const NAMES = Object.fromEntries(INSTRUCTORS.map(one => [one.id, one.full_name]));
+/* What a save says of a course beside the instructors. */
+const its = (code, students_of = '') => ({ course: `${code}::IT`, students_of });
+/* A course as the server sends it, one of the department's own. */
+const course = (code, name, more = {}) => ({ ...its(code), course_code: code, course_name: name, credit_hours: 3, terms: { AI: [1] }, version: 'v-none', instructors: [], ...more });
 const COURSES = [
-  { course_code: 'CS101', course_name: 'INTRODUCTION TO COMPUTER SCIENCE II', programme_term: 1, credit_hours: 3, version: 'v-none', instructor: null },
-  { course_code: "X'1", course_name: 'Already Mixed Case', programme_term: 2, credit_hours: 2, version: 'v-hala', instructor: { id: 1, full_name: 'Dr Hala Omar' } },
+  course('CS101', 'INTRODUCTION TO COMPUTER SCIENCE II'),
+  course("X'1", 'Already Mixed Case', { terms: { AI: [2] }, credit_hours: 2, version: 'v-hala', instructors: [{ id: 1, full_name: 'Dr Hala Omar' }] }),
 ];
+const CS = { name: 'Computer Science', name_ar: 'علوم الحاسب' }, IS = { name: 'Information Systems', name_ar: 'نظم المعلومات' };
+/* One that another department teaches: the names alone, and who chose them. */
+const theirs = (code, name, by, names, terms = { AI: [1] }) => ({ course: `${code}::IT`, course_code: code, course_name: name, credit_hours: 3, terms, chosen_by: by, instructors: names.map(full_name => ({ full_name, full_name_ar: '' })) });
 
 /* `answer` gives the server's answer to a request, or undefined for the usual one; `sides`: the sides
- * whose instructors the roles show, by program; `screen`: what a phone shows of the page. */
-async function page(t, { who = 'all', courses = COURSES, people = INSTRUCTORS, load = [], sides, screen, answer = () => undefined } = {}) {
+ * whose instructors the roles show, by department; `may`: whether they choose who teaches its
+ * courses; `screen`: what a phone shows of the page. */
+async function page(t, { who = 'all', courses = COURSES, people = INSTRUCTORS, load = [], sides = {}, may = true, screen, answer = () => undefined } = {}) {
   const dom = new JSDOM(PAGES[who], { runScripts: 'outside-only', url: 'http://localhost/instructor-management/' });
   t.after(() => dom.window.close());
   const w = dom.window, d = w.document, posts = [], gets = [], notices = [], confirms = [];
   w.Element.prototype.scrollIntoView = () => {};   // a DOM without a layout has none
   w.visualViewport = screen;
-  const may = d.getElementById('imAccess');
-  if (sides) may.textContent = JSON.stringify({ ...JSON.parse(may.textContent), sides });
+  const seen = d.getElementById('imDepartments');
+  seen.textContent = JSON.stringify(JSON.parse(seen.textContent).map(one => ({ ...one, sides: sides[one.code] || one.sides })));
   for (const script of SCRIPTS.slice(0, 4)) w.eval(script);
   w.notify = Object.fromEntries(['success', 'error', 'warning', 'info'].map(type => [type, text => notices.push({ type, text })]));
   w.dlg = { confirm: async options => { confirms.push(options); return w.confirmAnswer ?? true; } };
@@ -60,7 +71,7 @@ async function page(t, { who = 'all', courses = COURSES, people = INSTRUCTORS, l
       if (url.startsWith(LIST)) {
         const { searchParams } = new URL(url, 'http://localhost'), typed = (searchParams.get('q') || '').toLowerCase();
         body = { ok: true, instructors: people.filter(one => one.full_name.toLowerCase().includes(typed)) };
-      } else if (url.startsWith(COURSES_OF)) body = { ok: true, courses };
+      } else if (url.startsWith(COURSES_OF)) body = { ok: true, may_change: may, courses };
       else if (url.startsWith(LOAD)) body = { ok: true, rows: copy(load), totals: { course_count: load.length, total_credit_hours: 0 } };
       else body = { ok: true, instructor: { id: 9 } };
     }
@@ -72,15 +83,19 @@ async function page(t, { who = 'all', courses = COURSES, people = INSTRUCTORS, l
   return {
     w, d, $, posts, gets, notices, confirms,
     reads: start => gets.filter(url => url.startsWith(start)),
-    shown: table => [...$(table).tBodies[0].rows].filter(row => !row.hidden),
-    row: code => [...$('caTable').tBodies[0].rows].find(row => row.dataset.course === code),
+    shown: table => [...$(table).tBodies[0].rows].filter(row => !row.hidden && !row.matches('.table-group-row')),
+    codes: () => [...$('caTable').tBodies[0].rows].filter(row => !row.hidden && row.dataset.course).map(codeOf),
+    row: code => [...$('caTable').tBodies[0].rows].find(row => codeOf(row) === code),
+    ticked: () => [...d.querySelectorAll('#caTable tbody input:checked')].map(box => codeOf(box.closest('tr'))),
     press: async node => { node.click(); await settle(); },
     type: async (field, value, event = 'input') => { field.value = value; field.dispatchEvent(new w.Event(event, { bubbles: true })); await settle(); },
     tick: async (box, on = true) => { box.checked = on; box.dispatchEvent(new w.Event('change', { bubbles: true })); await settle(); },
-    choose: async program => { $('caProgram').value = program; $('caProgram').dispatchEvent(new w.Event('change', { bubbles: true })); await settle(); },
+    choose: async department => { $('caDepartment').value = department; $('caDepartment').dispatchEvent(new w.Event('change', { bubbles: true })); await settle(); },
+    program: async code => { $('caProgram').value = code; $('caProgram').dispatchEvent(new w.Event('change', { bubbles: true })); await settle(); },
     key: (node, name) => node.dispatchEvent(new w.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })),
   };
 }
+const codeOf = row => row.dataset.course?.split('::')[0];
 const words = node => node.textContent.replace(/\s+/g, ' ').trim();
 const people = h => h.shown('imInstructorTable').map(row => row.querySelector('.im-name').textContent);
 const options = h => [...h.d.querySelectorAll('#caPopResults .ca-pop-opt')];
@@ -108,7 +123,7 @@ test('the roster is counted by its active people, and everybody is read once', a
   const h = await page(t);
   assert.equal(h.$('imInstructorCount').textContent, '2');
   assert.deepEqual(h.reads(LIST), ['/ops/instructors/list/?include_inactive=1']);
-  assert.equal(h.$('caCount').textContent, '2', 'and the courses of the program that is open');
+  assert.equal(h.$('caCount').textContent, '2', 'and the courses of the department that is open');
 });
 
 test('what belongs to another list is away with it, its search too', async t => {
@@ -185,8 +200,8 @@ test('the roster: the second name only when it is another one, a stored "None" i
 });
 
 test('a person opens beside the list with what belongs to them, and goes away with the keyboard back on the name', async t => {
-  const h = await page(t, { load: [{ instructor_id: 1, full_name: 'Dr Hala Omar', programs: ['CS'], course_count: 2, distinct_courses: 2, total_credit_hours: 7, load_status: 'under', max_weekly_hours: 12,
-    courses: [{ program: 'CS', course_code: 'CS112', section: 'M', credit_hours: 4 }, { program: 'CS2', course_code: 'CS113', section: 'F', credit_hours: null }] }] });
+  const h = await page(t, { load: [{ instructor_id: 1, full_name: 'Dr Hala Omar', course_count: 2, distinct_courses: 2, total_credit_hours: 7, load_status: 'under', max_weekly_hours: 12,
+    courses: [{ course_code: 'CS112', section: 'M', students_of: null, credit_hours: 4 }, { course_code: 'MATH101', section: 'F', students_of: CS, credit_hours: null }] }] });
   await h.press(h.$('imTabBtnRoster'));
   assert.equal(h.$('imSide').hidden, true);
   const name = h.d.querySelector('[data-im-open="1"]');
@@ -200,7 +215,7 @@ test('a person opens beside the list with what belongs to them, and goes away wi
   assert.deepEqual([...h.$('imSideFacts').querySelectorAll('dd')].map(words), ['hala@example.edu', 'E-1']);
   assert.equal(words(h.$('imSideSum')), say('7 of 12', '7 من 12'));
   assert.deepEqual([...h.d.querySelectorAll('.im-side-courses li')].map(line => [words(line.querySelector('.cr-id')), words(line.children[1]), words(line.querySelector('.num'))]),
-    [['CS112', say('CS, men', 'CS، طلاب'), '4'], ['CS113', say('CS2, women', 'CS2، طالبات'), '—']]);
+    [['CS112', say('men', 'طلاب'), '4'], ['MATH101', say('Computer Science, women', 'علوم الحاسب، طالبات'), '—']]);
   assert.equal(words(h.$('imSideWeek')), say('Any time', 'أي وقت'));
   h.key(h.$('imSideName'), 'Escape');
   await settle();
@@ -240,8 +255,8 @@ test('deactivating asks first and sends nothing when declined; activating does n
 });
 
 test('somebody of another department is shown, and nothing of them can be changed here', async t => {
-  const course = { course_code: 'GS111', course_name: 'Arabic', instructor: { id: 8, full_name: 'Dr Other College', max_sections: null } };
-  const h = await page(t, { courses: [course], people: [...INSTRUCTORS, { id: 7, full_name: 'Dr Also Elsewhere', is_active: true, can_manage: false }] });
+  const other = course('GS111', 'Arabic', { students_of: 'AIDS', instructors: [{ id: 8, full_name: 'Dr Other College', max_sections: null }] });
+  const h = await page(t, { courses: [other], people: [...INSTRUCTORS, { id: 7, full_name: 'Dr Also Elsewhere', is_active: true, can_manage: false }] });
   await h.press(h.d.querySelector('[data-ca-who="8"]'));
   await h.press(h.$('caPopDetails'));
   assert.equal(words(h.$('imSideName')), 'Dr Other College');
@@ -392,9 +407,9 @@ test('a name somebody has is asked about in the form; the answer goes with the n
 // ── The load ──
 test('the load: its numbers, the highest first, and no state where no limit is set', async t => {
   const rows = [
-    { instructor_id: 4, full_name: 'Light', programs: ['AI'], course_count: 1, distinct_courses: 1, total_credit_hours: 3, load_status: 'na' },
-    { instructor_id: 5, full_name: 'Heavy', programs: ['CS', 'CS2'], course_count: 6, distinct_courses: 5, total_credit_hours: 21, max_weekly_hours: 18, load_status: 'over' },
-    { instructor_id: 6, full_name: 'None yet', programs: [], course_count: 0, distinct_courses: 0, total_credit_hours: 0, load_status: 'na' },
+    { instructor_id: 4, full_name: 'Light', course_count: 1, distinct_courses: 1, total_credit_hours: 3, load_status: 'na' },
+    { instructor_id: 5, full_name: 'Heavy', course_count: 6, distinct_courses: 5, total_credit_hours: 21, max_weekly_hours: 18, load_status: 'over' },
+    { instructor_id: 6, full_name: 'None yet', course_count: 0, distinct_courses: 0, total_credit_hours: 0, load_status: 'na' },
   ];
   const h = await page(t, { answer: url => (url.startsWith(LOAD) ? { ok: true, rows: copy(rows), totals: { course_count: 7, total_credit_hours: 24 } } : undefined) });
   await h.press(h.$('imTabBtnReport'));
@@ -409,7 +424,6 @@ test('the load: its numbers, the highest first, and no state where no limit is s
   assert.equal(lines[0].querySelector('.bar-of rect').getAttribute('width'), '100');
   assert.equal(lines[1].querySelector('.im-c-of .pill-status'), null);
   assert.equal(cell(lines[1], 'im-c-of'), say('None', 'بلا حد'));
-  assert.equal(cell(lines[2], 'im-c-programs'), '—');
 });
 
 test('the load is read again when somebody looks at it after a save, and while a person stands open', async t => {
@@ -428,58 +442,144 @@ test('the load is read again when somebody looks at it after a save, and while a
 });
 
 // ── Who teaches the courses ──
-test('the first program is there at once; a program and its men or its women are one list each', async t => {
-  const h = await page(t), first = h.$('caProgram').options[0].value;
-  assert.deepEqual(h.reads(COURSES_OF), [`/ops/instructors/course-assignments/?program=${first}&section=M`]);
+test('the first department is there at once; a department and its men or its women are one list each', async t => {
+  const h = await page(t), asked = () => h.reads(COURSES_OF).map(url => url.split('?')[1]);
+  const names = [...h.$('caDepartment').options].map(one => one.textContent);
+  assert.deepEqual([names.length, names.includes(say(CS.name, CS.name_ar))], [5, true]);
+  assert.deepEqual([h.$('caDepartment').value, asked()], ['AIDS', ['department=AIDS&section=M']]);
   await h.choose('CS');
-  assert.equal(h.reads(COURSES_OF).at(-1), '/ops/instructors/course-assignments/?program=CS&section=M');
-  const women = h.d.querySelector('#caSection input[value="F"]');
-  await h.press(women.closest('label'));
-  assert.equal(h.reads(COURSES_OF).at(-1), '/ops/instructors/course-assignments/?program=CS&section=F');
-  assert.equal(h.reads(COURSES_OF).length, 3);
+  assert.equal(asked().at(-1), 'department=CS&section=M');
+  await h.press(h.d.querySelector('#caSection input[value="F"]').closest('label'));
+  assert.equal(asked().at(-1), 'department=CS&section=F');
+  assert.equal(asked().length, 3);
+});
+
+/* The parts of the list as the eye has them: the head, what stands over the names, the courses. */
+function partsOf(h) {
+  const parts = [];
+  for (const row of h.$('caTable').tBodies[0].rows) {
+    if (row.hidden) continue;
+    if (row.matches('.table-group-row')) parts.push([plain(row.cells[0]), words(row.querySelector('.ca-c-who')), []]);
+    else parts.at(-1)[2].push(codeOf(row));
+  }
+  return parts;
+}
+/* Without what the sign says when it is pressed. */
+const plain = cell => [...cell.childNodes].filter(node => !node.hidden).map(node => node.textContent).join('').trim();
+const OWN = say('Taught by this department', 'يدرّسها هذا القسم'), COLLEGES = say('Taught by other colleges', 'تدرّسها كليات أخرى');
+const MANY = [
+  course('AI101', 'Own', { terms: { AI: [3], DS: [1] }, instructors: [{ id: 1, full_name: 'Dr Hala Omar', max_sections: 2 }] }),
+  course('AI102', 'Without anybody', { terms: { DS: [2, 4] } }),
+  theirs('IS201', 'Of IS', IS, []), theirs('CS111', 'Of CS', CS, ['Dr Sami Noor', 'Dr Rana Saad'], { AI: [1], DS: [1] }), theirs('CS112', 'Also of CS', CS, ['Dr Rana Saad']),
+  course('MATH101', 'Calculus', { students_of: 'AIDS', terms: { AI: [1] } }),
+  course('AI900', 'For other departments alone', { terms: {} }),
+];
+
+test('the courses of a department, of other colleges and of each other department stand apart, and who chooses is said', async t => {
+  const h = await page(t, { courses: MANY }), by = say('Chosen by that department', 'يختارهم ذلك القسم');
+  const of = department => say(`Taught by ${department.name}`, `يدرّسها قسم ${department.name_ar}`);
+  const all = [[OWN, '', ['AI101', 'AI102', 'AI900']], [COLLEGES, '', ['MATH101']], [of(CS), by, ['CS111', 'CS112']], [of(IS), by, ['IS201']]];
+  assert.deepEqual(partsOf(h), AR ? [all[0], all[1], all[2], all[3]] : all);
+  assert.equal(h.$('caCount').textContent, '7');
+  const signs = [...h.d.querySelectorAll('#caTable tbody .ux-info')].map(one => words(h.$(one.getAttribute('aria-describedby'))));
+  assert.deepEqual([signs.length, signs[0]], [2, say('These instructors teach the students of every department. A timetable shares the sections of a course out among them.',
+    'يدرّس هؤلاء طلاب الأقسام كلها، ويوزّع الجدول شعب المقرر عليهم.')]);
+
+  // Whom another department has chosen can be read, and nothing of it can be pressed or ticked.
+  const names = code => words(h.row(code).querySelector('.ca-c-who'));
+  assert.deepEqual(['CS111', 'IS201'].map(names), [`Dr Sami Noor${say(', ', '، ')}Dr Rana Saad`, say('Nobody yet', 'لا أحد بعد')]);
+  for (const code of ['CS111', 'CS112', 'IS201']) assert.equal(h.row(code).querySelector('button, input'), null, code);
+  await h.tick(h.$('caSelectAll'));
+  assert.deepEqual(h.ticked(), ['AI101', 'AI102', 'AI900', 'MATH101']);
+
+  // What nobody here has to fill is not missed: another college's course, or another department's.
+  assert.equal(h.$('caNobodyCount').textContent, '2');
+  const open = [...h.d.querySelectorAll('#caTable .ca-nobody')].map(one => [codeOf(one.closest('tr')), one.matches('.ca-wanted')]);
+  assert.deepEqual(open, [['AI102', true], ['AI900', true], ['MATH101', false]]);
+  await h.tick(h.$('caOnlyNobody'));
+  assert.deepEqual(partsOf(h), [[OWN, '', ['AI102', 'AI900']]], 'no head stands over nothing');
+  await h.tick(h.$('caOnlyNobody'), false);
+  await h.type(h.$('caSearch'), 'rana');
+  assert.deepEqual(partsOf(h), [[of(CS), by, ['CS111', 'CS112']]]);
+});
+
+test('one program shows its own courses, by its plan and without another read', async t => {
+  const h = await page(t, { courses: MANY }), term = code => words(h.row(code).querySelector('.ca-c-term'));
+  const choice = [...h.$('caProgram').options].map(one => one.textContent);
+  assert.deepEqual(choice, [say('All programs', 'كل البرامج'), 'AI', 'AI2', 'DS', 'DS2']);
+  assert.deepEqual(['AI101', 'AI102', 'AI900'].map(term), [say('1, 3', '1، 3'), say('2, 4', '2، 4'), '—']);
+  await h.tick(h.$('caSelectAll'));
+  await h.program('DS');
+  assert.deepEqual(h.codes(), ['AI101', 'AI102', 'CS111']);
+  assert.deepEqual([term('AI101'), h.$('caCount').textContent, h.ticked()], ['1', '3', []], 'the ticks were set in another list');
+  await h.program('AI');
+  assert.deepEqual([h.codes(), term('AI101')], [['AI101', 'MATH101', 'CS111', 'CS112', 'IS201'], '3']);
+  await h.program('AI2');
+  assert.equal(words(h.$('imTabAssignments').querySelector('.empty-title')), say('No courses', 'لا مقررات'));
+  assert.equal(h.reads(COURSES_OF).length, 1);
+  // The women of the same programme; another department has programmes of its own.
+  await h.press(h.d.querySelector('#caSection input[value="F"]').closest('label'));
+  assert.equal(h.$('caProgram').value, 'AI2');
+  await h.choose('COE');
+  assert.deepEqual([h.$('caProgram').value, h.codes().length], ['', 7]);
+});
+
+test('two courses by one code have their own instructors', async t => {
+  const second = { ...course('CS111', 'Programming'), course: 'CS111::PROGRAMMING', version: 'v-second' };
+  const h = await page(t, { courses: [course('CS111', 'Computer Skills', { instructors: [{ id: 1, full_name: 'Dr Hala Omar' }] }), second] });
+  const rows = h.shown('caTable');
+  assert.deepEqual(rows.map(row => row.querySelectorAll('[data-ca-who]').length), [1, 0]);
+  await h.press(rows[1].querySelector('[data-ca-assign]'));
+  await pick(h, 2);
+  assert.deepEqual(h.posts.at(-1).body.lists, [{ course: 'CS111::PROGRAMMING', students_of: '', seen: 'v-second', instructors: [{ id: 2, max_sections: null }] }]);
+});
+
+test('the instructors of another college’s course are those for the students of this department', async t => {
+  const h = await page(t, { courses: MANY });
+  await h.press(h.row('MATH101').querySelector('[data-ca-assign]'));
+  await pick(h, 1);
+  assert.deepEqual(h.posts.at(-1).body.lists, [{ ...its('MATH101', 'AIDS'), seen: 'v-none', instructors: [{ id: 1, max_sections: null }] }]);
 });
 
 test('only a side that the roles show can be chosen, and the page begins with one', async t => {
-  const h = await page(t, { sides: { AI: ['F'], CS: ['M'], CS2: ['M', 'F'] } });
+  const h = await page(t, { sides: { AIDS: ['F'], CS: ['M'], IS: ['M', 'F'] } });
   const asked = () => h.reads(COURSES_OF).map(url => url.split('?')[1]);
   const open = () => [...h.d.querySelectorAll('#caSection input')].map(one => `${one.value}${one.disabled ? ' off' : ''}${one.checked ? ' chosen' : ''}`);
-  assert.equal(h.$('caProgram').value, 'AI');
-  assert.deepEqual(asked(), ['program=AI&section=F'], 'the men of AI are not asked for');
+  assert.equal(h.$('caDepartment').value, 'AIDS');
+  assert.deepEqual(asked(), ['department=AIDS&section=F'], 'the men are not asked for');
   assert.deepEqual(open(), ['M off', 'F chosen']);
   await h.choose('CS');
-  assert.equal(asked().at(-1), 'program=CS&section=M');
+  assert.equal(asked().at(-1), 'department=CS&section=M');
   assert.deepEqual(open(), ['M chosen', 'F off']);
   // Where both are seen the side stays as it was.
-  await h.choose('CS2');
-  assert.equal(asked().at(-1), 'program=CS2&section=M');
+  await h.choose('IS');
+  assert.equal(asked().at(-1), 'department=IS&section=M');
   assert.deepEqual(open(), ['M chosen', 'F']);
   await h.press(h.d.querySelector('#caSection input[value="F"]').closest('label'));
-  assert.equal(asked().at(-1), 'program=CS2&section=F');
+  assert.equal(asked().at(-1), 'department=IS&section=F');
   await h.choose('CS');
-  assert.equal(asked().at(-1), 'program=CS&section=M');
+  assert.equal(asked().at(-1), 'department=CS&section=M');
   assert.equal(asked().length, 5);
 });
 
 test('course names in capitals read in title case; Roman numerals, short words and mixed names stay', async t => {
   const names = ['INTRODUCTION TO COMPUTER SCIENCE II', 'ISLAMIC STUDIES: BELIEF AND WORSHIP', 'FUNDAMENTALS OF AI AND IOT', 'THE ART OF DATA', 'Already Mixed Case', 'مقدمة في الحوسبة'];
-  const h = await page(t, { courses: names.map((course_name, i) => ({ course_code: `CS10${i}`, course_name })) });
+  const h = await page(t, { courses: names.map((name, i) => course(`CS10${i}`, name)) });
   assert.deepEqual(h.shown('caTable').map(row => row.querySelector('.ca-c-name > bdi').textContent),
     ['Introduction to Computer Science II', 'Islamic Studies: Belief and Worship', 'Fundamentals of AI and IOT', 'The Art of Data', 'Already Mixed Case', 'مقدمة في الحوسبة']);
 });
 
 test('a code with a quote stays data, and reaches the server as written', async t => {
   const h = await page(t);
-  await h.choose('CS');
   assert.equal(h.d.querySelector('#caTable [onclick]'), null);
   assert.ok(h.row("X'1"));
   await h.press(h.row("X'1").querySelector('[data-ca-who]'));
   await h.press(h.$('caPopRemove'));
-  assert.deepEqual(h.posts.at(-1), { url: SET, body: { section: 'M', lists: [{ program: 'CS', course_code: "X'1", seen: 'v-hala', instructors: [] }] } });
+  assert.deepEqual(h.posts.at(-1), { url: SET, body: { section: 'M', lists: [{ ...its("X'1"), seen: 'v-hala', instructors: [] }] } });
 });
 
 test('a course is found by its code, its name and any of its instructors; only those without one can be asked for', async t => {
-  const h = await page(t, { courses: [...COURSES, TWO_TEACHERS[0], { course_code: 'CS1', course_name: 'Elective 1', is_placeholder: true }] });
-  const codes = () => h.shown('caTable').map(row => row.dataset.course);
+  const h = await page(t, { courses: [...COURSES, TWO_TEACHERS[0], course('CS1', 'Elective 1', { is_placeholder: true })] }), { codes } = h;
   for (const [typed, found] of [['cs101', ['CS101']], ['mixed', ["X'1"]], ['hala', ["X'1", 'CS112']], ['ابراهيم', ['CS112']]]) {
     await h.type(h.$('caSearch'), typed);
     assert.deepEqual(codes(), found, typed);
@@ -495,23 +595,23 @@ test('a course is found by its code, its name and any of its instructors; only t
 test('the answer for a list somebody has left, or its failure, never takes the place of the next one', async t => {
   const slow = deferred(), side = value => h.press(h.d.querySelector(`#caSection input[value="${value}"]`).closest('label'));
   const h = await page(t, { answer: url => {
-    if (url.endsWith('program=CS&section=M')) return slow.promise.then(() => ({ ok: true, courses: [{ course_code: 'SLOW1', course_name: 'Late' }] }));
-    if (url.endsWith('program=CS&section=F')) return slow.promise.then(() => ({ ok: false, httpError: 500, error: { message: 'Boom' } }));
-    return url.includes('program=IS&') ? { ok: true, courses: [{ course_code: `IS-${url.at(-1)}`, course_name: 'Now' }] } : undefined;
+    if (url.endsWith('department=CS&section=M')) return slow.promise.then(() => ({ ok: true, courses: [course('SLOW1', 'Late')] }));
+    if (url.endsWith('department=CS&section=F')) return slow.promise.then(() => ({ ok: false, httpError: 500, error: { message: 'Boom' } }));
+    return url.includes('department=IS&') ? { ok: true, courses: [course(`IS-${url.at(-1)}`, 'Now')] } : undefined;
   } });
   await h.choose('CS');
   await side('F');
   await h.choose('IS');
   slow.release();
   await settle();
-  assert.deepEqual(h.shown('caTable').map(row => row.dataset.course), ['IS-F']);
+  assert.deepEqual(h.codes(), ['IS-F']);
   assert.equal(h.$('imTabAssignments').querySelector('.table-wrap').hidden, false, 'the list that is there is no failed one');
 });
 
 test('a slot without a course takes nobody; a course that no timetable has any more only loses who it has', async t => {
   const h = await page(t, { courses: [
-    { course_code: 'CS1', course_name: 'Elective 1', is_placeholder: true, instructor: null },
-    { course_code: 'CS300', course_name: 'Gone', is_orphan: true, version: 'v-gone', instructor: { id: 1, full_name: 'Dr Hala Omar' }, co_instructors: [{ id: 2, full_name: 'ابراهيم فتحي' }] },
+    course('CS1', 'Elective 1', { is_placeholder: true }),
+    course('CS300', 'Gone', { is_orphan: true, terms: {}, version: 'v-gone', instructors: [{ id: 1, full_name: 'Dr Hala Omar' }, { id: 2, full_name: 'ابراهيم فتحي' }] }),
   ] });
   assert.match(words(h.row('CS1')), say(/Elective slot/, /خانة اختيارية/));
   assert.match(words(h.row('CS1')), say(/Map a course to this slot first/, /اربط مقررًا بهذه الخانة أولًا/));
@@ -520,16 +620,16 @@ test('a slot without a course takes nobody; a course that no timetable has any m
   assert.deepEqual([...h.d.querySelectorAll('#caTable tbody input[name="pick"]')].map(box => box.disabled), [true, true]);
   assert.equal(h.$('caSelectAll').disabled, true);
   await h.press(h.row('CS300').querySelector('[data-ca-clear]'));
-  assert.deepEqual(h.posts.at(-1), { url: SET, body: { section: 'M', lists: [{ program: h.$('caProgram').value, course_code: 'CS300', seen: 'v-gone', instructors: [] }] } });
+  assert.deepEqual(h.posts.at(-1), { url: SET, body: { section: 'M', lists: [{ ...its('CS300'), seen: 'v-gone', instructors: [] }] } });
 });
 
 test('a name with quotes stays text: nothing it holds becomes an attribute', async t => {
   const evil = 'Ali " autofocus onfocus="alert(1)';
-  const h = await page(t, { people: [{ id: 7, full_name: evil, full_name_ar: '', is_active: true, time_rules: FREE }], courses: [{ course_code: 'C"1', course_name: 'X', instructor: { id: 7, full_name: evil } }] });
+  const h = await page(t, { people: [{ id: 7, full_name: evil, full_name_ar: '', is_active: true, time_rules: FREE }], courses: [course('C"1', 'X', { instructors: [{ id: 7, full_name: evil }] })] });
   const chip = h.d.querySelector('.ca-teacher-name');
   assert.equal(chip.textContent, evil);
   assert.equal(h.d.querySelector('.ca-limit-input').getAttribute('aria-label'), `${say('Max sections', 'حد الشعب')} — ${evil} — C"1`);
-  assert.equal(h.d.querySelector('[data-ca-assign]').dataset.caAssign, 'C"1');
+  assert.equal(chip.closest('tr').dataset.course, 'C"1::IT|');
   await h.press(chip);
   assert.ok(words(h.$('caPopTitle')).endsWith(evil));
   await h.press(h.$('imTabBtnRoster'));
@@ -541,7 +641,7 @@ test('a name with quotes stays text: nothing it holds becomes an attribute', asy
 
 test('a name with HTML is text in the row, the labels, the search and the question', async t => {
   const evil = '<img src=x onerror=alert(1)> "q"';
-  const h = await page(t, { courses: [{ ...TWO_TEACHERS[0], instructor: { id: 1, full_name: evil, max_sections: 1 } }], people: [{ id: 1, full_name: evil, is_active: true, can_manage: true }] });
+  const h = await page(t, { courses: [{ ...TWO_TEACHERS[0], instructors: [{ id: 1, full_name: evil, max_sections: 1 }] }], people: [{ id: 1, full_name: evil, is_active: true, can_manage: true }] });
   assert.equal(h.d.querySelector('#caTable .ca-teacher-name').textContent, evil);
   assert.equal(h.d.querySelector('#caTable .ca-limit-input').getAttribute('aria-label'), `${say('Max sections', 'حد الشعب')} — ${evil} — CS112`);
   await h.press(h.d.querySelector('#caTable [data-ca-assign]'));
@@ -555,7 +655,7 @@ test('a name with HTML is text in the row, the labels, the search and the questi
 
 test('the ticks: every course shown at once, kept through a search, and gone with the list they were set in', async t => {
   const h = await page(t, { courses: [...COURSES, TWO_TEACHERS[0]] });
-  const all = h.$('caSelectAll'), ticked = () => [...h.d.querySelectorAll('#caTable tbody input:checked')].map(box => box.dataset.caCourse);
+  const all = h.$('caSelectAll'), { ticked } = h;
   assert.equal(h.$('caPicked').querySelector('button').id, 'caBulkAssign');
   await h.type(h.$('caSearch'), 'cs1');
   await h.tick(all);
@@ -563,15 +663,15 @@ test('the ticks: every course shown at once, kept through a search, and gone wit
   await h.type(h.$('caSearch'), '');
   assert.equal(h.$('caPickedCount').textContent, '2');
   assert.deepEqual([all.checked, all.indeterminate], [false, true]);
-  await h.tick(h.d.querySelector(`[data-ca-course="X'1"]`));
+  await h.tick(h.row("X'1").querySelector('input[name="pick"]'));
   assert.deepEqual([all.checked, all.indeterminate], [true, false]);
   await h.choose('CS');
-  assert.deepEqual(ticked(), [], 'another program: the ticks do not go with it');
+  assert.deepEqual(ticked(), [], 'another department: the ticks do not go with it');
 });
 
 test('the instructor of several courses is never the first of several names', async t => {
   const h = await page(t);
-  await h.tick(h.d.querySelector('[data-ca-course="CS101"]'));
+  await h.tick(h.row('CS101').querySelector('input[name="pick"]'));
   await h.press(h.$('caBulkAssign'));
   assert.equal(words(h.$('caPopTitle')), say('Add an instructor to 1 course', 'إضافة مدرس إلى المقررات المحددة: 1'));
   assert.equal(options(h).length, 2, 'the active ones of the roster');
@@ -583,7 +683,7 @@ test('the instructor of several courses is never the first of several names', as
   h.key(h.$('caPopSearch'), 'Enter');
   await settle();
   assert.deepEqual(h.posts.at(-1), { url: SET, body: { section: 'M', lists: [
-    { program: h.$('caProgram').value, course_code: 'CS101', seen: 'v-none', instructors: [{ id: 1, max_sections: null }] },
+    { ...its('CS101'), seen: 'v-none', instructors: [{ id: 1, max_sections: null }] },
   ] } });
   assert.equal(h.$('caPop').hidden, true);
   assert.equal(h.d.querySelectorAll('#caTable tbody input:checked').length, 0, 'what was done is not ticked any more');
@@ -596,19 +696,17 @@ async function giveTicked(h, codes, id) {
   await pick(h, id);
   await settle();
 }
-const SEVERAL = [...COURSES, {
-  course_code: 'CS301', course_name: 'Databases', programme_term: 3, credit_hours: 3, version: 'v-two',
-  instructor: { id: 3, full_name: 'Dr Old Name', max_sections: 2 }, co_instructors: [{ id: 1, full_name: 'Dr Hala Omar', max_sections: null }],
-}];
+const SEVERAL = [...COURSES, course('CS301', 'Databases', { version: 'v-two',
+  instructors: [{ id: 3, full_name: 'Dr Old Name', max_sections: 2 }, { id: 1, full_name: 'Dr Hala Omar', max_sections: null }] })];
 
 test('the instructor of several courses joins those who teach them already, all in one save', async t => {
-  const h = await page(t, { courses: SEVERAL }), program = h.$('caProgram').value;
+  const h = await page(t, { courses: SEVERAL });
   await giveTicked(h, ['CS101', "X'1", 'CS301'], 2);
   assert.equal(h.posts.length, 1, 'all of them or none');
   assert.deepEqual(h.posts[0].body, { section: 'M', lists: [
-    { program, course_code: 'CS101', seen: 'v-none', instructors: [{ id: 2, max_sections: null }] },
-    { program, course_code: "X'1", seen: 'v-hala', instructors: [{ id: 1, max_sections: null }, { id: 2, max_sections: null }] },
-    { program, course_code: 'CS301', seen: 'v-two', instructors: [{ id: 3, max_sections: 2 }, { id: 1, max_sections: null }, { id: 2, max_sections: null }] },
+    { ...its('CS101'), seen: 'v-none', instructors: [{ id: 2, max_sections: null }] },
+    { ...its("X'1"), seen: 'v-hala', instructors: [{ id: 1, max_sections: null }, { id: 2, max_sections: null }] },
+    { ...its('CS301'), seen: 'v-two', instructors: [{ id: 3, max_sections: 2 }, { id: 1, max_sections: null }, { id: 2, max_sections: null }] },
   ] });
   assert.deepEqual(h.notices.at(-1), { type: 'success', text: say('Added to 3 courses', 'أُضيف إلى المقررات: 3') });
   assert.equal(h.$('caPickedCount').textContent, '0');
@@ -617,7 +715,7 @@ test('the instructor of several courses joins those who teach them already, all 
 test('courses that somebody teaches already stay as they are, and who teaches all of them cannot be chosen', async t => {
   const h = await page(t, { courses: SEVERAL });
   await giveTicked(h, ['CS101', 'CS301'], 1);
-  assert.deepEqual(h.posts.map(post => post.body.lists.map(one => one.course_code)), [['CS101']]);
+  assert.deepEqual(h.posts.map(post => post.body.lists.map(one => one.course)), [[its('CS101').course]]);
   assert.equal(h.notices.at(-1).text, say('Added to 1 course', 'أُضيف إلى المقررات: 1'));
   await giveTicked(h, ["X'1", 'CS301'], 1);
   const [hala, other] = [1, 2].map(id => options(h).find(one => one.dataset.id === String(id)));
@@ -632,7 +730,7 @@ test('when one of the lists is another by now, none is saved, the lists are read
   await giveTicked(h, ['CS101', "X'1"], 2);
   assert.deepEqual(h.notices.at(-1), { type: 'error', text: 'Changed meanwhile.' });
   assert.equal(h.reads(COURSES_OF).length, read + 1);
-  assert.deepEqual([...h.d.querySelectorAll('#caTable tbody input:checked')].map(box => box.dataset.caCourse), ['CS101', "X'1"]);
+  assert.deepEqual(h.ticked(), ['CS101', "X'1"]);
   await h.press(h.$('caBulkAssign'));
   await pick(h, 2);
   await settle();
@@ -649,11 +747,10 @@ test('the ticked courses are given to somebody: nothing takes away whom they hav
 });
 
 // ── The instructors of one course, and how many sections each takes ──
-const TWO_TEACHERS = [{
-  course_code: 'CS112', course_name: 'Programming', programme_term: 2, credit_hours: 3, version: 'v-1',
-  instructor: { id: 1, full_name: 'Dr Hala Omar', role: 'primary', max_sections: 2 },
-  co_instructors: [{ id: 2, full_name: 'ابراهيم فتحي', role: 'co', max_sections: null }],
-}];
+const TWO_TEACHERS = [course('CS112', 'Programming', { terms: { AI: [2] }, version: 'v-1',
+  instructors: [{ id: 1, full_name: 'Dr Hala Omar', max_sections: 2 }, { id: 2, full_name: 'ابراهيم فتحي', max_sections: null }] })];
+/* The same with the first of them alone, or with other ones after the first. */
+const first = (...others) => ({ ...TWO_TEACHERS[0], instructors: [TWO_TEACHERS[0].instructors[0], ...others] });
 const limitsPage = (t, courses = TWO_TEACHERS) => page(t, { courses });
 const posted = (h, url) => h.posts.filter(post => post.url === url);
 const lastSet = h => posted(h, SET).at(-1);
@@ -690,7 +787,7 @@ test('one more instructor: the whole list is sent, the new one last, the limits 
   assert.equal(h.reads(LIST).at(-1), '/ops/instructors/list/?q=old&picker=1', 'the server looks among everybody');
   await pick(h, 3);
   assert.deepEqual(lastSet(h).body, { section: 'M', lists: [{
-    program: h.$('caProgram').value, course_code: 'CS112', seen: 'v-1',
+    ...its('CS112'), seen: 'v-1',
     instructors: [{ id: 1, max_sections: 2 }, { id: 2, max_sections: null }, { id: 3, max_sections: null }],
   }] });
 });
@@ -780,15 +877,14 @@ test('text a number field cannot read ("2e") is a mistake: the saved limit is ke
 });
 
 test('without its first instructor a course keeps the rest in order, so the next is the first', async t => {
-  const h = await limitsPage(t, [{ ...TWO_TEACHERS[0], co_instructors: [
-    { id: 2, full_name: 'ابراهيم فتحي', max_sections: 3 }, { id: 3, full_name: 'Dr Old Name', max_sections: null }] }]);
+  const h = await limitsPage(t, [first({ id: 2, full_name: 'ابراهيم فتحي', max_sections: 3 }, { id: 3, full_name: 'Dr Old Name', max_sections: null })]);
   await h.press(h.d.querySelector('[data-ca-who="1"]'));
   await h.press(h.$('caPopRemove'));
   assert.deepEqual(teachersIn(lastSet(h)), [{ id: 2, max_sections: 3 }, { id: 3, max_sections: null }]);
 });
 
 test('the last instructor who is removed leaves the course without one', async t => {
-  const h = await limitsPage(t, [{ ...TWO_TEACHERS[0], co_instructors: [] }]);
+  const h = await limitsPage(t, [first()]);
   await h.press(h.d.querySelector('[data-ca-who="1"]'));
   await h.press(h.$('caPopRemove'));
   assert.equal(h.posts.length, 1);
@@ -796,7 +892,7 @@ test('the last instructor who is removed leaves the course without one', async t
 });
 
 test('Remove all leaves a course without anybody, at once; one instructor needs no such button', async t => {
-  const h = await livePage(t, liveServer([TWO_TEACHERS[0], { ...TWO_TEACHERS[0], course_code: 'CS113', co_instructors: [] }]));
+  const h = await livePage(t, liveServer([TWO_TEACHERS[0], { ...first(), ...its('CS113'), course_code: 'CS113' }]));
   await h.press(h.row('CS113').querySelector('[data-ca-who="1"]'));
   assert.equal(h.$('caPopRemoveAll').hidden, true);
   await h.press(h.row('CS112').querySelector('[data-ca-who="2"]'));
@@ -804,21 +900,36 @@ test('Remove all leaves a course without anybody, at once; one instructor needs 
   await h.press(h.$('caPopRemoveAll'));
   await settle();
   assert.equal(h.posts.length, 1);
-  assert.deepEqual([lastSet(h).body.lists[0].course_code, teachersIn(lastSet(h))], ['CS112', []]);
+  assert.deepEqual([lastSet(h).body.lists[0].course, teachersIn(lastSet(h))], [its('CS112').course, []]);
   assert.equal(h.confirms.length, 0);
   assert.deepEqual(['CS112', 'CS113'].map(code => h.row(code).querySelectorAll('[data-ca-who]').length), [0, 1]);
   assert.equal(h.d.activeElement, h.row('CS112').querySelector('[data-ca-assign]'), 'the keyboard goes on to who comes next');
 });
 
 test('who may only look sees the instructors, opens them, and can change nothing', async t => {
-  const h = await page(t, { who: 'looks', courses: TWO_TEACHERS });
-  for (const gone of ['imCreateInstructor', 'caSelectAll', 'caPicked', 'caPop']) assert.equal(h.$(gone), null, gone);
-  assert.equal(h.d.querySelector('#caTable tbody :is(input, [data-ca-who], [data-ca-assign])'), null);
+  const h = await page(t, { who: 'looks', may: false, courses: [...TWO_TEACHERS, ...MANY] });
+  for (const gone of ['imCreateInstructor', 'caSelectAll']) assert.equal(h.$(gone), null, gone);
+  assert.deepEqual([h.$('caPop').hidden, h.d.querySelector('.ca-head-limit').hidden], [true, true]);
+  assert.equal(h.d.querySelector('#caTable :is(input, [data-ca-who], [data-ca-assign])'), null);
+  assert.equal(h.d.querySelector('#caTable .table-group-row > th').colSpan, 2);
   await h.press(h.d.querySelector('#caTable [data-im-open="1"]'));
   assert.equal(words(h.$('imSideName')), 'Dr Hala Omar');
   assert.deepEqual(['imSideEdit', 'imSideRules', 'imSideFoot'].map(id => h.$(id).hidden), [true, true, true]);
   await h.press(h.$('imTabBtnRoster'));
   assert.equal(h.d.querySelector('#imInstructorTable [data-im-rules]'), null);
+});
+
+test('who chooses for one department and only looks at another has the ticks and the limits in the first alone', async t => {
+  const h = await page(t, { who: 'looks', answer: url => (url.startsWith(COURSES_OF) ? { ok: true, may_change: url.includes('department=CS&'), courses: copy(TWO_TEACHERS) } : undefined) });
+  const heads = () => [...h.$('caTable').tHead.rows[0].cells].map(one => one.className.split(' ').at(-1));
+  const controls = () => h.d.querySelectorAll('#caTable tbody :is(input, [data-ca-who], [data-ca-assign])').length;
+  assert.deepEqual([heads(), controls()], [['ca-c-code', 'ca-c-name', 'ca-c-term', 'ca-c-hours', 'ca-c-who'], 0]);
+  await h.choose('CS');
+  assert.deepEqual([heads(), controls()], [['pick', 'ca-c-code', 'ca-c-name', 'ca-c-term', 'ca-c-hours', 'ca-c-who'], 6]);
+  await h.tick(h.$('caSelectAll'));
+  assert.deepEqual(h.ticked(), ['CS112']);
+  await h.choose('AIDS');
+  assert.deepEqual([heads().length, controls()], [5, 0]);
 });
 
 // ── Saves run one at a time, and the list is drawn again in its place ──
@@ -832,15 +943,15 @@ function deferred() {
  * of the courses the same way. */
 function liveServer(courses = [TWO_TEACHERS[0]]) {
   const server = { courses: copy(courses), gates: [], getGate: null, fail: false, getFail: false, saves: 1 };
-  const courseOf = list => server.courses.find(one => one.course_code === list.course_code);
+  const courseOf = list => server.courses.find(one => one.course === list.course && one.students_of === list.students_of);
   const store = list => {
-    const [first, ...rest] = list.instructors.map(one => ({ id: one.id, full_name: NAMES[one.id], max_sections: one.max_sections }));
-    Object.assign(courseOf(list), { instructor: first || null, co_instructors: rest, version: `v-${++server.saves}` });
+    const instructors = list.instructors.map(one => ({ id: one.id, full_name: NAMES[one.id], max_sections: one.max_sections }));
+    Object.assign(courseOf(list), { instructors, version: `v-${++server.saves}` });
   };
   server.answer = async (url, opts) => {
     if (url.startsWith(COURSES_OF)) {
       if (server.getGate) await server.getGate.promise;
-      return server.getFail ? { ok: false, error: { message: 'Down' } } : { ok: true, courses: copy(server.courses) };
+      return server.getFail ? { ok: false, error: { message: 'Down' } } : { ok: true, may_change: true, courses: copy(server.courses) };
     }
     if (url !== SET) return undefined;
     const gate = server.gates.shift();
@@ -921,7 +1032,7 @@ test('a course that was just given somebody stays in sight among those without a
   await h.press(h.row('CS101').querySelector('[data-ca-assign]'));
   await pick(h, 1);
   await settle();
-  assert.deepEqual(h.shown('caTable').map(row => row.dataset.course), ['CS101']);
+  assert.deepEqual(h.codes(), ['CS101']);
   assert.equal(h.$('caNobodyCount').textContent, '0');
   await h.type(h.$('caSearch'), '');
   assert.deepEqual(h.shown('caTable'), [], 'the next question is asked afresh');
@@ -957,7 +1068,7 @@ test('a save that fails is said, and the field shows what is stored', async t =>
 
 test('a list that somebody else has changed is not saved over: theirs is shown, and the next change works', async t => {
   const server = liveServer(), h = await livePage(t, server);
-  Object.assign(server.courses[0], { co_instructors: [{ id: 3, full_name: 'Dr Old Name', max_sections: null }], version: 'v-theirs' });
+  Object.assign(server.courses[0], first({ id: 3, full_name: 'Dr Old Name', max_sections: null }), { version: 'v-theirs' });
   change(h, limitBox(h, 1), '5');
   await settle();
   await settle();
@@ -972,7 +1083,7 @@ test('a list that somebody else has changed is not saved over: theirs is shown, 
 });
 
 test('the instructor of several courses joins the lists as they are by now, also after a read that failed', async t => {
-  const server = liveServer([{ ...TWO_TEACHERS[0], co_instructors: [] }]), h = await livePage(t, server);
+  const server = liveServer([first()]), h = await livePage(t, server);
   server.getFail = true;
   change(h, limitBox(h, 1), '3');   // saved; the list on the screen still holds 2
   await settle();
@@ -1012,12 +1123,9 @@ test('while the list cannot be read a change is not sent, and the field shows wh
 });
 
 test('a field with the keyboard that nobody typed in takes the new value', async t => {
-  const server = liveServer([TWO_TEACHERS[0], {
-    course_code: 'CS113', course_name: 'Programming II', programme_term: 3, credit_hours: 3, version: 'v-old',
-    instructor: { id: 3, full_name: 'Dr Old Name', role: 'primary', max_sections: null }, co_instructors: [],
-  }]);
+  const server = liveServer([TWO_TEACHERS[0], course('CS113', 'Programming II', { version: 'v-old', instructors: [{ id: 3, full_name: 'Dr Old Name', max_sections: null }] })]);
   const h = await livePage(t, server);
-  server.courses[1].instructor.max_sections = 5;   // changed elsewhere since the page came
+  server.courses[1].instructors[0].max_sections = 5;   // changed elsewhere since the page came
   limitBox(h, 3).focus();
   change(h, limitBox(h, 1), '3');
   await settle();
@@ -1025,7 +1133,7 @@ test('a field with the keyboard that nobody typed in takes the new value', async
   assert.equal(limitBox(h, 3).value, '5', 'not the blank from before');
 });
 
-test('a choice that waits is dropped when another program is opened, and its search goes away', async t => {
+test('a choice that waits is dropped when another department is opened, and its search goes away', async t => {
   const server = liveServer(), h = await livePage(t, server), gate = deferred();
   server.gates.push(gate.promise);
   change(h, limitBox(h, 1), '3');   // held by the server
@@ -1042,8 +1150,8 @@ test('a choice that waits is dropped when another program is opened, and its sea
   assert.equal(setPosts(h).length, 1, 'what was meant for the first list is not sent for the other one');
 });
 
-test('the instructor of several courses is dropped when another program is opened before its turn', async t => {
-  const server = liveServer([{ ...TWO_TEACHERS[0], co_instructors: [] }]), h = await livePage(t, server), gate = deferred();
+test('the instructor of several courses is dropped when another department is opened before its turn', async t => {
+  const server = liveServer([first()]), h = await livePage(t, server), gate = deferred();
   server.gates.push(gate.promise);
   change(h, limitBox(h, 1), '3');   // held by the server
   await settle();
@@ -1053,5 +1161,5 @@ test('the instructor of several courses is dropped when another program is opene
   await settle();
   await settle();
   assert.equal(setPosts(h).length, 1);
-  assert.equal(h.notices.some(one => one.type === 'warning'), false, 'nor is anything said of the other program');
+  assert.equal(h.notices.some(one => one.type === 'warning'), false, 'nor is anything said of the other department');
 });

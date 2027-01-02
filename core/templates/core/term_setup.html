@@ -4,7 +4,7 @@
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}إعداد الفصل الدراسي{% else %}Term setup{% endif %}{% endblock %}
 
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/timetable-electives.css' %}?v=5">
-<link rel="stylesheet" href="{% static 'css/page-term-setup.css' %}?v=3">{% endblock %}
+<link rel="stylesheet" href="{% static 'css/page-term-setup.css' %}?v=4">{% endblock %}
 
 {% block content_fill %} data-fill="viewport"{% endblock %}
 
@@ -166,8 +166,8 @@
 {{ departments|json_script:"tsDepartments" }}
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'js/timetable-said.js' %}?v=8"></script>
+{% block extra_js %}<script src="{% static 'js/timetable-said.js' %}?v=9"></script>
 <script src="{% static 'js/timetable-request-failure.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-electives.js' %}?v=6"></script>
-<script src="{% static 'js/term-setup-teachers.js' %}?v=2"></script>
-<script src="{% static 'js/page-term-setup.js' %}?v=3"></script>{% endblock %}
+<script src="{% static 'js/term-setup-teachers.js' %}?v=3"></script>
+<script src="{% static 'js/page-term-setup.js' %}?v=4"></script>{% endblock %}

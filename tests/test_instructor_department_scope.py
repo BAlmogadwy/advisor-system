@@ -22,7 +22,12 @@ from core.services.rbac import (
     ensure_role_groups,
     set_user_scope,
 )
-from tests.teachers_support import SET_URL, edited_list, may_teach
+from tests.teachers_support import (
+    SET_URL,
+    a_plan_for_every_programme,
+    edited_list,
+    may_teach,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -291,16 +296,18 @@ def test_load_report_shows_the_heads_teachers_with_their_whole_load(people) -> N
 # ── Page ─────────────────────────────────────────────────────────
 
 
-def _programme_options(response) -> list[str]:
-    html = response.content.decode()
-    start = html.index('id="caProgram"')
-    block = html[start : html.index("</select>", start)]
-    return [part.split('"')[0] for part in block.split('<option value="')[1:]]
-
-
-def test_programme_picker_lists_only_the_heads_programmes() -> None:
-    assert _programme_options(_head().get("/instructor-management/")) == ["CS", "CS2"]
-    assert len(_programme_options(_admin().get("/instructor-management/"))) == 12
+def test_the_page_has_only_the_heads_department() -> None:
+    a_plan_for_every_programme()
+    mine, all_of_them = (one.get("/instructor-management/") for one in (_head(), _admin()))
+    departments = mine.context["departments"]
+    assert [(one["code"], one["programmes"]) for one in departments] == [("CS", ["CS", "CS2"])]
+    assert len(all_of_them.context["departments"]) == 5
+    # With one department there is nothing to choose.
+    choice = 'id="caDepartment"'
+    assert (choice in mine.content.decode(), choice in all_of_them.content.decode()) == (
+        False,
+        True,
+    )
 
 
 # ── Review follow-ups ────────────────────────────────────────────

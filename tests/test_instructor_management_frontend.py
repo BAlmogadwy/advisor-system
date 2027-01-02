@@ -1,8 +1,9 @@
 """The instructors page in a DOM (tests/frontend/instructor-management.test.cjs).
 
 The page is rendered by its real view, in English and in Arabic, once for somebody who
-may do everything there and once for somebody who may only look; the suite then runs the
-page's own scripts unmodified, with scripted answers of the server.
+may do everything there and once for somebody who sees two departments and edits nobody's
+record; the suite then runs the page's own scripts unmodified, with scripted answers of the
+server.
 """
 
 import os
@@ -16,6 +17,7 @@ from django.test import Client
 
 from core.models import RoleAssignment
 from tests.access_kit import person, programme, role
+from tests.teachers_support import a_plan_for_every_programme
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = "/instructor-management/"
@@ -39,6 +41,7 @@ def test_instructor_management_page_interactions(tmp_path: Path, settings, langu
         pytest.skip(
             "Instructor management DOM tests require Node.js and the locked npm ci dependencies"
         )
+    a_plan_for_every_programme()
     everything = User.objects.create_superuser("im-frontend", "im-frontend@example.test", None)
     whole = tmp_path / "all.html"
     whole.write_text(_page(everything, language), encoding="utf-8")

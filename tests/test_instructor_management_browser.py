@@ -7,9 +7,9 @@ a phone; one person stands beside a list, or in its place where there is no room
 for an instructor stands whole beside what opened it; and who teaches a course is chosen, limited,
 replaced and removed, with a mouse and with the keyboard alone, and stored.
 
-The page is the real view over a made-up program and made-up people. What the window of the teaching
-times does is in tests/test_instructor_time_rules_browser.py. Nothing leaves the machine
-(tests/browser_isolation.py).
+The page is the real view over a made-up program and made-up people: it has courses of its own
+department, of another college and of another department. What the window of the teaching times does is
+in tests/test_instructor_time_rules_browser.py. Nothing leaves the machine (tests/browser_isolation.py).
 """
 
 from __future__ import annotations
@@ -30,7 +30,6 @@ from django.test import Client, override_settings
 
 from core.models import (
     AcademicAdvisor,
-    CourseInstructor,
     ElectiveCourse,
     Instructor,
     InstructorTimeRule,
@@ -40,7 +39,7 @@ from core.services import people_names
 from core.services.timetable_pr4_instructor import normalise_instructor
 from tests.info_sign_support import ask_the_sign
 from tests.live_server_idle import live_server_paused
-from tests.teachers_support import may_teach
+from tests.teachers_support import may_teach, teachers_now
 from tests.test_student_planner_browser import SETTLED, WIDE_FONTS
 from tests.test_timetable_request_browser import LAYOUT, SMALL_TARGETS, STILL, UNREADABLE
 from tests.test_timetable_workspace_frame_browser import CONTRAST
@@ -54,9 +53,12 @@ PHONES = (390, 360, 320)
 
 # One program's plan, in the order of its terms: a plain name, the longest word a catalogue has, a
 # course that nobody teaches, and a slot that has no course yet. The elective comes from the catalogue.
+# STAT103 and FE1 are taught by another college, and the two of CS by another department.
 PLAN = (
-    (1, "CS111", "INTRODUCTION TO PROGRAMMING"),
+    (1, "AI111", "INTRODUCTION TO PROGRAMMING"),
+    (2, "CS112", "PROGRAMMING AND SOFTWARE ENGINEERING FUNDAMENTALS"),
     (3, "AI221", "ARTIFICIAL INTELLIGENCE PROGRAMMING"),
+    (3, "CS163", "DISCRETE STRUCTURES"),
     (3, "STAT103", "PRINCIPLES OF PROBABILITY AND STATISTICS"),
     (5, "AI361", "FOUNDATIONS OF MACHINE LEARNING"),
     (9, "FE1", "FREE ELECTIVE"),
@@ -146,6 +148,8 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
             ("STAT103", self.hala, None),
             ("AI463", self.sami, None),
             ("AI499", self.gone, None),
+            ("CS112", self.sami, None),
+            ("CS112", self.long, 1),
         ):
             may_teach("AI", code, who, most=limit)
         InstructorTimeRule.objects.create(
@@ -173,7 +177,7 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
         people: int = 4,
         courses: int = COURSES,
     ):
-        """The page with its first list read: ``people`` who teach, and ``courses`` of the program."""
+        """The page with its first list read: ``people`` who teach, and ``courses`` of the department."""
         context = self.browser.new_context(
             locale="ar" if language == "ar" else "en-US",
             extra_http_headers={"Accept-Language": language},
@@ -205,7 +209,8 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
         page.add_style_tag(content=STILL)
         self.assertEqual(page.evaluate("document.documentElement.lang"), language)
         self.assertEqual(page.evaluate("document.documentElement.dataset.theme"), theme)
-        expect(page.locator("#caTable tbody tr")).to_have_count(courses)
+        expect(page.locator("#caTable tr[data-course]")).to_have_count(courses)
+        expect(page.locator("#caTable .table-group-row")).to_have_count(3)
         expect(page.locator("#imInstructorCount")).to_have_text(str(people))
         return page
 
@@ -214,15 +219,11 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
         page.set_viewport_size({"width": width, "height": height})
         page.wait_for_function(SETTLED, arg=width)
 
-    def _taught(self, code: str) -> list[tuple[str, str, int | None]]:
+    def _taught(self, code: str) -> list[tuple[str, int | None]]:
+        """Who teaches a course to the men, the main teacher first."""
         with live_server_paused(self.server_thread):
-            return [
-                (one.instructor.full_name, one.role, one.max_sections)
-                for one in CourseInstructor.objects.filter(program="AI", section="M")
-                .filter(course_code=code)
-                .select_related("instructor")
-                .order_by("-role", "pk")
-            ]
+            names = dict(Instructor.objects.values_list("pk", "full_name"))
+            return [(names[one], most) for one, most in teachers_now("AI", code)]
 
     def _more_courses(self, many: int) -> None:
         with live_server_paused(self.server_thread):
@@ -240,13 +241,13 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
     def _lists(self, page) -> Iterator[str]:
         """Every state of the page itself, one after another: it is there while its name is out."""
         yield "the courses"
-        for code in ("CS111", "AI221"):
-            page.locator(f'tr[data-course="{code}"] .pick label').click()
+        for code in ("AI111", "AI221"):
+            page.locator(f'tr[data-course^="{code}"] .pick label').click()
         expect(page.locator("#caPicked")).to_be_visible()
         yield "two of them ticked"
-        page.locator(f'tr[data-course="AI221"] [data-ca-who="{self.long.pk}"]').click()
+        page.locator(f'tr[data-course^="AI221"] [data-ca-who="{self.long.pk}"]').click()
         page.locator("#caPopDetails").click()
-        expect(page.locator("#imSideLoad li")).to_have_count(1)
+        expect(page.locator("#imSideLoad li")).to_have_count(2)
         yield "one instructor beside them"
         page.locator("#imTabBtnRoster").click()
         page.locator("label:has(#imIncludeInactive)").click()
@@ -388,7 +389,7 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
             look(state)
         # The search stands outside the page's own part.
         page.locator("#imTabBtnAssignments").click()
-        page.locator(f'tr[data-course="AI221"] [data-ca-who="{self.hala.pk}"]').click()
+        page.locator(f'tr[data-course^="AI221"] [data-ca-who="{self.hala.pk}"]').click()
         expect(page.locator("#caPopResults .ca-pop-opt")).to_have_count(4)
         words = ["#caPopTitle", "#caPopSearch"]
         words += ["#caPopRemove", "#caPopRemoveAll", "#caPopDetails"]
@@ -505,9 +506,9 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
             touch = (width, height) in finger
             page = self._page(language, width, height, touch=touch)
             self.assertEqual(page.evaluate("matchMedia('(pointer: coarse)').matches"), touch)
-            for code in ("CS111", "AI463"):
+            for code in ("AI111", "AI463"):
                 where = f"{language} {width}x{height} {code}"
-                opener = page.locator(f'tr[data-course="{code}"] .ca-teacher-name')
+                opener = page.locator(f'tr[data-course^="{code}"] .ca-teacher-name')
                 opener.click()
                 pop = page.locator("#caPop")
                 expect(pop).to_be_visible()
@@ -560,7 +561,7 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
                 _person(f"Dr Made Up {n}", department="AI")
         self._more_courses(40)
         page = self._page("en", 1280, 640, people=34, courses=COURSES + 40)
-        page.locator('tr[data-course="CS111"] .ca-teacher-name').click()
+        page.locator('tr[data-course^="AI111"] .ca-teacher-name').click()
         results = page.locator("#caPopResults")
         expect(results.locator(".ca-pop-opt")).to_have_count(34)
         # A scroll from before the press, which the browser reports only now, moves nothing.
@@ -582,7 +583,7 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
         for language, width in (("en", 1440), ("ar", 390)):
             with self.subTest(language=language, width=width):
                 page = self._page(language, width)
-                row = page.locator('tr[data-course="CS111"]')
+                row = page.locator('tr[data-course^="AI111"]')
                 row.locator("[data-ca-assign]").click()
                 # The server looks for what is typed: an address too, and everybody of the program.
                 page.locator("#caPopSearch").fill("nada")
@@ -592,42 +593,40 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
                 name = row.locator("[data-ca-who]")
                 expect(name).to_have_text("Dr Nada Saleh")
                 expect(name).to_be_focused()
-                self.assertEqual(self._taught("CS111"), [("Dr Nada Saleh", "primary", None)])
+                self.assertEqual(self._taught("AI111"), [("Dr Nada Saleh", None)])
 
                 limit = row.locator("[data-ca-limit]")
                 limit.fill("3")
                 limit.press("Tab")
                 expect(limit).to_have_attribute("value", "3")
-                self.assertEqual(self._taught("CS111"), [("Dr Nada Saleh", "primary", 3)])
+                self.assertEqual(self._taught("AI111"), [("Dr Nada Saleh", 3)])
 
                 # Another one in the same place takes the limit over.
                 name.click()
                 page.locator(f'#caPopResults [data-id="{self.sami.pk}"]').click()
                 expect(name).to_have_text("Dr Sami Noor")
-                self.assertEqual(self._taught("CS111"), [("Dr Sami Noor", "primary", 3)])
+                self.assertEqual(self._taught("AI111"), [("Dr Sami Noor", 3)])
 
                 # And one more, after the first.
                 row.locator("[data-ca-assign]").click()
                 page.locator(f'#caPopResults [data-id="{self.hala.pk}"]').click()
                 expect(name).to_have_count(2)
-                self.assertEqual(
-                    self._taught("CS111"),
-                    [("Dr Sami Noor", "primary", 3), ("Dr Hala Omar", "co", None)],
-                )
+                both_now = [("Dr Sami Noor", 3), ("Dr Hala Omar", None)]
+                self.assertEqual(self._taught("AI111"), both_now)
                 # Away again: one after the other, or both at once.
                 one, both = ("#caPopRemove", 1), ("#caPopRemoveAll", 0)
                 for way, left in [one, ("#caPopRemove", 0)] if language == "en" else [both]:
                     name.first.click()
                     page.locator(way).click()
                     expect(name).to_have_count(left)
-                self.assertEqual(self._taught("CS111"), [])
+                self.assertEqual(self._taught("AI111"), [])
                 expect(row.locator(".ca-nobody")).to_be_visible()
                 page.context.close()
 
     def test_the_keyboard_alone_finds_and_gives_an_instructor(self) -> None:
         for theme in ("light", "dark"):
             page = self._page("en", theme=theme)
-            row = page.locator('tr[data-course="AI361"]')
+            row = page.locator('tr[data-course^="AI361"]')
             row.locator("input[name=pick]").focus()
             page.keyboard.press("Tab")
             expect(row.locator("[data-ca-assign]")).to_be_focused()
@@ -674,7 +673,7 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
         empty = """() => { const main = document.querySelector('main'), seen = [...main.children].filter((one) => one.getClientRects().length);
           return Math.round(main.getBoundingClientRect().top - main.scrollTop + main.scrollHeight - Math.max(...seen.map((one) => one.getBoundingClientRect().bottom))); }"""
         self._more_courses(30)
-        teach: dict[str, list[str]] = {"CS111": [], "STAT103": ["Dr Hala Omar"]}
+        teach: dict[str, list[str]] = {"AI111": [], "STAT103": ["Dr Hala Omar"]}
         for width, height, one in (
             (1440, 900, self.nada),
             (1440, 560, self.sami),
@@ -683,8 +682,8 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
             page = self._page("en", width, height, courses=COURSES + 30)
             expect(page.locator("#caPicked")).to_be_hidden()
             self.assertLessEqual(page.evaluate(empty), 1, f"{width}px")
-            for code in ("CS111", "STAT103"):
-                box = page.locator(f'tr[data-course="{code}"] .pick label')
+            for code in ("AI111", "STAT103"):
+                box = page.locator(f'tr[data-course^="{code}"] .pick label')
                 box.scroll_into_view_if_needed()
                 stood = box.bounding_box()
                 box.click()
@@ -702,9 +701,9 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
             for code, names in teach.items():
                 if one.full_name not in names:
                     names.append(one.full_name)
-                who = page.locator(f'tr[data-course="{code}"] [data-ca-who]')
+                who = page.locator(f'tr[data-course^="{code}"] [data-ca-who]')
                 expect(who).to_have_text(names)
-                self.assertEqual([name for name, *_rest in self._taught(code)], names)
+                self.assertEqual([name for name, _most in self._taught(code)], names)
             expect(page.locator("#caPicked")).to_be_hidden()
             page.context.close()
 
@@ -737,11 +736,16 @@ class InstructorsBrowserTests(StaticLiveServerTestCase):
         for language, touch in (("en", False), ("ar", True)):
             width = 390 if touch else 1440
             page = self._page(language, width, touch=touch)
-            expect(page.locator("#caTable .ux-info")).to_have_count(2)
+            expect(page.locator("#caTable .ux-info")).to_have_count(4)
             first = page.locator('[aria-describedby="caAssignedMeans"]')
             found = ask_the_sign(page, first, page.locator("#caSelectAll"))
             limits = page.locator('.ux-info[aria-describedby="caLimitsHelp"]')
             found += ask_the_sign(page, limits, first)
+            # Over the department's own courses, and over those of other colleges.
+            (own, colleges) = (page.locator(f'[aria-describedby="caPart{n}"]') for n in (0, 1))
+            found += ask_the_sign(page, own, limits)
+            last_own = page.locator('tr[data-course^="AI499"] [data-ca-clear]')
+            found += ask_the_sign(page, colleges, last_own)
             page.locator("#imTabBtnReport").click()
             expect(page.locator("#imReportFigures")).to_be_visible()
             hours = page.locator('[aria-describedby="imHoursMean"]')

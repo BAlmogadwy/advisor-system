@@ -1079,11 +1079,12 @@ def instructor_load_report_view(request: HttpRequest) -> JsonResponse:
     """What each instructor has been named for, and the credit hours it comes to.
 
     A course counts once for each list that names them: one for the men and one for the women,
-    and for a course of another college one for each department. The hours are held against
-    ``max_weekly_hours`` (``load_status``). ``?section=`` is for one side alone.
+    and for a course of another college one for each department (``students_of`` has its
+    names). The hours are held against ``max_weekly_hours`` (``load_status``). ``?section=`` is
+    for one side alone.
     """
     asked = (request.GET.get("section") or "").strip().upper()
-    scope = _manage_scope(request)
+    scope, titles = _manage_scope(request), course_department.titles()
     per: dict[int, dict[str, Any]] = {}
     for side in [asked] if asked in SIDES else SIDES:
         lists = TeacherLists(side)
@@ -1113,7 +1114,7 @@ def instructor_load_report_view(request: HttpRequest) -> JsonResponse:
                         "course": key.course,
                         "course_code": key.code,
                         "section": side,
-                        "students_of": key.students_of,
+                        "students_of": titles.get(key.students_of),
                         "max_sections": most,
                         "credit_hours": hours,
                     }

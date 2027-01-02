@@ -36,8 +36,14 @@ from tests.access_kit import college, person, programme, role
 from tests.one_teacher_support import instructor
 from tests.section_limits_support import limits_on_file, save_limit
 from tests.teachers_support import SET_URL, name_teachers, teachers_now
-from tests.term_setup_support import MEN, TERM, YEAR, build, in_plan, with_plans
-from tests.test_section_planning_sizing import _recommend_each, _students
+from tests.term_setup_support import (
+    MEN,
+    TERM,
+    YEAR,
+    beside_other_departments,
+    build,
+    with_plans,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITE = "tests/frontend/term-setup.test.cjs"
@@ -241,12 +247,7 @@ def _other_departments(
 ) -> None:
     """At last men of IS need AI331 too, and those of AI need two courses that IS teaches."""
     _amal, _badr, carim, _dalal, zaki = staff
-    in_plan("IS", "AI331", hours=4)
-    in_plan("AI", "IS201")
-    in_plan("AI", "IS202")
-    theirs = _students("IS", 545000001, 20, section="M")
-    wants = dict.fromkeys(MEN, ["AI331", "IS201", "IS202", "MATH205"])
-    _recommend_each(monkeypatch, wants | dict.fromkeys(theirs, ["AI331"]), builder=True)
+    beside_other_departments(monkeypatch, dict.fromkeys(MEN, ["AI331", "MATH205"]))
     clear_aggregate_cache()
     name_teachers("IS", "IS201", "M", [carim, zaki])
     boss.numbers("the men beside other departments")

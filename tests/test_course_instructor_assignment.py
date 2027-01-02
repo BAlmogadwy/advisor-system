@@ -170,11 +170,15 @@ def test_load_report_counts_a_course_once_for_each_list() -> None:
         name_teachers(program, code, side, [a.pk])
 
     (row,) = http.get(REPORT_URL).json()["rows"]
-    assert [(one["course_code"], one["section"], one["students_of"]) for one in row["courses"]] == [
-        ("AI113", "M", ""),
-        ("MATH101", "M", "AIDS"),
-        ("MATH101", "M", "IS"),
-        ("AI113", "F", ""),
+    for_whom = [
+        (one["course_code"], one["section"], (one["students_of"] or {}).get("name"))
+        for one in row["courses"]
+    ]
+    assert for_whom == [
+        ("AI113", "M", None),
+        ("MATH101", "M", "AI and Data Science"),
+        ("MATH101", "M", "Information Systems"),
+        ("AI113", "F", None),
     ]
     assert (row["course_count"], row["distinct_courses"]) == (4, 2)
     assert (row["total_credit_hours"], row["load_status"]) == (12, "at")

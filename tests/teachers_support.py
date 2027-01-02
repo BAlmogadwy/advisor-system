@@ -5,7 +5,13 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from core.models import CourseTeacher, ElectiveCourse, Instructor, ProgrammeRequirement
+from core.models import (
+    CourseTeacher,
+    ElectiveCourse,
+    Instructor,
+    Programme,
+    ProgrammeRequirement,
+)
 from core.services.course_identity import planner_course_key
 from core.services.course_teachers import (
     ListKey,
@@ -17,6 +23,14 @@ from core.services.course_teachers import (
 )
 
 SET_URL = "/ops/instructors/course-assignments/set/"
+
+
+def a_plan_for_every_programme() -> None:
+    """Every programme has courses; a page shows only those that have."""
+    ProgrammeRequirement.objects.bulk_create(
+        ProgrammeRequirement(program=code, course_code="GS101", course_name="ARABIC")
+        for code in Programme.objects.values_list("code", flat=True)
+    )
 
 
 def list_of(program: str, code: str, lists: TeacherLists) -> ListKey:
