@@ -1,39 +1,57 @@
-/* The page that reads students through the Chrome helper (portal_helper.html). Its cards, tables
-   and buttons are those of the timetable requests (page-timetable-request.css). */
-.ph { max-inline-size: 860px; }
-.ph h3 { margin: 22px 0 4px; font-size: var(--text-md); font-weight: 600; line-height: 1.5; color: var(--t0); }
-/* A heading with the sign that says more about it. */
-.ph-head { display: flex; align-items: center; gap: 4px; margin-block-end: 8px; }
-.ph-head > :is(h2, h3) { margin: 0; }
-#phNotRead > .ph-head { margin-block: 22px 4px; }
-.ph .form-control { inline-size: 220px; margin-block-end: 14px; }
+/* The page that reads students through the Chrome helper (portal_helper.html): what to press at the
+   start, and beside it what came of it. The sections, notes, figures, tables and buttons are the
+   shared parts (global.css). */
+@media (min-width: 1025px) {
+  .work.ph:has(> .ph-steps) { grid-template-columns: 340px minmax(0, 1fr); }
+  .ph-steps { border-inline-end: 1px solid var(--line); }
+}
+.ph-steps > .side-sec { padding-block: 16px; }
+.ph-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.ph-acts > .form-control { flex: 1; min-inline-size: 90px; }
+.ph-steps a { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
+.side-sec > .ph-said { margin-block-start: 10px; }
+.ph-said:empty { display: none; }
 
-/* What must be there first: a dot in the colour of its state, and the words that say it. */
-.ph-ready { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.ph-ready > li { display: grid; grid-template-columns: 10px 116px minmax(0, 1fr); align-items: baseline; column-gap: 10px; color: var(--t1); }
-.ph-ready > li::before { content: ""; inline-size: 9px; block-size: 9px; border-radius: var(--radius-full); background: var(--t4); }
+/* What must be there first: a dot in the colour of its state, its name, and the words that say it. */
+.ph-ready { display: grid; gap: 10px; margin: 0 0 14px; padding: 0; list-style: none; }
+.ph-ready > li { display: grid; grid-template-columns: 8px minmax(0, 1fr); align-items: center; gap: 0 10px; color: var(--t2); line-height: 1.5; }
+.ph-ready > li::before { content: ""; inline-size: 8px; block-size: 8px; border-radius: var(--radius-full); background: var(--t4); }
 .ph-ready > [data-state="act"]::before { background: var(--sev-warning); }
 .ph-ready > [data-state="ok"]::before { background: var(--sev-ok); }
-.ph-ready strong { font-weight: 600; color: var(--t0); }
-.ph a { color: var(--text-brand); text-decoration: underline; text-underline-offset: 3px; }
-
-.ph-how { margin-block-start: 12px; padding: 12px 16px; border-radius: var(--radius-sm); background: var(--surface); font-size: var(--text-sm); color: var(--t1); }
-.ph-how p { margin: 0 0 6px; }
+.ph-ready strong { color: var(--t0); font-weight: 600; }
+.ph-ready > li > span { grid-column: 2; }
+.ph-how { margin-block-end: 14px; color: var(--t1); }
+.ph-how p { margin: 0 0 4px; }
 .ph-how ol { display: grid; gap: 4px; margin: 0; padding-inline-start: 20px; }
-.ph-how code { overflow-wrap: anywhere; color: var(--t0); }
-.ph-bar { display: block; inline-size: 100%; margin-block-start: 14px; accent-color: var(--btn-primary-bg); }
-.ph-bar[hidden] { display: none; }
-.ph-facts { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 12px 0 0; color: var(--t2); }
-.ph-facts[hidden] { display: none; }
-.ph-facts > div { display: flex; align-items: baseline; gap: 6px; }
-.ph-facts dt { font-weight: 500; }
-.ph-facts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
-.ph-said { margin: 10px 0 0; }
-.ph-said:empty { display: none; }
-.ph .stp-t { margin-block-start: 10px; }
-.ph .stp-t td { overflow-wrap: anywhere; }
+.ph-how strong { color: var(--t0); font-weight: 600; }
+.ph-how code { color: var(--t0); font-family: inherit; overflow-wrap: anywhere; }
 
-@media (max-width: 560px) {
-  .ph-ready > li { grid-template-columns: 10px minmax(0, 1fr); }
-  .ph-ready > li > span { grid-column: 2; }
+/* What came of it, from edge to edge. */
+.ph-found :is(.fig-line, .page-note, .table-wrap) { margin-inline: 0; }
+.ph-found .table-wrap { max-height: none; }
+.ph-found .table-wrap:has(> table[hidden]) { display: none; }
+.ph-found :is(.side-h, .beside-name, p:not(.page-note-words, .empty-title)) { margin: 0; padding-inline: var(--page-pad); }
+.ph-found .side-h { padding-block: 16px 6px; }
+.ph-found .beside-name { padding-block: 14px 0; }
+.ph-found #phFound { padding-block-start: 10px; }
+.ph-found p:not(.page-note-words, .empty-title) { padding-block-end: 16px; color: var(--t2); }
+.ph-found #phKeep { border-block-end: 1px solid var(--line); }
+.ph-found table { inline-size: 100%; table-layout: fixed; }
+.ph-found td, .ph-found tbody th { overflow-wrap: anywhere; }
+.ph-found tbody th { font-weight: 500; text-align: start; }
+.ph-found tbody small { display: block; color: var(--t3); font-size: var(--text-xs); font-weight: 400; }
+.ph-found thead th:first-child { inline-size: 34%; }
+.ph-week thead th:nth-child(2) { inline-size: 90px; }
+.ph-hours { white-space: nowrap; }
+.ph-found:has(> #phResult:not([hidden]), > .ph-all > #phCount:not([hidden])) > .empty-state { display: none; }
+.ph-found > .empty-state { min-block-size: 300px; }
+
+/* How far it is, along the upper edge. */
+.ph-bar { display: block; inline-size: 100%; block-size: 4px; border: 0; background: var(--surface-2); appearance: none; }
+.ph-bar::-webkit-progress-bar { background: var(--surface-2); }
+.ph-bar::-webkit-progress-value { background: var(--teal); }
+.ph-bar::-moz-progress-bar { background: var(--teal); }
+
+@media (max-width: 1024px) {
+  .ph-found { border-block-start: 8px solid var(--surface); }
 }

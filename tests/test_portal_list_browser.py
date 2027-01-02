@@ -193,8 +193,10 @@ class PortalListBrowserTests(PortalHelperBrowser):
         self._sign_in(page)
         self._press(page, "Read all students")
         self._ends(page, "Finished.")
-        expect(new).to_have_text("Advisors not added yet: 1 · Seed Advisors")
-        expect(new.get_by_role("link")).to_have_attribute("href", "/#advisoradmin")
+        expect(new).to_contain_text("Advisors not added yet: 1")
+        expect(new.get_by_role("link", name="Advisor Admin")).to_have_attribute(
+            "href", "/#advisoradmin"
+        )
 
     def test_it_stops_and_goes_on_with_who_is_left(self) -> None:
         self.portal.late = 0.5

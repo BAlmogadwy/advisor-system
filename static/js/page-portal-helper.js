@@ -228,9 +228,9 @@
      forget who was read already. */
   let list;
 
-  /* Green is only what can be pressed now: in the dark theme a green button that is switched off
-     looks like one that works. */
-  const green = (button, next = true) => {
+  /* Green is one button at a time, the next to press: and never one that is switched off, which in
+     the dark theme would look like one that works. */
+  const green = (button, next) => {
     const now = next && !button.disabled;
     button.classList.toggle('btn-primary', now);
     button.classList.toggle('btn-outline-secondary', !now);
@@ -239,9 +239,9 @@
   const allow = () => {
     q('phRead').disabled = q('phAnew').disabled = !ready || reading;
     q('phAll').disabled = going ? stopping : !ready || reading || !list;
-    green(q('phOpen'), !ready);
-    green(q('phAll'));
-    green(q('phRead'));
+    const toSave = !q('phResult').hidden && !q('phSave').hidden;
+    green(q('phOpen'), !ready && !toSave);
+    green(q('phAll'), !going && !toSave);
   };
 
   async function look() {
@@ -315,10 +315,15 @@
 
   /* ── what was found ── */
 
-  /* Arabic runs its own way in it, and what stands beside it stays where it is. */
+  /* Arabic runs its own way in it, and what stands beside it stays where it is. The hours of a class
+     are never parted. */
   const alone = words => {
     const own = document.createElement('bdi');
-    own.textContent = words;
+    words.split(/(\d\d:\d\d–\d\d:\d\d)/).forEach((part, index) => {
+      const hours = Object.assign(document.createElement('span'), { className: 'ph-hours' });
+      hours.append(part);
+      own.append(index % 2 ? hours : part);
+    });
     return own;
   };
 
@@ -333,11 +338,15 @@
     place.replaceChildren(...pairs);
   };
 
+  /* On a phone a row is a card, and each value has the name of its column over it. */
   const line = (table, ...cells) => {
     const row = table.tBodies[0].insertRow();
+    row.setAttribute('role', 'row');
     cells.forEach(({ words, small }, index) => {
       const cell = document.createElement(index ? 'td' : 'th');
-      if (!index) cell.scope = 'row';
+      cell.setAttribute('role', index ? 'cell' : 'rowheader');
+      if (index) cell.dataset.label = table.tHead.rows[0].cells[index].textContent;
+      else cell.scope = 'row';
       cell.append(alone(words));
       if (small) {
         const more = document.createElement('small');
@@ -380,6 +389,7 @@
     facts(q('phFound'), found.complete ? [courses, [WORDS.found.term, found.term], [WORDS.found.sections, week.length]] : [courses]);
     q('phNoWeek').hidden = found.complete;
     q('phWeek').hidden = !week.length;
+    q('phWeekTitle').hidden = found.complete && !week.length;
     q('phWeek').tBodies[0].replaceChildren();
     for (const one of week) {
       line(q('phWeek'), { words: one.course, small: one.name }, { words: one.section }, { words: one.times });
@@ -393,6 +403,7 @@
     q('phSave').hidden = Boolean(found.waits);
     q('phKept').textContent = TROUBLE[found.waits] || '';
     q('phResult').hidden = false;
+    allow();
     q('phWho').focus();
   }
 
@@ -430,11 +441,11 @@
     allow();
     const found = await site(root.dataset.read, { ...shown, save: true });
     reading = false;
-    allow();
     /* Without an answer nobody here knows whether it was saved. */
     const not = found.away ? WORDS.lost : `${WORDS.notSaved} ${inWords(found.error)}`;
     q('phKept').textContent = found.saved ? WORDS.saved : not;
     q('phSave').hidden = Boolean(found.saved);
+    allow();
   });
 
   /* ── all students ── */
@@ -605,6 +616,8 @@
 
   renew().then(lost => {
     q('phListSaid').textContent = lost && inWords(lost);
+    /* The style sheet takes it away as soon as there is something. */
+    q('phNothing').hidden = Boolean(lost);
     if (!lost) offer();
     allow();
   });

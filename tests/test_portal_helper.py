@@ -259,6 +259,7 @@ def test_the_page_speaks_both_languages(
     assert 'id="phNext"' in there
     assert next_term in there
     assert 'href="/ops/sections-import/"' in there
+    assert 'href="/db-admin/?open=defaults"' in there
 
 
 # ── looking, and saving ──

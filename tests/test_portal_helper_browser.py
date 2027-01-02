@@ -479,13 +479,23 @@ class PortalHelperBrowserTests(PortalHelperBrowser):
         expect(page.get_by_role("button", name="Open the portal")).to_be_disabled()
         self.assertEqual(self._green(page), [])
 
-    def test_only_what_can_be_pressed_is_green(self) -> None:
-        """In the dark theme a green button that is switched off looks like one that works."""
+    def test_green_is_the_one_button_to_press_next(self) -> None:
+        """And never one that is switched off: in the dark theme it would look like one that works."""
         page = self._open()
         expect(page.locator("#phHelper")).to_contain_text("It is in this Chrome.")
         self.assertEqual(self._green(page), ["Open the portal"])
         self._sign_in(page)
-        self.assertEqual(self._green(page), ["Read all students", "Read from the portal"])
+        self.assertEqual(self._green(page), ["Read all students"])
+        self._read(page)
+        self._shown(page)
+        self.assertEqual(self._green(page), ["Save"])
+        page.get_by_role("button", name="Save").click()
+        expect(page.locator("#phKept")).to_have_text("Saved.")
+        self.assertEqual(self._green(page), ["Read all students"])
+        self.portal.late = 1
+        page.get_by_role("button", name="Read all students").click()
+        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        self.assertEqual(self._green(page), [])
 
     def _older(self, folder: str, *changes: tuple[str, str]) -> tuple[Path, str]:
         """A folder with an older helper in it, and the manifest of the version of today."""
