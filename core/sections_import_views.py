@@ -17,6 +17,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required
 from core.models import ProgrammeRequirement, TermSectionProgram
+from core.portal_helper_views import helper_version
 from core.services import college_page, real_sections
 from core.services.access.refusals import in_language
 from core.services.audit import audit_actor, log_audit_event
@@ -149,6 +150,8 @@ def sections_import_page(request: HttpRequest) -> HttpResponse:
     context["section_program_options"] = _available_program_codes()
     context["file_terms"] = real_sections.open_terms()
     context["file_term"] = real_sections.planned()
+    if context["can_read_portal"]:
+        context["helper_version"] = helper_version()
     return render(request, "core/sections_import.html", context)
 
 

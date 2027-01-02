@@ -6,7 +6,7 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'css/name-question.css' %}?v=2">
-<link rel="stylesheet" href="{% static 'css/page-sections-import.css' %}?v=10">
+<link rel="stylesheet" href="{% static 'css/page-sections-import.css' %}?v=11">
 {% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}استيراد الشعب{% else %}Sections Import{% endif %}{% endblock %}
@@ -17,9 +17,23 @@
 {% comment %}
   The file at the start, what reading it would change beside it. page-sections-import.js fills
   everything after the file: nothing is known before a preview, and nothing is written without one.
+  Whoever may read from the portal has a part above the file (sections-from-portal.js): it puts the
+  college's lists in the file's place.
 {% endcomment %}
 <div class="work app-fill si-work">
   <div class="si-form">
+    {% if can_read_portal %}
+    <section class="side-sec si-portal" id="siPortal" aria-labelledby="siPortalTitle" data-version="{{ helper_version }}" data-terms="{{ file_terms.1 }} {{ file_terms.0 }}">
+      <h2 class="side-h"><span id="siPortalTitle">{% if LANGUAGE_CODE == 'ar' %}من البوابة{% else %}From the portal{% endif %}</span>{% info "siPortalAbout" %}{% if LANGUAGE_CODE == 'ar' %}قائمتا الكلية للطلاب والطالبات كما هما في البوابة الآن: للفصل التالي، أو للفصل الجاري إن لم تعرض البوابة قوائم للتالي. وأنت من يسجّل الدخول في البوابة، في تبويبها. ولا يُحفظ شيء قبل أن تُدخله.{% else %}The college’s lists for men and for women, as the portal has them now: of the next term or, where it gives none, of the running one. You sign in to the portal yourself, in its own tab. Nothing is saved until you insert it.{% endif %}{% endinfo %}</h2>
+      <button type="button" class="btn btn-primary" id="siFetch">{% if LANGUAGE_CODE == 'ar' %}جلب القائمتين{% else %}Fetch both lists{% endif %}</button>
+      <p id="siPortalSaid" role="status"></p>
+      <a class="btn btn-sm btn-outline-secondary" id="siHelper" href="{% url 'portal_helper' %}" hidden><span>{% if LANGUAGE_CODE == 'ar' %}إضافة المساعد أو تحديثه{% else %}Add or update the helper{% endif %}</span>{% icon "chevron-forward" 18 %}</a>
+      <div class="ux-seg" id="siLists" role="group" aria-labelledby="siPortalTitle" hidden>
+        <button type="button" class="ux-seg-item" data-side="M" aria-pressed="false">{% if LANGUAGE_CODE == 'ar' %}طلاب{% else %}Men{% endif %}<span class="si-written" hidden>{% icon "check" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}أُدخلت{% else %}inserted{% endif %}</span></span></button>
+        <button type="button" class="ux-seg-item" data-side="F" aria-pressed="false">{% if LANGUAGE_CODE == 'ar' %}طالبات{% else %}Women{% endif %}<span class="si-written" hidden>{% icon "check" 16 %}<span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}أُدخلت{% else %}inserted{% endif %}</span></span></button>
+      </div>
+    </section>
+    {% endif %}
     <div class="side-sec">
       <div class="ux-field">
         <span class="ux-field-label">{% if LANGUAGE_CODE == 'ar' %}الملف{% else %}File{% endif %}</span>
@@ -66,7 +80,7 @@
 
     <div class="pane-foot">
       <button id="toggleTech" type="button" class="btn btn-link" aria-haspopup="dialog" hidden>{% if LANGUAGE_CODE == 'ar' %}التفاصيل التقنية{% else %}Technical details{% endif %}</button>
-      <button id="parseBtn" type="button" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}معاينة{% else %}Preview{% endif %}</button>
+      <button id="parseBtn" type="button" class="btn {% if can_read_portal %}btn-outline-secondary{% else %}btn-primary{% endif %}">{% if LANGUAGE_CODE == 'ar' %}معاينة{% else %}Preview{% endif %}</button>
     </div>
   </div>
 
@@ -142,6 +156,7 @@
       <p id="rowSummary"></p>
       <button type="button" class="btn btn-sm btn-link" id="namesWaiting" hidden></button>
       <button id="insertBtn" type="button" class="btn btn-primary" disabled>{% if LANGUAGE_CODE == 'ar' %}إدخال الشعب{% else %}Insert sections{% endif %}</button>
+      {% if can_read_portal %}<button id="siNext" type="button" class="btn btn-primary" hidden></button>{% endif %}
     </div>
   </section>
 </div>
@@ -163,5 +178,7 @@
   };
 </script>
 <script src="{% static 'js/name-question.js' %}?v=1"></script>
-<script src="{% static 'js/page-sections-import.js' %}?v=11"></script>
+<script src="{% static 'js/page-sections-import.js' %}?v=12"></script>
+{% if can_read_portal %}<script src="{% static 'js/portal-helper.js' %}?v=1"></script>
+<script src="{% static 'js/sections-from-portal.js' %}?v=1"></script>{% endif %}
 {% endblock %}

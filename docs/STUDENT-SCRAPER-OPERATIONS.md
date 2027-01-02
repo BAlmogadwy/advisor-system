@@ -84,7 +84,8 @@ be stopped, and goes on with who is left. The list is that of **Current database
 
 It is off until the server's settings name an account: "Reading the students on the live site" in
 `RELEASE_RUNBOOK.md`. The same page on a copy of the site on your own computer needs the address
-`http://helper.localhost:8036`, the only other one that the helper answers.
+`http://helper.localhost:8036`, the only other one that the helper answers. So does *Fetch both lists* on
+Sections Import, which brings the college's lists of sections in the same way.
 
 Each site has its own reading. Who was read later on the live site is left out of the files that come from
 the local copy, and the local copy learns nothing of it: read the students there too before you work

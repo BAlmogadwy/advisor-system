@@ -319,9 +319,10 @@ def _user_names(variable: str) -> frozenset[str]:
 # test them: /ops/open-as-student/. They must be superusers too. Empty = off, and the
 # address is not found.
 STUDENT_TEST_SIGN_IN_USERS = _user_names("STUDENT_TEST_SIGN_IN_USERS")
-# Accounts that may read the students from the portal, with their own Chrome and the helper
-# in it (core/chrome_helper/): /ops/portal-helper/. They must be superusers too. Empty = off,
-# and the address is not found.
+# Accounts that may read from the portal, with their own Chrome and the helper in it
+# (core/chrome_helper/): the students on /ops/portal-helper/, and the college's lists of
+# sections on /ops/sections-import/. They must be superusers too. Empty = off: the first
+# address is not found, and the second page takes files only.
 PORTAL_HELPER_USERS = _user_names("PORTAL_HELPER_USERS")
 # The semantic plan is one compact, forced-schema inference within the existing
 # V2 wall-clock budget. Its own cap prevents planning from consuming the answer

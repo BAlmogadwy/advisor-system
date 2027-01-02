@@ -230,8 +230,10 @@
     q('fileFacts').hidden = !shown;
     q('oracleOptions').hidden = shown && kind === 'college_page';
     q('parseBtn').textContent = state.isParsing ? T.loading : shown ? T.previewAgain : T.preview;
-    q('parseBtn').classList.toggle('btn-primary', !shown);
-    q('parseBtn').classList.toggle('btn-outline-secondary', shown);
+    // Who can fetch the lists from the portal presses that first, as long as there is no file.
+    const first = !shown && (file.files.length > 0 || !q('siPortal'));
+    q('parseBtn').classList.toggle('btn-primary', first);
+    q('parseBtn').classList.toggle('btn-outline-secondary', !first);
     const open = tabs.filter((tab) => !tab.hidden);
     q('previewTabs').hidden = !shown || open.length < 2;
     openTab('all');
@@ -274,7 +276,11 @@
     q('namesWaiting').hidden = waiting === 0;
     q('namesWaiting').textContent = T.waiting(waiting);
     q('insertBtn').hidden = state.done;
-    q('insertRow').hidden = !state.shown || (state.done && !q('rowSummary').textContent);
+    // The other list from the portal, once this one is written (sections-from-portal.js names it).
+    const next = q('siNext');
+    if (next) next.hidden = !state.done || !next.textContent;
+    const more = q('rowSummary').textContent || next?.textContent;
+    q('insertRow').hidden = !state.shown || (state.done && !more);
   }
 
   function setInsertEnabled(enabled) {
@@ -666,6 +672,8 @@
   async function sendInsert(payload, doneText) {
     q('insertBtn').disabled = true;
     q('parseBtn').disabled = true;
+    // The file stays the one that is written.
+    pane.inert = true;
     q('insertBtn').textContent = T.inserting;
     say('quiet', T.inserting);
     try {
@@ -690,6 +698,7 @@
       state.canImport = false;
       state.done = true;
       setInsertEnabled(false);
+      document.dispatchEvent(new Event('sections-written'));
       showFoot();
       say('done', doneText(data));
     } catch (_error) {
@@ -697,12 +706,14 @@
       setInsertEnabled(state.canImport);
     } finally {
       q('parseBtn').disabled = false;
+      pane.inert = false;
     }
   }
 
   // ── the file and the choices ──
 
   const MERGE_ONLY = q('mergeOnly').textContent;
+  const pane = document.querySelector('.si-form');
   const box = q('siDropzone');
   const file = q('oracleFile');
   box.addEventListener('dragover', (event) => {
@@ -729,6 +740,17 @@
     const error = chosen ? validateFile(chosen) : '';
     say(error ? 'warning' : 'quiet', error);
   });
+  /* For sections-from-portal.js: a list that it fetched takes the place of a file and is previewed.
+     Without one the place is empty again. */
+  window.SectionsImport = {
+    take(list) {
+      const carried = new DataTransfer();
+      if (list) carried.items.add(list);
+      file.files = carried.files;
+      file.dispatchEvent(new Event('change'));
+      if (list) parsePreview();
+    },
+  };
   q('oracleFileClear').addEventListener('click', () => {
     file.value = '';
     file.dispatchEvent(new Event('change'));

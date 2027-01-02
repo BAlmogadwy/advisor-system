@@ -5,6 +5,19 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
+## Waiting for the next release
+
+### The lists of sections from the portal
+
+- **One press brings the college's two lists of sections** (#NNN). On Sections Import *Fetch both lists*
+  takes those for men and for women from the portal, in the place of two pages saved by hand. You sign in
+  to the portal in your own Chrome, where the small helper of "Read from the portal" fetches them. Then
+  each list is previewed and stored as a file is. It takes the next term as soon as the portal has lists
+  for it, and until then the running one, and says so. It has the same switch as "Read from the portal",
+  and is off (ADR-041).
+- **A teacher's name is not broken into letters in a narrow window** (#NNN). On Sections Import, in a
+  window of some 1,050 pixels, the column of the teachers had no room left.
+
 ## 2 January 2027
 
 Two releases went online on this day:

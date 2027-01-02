@@ -924,13 +924,15 @@
   and the two old lists of a student's requests lead to the new one. Tests that held the old look in
   place were written again; those that hold what a page does were kept.
 
-## ADR-041: Online the students are read in the Chrome of a person who is signed in to the portal
+## ADR-041: Online the portal is read in the Chrome of a person who is signed in to it
 - **Decision:** The live site can read the students from the portal without the scraping computer. A
   small helper in Chrome (`core/chrome_helper/`) fetches the study plan and the timetable of one student,
   in the browser of the person who has signed in to the portal there, and the page
   `/ops/portal-helper/` hands them to the site. What is done with them is what every scrape does: the same
-  functions check and store them. The page is off until `PORTAL_HELPER_USERS` names an account, and
-  that account must be a superuser too.
+  functions check and store them. The same helper brings the college's two lists of sections to Sections
+  Import. There a list takes the place of a page that was saved by hand: the same preview, the same
+  question and the same import. Both are off until `PORTAL_HELPER_USERS` names an account, and that
+  account must be a superuser too.
 - **Status:** Accepted
 - **Date:** 2027-01-02
 - **Rationale:** The portal does not let the server in, and only a person can sign in there. Until now
@@ -938,9 +940,9 @@
   session on the server was the other choice. The session is a credential, and the portal refuses the
   server with it as well. A program on the computer that sends the files by itself would need a key to
   the live site lying on that computer.
-- **Consequences:** Neither the site nor the helper sees a password. The helper asks the portal for two
+- **Consequences:** Neither the site nor the helper sees a password. The helper asks the portal for three
   pages and no others, and takes links, scripts and fields out of them before they leave the browser.
-  It answers only this page, on the live address and on a copy on one's own computer.
+  It answers only these two pages of the site, on the live address and on a copy on one's own computer.
   Nothing is stored online without a backup of last night. Nor once the results of the running term are
   out, until the next term is the planning term: with one term on file a passed course would stay studied
   (ADR-024). They are out when three students have shown one on the portal. One or two may be odd cases:
